@@ -19,7 +19,7 @@ It is made on and for a Lenovo Yoga 6 13ABR8 (Ryzen 5 7530U). Other PCs may work
 ## Install
 
 1. Get the newest ISO from [Releases](https://github.com/instab0rk/sildenOS/releases/latest).
-2. Write it to a USB stick: `sudo ./write-usb.sh /dev/sdX` (this erases the stick), or put it on a Ventoy stick.
+2. Write it to a USB stick: `sudo tools/write-usb.sh /dev/sdX` (this erases the stick), or put it on a Ventoy stick.
 3. Switch Secure Boot off, start from the stick, and look around; nothing is changed yet.
 4. Type `install`, pick a disk, and confirm with `ERASE <number>`.
 
@@ -38,18 +38,27 @@ Later versions come with `update`.
 | `wifi`, `net` | connect, and what is connected |
 | `power`, `temp`, `fan` | speed, heat and cooling: `power quiet`, `power auto`, `power full` |
 | `programs` | what is in `/home/programs`; `programs new <name>` starts one of your own |
+| `matrix`, `clock`, `plasma`, `hello` | the small built-in programs, in `/home/programs/built-in` |
 | `log`, `browser report` | what happened, when something goes wrong |
 
 `S` while the first screen is shown starts in safe mode: without live files and settings.
 
 ## Build it yourself
 
-    ./deps.sh                        # packages (Arch Linux)
+    tools/deps.sh                    # packages (Arch Linux)
     tools/linux-image.sh             # the Linux for Firefox; leave it out for a system without Firefox
     ./build.sh                       # build/sildenos.iso
     ./run.sh                         # try it in QEMU
 
-`src/kernel` is the kernel, `src/live` what can be changed while it runs, `linux` the Linux behind Firefox, `tests` the tests in a virtual PC.
+| Folder | What is in it |
+|---|---|
+| `src` | the system itself, which is `/src` on the PC: `kernel`, `boot`, `lib`, `web` (the page engine), `live` (the interface, changed while it runs), `config`; `vendor` is what comes from others |
+| `programs` | the programs, `/home/programs` on the PC: a folder for each, and `built-in` for the small ones (`matrix`, `clock`, `plasma`, `hello`) |
+| `assets` | fonts and Wi-Fi firmware |
+| `linux` | the small Linux behind Firefox |
+| `tests` | `host` runs on your computer, `vm` in a virtual PC; `data` is used by both |
+| `tools` | packages, USB stick, releases |
+| `docs` | the manual |
 
 **More:** the [manual](docs/MANUAL.md) explains everything in detail, [CHANGES.md](CHANGES.md) says what is new.
 

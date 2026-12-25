@@ -30,13 +30,13 @@ jobs:
       - name: Files of the release
         run: tools/release.py build/release/files && cat build/release/files/update.txt
       - name: Try it in a virtual PC
-        run: python3 -u tests/smoke.py
+        run: python3 -u tests/vm/smoke.py
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "v$V" build/release/files/* --title "SildenOS $V" --notes-file build/release/files-notes.md --target "$GITHUB_SHA"
       - name: Look for updates from inside
-        run: python3 -u tests/smoke.py online
+        run: python3 -u tests/vm/smoke.py online
       - name: What the virtual PC said
         if: failure()
         run: tail -c 6000 build/serial.txt || true

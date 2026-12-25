@@ -1,6 +1,6 @@
 /* WPA2-Personal key handling: the passphrase hash, the 802.11 PRF, EAPOL MICs and AES key unwrap.
-   Kept free of kernel calls so tests/wpa_test.c can check it against the published test vectors. */
-#include "../bearssl/bearssl.h"
+   Kept free of kernel calls so tests/host/wpa_test.c can check it against the published test vectors. */
+#include "../vendor/bearssl/bearssl.h"
 #include "wpa.h"
 
 void wpa_hmac_sha1(const u8 *key, int klen, const u8 *d, int dlen, u8 out[20]) {

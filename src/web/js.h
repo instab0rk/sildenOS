@@ -1,4 +1,4 @@
-/* JavaScript on pages: the engine is QuickJS-ng in src/js, js.c connects it to the page, dom.js has what browsers offer to scripts.
+/* JavaScript on pages: the engine is QuickJS-ng in src/vendor/js, js.c connects it to the page, dom.js has what browsers offer to scripts.
  * Like the rest of src/web this knows nothing about the network or the screen: whoever shows the page fills in jshost and
  * calls js_step() again and again, always from the same place (in SildenOS: one fiber per page, see page.c). */
 #ifndef WEB_JS_H

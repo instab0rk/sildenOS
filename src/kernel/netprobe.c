@@ -5,7 +5,7 @@
  * The firewall lets a probe through to the own network, for name (53) and time (123) servers anywhere, and where a port is open anyway. */
 #include "net.h"
 #include "http.h"
-#include "../wren/wren.h"
+#include "../vendor/wren/wren.h"
 enum { ARP = 1, PING, TCP_, UDP_ }; enum { WAIT, SENT, OK_, CLOSED, TIMEOUT, UNREACH, EXPIRED, BLOCKED };
 typedef struct Ans { struct Ans *next; u32 from; int n; u8 d[1]; } Ans;
 typedef struct { int used, id, kind, port, lp, ttl, state, wait, tries, nans; u32 ip, from; u64 t0, made; int us; u8 mac[6]; u8 *d; int n; Ans *a; void *owner; } Probe;

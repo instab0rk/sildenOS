@@ -2,7 +2,7 @@
  *   out  web (tcp 80 and 443), ping, name lookups to the network's own name server, and asking for an address (DHCP)
  *   in   answers to what we asked for ourselves, and ping. Nobody can open a connection to this machine.
  * net.c shows it every packet: fw_out() before one is sent, fw_in() before one is read. The list of open ports is kept in
- * /silden/firewall.cfg; without that file the list below counts. Tested by tests/firewall_test.c and tests/firewall.py. */
+ * /silden/firewall.cfg; without that file the list below counts. Tested by tests/host/firewall_test.c and tests/vm/firewall.py. */
 #include "net.h"
 #define ICMP 1
 #define TCP 6

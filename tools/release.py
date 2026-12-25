@@ -17,7 +17,7 @@ changes = (ROOT/'CHANGES.md').read_text(); m = re.search(r'^## (\S+)[^\n]*\n(.*?
 notes = [' '.join(x.split()) for x in re.findall(r'^- (.*?)(?=^- |\Z)', m[2], re.M | re.S)]; assert notes and len(notes) <= 12
 S = ROOT/'build/stage'; files = {'kernel.efi': ROOT/'build/kernel.efi', 'efi/boot/bootx64.efi': ROOT/'build/bootx64.efi'}
 def tree(folder, name, skip=()): files.update({f'{name}/{p.relative_to(folder).as_posix()}': p for p in sorted(folder.rglob('*')) if p.is_file() and '__pycache__' not in p.parts and p.name not in skip})
-tree(ROOT/'src', 'src'); tree(ROOT/'fonts', 'fonts'); tree(ROOT/'firmware/mediatek', 'firmware'); tree(ROOT/'programs', 'programs')
+tree(ROOT/'src', 'src'); tree(ROOT/'assets/fonts', 'fonts'); tree(ROOT/'assets/firmware/mediatek', 'firmware'); tree(ROOT/'programs', 'programs')
 for n in ('kernel', 'test.img', 'README', 'silden.config', 'silden.patch', 'packages.txt', 'cage.patch', 'cage.LICENSE'): files['linux/' + n] = ROOT/'linux'/n
 b = bytearray(b'SILDENPACK1\n')
 for n, p in files.items(): d = p.read_bytes(); e = n.encode(); assert len(e) < 300 and len(n.encode()) == len(n), n; b += struct.pack('<II', len(e), len(d)) + e + d
@@ -29,7 +29,7 @@ img = (ROOT/'linux/system.img').read_bytes(); t += [f'linux={sha(img)}', f'linux
 t += ['part=' + add(f'sildenos-{V}-linux.{i + 1}', img[o:o + PART]) for i, o in enumerate(range(0, len(img), PART))]; assert len(img) <= 16 * PART
 plain = lambda s: re.sub(r'\*\*|`', '', s)[:250]
 t += ['note=' + plain(n) for n in notes]; add('update.txt', ('\n'.join(t) + '\n').encode())
-shutil.copy(ROOT/'build/sildenos.iso', out/f'sildenos-{V}.iso'); names.append(f'sildenos-{V}.iso'); shutil.copy(ROOT/'write-usb.sh', out/'write-usb.sh'); names.append('write-usb.sh')
+shutil.copy(ROOT/'build/sildenos.iso', out/f'sildenos-{V}.iso'); names.append(f'sildenos-{V}.iso'); shutil.copy(ROOT/'tools/write-usb.sh', out/'write-usb.sh'); names.append('write-usb.sh')
 (out/'SHA256SUMS').write_text(''.join(f'{hashlib.sha256((out/n).read_bytes()).hexdigest()}  {n}\n' for n in sorted(names)))
 (out.parent/(out.name + '-notes.md')).write_text(m[2].strip() + f"""
 

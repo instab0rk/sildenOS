@@ -1,4 +1,4 @@
-/* Scripts of the page in the WEB tab. Part of page.c, which includes it: the engine (src/js, src/web/js.c) runs in a fiber of
+/* Scripts of the page in the WEB tab. Part of page.c, which includes it: the engine (src/vendor/js, src/web/js.c) runs in a fiber of
  * its own with a large stack. While a script works, that fiber gives the others a turn every 8 ms, so the pointer, scrolling and
  * the network go on. What the mouse and the keyboard do to the page is put in a queue (js_do) and handed to the scripts there;
  * what scripts want from us (open a page, press a link, open a list) is put in another one (js_want) and done in page_tick(). */

@@ -1,0 +1,146 @@
+/* Finding and joining Wi-Fi networks: the real driver code (src/kernel/wifi.c, from the "wifi" command down to the
+ * 802.11 frames) against a pretend card and pretend access points. The access points check the name and the password
+ * themselves and do a real WPA2 handshake. Run by tests/host/wifi_test.sh. Not covered: the card itself. */
+#define WIFI_TEST
+#include "kernel.h"
+static char scr_[1 << 16]; static int scrn;
+static int out_(const char *f, ...) { va_list a; int n; va_start(a, f); n = vsnprintf(scr_ + scrn, sizeof scr_ - scrn, f, a); va_end(a); scrn += n; return n; }
+#define printf out_
+#include "../../src/kernel/wifi.c"
+#undef printf
+int printf(const char *, ...); char *getenv(const char *); char *strtok(char *, const char *);
+/* ---- the kernel around it ---- */
+Sys sys; EFI_BS *BS; EFI_ST *ST; EFI_HANDLE IH; static u64 us; static int fails;
+static EFI_STATUS stall(u64 n) { us += n; return 0; }
+u64 ticks_ms(void) { us += 5; return us / 1000; }
+void sleep_ms(int ms) { us += (u64)ms * 1000; }
+void klog(const char *f, ...) {} void con_write(const char *s, size_t n) {} void redraw(void) {} void set_status(int c, const char *f, ...) {}
+void *proto(EFI_HANDLE h, EFI_GUID g) { return 0; } u64 rdtsc_(void) { return us; }
+void random_bytes(void *p, int n) { static u32 x = 12345; u8 *b = p; while (n--) { x = x * 1103515245 + 12345; *b++ = x >> 16; } }
+static char cfg_[1000]; static int have_cfg;
+char *read_file(const char *p, size_t *n) { char *r; if (strcmp(p, "/silden/wifi.cfg") || !have_cfg) return 0; r = malloc(strlen(cfg_) + 1); strcpy(r, cfg_); return r; }
+int write_file(const char *p, const void *d, size_t n) { if (!strcmp(p, "/silden/wifi.cfg")) { memcpy(cfg_, d, n); cfg_[n] = 0; have_cfg = 1; } return 1; }
+char *cfg_get(const char *t, const char *key, char *o, int n) { int k = strlen(key); while (t && *t) { if (!strncmp(t, key, k) && t[k] == '=') { int i = 0; for (t += k + 1; *t && *t != '\n' && i < n - 1; ) o[i++] = *t++; o[i] = 0; return o; } t = strchr(t, '\n'); if (t) t++; } return 0; }
+static const char *lines_[4]; static int nline; static const char *keys_ = "";
+char *read_line(const char *prompt) { static char b[200]; out_("%s", prompt); strcpy(b, lines_[nline] ? lines_[nline++] : ""); return b; }
+Key getkey(int ms) { Key k; memset(&k, 0, sizeof k); if (*keys_) k.ch = *keys_++; else k.key = K_ESC; return k; }
+static EFI_STATUS memr(void *t, int w, int bar, u64 off, u64 n, void *b) { *(u32 *)b = 0; return 0; }
+static EFI_STATUS memw(void *t, int w, int bar, u64 off, u64 n, void *b) { return 0; }
+
+/* ---- the air ---- */
+enum { SHOWN, EMPTY, ZEROS };
+typedef struct { const char *ssid; int hide, chan, rssi; const char *pass; int refuses; u8 mac[6], pmk[32], anonce[32], ptk[48]; int joined, replay; } AP;
+static AP ap[8]; static int nap, on_chan, legacy_seen, auths, assocs, tried_names;
+static struct { u8 b[800]; int n; } fq[256]; static int fh, ft;
+static void put_(const u8 *f, int n, int chan, int rssi) {          /* as the card delivers a frame: RXD, signal group, frame */
+    u8 *b = fq[fh].b; memset(b, 0, 32);
+    *(u32 *)b = (u32)(32 + n) | 2u << 27; *(u32 *)(b + 4) = 1u << 13; *(u32 *)(b + 12) = (u32)chan << 8;
+    b[28] = b[29] = (u8)(rssi * 2 + 220); memcpy(b + 32, f, n); fq[fh].n = 32 + n; fh = (fh + 1) & 255;
+}
+static void rx_poll(void) { if (ft != fh) { int i = ft; ft = (ft + 1) & 255; if (fq[i].n) rx_handle(fq[i].b, fq[i].n); else W.scan_done = 1; } }
+static int radar(int c) { return c >= 52 && c <= 144; }
+static void announce(AP *a, int answer) {                            /* a beacon, or the answer to a probe request (with the name) */
+    u8 f[200]; int n = 36, l = strlen(a->ssid);
+    memset(f, 0, sizeof f); f[0] = answer ? 0x50 : 0x80; memset(f + 4, 0xff, 6); if (answer) memcpy(f + 4, W.mac, 6);
+    memcpy(f + 10, a->mac, 6); memcpy(f + 16, a->mac, 6); f[32] = 100; f[34] = 1 | (a->pass ? 0x10 : 0);
+    f[n++] = 0; if (answer || a->hide == SHOWN) { f[n++] = l; memcpy(f + n, a->ssid, l); n += l; } else if (a->hide == EMPTY) f[n++] = 0; else { f[n++] = l; n += l; }
+    { static const u8 r[] = { 1, 8, 0x82, 0x84, 0x8b, 0x96, 0x0c, 0x12, 0x18, 0x24, 50, 4, 0x30, 0x48, 0x60, 0x6c }, r5[] = { 1, 8, 0x8c, 0x12, 0x98, 0x24, 0xb0, 0x48, 0x60, 0x6c }; const u8 *x = a->chan > 14 ? r5 : r; int k = a->chan > 14 ? sizeof r5 : sizeof r; memcpy(f + n, x, k); n += k; }
+    f[n++] = 3; f[n++] = 1; f[n++] = a->chan;
+    if (a->pass) { static const u8 rsn[] = { 48, 20, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 2, 0, 0 }; memcpy(f + n, rsn, sizeof rsn); n += sizeof rsn; }
+    put_(f, n, a->chan, a->rssi);
+}
+static int listed(const u8 *m, int chan) { int i; for (i = 0; i < m[159] + m[826]; i++) { const u8 *c = m + (i < 32 ? 160 + i * 2 : 830 + (i - 32) * 2); if (c[1] == chan && c[0] == (chan > 14 ? 2 : 1)) return 1; } return 0; }
+static int mcu_send(int kind, int id, int ext, int query, const void *data, int len, int wait) {
+    const u8 *m = data; int i;
+    if (kind == K_CE && id == 3) {                                      /* scan request, read as struct mt76_connac_hw_scan_req */
+        int named = m[3] == 4, nl = *(u32 *)(m + 8);
+        if (len != 1186 || (named ? m[4] != 1 || m[1185] != 1 || nl < 1 || nl > 32 : m[3] != 1 || m[4])) { fails++; printf("  FAIL  malformed scan request\n"); }
+        tried_names += named;
+        for (i = 0; i < nap; i++) if (listed(m, ap[i].chan)) {
+            announce(&ap[i], 0);
+            if (!radar(ap[i].chan) && (named ? nl == (int)strlen(ap[i].ssid) && !memcmp(m + 12, ap[i].ssid, nl) : ap[i].hide == SHOWN)) announce(&ap[i], 1);
+            announce(&ap[i], 0);                                        /* and more beacons: they must not wipe the name */
+        }
+        fq[fh].n = 0; fh = (fh + 1) & 255;
+    }
+    if (kind == K_UNI && id == 0x27 && m[4] == 0) { on_chan = m[10]; W.roc_granted = 1; }
+    if (kind == K_UNI && id == 0x03) for (i = 8; i + 4 <= len && *(u16 *)(m + i + 2); i += *(u16 *)(m + i + 2)) if (*(u16 *)(m + i) == 1) legacy_seen = *(u16 *)(m + i + 4);
+    return 0;
+}
+static void eapol_out(AP *a, int info, const u8 *kd, int kl) {
+    u8 f[400], *e = f + 32, mic[20]; int n = 99 + kl;
+    memset(f, 0, sizeof f); f[0] = 0x08; f[1] = 0x02; memcpy(f + 4, W.mac, 6); memcpy(f + 10, a->mac, 6); memcpy(f + 16, a->mac, 6);
+    memcpy(f + 24, "\xaa\xaa\x03\x00\x00\x00\x88\x8e", 8);
+    e[0] = 2; e[1] = 3; e[2] = (n - 4) >> 8; e[3] = n - 4; e[4] = 2; e[5] = info >> 8; e[6] = info; e[8] = 16; e[16] = ++a->replay;
+    memcpy(e + 17, a->anonce, 32); e[98] = kl; if (kl) memcpy(e + 99, kd, kl);
+    if (info & 0x100) { wpa_hmac_sha1(a->ptk, 16, e, n, mic); memcpy(e + 81, mic, 16); }
+    put_(f, 32 + n, a->chan, a->rssi);
+}
+static int tx80211(const u8 *f, int len, int wcid, int fixed, int protect) {
+    AP *a = 0; int i; u8 r[40];
+    for (i = 0; i < nap; i++) if (!memcmp(ap[i].mac, f + 4, 6) && ap[i].chan == on_chan) a = &ap[i];
+    if (!a) return 1;
+    memset(r, 0, sizeof r); memcpy(r + 4, W.mac, 6); memcpy(r + 10, a->mac, 6); memcpy(r + 16, a->mac, 6);
+    if (f[0] == 0xb0) { auths++; r[0] = 0xb0; r[26] = 2; put_(r, 30, a->chan, a->rssi); }
+    if (f[0] == 0x00) {
+        int ok = f[28] == 0 && f[29] == strlen(a->ssid) && !memcmp(f + 30, a->ssid, f[29]); assocs++;
+        if (!ok && !a->refuses) return 1;                                /* wrong name: some say nothing, some refuse */
+        r[0] = 0x10; r[26] = ok ? 0 : 1; r[28] = 1; r[29] = 0xc0; put_(r, 30, a->chan, a->rssi);
+        if (ok) { a->joined = !a->pass; if (a->pass) { random_bytes(a->anonce, 32); eapol_out(a, 0x008a, 0, 0); } }
+    }
+    if ((f[0] & 0x0c) == 0x08) {
+        const u8 *e = f + 32; int info = e[5] << 8 | e[6], n = len - 32; u8 d[76], c[300], mic[20];
+        const u8 *lo = memcmp(a->mac, W.mac, 6) < 0 ? a->mac : W.mac, *hi = lo == a->mac ? W.mac : a->mac;
+        if ((info & 0x308) == 0x108) {                                  /* message 2: check it with this network's own password */
+            const u8 *n1 = memcmp(a->anonce, e + 17, 32) < 0 ? a->anonce : e + 17, *n2 = n1 == a->anonce ? e + 17 : a->anonce;
+            memcpy(d, lo, 6); memcpy(d + 6, hi, 6); memcpy(d + 12, n1, 32); memcpy(d + 44, n2, 32); wpa_pmk(a->pass, (u8 *)a->ssid, strlen(a->ssid), a->pmk);
+            wpa_prf(a->pmk, 32, "Pairwise key expansion", d, 76, a->ptk, 48);
+            memcpy(c, e, n); memset(c + 81, 0, 16); wpa_hmac_sha1(a->ptk, 16, c, n, mic);
+            if (memcmp(mic, e + 81, 16)) return 1;
+            { u8 kd[24] = { 0xdd, 22, 0, 0x0f, 0xac, 1, 1, 0 }; memset(kd + 8, 0x55, 16); eapol_out(a, 0x03ca, kd, 24); }
+        } else if ((info & 0x308) == 0x308) a->joined = 1;
+    }
+    return 1;
+}
+static AP *add(const char *ssid, int hide, int chan, int rssi, const char *pass) { AP *a = &ap[nap]; memset(a, 0, sizeof *a); a->ssid = ssid; a->hide = hide; a->chan = chan; a->rssi = rssi; a->pass = pass; a->mac[0] = 2; a->mac[5] = ++nap; return a; }
+static void fresh(void) { if (W.state) disconnect(); nap = 0; nbss = 0; fh = ft = 0; have_cfg = 0; memset(&S, 0, sizeof S); auths = assocs = tried_names = 0; next_try = 0; backoff = 30000; }
+static int cmd(const char *l0, const char *l1, const char *keys, const char *line) {
+    static char b[200]; char *v[16]; int n = 0; char *p;
+    lines_[0] = l0; lines_[1] = l1; lines_[2] = 0; nline = 0; keys_ = keys; scrn = 0; scr_[0] = 0; strcpy(b, line);
+    for (p = strtok(b, " "); p; p = strtok(0, " ")) v[n++] = p;
+    n = c_wifi(n, v); if (getenv("V")) printf("%s", scr_); return n;
+}
+static void ok(int c, const char *what) { printf(c ? "  ok    %s\n" : "  FAIL  %s\n", what); if (!c) { fails++; printf("%s\n--- log\n%.*s\n", scr_, wln > 1500 ? 1500 : wln, wl + (wln > 1500 ? wln - 1500 : 0)); } }
+#define SAID(x) (strstr(scr_, x) != 0)
+int main(void) {
+    static EFI_BS bs; static PCIIO io; AP *a, *b;
+    bs.Stall = (void *)stall; BS = &bs; io.MemRead = (void *)memr; io.MemWrite = (void *)memw; pci = &io; W.up = 1; started = 1; memcpy(W.mac, "\x02\xaa\xbb\xcc\xdd\xee", 6);
+
+    fresh(); a = add("Naboen", SHOWN, 1, -50, "naboens passord"); b = add("Hjemme", SHOWN, 6, -60, "hemmelig123");
+    cmd(0, 0, "hemmelig123\n", "wifi connect Hjemme"); ok(W.state == 3 && b->joined && !tried_names, "a visible network, WPA2: joined, nothing asked for by name");
+    ok(legacy_seen == 0x3fcf, "the card is told all of the access point's speeds (12 of 12)");
+    disconnect(); b->joined = 0; auths = assocs = 0; ok(join_saved(1) && b->joined && auths && assocs, "joined again in the same session: authenticates and associates anew");
+
+    fresh(); add("Naboen", SHOWN, 1, -50, "naboens passord"); a = add("Skjult Nett", EMPTY, 11, -60, "hemmelig123");
+    cmd("h", "Skjult Nett", "hemmelig123\n", "wifi connect"); ok(W.state == 3 && a->joined && SAID("(hidden)"), "hidden (empty name), chosen with h: found by asking for it, joined, WPA2 handshake done");
+    ok(strstr(cfg_, "hidden=1") && !strcmp(W.ssid, "Skjult Nett"), "saved as hidden, with its name");
+    cmd(0, 0, "", "wifi"); ok(SAID("Skjult Nett  (hidden)"), "wifi shows it as the saved, hidden network");
+    disconnect(); memset(&S, 0, sizeof S); cfg_load(); nbss = 0; tried_names = 0; a->joined = 0; ok(join_saved(1) && a->joined && tried_names == 1, "joined by itself at the next start");
+    disconnect(); a->joined = 0; nbss = 0; next_try = 0; wifi_tick(); ok(W.state == 3 && a->joined, "and again after the connection was lost");
+
+    fresh(); a = add("Skjult Nett", ZEROS, 44, -60, "hemmelig123"); cmd(0, 0, "hemmelig123\n", "wifi connect Skjult Nett"); ok(W.state == 3 && a->joined, "hidden (name sent as zeros), 5 GHz: wifi connect <name>");
+    fresh(); a = add("Kj\xc3\xb8kken \xc3\x85", ZEROS, 3, -60, "hemmelig123"); add("x", EMPTY, 4, -40, "abcdefgh1");
+    cmd("2", "Kj\xc3\xb8kken \xc3\x85", "hemmelig123\n", "wifi connect"); ok(W.state == 3 && a->joined, "a (hidden) line picked by its number: asks for the name; Norwegian letters");
+    fresh(); a = add("Gjest", EMPTY, 6, -60, 0); cmd(0, 0, "", "wifi connect Gjest"); ok(W.state == 3 && a->joined, "hidden and open: no password asked");
+    disconnect(); nbss = 0; a->joined = 0; ok(join_saved(1) && a->joined, "and joined by itself later");
+
+    fresh(); b = add("Andre", EMPTY, 100, -40, "noe helt annet"); add("Tredje", EMPTY, 36, -50, "enda et passord")->refuses = 1; a = add("Radar", EMPTY, 100, -70, "hemmelig123");
+    cmd(0, 0, "hemmelig123\n", "wifi connect Radar"); ok(W.state == 3 && a->joined && !b->joined, "hidden on a radar channel, where the card may not ask: tried on each hidden network, the right one accepts");
+    disconnect(); nbss = 0; a->joined = 0; ok(join_saved(1) && a->joined, "and joined by itself later");
+
+    fresh(); add("Naboen", SHOWN, 1, -50, "naboens passord"); cmd(0, 0, "", "wifi connect Finnes Ikke"); ok(W.state == 0 && SAID("No network called \"Finnes Ikke\" answered") && !have_cfg | !strstr(cfg_, "ssid="), "no such network: says so, saves nothing");
+    fresh(); a = add("Skjult", EMPTY, 6, -50, "hemmelig123"); cmd(0, 0, "hemmelig123\n", "wifi connect skjult"); ok(W.state == 0 && SAID("accepted that name"), "a hidden name with the wrong capitals: not joined, says why");
+    cmd(0, 0, "feil passord\n", "wifi connect Skjult"); ok(W.state == 0 && !a->joined && SAID("Could not join"), "wrong password: not joined");
+    cmd(0, 0, "hemmelig123\n", "wifi connect Skjult"); ok(W.state == 3 && a->joined, "the right password straight after: joined, no restart needed");
+    printf(fails ? "SOME FAILED\n" : "ALL PASSED\n"); return fails != 0;
+}

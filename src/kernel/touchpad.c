@@ -30,7 +30,7 @@ static void tlog(const char *f, ...) {
 static void tlog_save(void) { if (!sys.readonly) write_file("/silden/touchpad.log", tl, tln); }
 
 #ifdef TP_LIVE
-#include "../../tests/touchpad_live.h"                               /* tests/live.py: pretend hardware in a running system */
+#include "../../tests/vm/touchpad_live.h"                               /* tests/vm/live.py: pretend hardware in a running system */
 #endif
 /* ---------------------------------------------------------------- what ACPI says */
 enum { MAXDEV = 24 };
@@ -244,7 +244,7 @@ static Drv drv[2], *D = &drv[0];                                     /* 0 the to
 #define wrong_mode (D->wrong_mode_)
 
 /* ---------------------------------------------------------------- DesignWare I2C */
-#if !defined TP_TEST && !defined TP_LIVE                                             /* tests/touchpad_test.c puts a pretend controller here */
+#if !defined TP_TEST && !defined TP_LIVE                                             /* tests/host/touchpad_test.c puts a pretend controller here */
 static u32 mrd(u64 a) { return *(volatile u32 *)(uintptr_t)a; }
 static void mwr(u64 a, u32 v) { *(volatile u32 *)(uintptr_t)a = v; }
 #endif
