@@ -44,5 +44,5 @@ v.run('snap', 'starts next'); assert re.search(r'update3 .*bad', v.text()); ok('
 v.run('rollback fresh', 'Rolled back to fresh', 90); v.wait('$ '); v.run('reboot'); v.wait('READY fresh', 120); v.wait('$ ')
 v.run('hello', 'running inside'); assert 'LIVE EDIT' not in v.text()[v.text().rfind('READY'):]; v.wait('$ '); ok('manual rollback to fresh restores the original')
 v.run('ls /home/before-rollback/kernel', 'NOTE.txt'); ok('the discarded source was kept in /home/before-rollback'); v.wait('$ ')
-v.key('f4'); time.sleep(1); v.shot('e_f4'); v.key('f6'); time.sleep(1); v.shot('e_f6'); v.key('f2'); time.sleep(1); v.shot('e_f2'); v.key('f1')
+v.key('f4'); time.sleep(1); v.shot('e_f4'); v.key('f7'); time.sleep(1); v.shot('e_f6'); v.key('f2'); time.sleep(1); v.shot('e_f2'); v.key('f1')
 v.quit(); print('ALL PASSED')

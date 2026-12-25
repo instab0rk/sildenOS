@@ -51,7 +51,7 @@ press(v, 'left'); v.wait('got click at 41,20'); ok('moving one cell to the right
 v.key('esc'); v.wait('keys done'); v.wait('$ ')
 
 # clicking tab names: where each label is, from the tab order
-tabs, x, at = ['TERMINAL', 'FILES', 'EDITOR', 'SNAPSHOTS', 'WEB', 'SYSTEM'], 1, {}
+tabs, x, at = ['TERMINAL', 'FILES', 'EDITOR', 'SNAPSHOTS', 'WEB', 'PROGRAMS', 'SYSTEM'], 1, {}
 for i, t in enumerate(tabs): w = len(f'[ F{i + 1} {t} ]'); at[t] = (x, w); x += w + 1
 def lit(name, t): return bright(name, at[t][0], 1, at[t][1], 1, fw, fh)
 v.run('clear', '$ ')

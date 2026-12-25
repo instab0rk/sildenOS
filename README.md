@@ -43,7 +43,7 @@ copy. `installer off` (on a stick made with `write-usb.sh`) makes that stick sta
 |---|---|
 | `/src/live/*.wren` | run at once: commands, tabs, the whole interface (`ui.wren`), files, browser, clock |
 | `/src/live/*.c` | compiled and applied at once (C still works; `plasma.c` is the example) |
-| `/src/config/themes.wren` | themes reload at once (also: `E` in the SYSTEM tab) |
+| `/src/config/themes.wren` | themes reload at once (also: `E` in the SYSTEM tab, which is always the last one) |
 | `/src/kernel`, `/src/lib`, `/src/tcc` | saved; `build` rebuilds the kernel, `reboot` starts it |
 
 `build [note]` saves everything as the next snapshot: `update1`, `update2`, ...
@@ -245,7 +245,7 @@ draws a page into a picture, to compare with another browser.
 - Any key at the splash screen goes to the desktop without waiting for Firefox. `S` at the very first screen is safe mode.
 - `mouse` says where the last click went, and how much of the pointer's messages Linux has taken.
 
-## Programs (F7) and NETWORK_TOOL
+## Programs (F6) and NETWORK_TOOL
 
 Every folder in `/home/programs` with a `main.wren` is a program. The PROGRAMS tab lists them; its name in the terminal starts one as well.
 

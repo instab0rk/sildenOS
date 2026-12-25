@@ -1,5 +1,8 @@
 # What is new
 
+## 1.19
+- SYSTEM is always the last tab, also while programs are running. PROGRAMS is F6 now, and SYSTEM comes after it.
+
 ## 1.18
 - `update` looks for a newer SildenOS on GitHub, says what is new, and installs it: no USB stick needed. It becomes the next snapshot, so `rollback` brings the old one back.
 - The Linux behind Firefox is only fetched when it has changed.

@@ -8,13 +8,13 @@ Sys sys; Sys *os(void) { return &sys; }
 
 void add_command(const char *n, const char *h, CmdFn f) { if (ncmds < 160) { cmds[ncmds].name = strdup(n); cmds[ncmds].help = h; cmds[ncmds].fn = f; cmds[ncmds].ctx = 0; cmds[ncmds++].owner = cur_owner; } }
 static struct Cmd *find_cmd(const char *n) { int i; for (i = ncmds - 1; i >= 0; i--) if (!strcmp(cmds[i].name, n)) return &cmds[i]; return 0; }
-/* tabs keep this order, wherever they come from; tabs from your own live files go before SYSTEM */
+/* tabs keep this order, wherever they come from: the fixed ones, those of your own live files, PROGRAMS and what runs of them, and SYSTEM always last */
 int is_program(void *o);
-static int tab_rank(const char *n) { static const char *o[] = { "TERMINAL", "FILES", "EDITOR", "SNAPSHOTS", "WEB", 0 }; int i; for (i = 0; o[i]; i++) if (!strcmp(o[i], n)) return i; if (!strcmp(n, "PROGRAMS")) return 101; if (cur_owner && is_program(cur_owner)) return 102; return strcmp(n, "SYSTEM") ? 50 : 100; }
+static int tab_rank(const char *n, void *owner) { static const char *o[] = { "TERMINAL", "FILES", "EDITOR", "SNAPSHOTS", "WEB", 0 }; int i; for (i = 0; o[i]; i++) if (!strcmp(o[i], n)) return i; if (!strcmp(n, "PROGRAMS")) return 101; if (owner && is_program(owner)) return 102; return strcmp(n, "SYSTEM") ? 50 : 200; }
 void add_tab(const char *n, DrawFn d, KeyFn k) {
-    Tab *t; int p, r = tab_rank(n);
+    Tab *t; int p, r = tab_rank(n, cur_owner);
     if (sys.ntabs >= 11) return;
-    for (p = 0; p < sys.ntabs && tab_rank(sys.tabs[p].name) <= r; p++);
+    for (p = 0; p < sys.ntabs && tab_rank(sys.tabs[p].name, sys.tabs[p].owner) <= r; p++);
     memmove(&sys.tabs[p + 1], &sys.tabs[p], (sys.ntabs - p) * sizeof *t); sys.ntabs++;
     if (sys.ntabs > 1 && p <= sys.tab) sys.tab++;
     t = &sys.tabs[p]; memset(t, 0, sizeof *t); strncpy(t->name, n, 15); t->draw = d; t->key = k; t->owner = cur_owner;

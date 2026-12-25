@@ -25,18 +25,18 @@ class S(http.server.ThreadingHTTPServer):
     def handle_error(s, *a): pass
 def reset(): subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL)
 # ---- programs
-reset(); L = Lan(47000); VM.more = L.args; v = VM('usb', '--full', '--net', 'off'); v.wait('READY', 120); v.wait('$ '); v.run('keymap us', '$ '); assert 'NETWORK_TOOL' in out('programs'); out('programs new Test'); v.key('f7'); time.sleep(4); v.shot('pr_list')
+reset(); L = Lan(47000); VM.more = L.args; v = VM('usb', '--full', '--net', 'off'); v.wait('READY', 120); v.wait('$ '); v.run('keymap us', '$ '); assert 'NETWORK_TOOL' in out('programs'); out('programs new Test'); v.key('f6'); time.sleep(4); v.shot('pr_list')
 m = len(v.text()); out('test'); time.sleep(.5); v.shot('pr_test'); assert 'did not start' not in v.text()[m:]; out("echo 'nonsense(' > /home/programs/Test/x.wren"); v.run('edit /home/programs/Test/main.wren'); time.sleep(.8); v.key('ctrl', 'home'); v.key('ctrl', 's'); time.sleep(.8); v.shot('pr_saved')
 v.type('import "x" for Y\n'); v.key('ctrl', 's'); time.sleep(1); v.shot('pr_error'); v.key('up'); v.key('shift', 'end'); v.key('delete'); v.key('ctrl', 's'); time.sleep(1); assert 'TEST' in out('test').upper(); out('programs stop test'); assert 'There is no program called nix' in out('programs open nix'); assert 'unknown command' in out('nix'); ok('programs: list, new, by name, changed while running, an error, stopped')
 # ---- the tool at home
 out('network_tool'); until(lambda: '192.168.1.66' in data('devices.txt'), 60, 'the devices'); time.sleep(3); t = data('devices.txt')
 for w in ('28:87:BA:11:22:33\t192.168.1.1\trouter', 'Stua\t\tspeaker', 'Brother HL-L2350\t\tprinter', 'DISKSTATION', 'iPhone-til-Kari', '192.168.1.50\tsildenOS'): assert w in t, (w, t)
 assert 'router' not in out('firewall').split('Blocked')[-1]; ok('six devices, with names from the name server, mDNS and NetBIOS; the firewall has nothing to complain about')
-v.key('f8'); time.sleep(.5); v.key('1'); time.sleep(.5); v.shot('nt_1'); v.key('2'); v.key('down'); v.key('down'); v.key('l'); v.type('Printer upstairs\n'); v.key('p'); time.sleep(4); v.shot('nt_2'); t = data('devices.txt'); assert 'Printer upstairs' in t and '80 631 9100' in t, t; ok('a name of your own, open ports')
-v.key('f8'); v.key('4'); time.sleep(7); v.shot('nt_4'); v.key('8'); v.key('ret'); time.sleep(12); v.shot('nt_8'); assert 'Checked: grade' in data('events.txt'); assert '23 80 554' in data('devices.txt'); assert all(n > 0 for n in [sum(1 for x in L.log if x[0] == 'syn' and x[1] == h) for h in L.HOSTS]); ok('path and security check')
-L.internet = False; time.sleep(8); L.internet = True; L.HOSTS['192.168.1.77'] = dict(mac='00:17:88:AA:00:77', ports=[80, 443]); v.key('f8'); v.key('1'); v.key('r'); time.sleep(12); t = data('events.txt'); assert 'The internet is gone, the router answers' in t and 'The internet is back after' in t and 'New on the network: 192.168.1.77  00:17:88:AA:00:77  Philips' in t, t; ok('an outage and a new device are noted')
-L.spoof = '02:66:66:66:66:66'; v.key('f8'); v.key('r'); time.sleep(12); t = data('events.txt'); assert "The router's hardware address was 28:87:BA:11:22:33 and is 02:66:66:66:66:66 now" in t, t; ok('a false router is noticed'); L.spoof = None
-v.key('f8'); v.key('9')
+v.key('f7'); time.sleep(.5); v.key('1'); time.sleep(.5); v.shot('nt_1'); v.key('2'); v.key('down'); v.key('down'); v.key('l'); v.type('Printer upstairs\n'); v.key('p'); time.sleep(4); v.shot('nt_2'); t = data('devices.txt'); assert 'Printer upstairs' in t and '80 631 9100' in t, t; ok('a name of your own, open ports')
+v.key('f7'); v.key('4'); time.sleep(7); v.shot('nt_4'); v.key('8'); v.key('ret'); time.sleep(12); v.shot('nt_8'); assert 'Checked: grade' in data('events.txt'); assert '23 80 554' in data('devices.txt'); assert all(n > 0 for n in [sum(1 for x in L.log if x[0] == 'syn' and x[1] == h) for h in L.HOSTS]); ok('path and security check')
+L.internet = False; time.sleep(8); L.internet = True; L.HOSTS['192.168.1.77'] = dict(mac='00:17:88:AA:00:77', ports=[80, 443]); v.key('f7'); v.key('1'); v.key('r'); time.sleep(12); t = data('events.txt'); assert 'The internet is gone, the router answers' in t and 'The internet is back after' in t and 'New on the network: 192.168.1.77  00:17:88:AA:00:77  Philips' in t, t; ok('an outage and a new device are noted')
+L.spoof = '02:66:66:66:66:66'; v.key('f7'); v.key('r'); time.sleep(12); t = data('events.txt'); assert "The router's hardware address was 28:87:BA:11:22:33 and is 02:66:66:66:66:66 now" in t, t; ok('a false router is noticed'); L.spoof = None
+v.key('f7'); v.key('9')
 for i, w in enumerate(['192.168.1.30 1-1024\n', '192.168.1.1\n', 'example.com\n', 'example.com\n', None, '192.168.1.1\n']):
     if w: v.key('ret'); time.sleep(.2); v.key('ctrl', 'u'); v.type(w); time.sleep(7 if i < 2 else 4)
     v.key('down')
