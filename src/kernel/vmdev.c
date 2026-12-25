@@ -176,8 +176,9 @@ static void gpu_shown(void) { static Seg s[300]; int i; Q *q = &dev[GPU].q[0]; f
 void vmdev_state(char *o, int n) {                                              /* for "browser report": what is waiting where */
     static const char *nm[] = { "memory", "system", "disk", "network", "keys", "pointer", "screen", "random", "files" }; int i, k, l = 0; o[0] = 0; for (i = 0; i < ND; i++) for (k = 0; k < nq_[i]; k++) { Q *q = &dev[i].q[k]; u16 *av, *us; int asked, shown; if (!dev[i].on || !q->ready || !(av = (u16 *)vm_mem(q->avail)) || !(us = (u16 *)vm_mem(q->used))) continue; asked = (u16)(av[1] - q->last); shown = (u16)(q->last - us[1]); if (i == NET && !k || i == KEYS || i == PTR || i == BALLOON) asked = 0; if (asked || shown || dev[i].isr) l += snprintf(o + l, n - l, "%s %s: %d not looked at, %d not answered%s", l ? "," : "", nm[i], asked, shown, dev[i].isr ? ", interrupt open" : ""); if (l > n - 80) return; }
 }
-/* new rows to be shown? At most every 15 ms. Asked by whoever draws, then vm_painted() */
-int vm_news(int *y0, int *y1) { if (!running || (!nlate && vm_y1 <= vm_y0) || ticks_ms() - painted < 15) return 0; *y0 = vm_y0; *y1 = vm_y1; return 1; }
+int vm_every = 15;
+/* new rows to be shown? At most every 15 ms (vm_every, linux.c). Asked by whoever draws, then vm_painted() */
+int vm_news(int *y0, int *y1) { if (!running || (!nlate && vm_y1 <= vm_y0) || ticks_ms() - painted < (u64)vm_every) return 0; *y0 = vm_y0; *y1 = vm_y1; return 1; }
 void vm_painted(void) { painted = ticks_ms(); vm_frames++; vm_y0 = vm_y1 = 0; gpu_shown(); }
 
 /* ---- memory that Linux does not need, and random numbers ---- */

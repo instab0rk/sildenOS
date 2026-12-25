@@ -10,6 +10,7 @@
 #include "vm.h"
 u64 rdmsr_(u32 m); void wrmsr_(u32 m, u64 v); u64 rdtsc_(void); u64 cr4_(void); void cr4_set(u64); void sidt_(void *p); void lidt_(void *p); u64 cs_(void); void pause_(void); void fpu_(void); int xchg_(volatile int *p, int v); long long js_wall_ms(void);
 void vm_doze(volatile u32 *p, u32 seen); void vm_enter(u64 vmcb, u64 *regs, u64 host); void vm_hlt(void); void vm_window(void); void vm_irq(void); void cpuid2(u32 leaf, u32 sub, u32 *out); void or_(volatile u32 *p, u32 bits); void clr_(volatile u32 *p, u32 bits); u64 xgetbv_(void); void xsetbv_(u64 v); int smp_threads(void); extern int *nobreak; extern volatile int brk_flag; extern u32 vm_frames; void vm_rest(int ms);
+void power_here(u32 *seen);                                                  /* power.c: how fast this core may run */
 u64 vm_lapic;                                                                /* where the real interrupt controller is */
 asm(".text\n"
 ".globl vm_enter\nvm_enter:\n push %rbx\n push %rbp\n push %rdi\n push %rsi\n push %r12\n push %r13\n push %r14\n push %r15\n push %rdx\n push %r8\n"
@@ -35,7 +36,7 @@ enum { WAIT_INIT, WAIT_SIPI, RUNS };                                         /* 
 typedef struct {
     u8 *cb; u64 cbp, host; u64 r[14]; int id, state, extint; u32 phys;       /* cb: the control block (VMCB), what the processor loads and stores */
     volatile int inside, sipi, init, dead; volatile u32 irr[8]; u32 isr[8]; u32 tpr, svr, lvt[8], ldr, esr, icr_n, div; u64 deadline, armed, period; u64 icr, ratio;
-    volatile int within; u64 xcr0, halted; volatile u64 exits; u32 tlb; u32 msr_odd[8]; int nodd, task; u64 count[8];     /* count: interrupts, cpuid, registers, ports, halts, memory, windows, others */
+    volatile int within; u64 xcr0, halted; volatile u64 exits; u32 tlb; u32 msr_odd[8]; u32 pw; int nodd, task; u64 count[8];     /* count: interrupts, cpuid, registers, ports, halts, memory, windows, others */
 } Vcpu;
 typedef struct { u8 irr, imr, isr, base, init, read_isr, level, auto_eoi; } Pic;
 static struct {
@@ -232,7 +233,7 @@ static int vcpu_main(void *arg) {
         if (v->init) { v->init = 0; if (v->id) v->state = WAIT_SIPI; } if (v->state == WAIT_SIPI && v->sipi) { i = v->sipi & 255; start_ap(v, i); if (x0) xsetbv_(1); fpu_(); } v->sipi = 0;
         xchg_(&v->inside, 1);
         if (v->state != RUNS) { if (!v->init && !v->sipi && !M.stop) vm_hlt(); v->inside = 0; continue; }
-        deliver(v); if (v->init || M.stop) { v->inside = 0; continue; }
+        power_here(&v->pw); deliver(v); if (v->init || M.stop) { v->inside = 0; continue; }
         xchg_(&v->within, 1); { u32 g = M.tlb; VB(0x05C) = g != v->tlb; v->tlb = g; } vm_enter(v->cbp, v->r, v->host + 4096); v->exits++; v->within = 0; v->inside = 0; code = VQ(0x070);
         VQ(0x0A8) = 0; if (VQ(0x088) >> 31 & 1) { u32 e = (u32)VQ(0x088); int ty = e >> 8 & 7; if (ty != 4) VQ(0x0A8) = VQ(0x088); }      /* it was just about to handle an interrupt: again */
         switch (code) {

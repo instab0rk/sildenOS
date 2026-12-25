@@ -100,6 +100,7 @@ void linux_tick(void) {
     if (run && seen_it && clip_linux != clip_count) { clip_linux = clip_count; if (*clipboard()) vm_say("clip\n"); }                /* copied in SildenOS: Firefox may paste it */
     { static u64 next; static int taps; if (!run || !seen_it) taps = 0, next = 0; else if (here && taps < 4 && ticks_ms() > next) { next = ticks_ms() + 1500; taps++; if (!down[42]) key(42, 1), key(42, 0); } }      /* a tap on Shift: until then the window manager may not have given the keyboard to the window */
     if (!run || !seen_it) seen_at = 0; else if (!seen_at) seen_at = ticks_ms(); else if (seen_at > 1 && ticks_ms() - seen_at > 40000) { char t[400]; vmdev_state(t, sizeof t); klog("firefox: %u pictures after 40 s;%s\n", vm_frames, *t ? t : " nothing waits"); vm_say("report\n"); seen_at = 1; }      /* into the log, for the case that it stops */
+    { extern int vm_every; int power_hot(void); vm_every = seen_it && !here ? 45 : power_hot() ? 33 : 15; }      /* nobody looks, or it is hot: fewer pictures. Firefox never draws more than are shown */
     if (run && vm_news(&y0, &y1)) { if (!seen_it && visible()) { seen_it = 1; if (address[0]) { char m[420]; snprintf(m, sizeof m, "open %s\n", address); vm_say(m); address[0] = 0; } if (here) redraw(); } else if (here && canvas_shown()) canvas_dirty(y0, y1), flush(); vm_painted(); }
 }
 /* ---- which browser ---- */

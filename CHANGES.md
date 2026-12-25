@@ -1,5 +1,11 @@
 # What is new
 
+## 1.20
+- The processor no longer runs at full speed all the time: its speed is limited by how warm it is, so that the laptop stays cool. `power` shows it, with the watts it uses.
+- `power quiet` for cool and silent, `power full` for as fast as possible; `power auto` is the usual one.
+- Firefox draws fewer pictures while another tab is open, and when it is hot.
+- The fan gets help earlier: from 65 degrees, or from 56 when it stands still.
+
 ## 1.19
 - SYSTEM is always the last tab, also while programs are running. PROGRAMS is F6 now, and SYSTEM comes after it.
 

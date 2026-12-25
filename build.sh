@@ -49,7 +49,7 @@ E=$B/esp.img; rm -f $E $ISO; truncate -s ${ESP_MB}M $E
 mformat -i $E -F -c 2 -v SILDENOS ::
 mcopy -i $E -s -Q $S/efi $S/silden $S/src $S/home ::/
 # USB sticks and disks use the large, writable partition; CDs can only point at an image below 32 MB, so Linux is not on it
-I=$B/iso; rm -rf $I; mkdir -p $I/efi; cp README.md $I/ 2>/dev/null || true
+I=$B/iso; rm -rf $I; mkdir -p $I/efi; cp README.md CHANGES.md docs/MANUAL.md $I/ 2>/dev/null || true
 truncate -s 31M $I/efi/cd.img; mformat -i $I/efi/cd.img -c 2 -v SILDENOS ::
 rm -rf $S/silden/linux; mcopy -i $I/efi/cd.img -s -Q $S/efi $S/silden $S/src $S/home ::/
 xorriso -as mkisofs -quiet -V SILDENOS -J -R -o $ISO \

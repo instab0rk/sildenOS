@@ -14,7 +14,8 @@
 #include <lai/host.h>
 void cpuid_(u32 leaf, u32 *out); int acpi_ready(void); int acpi_call(lai_nsnode_t *dev, const char *name, lai_variable_t *out); void key_break(void);
 extern uint64_t lai_deadline;
-enum { HOT = 70, COOL = 55, WARM = 60, WARN = 90, LIMIT = 100 };
+enum { HOT = 65, COOL = 52, WARM = 56, WARN = 90, LIMIT = 100 };
+void power_show(void); int power_mode(void); int power_watts10(void); void power_tick(void);
 
 static lai_nsnode_t *zone[6], *spd[2], *fandev[4], *vpc; static char zpath[6][48], spath[2][48]; static int nzone, nspd, nfan, ztemp[6];
 static int inited, amd = -1, temp = -1, rpm = -1, peak = -1, mode0 = -1, mode = -1, cooling, policy = 1, hot_n, still_n, cool_n, lim_n, warned;   /* policy 0 firmware only, 1 auto, 2 always on */
@@ -23,7 +24,10 @@ static u64 next, cool_at, last_tick;
 /* ---- the processor's own sensor ---- */
 /* THM_TCON_CUR_TMP: eighths of a degree in the top 11 bits, with an offset of 49 when bit 19, or bits 16 and 17, are set */
 int ryzen_degrees8(u32 v) { int t = v >> 21; if ((v >> 19 & 1) || (v >> 16 & 3) == 3) t -= 49 * 8; return t; }
-static int cpu_temp(void) {
+int cpu_temp(void) {
+#ifdef POWER_LIVE
+    { int live_temp(void); return live_temp(); }
+#endif
     u32 c[4], v; u64 t;
     if (amd < 0) {                                                 /* family 17h (Zen) and later, with an AMD host bridge at 0:0.0 */
         int fam; cpuid_(0, c); amd = c[1] == 0x68747541; cpuid_(1, c); fam = (c[0] >> 8 & 15) + ((c[0] >> 8 & 15) == 15 ? c[0] >> 20 & 255 : 0);
@@ -54,6 +58,15 @@ static int vpc_wait(void) { u64 end = ticks_ms() + 250, v; do { udelay(5000); if
 static int fan_mode_get(void) { u64 v; if (!vpc || !with_args(vpc, "VPCW", 2, 1, 0x2B, 0) || !vpc_wait() || !with_args(vpc, "VPCR", 1, 0, 0, &v)) return -1; return (int)v; }
 static int fan_mode_set(int m) { return vpc && with_args(vpc, "VPCW", 2, 0, m, 0) && with_args(vpc, "VPCW", 2, 1, 0x22, 0) && vpc_wait(); }
 static int known(int m) { return m == 0 || m == 1 || m == 2 || m == 4; }
+/* Lenovo's profiles, the same as Fn+Q and as Linux ideapad-laptop gives them ("DYTC"): 3 cool and quiet, 2 performance with the most cooling, 0 the usual one.
+ * Only touched when power quiet or fan max is chosen, and put back */
+static int dytc = -1, prof;
+static int dytc_(u64 cmd, u64 *o) { u64 x; return with_args(vpc, "DYTC", 1, cmd, 0, o ? o : &x); }
+static void profile_find(void) { u64 v; dytc = vpc && lai_resolve_path(vpc, "DYTC") && dytc_(0, &v) && (v >> 8 & 1) && (v >> 28 & 15) >= 5; }
+static int profile_set(void *a) {
+    int m = (int)(u64)a, lap; u64 v; if (dytc <= 0) return 0; if (!m) return dytc_(0x1ff, 0); if (!dytc_(2, &v)) return 0; lap = (v >> 8 & 15) == 1;           /* on the lap: that has to be left for a moment */
+    if (lap) dytc_(1 | 1 << 12 | 15 << 16, 0); { int ok = dytc_(1 | 11 << 12 | (u64)m << 16 | 1 << 20, 0); if (lap) dytc_(1 | 1 << 12 | 15 << 16 | 1 << 20, 0); return ok; }
+}
 static const char *mode_name(int m) { return m == 0 ? "super silent" : m == 1 ? "standard" : m == 2 ? "dust cleaning" : m == 4 ? "efficient cooling" : "unknown"; }
 
 static int init_acpi(void *a) {
@@ -72,7 +85,7 @@ static int init_acpi(void *a) {
         }
     }
     lai_var_finalize(&vs);
-    mode0 = mode = fan_mode_get();
+    mode0 = mode = fan_mode_get(); profile_find();
     return 1;
 }
 static int read_acpi(void *a) {
@@ -92,7 +105,7 @@ static int want;                                                 /* 8 more cooli
 static void cool(int on) { if (cooling == on) return; cooling = on; cool_at = ticks_ms(); want = on ? 8 : 16; }
 int thermal_cool(int on) { int r = guarded(do_cool, on ? (void *)1 : 0, "fan"); lai_deadline = 0; return r; }
 /* before a restart or switching off: the mode from before, so that nothing of ours stays behind */
-void fan_release(void) { if (cooling && inited) { cooling = 0; guarded(do_cool, 0, "fan"); } }
+void fan_release(void) { if (cooling && inited) { cooling = 0; guarded(do_cool, 0, "fan"); } if (prof) { prof = 0; guarded(profile_set, 0, "fan"); lai_deadline = 0; } }
 
 static int use_acpi, acpi_found, zmax = -1;
 static void start(void) {
@@ -105,10 +118,11 @@ void thermal_read(void) {
     int z = 0;
     if (use_acpi && !acpi_found) {
         guarded(init_acpi, 0, "temperature"); lai_deadline = 0; acpi_found = 1;
-        klog("temperature: %s, %d ACPI zones, %d fan speeds, %d ACPI fans, Lenovo fan mode %d\n", amd > 0 ? "Ryzen sensor" : "no Ryzen sensor", nzone, nspd, nfan, mode0);
+        klog("temperature: %s, %d ACPI zones, %d fan speeds, %d ACPI fans, Lenovo fan mode %d, profiles %s\n", amd > 0 ? "Ryzen sensor" : "no Ryzen sensor", nzone, nspd, nfan, mode0, dytc > 0 ? "yes" : "no");
     }
     if (nzone || nspd || nfan) { z = guarded(read_acpi, 0, "temperature"); lai_deadline = 0; if (z == -1000) { nzone = nspd = nfan = 0; rpm = -1; z = 0; } }
     zmax = z - 1;
+    if (dytc > 0) { int m = policy == 2 ? 2 : power_mode() == 0 ? 3 : 0; if (m != prof) { int r = guarded(profile_set, (void *)(u64)m, "fan"); lai_deadline = 0; prof = m; klog("fan: Lenovo profile %s: %s\n", m == 2 ? "performance" : m == 3 ? "quiet" : "usual", r == 1 ? "set" : "refused"); } }
 }
 int thermal_due(void) {
     u64 t = ticks_ms(); int w = want;
@@ -130,7 +144,7 @@ void thermal_apply(void) {
     if (lim_n >= 5) { lim_n = 0; go_sleep("the processor is too hot"); }
 }
 static void sample(void) { int w = want; want = 0; acpi_now(w | 4); if (want) { w = want; want = 0; acpi_now(w | 4); } }
-void thermal_tick(void) { last_tick = ticks_ms(); acpi_tick(); }
+void thermal_tick(void) { last_tick = ticks_ms(); power_tick(); acpi_tick(); }
 /* from the timer interrupt (cpu.c): a program that never calls the system also stops the watching above. If it gets very
  * hot then, the program is stopped, as with Ctrl+C. */
 void thermal_watch(void) {
@@ -149,6 +163,7 @@ int c_temp(int c, char **v) {
     if (!inited) start(); sample();
     if (temp < 0) { printf("No temperature sensor found.\n"); return 0; }
     printf(T_SUB "%-12s" T_TEXT "%d\xc2\xb0""C%s, highest since the start %d\xc2\xb0""C\n", "processor", temp, amd > 0 ? "" : " (from ACPI)", peak);
+    power_show();
     for (i = 0; i < nzone; i++) if (ztemp[i] >= 0) printf(T_SUB "%-12s" T_TEXT "%d\xc2\xb0""C  %s\n", "zone", ztemp[i], zpath[i]);
     if (rpm >= 0) printf(T_SUB "%-12s" T_TEXT "%d turns a minute%s\n", "fan", rpm, rpm ? "" : " (standing still)"); else printf(T_SUB "%-12s" T_TEXT "this laptop does not say how fast it turns\n", "fan");
     { extern int acpi_cost, acpi_most, acpi_elsewhere; printf(T_SUB "%-12s" T_TEXT "%d ms (at most %d), %s\n", "asking", acpi_cost, acpi_most, acpi_elsewhere ? "on another processor thread: nothing waits for it" : "on the main core"); }
@@ -162,7 +177,7 @@ static int fan_test(void) {
     while ((t = ticks_ms()) - t0 < 90000 && temp < WARN - 5) {
         parallel(burn, 0, cores() * 4);
         check_break(); thermal_tick(); if (rpm > r1) r1 = rpm; if (first < 0 && rpm > 0 && rpm > r0 + 300) first = (int)((t - t0) / 1000);
-        if (t - shown >= 5000) { shown = t; printf("%3d s  %3d\xc2\xb0""C", (int)((t - t0) / 1000), temp); if (rpm >= 0) printf("  fan %d", rpm); printf("%s\n", cooling ? "  (extra cooling asked for)" : ""); redraw(); }
+        if (t - shown >= 5000) { shown = t; printf("%3d s  %3d\xc2\xb0""C", (int)((t - t0) / 1000), temp); { int w = power_watts10(); if (w >= 0) printf("  %3d.%d W", w / 10, w % 10); } if (rpm >= 0) printf("  fan %d", rpm); printf("%s\n", cooling ? "  (extra cooling asked for)" : ""); redraw(); }
     }
     printf(T_HI "From %d to %d\xc2\xb0""C." T_TEXT " ", start_t, temp);
     if (r1 < 0) printf("The fan speed cannot be read here: listen, or feel for air at the back.\n");
@@ -186,7 +201,9 @@ int c_fan(int c, char **v) {
     printf(T_SUB "%-12s" T_TEXT "%s%s\n", "control", policy == 2 ? "max: extra cooling all the time" : policy ? "auto: the laptop runs the fan; extra cooling when hot" : "firmware: only the laptop itself", cooling ? T_GW "  (extra cooling is on)" T_TEXT : "");
     if (known(mode0)) printf(T_SUB "%-12s" T_TEXT "%s\n", "Lenovo mode", mode_name(mode)); else if (vpc) printf(T_SUB "%-12s" T_TEXT "%d, not one that is documented: left alone\n", "Lenovo mode", mode0);
     if (!known(mode0) && !nfan) printf(T_SUB "%-12s" T_TEXT "no way to ask this laptop for more cooling: it decides alone\n", "extra");
+    if (dytc > 0) printf(T_SUB "%-12s" T_TEXT "%s\n", "profile", prof == 2 ? "performance, with the most cooling" : prof == 3 ? "quiet" : "the usual one (also Fn+Q)");
     if (nspd) printf(T_SUB "%-12s" T_TEXT "%s\n", "read from", spath[0]);
+    printf(T_SUB "%-12s" T_TEXT "power quiet makes less heat in the first place\n", "see also");
     printf(T_SUB "Auto asks for more cooling from %d\xc2\xb0""C, or from %d\xc2\xb0""C if the fan stands still, until %d\xc2\xb0""C. fan test tries it out." T_TEXT "\n", HOT, WARM, COOL);
     return 0;
 }

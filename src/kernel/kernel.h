@@ -4,7 +4,7 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "SildenOS"
-#define OS_VERSION "1.19"
+#define OS_VERSION "1.20"
 
 extern Sys sys;
 void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
@@ -21,7 +21,7 @@ int guarded(int (*fn)(void *), void *arg, const char *what);    /* run code that
 void check_break(void);
 void kbd_init(void); int c_keyboard(int c, char **v);
 int c_wifi(int c, char **v); void wifi_halt(void);
-int c_mouse(int, char **); int c_battery(int, char **); int c_cookies(int, char **); int c_js(int, char **); int c_linux(int, char **); int c_web(int, char **); int c_user(int, char **); int c_programs(int, char **); int c_log(int, char **); int c_update(int, char **); void update_tick(void); void update_boot(void); int c_lock(int, char **); void popup_close(void); int c_browser(int, char **); void vm_halt(void); int vm_running(void); int linux_tab(void); int c_temp(int, char **); int c_fan(int, char **); void thermal_tick(void); void thermal_watch(void); void fan_release(void); void hotspot_clear(void);
+int c_mouse(int, char **); int c_battery(int, char **); int c_cookies(int, char **); int c_js(int, char **); int c_linux(int, char **); int c_web(int, char **); int c_user(int, char **); int c_programs(int, char **); int c_log(int, char **); int c_update(int, char **); int c_power(int, char **); void update_tick(void); void update_boot(void); int c_lock(int, char **); void popup_close(void); int c_browser(int, char **); void vm_halt(void); int vm_running(void); int linux_tab(void); int c_temp(int, char **); int c_fan(int, char **); void thermal_tick(void); void thermal_watch(void); void fan_release(void); void hotspot_clear(void);
 int pointer_poll(Key *k); int pointer_pending(void); int pointer_events(EFI_EVENT *ev, int max); EFI_EVENT pointer_event(void); int pointer_wait_ms(void); int pointer_cell(int *x, int *y); void pointer_typed(void);
 void reboot(int type);                    /* 0 reset, 2 power off */
 u32 crc32(u32 crc, const void *p, size_t n);

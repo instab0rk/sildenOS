@@ -57,6 +57,7 @@ kernel/html.c
 kernel/session.c
 kernel/acpi.c
 kernel/thermal.c
+kernel/power.c
 kernel/kbd.c
 kernel/select.c
 kernel/pointer.c

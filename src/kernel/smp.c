@@ -42,7 +42,7 @@ enum { R_NONE, R_CALL, R_READY, R_PAGES, R_WORKING };                        /* 
 typedef struct Task { int (*fn)(void *); void *arg; volatile int state, kill, par; int result, gen; u32 order; } Task;
 typedef struct Thr {
     Task *volatile job; volatile int leave; char pad[52];                    /* a cache line of its own: this is what an idle thread watches */
-    volatile int state, nokill; int num; u32 apic, core; int second;         /* second: the other thread of a core that is already listed */
+    volatile int state, nokill; u32 pw; int num; u32 apic, core; int second;         /* second: the other thread of a core that is already listed */
     volatile u64 busy, since; u64 seen; int load, runs;
     jmp_buf jb; volatile int req; int (*rfn)(void *); void *rarg; int rret; void *rptr; size_t rsize;
     int nout; char out[1024]; EFI_EVENT ev; u64 idt[64]; struct { u16 lim; u16 b[4]; } r, old;
@@ -201,7 +201,9 @@ int smp_guarded(int (*fn)(void *), void *arg, const char *what) {
     }
     memcpy(t->jb, save, sizeof save); return r;
 }
-static volatile int all_quiet;
+static volatile int all_quiet; void power_here(u32 *seen);
+/* idle threads look up once, so that none of them keeps the speed that the firmware has left it with */
+void smp_nudge(void) { int i; for (i = 0; i < nt; i++) if (thr[i].state == READY && !thr[i].job) { ++*(volatile char *)thr[i].pad; if (use_hlt) nmi(&thr[i]); } }
 static void ap_loop(void) {
     Thr *t = me(); u64 isr[32], c0 = cr0_(), c4 = cr4_(), fl = flags_(), sel; int i;
     cli_(); sidt_(&t->old); sel = cs_();
@@ -211,7 +213,7 @@ static void ap_loop(void) {
     t->r.lim = sizeof t->idt - 1; *(void **)t->r.b = t->idt; lidt_(&t->r);
     t->state = READY;
     while (!t->leave) {
-        Task *k = t->job;
+        Task *k; power_here(&t->pw); k = t->job;
         if (!k) { if (use_hlt) idle_hlt(t); else idle_mwait(t); continue; }
         run_job(t, k);
         lock(&qlock); t->job = t->leave ? 0 : next_task(); unlock(&qlock);
