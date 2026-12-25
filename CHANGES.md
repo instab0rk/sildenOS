@@ -1,5 +1,15 @@
 # What is new
 
+## 1.22
+- NETWORK_TOOL says what each device is: "Sonos One S18 (speaker)", "iPhone", "Synology DS220+ (NAS)", and why it thinks so. It asks every device once a day: ports, UPnP, SNMP, and the title of its web page.
+- TOPOLOGY and DEVICES show everything known about the chosen device beside the list: model, maker, system, firmware, ports, answer times, how long it was here. Enter fills the page with it, `I` looks closer.
+- Give devices a room, a note and a kind of your own; find, sort, approve and watch them; `E` writes the list for a spreadsheet.
+- A new page, TIMELINE (`T`): when each device was here, for a month back. `H` lists the keys of every page.
+- HEALTH also notes when the internet was slow, and whether the fault was at home or outside.
+- SECURITY finds ports that the router has opened to the internet, devices you have not approved, and name servers that do not check signatures. It shows what is new since the last time.
+- 13 new tools, among them the router's own page of facts, SNMP, free addresses, who stays online, health check, me or them, fastest name server, what DNS blocks, who owns an address, game servers, and a report as a file.
+- The firewall lets a program's `Net.get` reach any port of a device on your own network, for that one connection only. Web pages still cannot.
+
 ## 1.21
 - `matrix`, `clock`, `plasma` and `hello` are programs now, in `/home/programs/built-in`. They are used as before; a `.wren` or `.c` file that you put there becomes a command as well. `/src/live` has only the interface itself.
 - An upgrade keeps your versions of them in `/home/before-upgrade/programs/built-in`.

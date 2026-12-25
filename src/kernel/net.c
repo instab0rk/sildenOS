@@ -28,7 +28,7 @@ void random_bytes(void *p, int n) {
 /* ---- Ethernet, ARP, IP ---- */
 #define NARP 128
 static struct { u32 ip; u8 mac[6]; u64 t; } arp[NARP];
-int probe_in(int proto, u32 src, const u8 *p, int len); int probe_arp(u32 ip, const u8 *mac); void probe_tick(void); static int ttl_ = 64;
+int probe_in(int proto, u32 src, const u8 *p, int len, int ttl); int probe_arp(u32 ip, const u8 *mac); void probe_tick(void); static int ttl_ = 64;
 static u8 *arp_get(u32 ip) { int i; for (i = 0; i < NARP; i++) if (arp[i].ip == ip && ip) return arp[i].mac; return 0; }
 static void arp_put(u32 ip, const u8 *m) {
     int i, o = -1; if (!ip) return;
@@ -171,7 +171,7 @@ static void rx_frame(u8 *f, int n) {
     if (net.state == 2 && dst != net.ip && dst != 0xffffffff) { fw_other(); return; }
     if (net.state == 2 && dst == 0xffffffff && !(ip[9] == 17 && len >= 8 && p[2] == 0 && p[3] == 68)) { fw_other(); return; }          /* calls to everybody: only an answer about our address is for us */
     if (vm_net_in(ip, p, len)) return;                            /* an answer to Linux (vmdev.c), which only gets answers */
-    if (ip[9] == 17 && src == net.dns && len >= 8 && (p[2] << 8 | p[3]) < 61000 ? 0 : probe_in(ip[9], src, p, len)) return;            /* an answer to a Wren program's question */
+    if (ip[9] == 17 && src == net.dns && len >= 8 && (p[2] << 8 | p[3]) < 61000 ? 0 : probe_in(ip[9], src, p, len, ip[8])) return;            /* an answer to a Wren program's question */
     if (!fw_in(ip[9], src, p, len)) return;
     if (net.state == 2 && ((src ^ net.ip) & net.mask) == 0) arp_met(src, f + 6);
     if (ip[9] == 17 && len >= 8) { int ul = p[4] << 8 | p[5], dp = p[2] << 8 | p[3]; if (ul < 8 || ul > len) return; if (dp == 68) dhcp_in(p + 8, ul - 8); else if (src == net.dns && !dns_in(dp, p + 8, ul - 8) && dp < 20000) fw_stray(17, src, dp); }
@@ -214,17 +214,20 @@ const char *net_error(void) { return net.why; }
 static int syn_done(void *a) { return ((Tcp *)a)->st != 1; }
 static u16 gone[64]; static int ngone;                             /* ports closed a moment ago: their last packets are no surprise */
 static int gone_lately(int port) { int i; for (i = 0; i < 64; i++) if (gone[i] == port) return 1; return 0; }
-void tcp_close(Tcp *t) { int i; if (!t) return; gone[ngone++ & 63] = t->lp; if (!fib_on()) in_poll = 0; if (t->st == 2) tcp_seg(t, 17, t->nxt, 0, 0, 0); for (i = 0; i < NSOCK; i++) if (socks[i] == t) socks[i] = 0, nsock--; free(t->rx); free(t->tx); free(t); }
-Tcp *tcp_open(const char *host, int port) {
-    Tcp *t; int i; static u16 lp; u32 ip = dns_lookup(host);
-    if (!ip || !net_up(12000) || !fw_ask(6, ip, port, net.why, 100)) return 0;
+void tcp_close(Tcp *t) { int i; if (!t) return; gone[ngone++ & 63] = t->lp; if (!fib_on()) in_poll = 0; if (t->st == 2) tcp_seg(t, 17, t->nxt, 0, 0, 0); fw_home_end(t->ip, t->rp, t->lp); for (i = 0; i < NSOCK; i++) if (socks[i] == t) socks[i] = 0, nsock--; free(t->rx); free(t->tx); free(t); }
+static Tcp *open_(const char *host, int port, int home) {
+    Tcp *t; int i; static u16 lp; u32 ip = dns_lookup(host), num; home = home && port != 80 && port != 443 && parse_ip(host, &num);
+    if (!ip || !net_up(12000)) return 0; home = home && ((ip ^ net.ip) & net.mask) == 0; if (!home && !fw_ask(6, ip, port, net.why, 100)) return 0;
     for (i = 0; i < NSOCK && socks[i]; i++); if (i == NSOCK) { strcpy(net.why, "too many connections"); return 0; }
     if (!lp) random_bytes(&lp, 2); lp = 32768 + (lp + 1) % 28000;
+    if (home && !fw_home(ip, port, lp)) { strcpy(net.why, "too many connections at home"); return 0; }
     t = calloc(1, sizeof *t); t->rx = malloc(RXB); t->tx = malloc(TXB); t->ip = ip; t->rp = port; t->lp = lp; random_bytes(&t->una, 4); t->nxt = t->una + 1; t->st = 1; t->rto = 500; t->rt_at = ticks_ms() + 500; t->wnd = MSS; socks[i] = t; nsock++;
     tcp_seg(t, 2, t->una, 0, 0, 1); net_wait(syn_done, t, 10000);
     if (t->st != 2) { snprintf(net.why, 100, "%.60s %s", host, t->rst ? "refused the connection" : "does not answer"); t->st = 0; tcp_close(t); return 0; }
     return t;
 }
+Tcp *tcp_open(const char *host, int port) { return open_(host, port, 0); }
+Tcp *tcp_open_home(const char *host, int port) { return open_(host, port, 1); }       /* for a Wren program: also a closed port, when the address is written in numbers and on the own network */
 int tcp_send(Tcp *t, const void *d, int len) {
     const u8 *p = d; int left = len; u64 e = ticks_ms() + 30000;
     while (left) {

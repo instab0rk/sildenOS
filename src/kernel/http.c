@@ -28,17 +28,17 @@ done:
     if ((hash = strchr(o, '#'))) *hash = 0;
 }
 /* ---- connections ---- */
-typedef struct Conn { Tcp *t; Tls *s; char host[128]; int port, https, busy, uses; u64 idle; } Conn;
+typedef struct Conn { Tcp *t; Tls *s; char host[128]; int port, https, busy, uses, home; u64 idle; } Conn;
 static Conn *pool[40];
 static void conn_drop(Conn *c) { int i; for (i = 0; i < 40; i++) if (pool[i] == c) pool[i] = 0; if (c->s) tls_free(c->s); if (c->t) tcp_close(c->t); free(c); }
 void http_tick(void) { int i; u64 t = ticks_ms(); for (i = 0; i < 40; i++) if (pool[i] && !pool[i]->busy && (t - pool[i]->idle > 25000 || !tcp_alive(pool[i]->t))) conn_drop(pool[i]); }
-static Conn *conn_get(const char *host, int port, int https, int fresh, char *why) {
+static Conn *conn_get(const char *host, int port, int https, int fresh, int home, char *why) {
     Conn *c; int i, slot = -1; http_tick();
-    if (!fresh) for (i = 0; i < 40; i++) if ((c = pool[i]) && !c->busy && c->port == port && c->https == https && !stricmp(c->host, host)) { c->busy = 1; c->uses++; return c; }
+    if (!fresh) for (i = 0; i < 40; i++) if ((c = pool[i]) && !c->busy && c->port == port && c->https == https && c->home == home && !stricmp(c->host, host)) { c->busy = 1; c->uses++; return c; }
     for (i = 0; i < 40; i++) if (!pool[i]) slot = i; if (slot < 0) for (i = 0; i < 40; i++) if (!pool[i]->busy) { conn_drop(pool[i]); slot = i; break; }
     if (slot < 0) { strcpy(why, "too many connections"); return 0; }
-    c = calloc(1, sizeof *c); snprintf(c->host, sizeof c->host, "%s", host); c->port = port; c->https = https; c->busy = 1; pool[slot] = c;
-    if (!(c->t = tcp_open(host, port))) { snprintf(why, 160, "%s", net_error()); conn_drop(c); return 0; }
+    c = calloc(1, sizeof *c); snprintf(c->host, sizeof c->host, "%s", host); c->port = port; c->https = https; c->busy = 1; c->home = home; pool[slot] = c;            /* home: never used again for a web page */
+    if (!(c->t = home ? tcp_open_home(host, port) : tcp_open(host, port))) { snprintf(why, 160, "%s", net_error()); conn_drop(c); return 0; }
     if (https && !(c->s = tls_open(&c->t, host, port, why, 160))) { conn_drop(c); return 0; }
     return c;
 }
@@ -68,14 +68,14 @@ static int one(HReq *q, const char *url, const char *post, Http *r, char *loc, i
     memcpy(host, h, p - h); host[p - h] = 0; if ((e = strchr(host, '@'))) { strcpy(r->error, "addresses with a user name are not supported"); return 0; }
     if ((e = strrchr(host, ':'))) *e = 0, port = atoi(e + 1);
     if (!(q->flags & H_QUIET)) { set_status(C_TEXT, "Connecting to %s ...", host); redraw(); }
-    if (!(c = conn_get(host, port, https, fresh, r->error))) return 0;
+    if (!(c = conn_get(host, port, https, fresh, (q->flags & H_HOME) != 0, r->error))) return 0;
     ck[0] = 0; if (!(q->flags & H_NOCOOKIE)) cookie_header(url, ck, sizeof ck);
     n = strlen(url) + strlen(host) + 900 + strlen(ck) + (post ? strlen(post) : 0) + (q->extra ? strlen(q->extra) : 0) + q->nbody; rq = malloc(n);
     if (q->method[0]) { n = snprintf(rq, n, "%s %s%s HTTP/1.1\r\nHost: %.*s\r\nUser-Agent: Mozilla/5.0 (SildenOS; x86_64) SildenWeb/" OS_VERSION "\r\nAccept-Encoding: gzip, deflate%s\r\nAccept-Language: en,nb;q=0.8,no;q=0.7\r\nConnection: keep-alive\r\n%s%s%s%s", q->method, *p == '/' ? "" : "/", p, (int)(p - h), h, brotli_ready() ? ", br" : "", ck[0] ? "Cookie: " : "", ck, ck[0] ? "\r\n" : "", q->extra ? q->extra : ""); if (q->body || (strcmp(q->method, "GET") && strcmp(q->method, "HEAD") && strcmp(q->method, "OPTIONS"))) n += sprintf(rq + n, "Content-Length: %d\r\n", q->nbody); n += sprintf(rq + n, "\r\n"); if (q->body) memcpy(rq + n, q->body, q->nbody), n += q->nbody; }
     else { n = snprintf(rq, n, "%s %s%s HTTP/1.1\r\nHost: %.*s\r\nUser-Agent: Mozilla/5.0 (SildenOS; x86_64) SildenWeb/" OS_VERSION "\r\nAccept: %s\r\n"
         "Accept-Encoding: gzip, deflate%s\r\nAccept-Language: en,nb;q=0.8,no;q=0.7\r\nConnection: keep-alive\r\n%s%s%s%s", post ? "POST" : "GET", *p == '/' ? "" : "/", p, (int)(p - h), h,
         q->accept ? q->accept : "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", brotli_ready() ? ", br" : "", ck[0] ? "Cookie: " : "", ck, ck[0] ? "\r\n" : "", q->extra ? q->extra : "");
-    if (post) n += sprintf(rq + n, "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: %d\r\n\r\n%s", (int)strlen(post), post); else n += sprintf(rq + n, "\r\n"); }
+    if (post) n += sprintf(rq + n, "%sContent-Length: %d\r\n\r\n%s", q->extra && strstr(q->extra, "Content-Type:") ? "" : "Content-Type: application/x-www-form-urlencoded\r\n", (int)strlen(post), post); else n += sprintf(rq + n, "\r\n"); }
     i = c->s ? tls_write(c->s, rq, n, r->error, 160) : tcp_send(c->t, rq, n); free(rq);
     if (i < 0) { int old = c->uses; conn_drop(c); if (old) return 2; if (!r->error[0]) snprintf(r->error, 160, "%s closed the connection", host); return 0; }
     b = malloc(cap + 1);
@@ -125,6 +125,7 @@ static int follow(HReq *q) {                                        /* with redi
         snprintf(r->url, sizeof r->url, "%s", cur); for (k = 0; k < 3 && (ok = one(q, cur, post, r, loc, k > 0)) == 2; k++); if (ok == 2) ok = 0, snprintf(r->error, 160, "the site keeps closing the connection");
         if (!ok || !loc[0] || (q->flags & H_STAY)) break;
         url_join(cur, loc, nx, 4100); ok = 0;
+        if (q->flags & H_HOME) { char a[100], b[100]; host_of(cur, a); host_of(nx, b); if (strcmp(a, b)) q->flags &= ~H_HOME; }          /* sent on to another: no longer the device that was asked */
         if (q->method[0]) { char a[100], b[100]; host_of(cur, a); host_of(nx, b); if (((q->flags & H_NEAR) && strcmp(a, b)) || ((q->flags & H_PUBLIC) && at_home(b))) { http_free(r); strcpy(r->error, "sent on to a place where a script may not go"); break; } if (r->status == 303 || ((r->status == 301 || r->status == 302) && !strcmp(q->method, "POST"))) { if (strcmp(q->method, "HEAD")) strcpy(q->method, "GET"); free(q->body); q->body = 0; q->nbody = 0; } }
         if (up && strnicmp(nx, "https://", 8)) { if (!strnicmp(nx, "http://", 7)) { memmove(nx + 5, nx + 4, strlen(nx + 4) + 1); nx[4] = 's'; } else { http_free(r); strcpy(r->error, "the site tried to move you to an unencrypted page"); break; } }      /* back to http? Try the same address with https */
         if (!strnicmp(nx, "https://", 8)) up = 1; http_free(r); if (r->status != 307 && r->status != 308) post = 0; r->type[0] = 0; strcpy(cur, nx);

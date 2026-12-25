@@ -150,10 +150,12 @@ Always on, and everything is closed except this short list (`src/kernel/firewall
 | out | UDP 67, answers only within 12 seconds of asking | getting an address (DHCP) |
 | both | ICMP (at most 20 pings a second are answered; redirects are ignored) | `ping` |
 | in | answers on connections we opened | |
+| out | Wren programs only (`Net`): devices on your own network, any port; name and time servers | NETWORK_TOOL |
 
 Nobody can open a connection to SildenOS: attempts get no answer at all. IPv6 is not supported and is ignored. Packets
 with a false sender, odd TCP flags or an unasked address are dropped, and nobody else can pose as the router just by
-saying so (ARP answers count only when we asked).
+saying so (ARP answers count only when we asked). A program's `Net.get` reaches a closed port only on your own network, at an
+address written in numbers, and only for that one connection. Web pages can never do this.
 
 `firewall` shows the list and what was blocked lately. `firewall allow tcp 8080` opens a port (also `8000-8100`, `udp`,
 and an address after it), `firewall block tcp 8080` closes it, `firewall allow | block icmp` is ping, `firewall reset`
@@ -269,9 +271,12 @@ Every folder in `/home/programs` with a `main.wren` is a program. The PROGRAMS t
 
 **NETWORK_TOOL** is the PowerShell tool of the same name, written anew in Wren: a map of the network, every device with maker, name, services and
 open ports, answer times, the path to a server, Wi-Fi signal and channels, a speed test, outages minute by minute, security checks with a grade
-(false router, open Telnet, name servers that lie ...), and tools (port scan, DNS, time server, wake a device ...). Keys 1 to 0 choose the page.
+(false router, open Telnet, name servers that lie, ports the router has opened ...), and tools (port scan, router, SNMP, health check, who owns an address,
+a report ...). Keys 1 to 0 and T choose the page, H lists all keys, S opens the settings.
+Once a day it asks each device what it is (greetings to 28 ports, UPnP, SNMP with the password "public", the title of its web page); `look=off` in the settings stops that.
+What you type yourself (name, room, kind, note) always counts more than what it finds out. It logs in nowhere.
 Its folder is laid out like the original: `Modules/App`, `Core`, `Network`, `Security`, `Tools`, `Tabs`. What it sends where is in its `README.txt`.
-Tests: `tests/vm/login.py`, `tests/vm/programs.py` (a pretended home network, `tests/vm/lan.py`), `tests/vm/builtin.py` (the small ones).
+Tests: `tests/host/network_tool.sh` (every page and tool without the emulator, in seconds), `tests/vm/login.py`, `tests/vm/programs.py` (a pretended home network, `tests/vm/lan.py`), `tests/vm/builtin.py` (the small ones).
 
 ## Firefox (F5)
 

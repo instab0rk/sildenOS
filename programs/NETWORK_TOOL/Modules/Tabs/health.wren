@@ -1,12 +1,13 @@
-// The last day, minute by minute, and every time it did not work.
+// The last day, minute by minute, and every time it did not work or was slow.
 import "silden" for Screen, Color, Text
 import "Modules/Core/draw" for Draw
 import "Modules/Network/monitor" for Monitor
+import "Modules/Network/presence" for Presence
 
 class HealthTab {
   construct new(window) { _w = window }
   name { "HEALTH" }
-  keys { "one column a minute" }
+  keys { "one column a minute   C check everything now" }
   tick() {}
   draw(r) {
     var m = _w.engine.monitor
@@ -31,14 +32,20 @@ class HealthTab {
     y = y + 3
     Draw.head(r.x, y, r.w, Text.left("WHEN", 22) + Text.left("HOW LONG", 16) + "WHAT")
     y = y + 1
-    if (m.outages.count == 0) Screen.text(r.x, y, Color.ok, "nothing noted so far")
-    var i = m.outages.count - 1
-    while (i >= 0 && y < r.bottom) {
-      var o = m.outages[i]
-      Screen.text(r.x, y, Color.text, Text.left(o[0], 22) + Text.left(Monitor.time(o[1]), 16) + (o[2] == "router" ? "the router did not answer" : "no internet, the router answered"))
-      i = i - 1
+    var all = m.outages.map {|o| [o[0], o[1], Color.bad, o[2] == "router" ? "gone: the router did not answer" : "gone: no internet, the router answered"] }.toList
+    all.addAll(m.slow.map {|o| [o[0], o[1], Color.gw, "slow: %(o[2]) ms, usually %(o[3]). " + o[4]] })
+    all.sort {|a, b| Presence.num_(a[0].replace(" ", "").replace(":", "")) > Presence.num_(b[0].replace(" ", "").replace(":", "")) }
+    if (all.count == 0) Screen.text(r.x, y, Color.ok, "nothing noted so far")
+    for (o in all) {
+      if (y >= r.bottom) break
+      Screen.text(r.x, y, Color.text, Text.left(o[0], 22) + Text.left(Monitor.time(o[1]), 16) + Color.ink(o[2]) + Text.cut(o[3], r.w - 38))
       y = y + 1
     }
   }
-  key(k) { false }
+  key(k) {
+    if (k.char != "c") return false
+    _w.page("TOOLS").start("Health check", "")
+    _w.go("TOOLS")
+    return true
+  }
 }

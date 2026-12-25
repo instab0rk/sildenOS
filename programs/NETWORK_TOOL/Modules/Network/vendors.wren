@@ -13,22 +13,4 @@ class Vendors {
     var e = __list.indexOf("\n", i + 1)
     return __list[i + 8...e]
   }
-  // a guess at what it is, from the maker and the name
-  static kind(vendor, name) {
-    var s = lower_(vendor + " " + (name == null ? "" : name))
-    for (k in [
-      ["phone", ["iphone", "galaxy", "pixel", "android", "oneplus", "xiaomi", "huawei", "phone"]], ["tv", ["chromecast", "bravia", "appletv", "apple-tv", " tv", "tv-", "roku", "nvidia shield", "vizio", "hisense"]],
-      ["printer", ["printer", "epson", "canon", "brother", "hewlett", "laserjet", "kyocera", "lexmark"]], ["speaker", ["sonos", "bose", "denon", "yamaha", "speaker", "echo"]],
-      ["nas", ["synology", "qnap", "nas", "western digital"]], ["game", ["nintendo", "playstation", "xbox", "sony interactive"]], ["camera", ["camera", "hikvision", "dahua", "axis comm", "reolink", "ring"]],
-      ["home", ["espressif", "tuya", "shelly", "philips", "signify", "ikea", "tasmota", "nest", "hue", "sonoff", "allterco", "robo", "miele", "electrolux"]],
-      ["network", ["ubiquiti", "tp-link", "netgear", "zyxel", "mikrotik", "cisco", "aruba", "asustek", "eero", "d-link", "arcadyan", "sagemcom", "inteno", "technicolor", "repeater", "router", "switch"]],
-      ["pc", ["ipad", "macbook", "laptop", "desktop", "lenovo", "dell", "intel", "micro-star", "gigabyte", "raspberry", "pc"]], ["apple", ["apple"]]
-    ]) for (w in k[1]) if (s.contains(w)) return k[0]
-    return ""
-  }
-  static lower_(s) {
-    var o = ""
-    for (c in s.codePoints) o = o + String.fromCodePoint(c >= 65 && c <= 90 ? c + 32 : c)
-    return o
-  }
 }

@@ -19,6 +19,7 @@ void net_poll(void); void net_tick(void);
 int net_wait(int (*done)(void *), void *arg, int ms);
 /* firewall.c */
 int fw_out(int proto, u32 dst, const u8 *p, int len); int fw_in(int proto, u32 src, const u8 *p, int len); int fw_ask(int proto, u32 ip, int port, char *why, int n); void fw_stray(int proto, u32 src, int port); void fw_other(void); void fw_arp(u32 ip);
+int fw_home(u32 ip, int port, int ours); void fw_home_end(u32 ip, int port, int ours);
 typedef struct Tcp Tcp;
 #define IP4(a) (int)((a) & 255), (int)((a) >> 8 & 255), (int)((a) >> 16 & 255), (int)((a) >> 24)
 #endif
