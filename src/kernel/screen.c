@@ -129,7 +129,7 @@ void video_init(void) {
     wc_on = video_wc(); invalidate(); flush();
     if (!sys.readonly) write_file("/silden/video.cfg", "video=fast\n", 11);
 }
-void scroll_stats(void);
+void scroll_stats(void); void slide_stats(void);
 int c_video(int c, char **v) {
     int i; u64 us[3];
     if (c > 1) {
@@ -145,7 +145,7 @@ int c_video(int c, char **v) {
     printf(T_SUB "%-12s" T_TEXT "%s\n", "drawing", video_direct ? "direct to screen memory" : "through the firmware (safe)");
     printf(T_SUB "%-12s" T_TEXT "%s\n", "memory", wc_on ? "write-combining (fast)" : "uncached as the firmware left it");
     printf(T_SUB "%-12s" T_TEXT "%d.%d / %d.%d / %d.%d ms for a full screen\n", "speed", (int)(us[0] / 1000), (int)(us[0] / 100 % 10), (int)(us[1] / 1000), (int)(us[1] / 100 % 10), (int)(us[2] / 1000), (int)(us[2] / 100 % 10));
-    scroll_stats(); printf(T_SUB "video fast | video safe" T_TEXT "\n");
+    scroll_stats(); slide_stats(); printf(T_SUB "video fast | video safe" T_TEXT "\n");
     return 0;
 }
 #endif
@@ -562,6 +562,30 @@ int zoom_show(int scale) {
 }
 void zoom_done(void) { zoom_free(); if (screen_hold) { screen_hold = 0; invalidate(); flush(); } }
 int zoom_on(void) { return zp != 0; }
+/* ---- from one workspace to another: the old picture leaves at one side while the new one comes in at the other. The first and the last line stay.
+ * It is over after SLIDE ms however slow the PC is: then it only shows fewer pictures in between. The memory is kept, asking for it takes longer than the drawing */
+enum { SLIDE = 170 };
+static u32 *sl[3]; static int slw, slh, sl_off, sl_dir, sl_n; static u32 sl_us;
+static void sl_row(void *a, int y) { cells((u32 *)a + (u64)y * sys.fh * slw, slw, scr + y * sys.cols, 0, sys.cols, y, y * sys.fh); }
+static void sl_copy(u32 *d, const u32 *s, int n) { copy8(d, s, n >> 1); if (n & 1) d[n - 1] = s[n - 1]; }
+static void sl_mix(void *a, int row) {
+    int y, k = sl_off; for (y = (row + 1) * sys.fh; y < (row + 2) * sys.fh; y++) { u32 *o = sl[0] + (u64)(y - sys.fh) * slw, *p = sl[1] + (u64)y * slw, *q = sl[2] + (u64)y * slw;
+        if (sl_dir > 0) sl_copy(o, p + k, slw - k), sl_copy(o + slw - k, q, k); else sl_copy(o, q + slw - k, k), sl_copy(o + k, p, slw - k); }
+}
+/* what is in the grid now is the old picture */
+int slide_from(void) {
+    int i, w = sys.cols * sys.fw, h = sys.rows * sys.fh; if (screen_hold || zp || !scr || !shown || sys.rows < 4) return 0;
+    if (w != slw || h != slh) { for (i = 0; i < 3; i++) free(sl[i]), sl[i] = 0; slw = w; slh = h; for (i = 0; i < 3; i++) if (!(sl[i] = malloc((u64)w * h * 4))) { while (i--) free(sl[i]), sl[i] = 0; slw = 0; return 0; } }
+    parallel(sl_row, sl[1], sys.rows); return 1;
+}
+/* and now the new one. dir > 0: it comes from the right */
+void slide_to(int dir) {
+    u64 t0, t; if (!slw || slw != sys.cols * sys.fw || slh != sys.rows * sys.fh) return; parallel(sl_row, sl[2], sys.rows); sl_dir = dir; sl_n = 0; t0 = rdtsc_();
+    while ((t = (rdtsc_() - t0) / tsc_ms()) < SLIDE) { int r = 1024 - (int)(t * 1024 / SLIDE); r = r * r / 1024 * r / 1024; sl_off = slw - (int)((i64)slw * r / 1024);      /* fast at first, then slower */
+        parallel(sl_mix, 0, sys.rows - 2); blt(sl[0], 2, ox, oy + sys.fh, slw, (sys.rows - 2) * sys.fh); sl_n++; }
+    sl_us = (u32)((rdtsc_() - t0) * 1000 / tsc_ms()); invalidate();
+}
+void slide_stats(void) { if (sl_n) printf(T_SUB "%-12s" T_TEXT "%d pictures, %d.%d ms each, when the workspace last changed\n", "workspaces", sl_n, sl_us / sl_n / 1000, sl_us / sl_n / 100 % 10); }
 /* how many sizes up or down the one lies that is closest to scale; *exact: what that size is in scale's units. *lo, *hi: how far it goes */
 int font_steps(int scale, int *exact, int *lo, int *hi) {
     int i, now, best, lowest = 0, last, want = sys.fh * scale; for (now = 0; now < NFS && fs[now].h != sys.fh; now++); if (now == NFS) { *exact = *lo = *hi = 256; return 0; }

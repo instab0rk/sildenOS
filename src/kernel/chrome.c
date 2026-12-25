@@ -57,7 +57,7 @@ static void chrome(void) {
     fill(rect(0, H - 1, W, 1), ' ', C_TEXT, C_NODE);
     x = text(1, H - 1, s->status_col, C_NODE, "%.*s", W - 62, s->status);
     if (cursor_shown()) put(x + 1, H - 1, '_', C_TEXT, C_NODE);
-    { const char *h = s->tab ? "Start+Space search  Ctrl+D terminals  F12 theme" : "Start+Space search  Start+Enter new terminal  Start+Q close"; x = W - 1 - (int)strlen(h); text(x, H - 1, C_SUB, C_NODE, "%s", h); hotspot(rect(x, H - 1, 18, 1), K_SEARCH); }
+    { const char *h = s->tab ? "Start+Space search  Start+D terminals  F12 theme" : "Start+Space search  Start+Enter new terminal  Start+Q close"; x = W - 1 - (int)strlen(h); text(x, H - 1, C_SUB, C_NODE, "%s", h); hotspot(rect(x, H - 1, 18, 1), K_SEARCH); }
 }
 
 void ui_init(void) { os()->chrome = chrome; }

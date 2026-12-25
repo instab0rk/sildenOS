@@ -294,9 +294,12 @@ processor's virtualization (AMD-V, so AMD processors only for now).
 
 - **Installing**: press the button in the tab. Linux starts, fetches the newest Firefox from Mozilla (about 80 MB), compares its
   checksum, and opens it. From then on Firefox keeps itself up to date.
-- **At every start** Linux and Firefox get ready behind the splash screen. A key shows the desktop at once. `browser boot off`
-  starts Firefox only when you open it.
-- F1 to F12, the Start key, Ctrl+D and Ctrl+Q stay with SildenOS, so you can always leave the tab; every other key, the pointer, clicks and two
+- **At every start** Linux and Firefox get ready in the background, while the desktop is there already. `browser boot off`
+  starts Firefox only when you open it. `wait=20` in `/silden/browser.cfg` lets the splash screen wait for it, at most 20 seconds.
+- **Start+Q puts it away**: Firefox works on unseen for 40 seconds, to write everything to the disk (longer while something large is
+  being downloaded), and then its Linux is held: no processor time, only its memory. Start+B, F5 or `web` brings it back as it was.
+  When less than a twelfth of the PC's memory is free, it is closed for good. Ctrl+Q in Firefox, or `browser close`, does that at once.
+- F1 to F12 and the Start key stay with SildenOS, so you can always leave the tab; every other key, the pointer, clicks and two
   fingers go to Firefox. It goes on while you are in another tab. `web <address or words>` opens a page from the terminal.
 - **Files**: downloads go straight to `/home/downloads`, so FILES and the terminal have them at once. In Firefox's file windows (upload,
   save as) the shortcut `SildenOS` is `/home`; its address there is `file:///home/silden/SildenOS/`. Characters that this disk cannot
@@ -305,7 +308,9 @@ processor's virtualization (AMD-V, so AMD processors only for now).
 - **Copy and paste**: there is one clipboard for text. What you copy in Firefox can be pasted in the terminal, the editor and the other tabs,
   and the other way round. Pictures stay in Firefox.
 - **Memory**: Linux gets what it touches, in pieces of 2 MB, and gives back what it does not need. The limit is all memory but 2 GB.
-  Closed (Ctrl+Q, or `browser close`), it uses nothing.
+  Put away (Start+Q), it keeps its memory; closed (`browser close`), it uses nothing. What is read from its disks stays in memory
+  as well, at most a sixteenth of the PC's, so that the next start is quicker; other things get that memory when they need it.
+  `log` shows how many reads a start took, and how long.
 - **What stays**: Firefox itself, its profile and logins, in `/silden/linux/data.img`, which grows with what is in it (4 GB
   at most). The rest is read-only. Deleting that file and `/silden/linux/firefox.txt` while Firefox is closed starts afresh.
 - **Safety**: the processor keeps Linux inside its own memory. Of SildenOS' files it
@@ -353,13 +358,14 @@ in the editor's file list a click selects and a double click opens; in the edito
 click follows a link, presses a button or starts typing in a field, and a click on the address bar types an address.
 
 **Copy and paste.** Drag over text to highlight it, or double-click a word; in the editor also with Shift and the arrow
-keys, Ctrl+A for everything. This works in every tab: the terminal and the editor highlight their own text, also beyond
+keys. Ctrl+A highlights everything in the editor, and in the terminal the line you are typing: then type to replace it, Backspace to
+delete it, Ctrl+C to copy it, Ctrl+X to cut it. This works in every tab: the terminal and the editor highlight their own text, also beyond
 the edge of the screen, the other tabs what is on the screen.
 
 | | |
 |---|---|
 | Ctrl+C | copies what is highlighted. With nothing highlighted: stops a program (terminal), copies the line (editor) or the file (FILES) |
-| Ctrl+X | cuts (editor, FILES) |
+| Ctrl+X | cuts (editor, FILES, and the command line after Ctrl+A) |
 | Ctrl+V | pastes: into the command line, the editor, the address bar or a field, or the copied file into the folder |
 | Ctrl+Z | takes back the last change: command line, editor, address bar and fields; in FILES a rename, copy, move or new folder (a deletion is final) |
 | right click, two-finger tap | a menu with COPY and PASTE |
@@ -505,11 +511,11 @@ The first tab is the desktop: one terminal, or several as tiles. Everything else
 |---|---|
 | Start+Space | the search window: programs, places, files and folders (also Ctrl+Space, but not inside Firefox, or a click on the hint at the bottom right) |
 | Start+Enter | one more terminal, in the same folder (up to nine; each needs 30 x 6 characters) |
-| Start+Q | closes the terminal. On another tab: ends the program or Firefox there, and goes back to the terminals |
+| Start+Q | closes the terminal. On another tab: ends the program there, or puts Firefox away, and goes back to the terminals |
 | Start+arrows, or a click | the next terminal gets the keys (its frame is bright) |
-| Ctrl+D | back to the terminals, from everywhere |
+| Start+D | back to the terminals, from everywhere; what was open goes on |
 | Start+B | Firefox (or SildenWeb) |
-| Ctrl+Q | closes Firefox |
+| Start+Shift+arrows | the next or the previous workspace: 1 the terminals, 2 Firefox, then everything else in the order you opened it, until Start+Q closes it |
 
 **Search** (`src/kernel/spot.c`): type parts of a name, in any order; words may also be in the path (`holiday list`). Arrow keys choose, Enter opens, Esc closes.
 Programs and places come first, then `/home`, then `/src`. The list of files is made anew in the background each time the window opens. Text opens
@@ -518,11 +524,10 @@ in the editor, a folder in FILES, web pages, pictures, PDF, music and film in Fi
 Every terminal has its own text, folder and line; the commands typed before (arrow up) are shared. One command runs at a time: while it
 does, the other terminals wait. The top bar shows the network, processor, memory, temperature, battery and time. It is drawn by `/src/live/ui.wren`,
 the tiles by `src/kernel/term.c`.
-In Firefox, Ctrl+D (bookmark) is taken by the desktop: use the star in the address bar.
 
 ## Keys
 
-Start+Space searches. F1-F7 or Start+Shift+Left/Right (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) switch tabs, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
+Start+Space searches. F1-F7 open a tab, Start+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the open ones, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
 Norwegian layout is the default (`keymap us` for US). A laptop's built-in keyboard is read by SildenOS itself, so
 every key works, including `<` `>` `|` next to left Shift. `keyboard` shows the driver; `keyboard firmware` goes back
 to the PC's own driver (US keys only), `keyboard own` returns. Safe mode and a start that stopped while switching use

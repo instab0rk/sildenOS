@@ -150,7 +150,8 @@ static void place(int cx_, int cy_, int *y, int *x) {
     for (a = map_y[r], e = ended(a); a < e && o >= LEN(a); a++) o -= LEN(a);
     *y = a; *x = o > LEN(a) ? LEN(a) : o;
 }
-void term_unselect(void) { s_on = 0; }
+static int whole;                                            /* Ctrl+A: what is typed at the prompt is highlighted, in terminal whole - 1 */
+void term_unselect(void) { s_on = whole = 0; }
 int term_select(Key k) {
     int y, x;
     if (k.key == K_DCLICK || k.key == K_HOLD) {                    /* the word there */
@@ -220,7 +221,7 @@ static void undo(void) { if (!nun) return; nun--; ln = un[nun].n; lp = un[nun].p
 static void undo_forget(void) { while (nun) free(un[--nun].t); run = 0; }
 /* the clipboard goes in at the cursor; its lines become commands separated by ; and nothing runs before Enter */
 void term_paste(void) {
-    const char *s = clipboard(); int c, gap = 0; keep(0); top_off = 0;
+    const char *s = clipboard(); int c, gap = 0; keep(0); top_off = 0; if (s_on && whole == cur + 1) ln = lp = 0; term_unselect();
     while (*s && ln < 1000) {
         c = utf8_next(&s); if (c == '\r') continue; if (c == '\n') { gap = 1; continue; } if (c == 9) c = ' '; if (c < 32) continue;
         if (gap && lp && ln < 998) { memmove(lb + lp + 2, lb + lp, (ln - lp) * 2); lb[lp++] = ';'; lb[lp++] = ' '; ln += 2; } gap = 0;
@@ -234,11 +235,11 @@ char *read_line(const char *prompt) {
     static char out[3100]; int i; asked = 0;
 again:
     if (!asked) { ln = lp = 0; undo_forget(); hpos = nhist; free(hsave); hsave = 0; asked = 1; }
-    prompt_again = 0;
+    prompt_again = 0; if (whole) term_unselect();
     if (cx) newline();
     printf("%s" T_TEXT, prompt ? prompt : shell_prompt()); sy = cy; sx = cx;
     for (;;) {
-        Key k; int px = 0, py = 0; u32 out;
+        Key k; int px = 0, py = 0, was; u32 out;
         /* repaint the line from the end of the prompt */
         for (i = sy + 1; i <= cy; i++) LEN(i) = 0;
         cy = sy; cx = sx; LEN(cy) = sx; fg = C_HI;
@@ -251,7 +252,7 @@ again:
         cur_on = 0;
         if (!k.ch && !k.key) { zoom_tick(); if (sys.tick) sys.tick(); continue; }
         if (!sys.confirmed) snap_confirm();
-        may = !prompt; i = handle_global_key(k); may = 0; if (prompt_again || !asked) goto again; if (i) continue;                     /* not asked: a terminal that has no prompt yet */
+        was = s_on && whole == cur + 1; may = !prompt; i = handle_global_key(k); may = 0; if (prompt_again || !asked) goto again; if (i) continue;                     /* not asked: a terminal that has no prompt yet */
         if (sys.tab != 0) {
             Tab *t = &sys.tabs[sys.tab];
             tab_key(t, k);
@@ -264,10 +265,18 @@ again:
         if (k.key >= K_CLICK) continue;                            /* clicks do nothing in the terminal */
         top_off = 0;
         if (k.ctrl && k.ch == 'z') { undo(); continue; }
+        if (k.ctrl && k.ch == 'a') {                               /* everything typed on this line, without the prompt */
+            if (!ln) continue; lp = ln; s_y0 = sy; s_x0 = sx; s_y1 = cy; s_x1 = cx - 1; if (s_x1 < 0) { s_y1--; s_x1 = LEN(s_y1) - 1; } s_on = 1; whole = cur + 1; continue;
+        }
+        if (was) {                                                 /* it is highlighted: what is typed takes its place */
+            if (k.ctrl && k.ch == 'x') { { static char l[3100]; to8(l); set_clipboard(l); } keep(0); ln = lp = 0; continue; }
+            if (k.key == K_LEFT) { lp = 0; continue; } if (k.key == K_RIGHT) { lp = ln; continue; }
+            if (!k.ctrl && !k.alt && (k.ch >= 32 || k.ch == 8 || k.key == K_DEL)) { keep(0); ln = lp = 0; if (k.ch < 32) continue; run = 1; }
+        }
         if (k.key == K_LEFT || k.key == K_RIGHT || k.key == K_HOME || k.key == K_END) run = 0;
         if (k.key == K_LEFT) { if (lp) lp--; }
         else if (k.key == K_RIGHT) { if (lp < ln) lp++; }
-        else if (k.key == K_HOME || (k.ctrl && k.ch == 'a')) lp = 0;
+        else if (k.key == K_HOME) lp = 0;
         else if (k.key == K_END || (k.ctrl && k.ch == 'e')) lp = ln;
         else if (k.key == K_UP || k.key == K_DOWN) {
             keep(0);

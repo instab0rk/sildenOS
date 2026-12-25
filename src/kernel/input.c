@@ -74,7 +74,7 @@ int cursor_shown(void) { u64 t = ticks_ms(), d = t - last_key_at; return d < 600
 void page_tick(void); int probe_active(void); void http_go(void); int http_active(void); int fib_run(void); void net_poll(void); static int loading, due;
 #endif
 #ifndef BOOTMGR
-void lock_tick(void); void log_tick(void); void vm_poll(void); int vm_running(void); void vm_rest(int ms); void linux_tick(void);
+void lock_tick(void); void log_tick(void); void vm_poll(void); int vm_running(void); int vm_frozen(void); void vm_rest(int ms); void linux_tick(void);
 #endif
 #ifndef BOOTMGR
 /* into the log (the command log): what kept the main core from keys and the screen */
@@ -109,7 +109,7 @@ Key getkey(int ms) {
         if (ms >= 0 && t >= end) { memset(&k, 0, sizeof k); return k; }
         i = ms < 0 || end - t > (u64)most ? (u64)most : end - t;
 #ifndef BOOTMGR
-        if (vm_running()) { u64 a = rdtsc_(); vm_rest(i > 4 ? 4 : (int)i); cpu_idle(rdtsc_() - a); continue; }      /* Linux may want something at any moment */
+        if (vm_running() && !vm_frozen()) { u64 a = rdtsc_(); vm_rest(i > 4 ? 4 : (int)i); cpu_idle(rdtsc_() - a); continue; }      /* Linux may want something at any moment */
         if (!sys.safemode && !sys.installer && !tick_fine(most <= 3) && most <= 3) {    /* the firmware's clock is too coarse: wait here */
             u64 a = rdtsc_(); BS->Stall(i * 1000); cpu_idle(rdtsc_() - a); continue;
         }

@@ -51,7 +51,7 @@ class UI {
     Screen.fill(0, rows - 1, cols, 1, " ", Color.text, Color.node)
     var last = Screen.text(1, rows - 1, Sys.statusColor, Color.node, Text.cut(Sys.statusText, cols - 62))
     if (Sys.cursorShown) Screen.put(last + 1, rows - 1, "_", Color.text, Color.node)
-    var keys = desktop ? "Start+Space search  Start+Enter new terminal  Start+Q close" : "Start+Space search  Ctrl+D terminals  F12 theme"
+    var keys = desktop ? "Start+Space search  Start+Enter new terminal  Start+Q close" : "Start+Space search  Start+D terminals  F12 theme"
     Screen.text(cols - 1 - keys.count, rows - 1, Color.sub, Color.node, keys)
     Screen.hotspot(cols - 1 - keys.count, rows - 1, 18, 1, "search")    // a click does the same as the keys
   }

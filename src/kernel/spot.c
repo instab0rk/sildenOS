@@ -104,7 +104,7 @@ int spot_key(Key k) {
     if (k.key == K_SEARCH || ((k.logo || k.ctrl) && !k.alt && k.ch == ' ')) { if (spot_on) spot_on = 0; else open_window(); return 1; }
     if (!spot_on) return 0;
     if (k.key == K_F12 || k.key == K_ZOOMIN || k.key == K_ZOOMOUT) return 0;
-    if (k.logo || (k.key >= K_F1 && k.key <= K_F11) || (k.ctrl && (k.ch == 'd' || k.ch == 'q'))) { spot_on = 0; return 0; }      /* that key goes somewhere else */
+    if (k.logo || (k.key >= K_F1 && k.key <= K_F11)) { spot_on = 0; return 0; }      /* that key goes somewhere else */
     if (k.key == K_CLICK) { int i = sys.my - win.y - 3, in = sys.mx >= win.x && sys.mx < win.x + win.w && sys.my >= win.y && sys.my < win.y + win.h; if (!in) spot_on = 0; else if (i >= 0 && i < rows0) open_hit(i); return 1; }
     if (k.key == K_ESC || (k.ctrl && k.ch == 'c')) { spot_on = 0; return 1; }
     if (k.key == K_UP || k.key == K_WHEELUP) { if (sel) sel--; return 1; }
