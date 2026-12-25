@@ -1,0 +1,566 @@
+/* Screen: resolutions (UEFI graphics output), fonts, themes and the character grid. */
+#include "kernel.h"
+#include "../font/fontdata.h"
+
+typedef struct { u16 ch; u8 fg, bg; } Cell;
+static GOP *gop, *mirror[4]; static int nmirror, mode_known;     /* mirror: further screens showing the same picture */
+void copy8(void *d, const void *s, u64 n);              /* n * 8 bytes, 8 at a time */
+asm(".text\n.globl copy8\ncopy8:\n push %rdi\n push %rsi\n mov %rcx,%rdi\n mov %rdx,%rsi\n mov %r8,%rcx\n rep movsq\n pop %rsi\n pop %rdi\n ret\n");
+int video_direct = 1;                                            /* 0: let the firmware copy every pixel (slower, for odd hardware) */
+static void to_screen(GOP *g, u32 *buf, int op, int x, int y, int w, int h) {
+    GOP_INFO *f = g->Mode->Info; int i, j;
+    if ((!video_direct || f->PixelFormat > 1 || !g->Mode->FbBase) && !EFI_ERR(g->Blt(g, buf, op, 0, 0, x, y, w, h, op ? w * 4 : 0))) return;
+    if (f->PixelFormat > 1) return;
+    for (j = 0; j < h; j++) {                                    /* whole rows in order: fastest for write-combining memory */
+        u32 *d = (u32 *)g->Mode->FbBase + (u64)(y + j) * f->PixelsPerScanLine + x, *src = op ? buf + j * w : 0;
+        if (f->PixelFormat == 1 && op) { copy8(d, src, w >> 1); if (w & 1) d[w - 1] = src[w - 1]; }
+        else for (i = 0; i < w; i++) { u32 c = op ? src[i] : *buf; d[i] = f->PixelFormat ? c : (c & 0xff00) | c >> 16 & 255 | (c & 255) << 16; }
+    }
+}
+void fb_range(int i, u64 *base, u64 *size) { GOP *g = i ? (i <= nmirror ? mirror[i - 1] : 0) : gop; *base = g && g->Mode->Info->PixelFormat <= 1 ? g->Mode->FbBase : 0; *size = g ? g->Mode->FbSize : 0; }
+#ifndef BOOTMGR
+/* time for drawing the whole screen, in microseconds */
+u64 video_bench(void) { u64 t; invalidate(); t = rdtsc_(); flush(); return (rdtsc_() - t) * 1000 / tsc_ms(); }
+#endif
+static void blt(u32 *buf, int op, int x, int y, int w, int h) { int i; to_screen(gop, buf, op, x, y, w, h); for (i = 0; i < nmirror; i++) to_screen(mirror[i], buf, op, x, y, w, h); }
+int screen_hold, screen_held;                                                   /* 1: a splash screen or a zoom has the screen, flush() waits */
+static Cell *scr, *shown; static u32 *line; static int ox, oy, scan;
+static u16 *gmap;                                               /* character -> glyph */
+static const u8 *font; static int bpr, mag = 1;                    /* mag 2: every dot of the font is drawn 2 x 2 */
+int font_choice;                                                /* 0 = pick by resolution */
+typedef struct { char name[16]; u32 c[C_COUNT]; int scan; } Theme;
+static Theme themes[40] = {{ "amber", { 0x0c0700,0x1a1000,0xffb000,0xc27f00,0x7a4f00,0xffe2a6,0xff6a1a,0xfff0b8,0xffc23d,0x5e3d00,0xff3b30,0xfff4d8,0x3d2700 }, 46 }};
+static int nthemes = 1, cur;
+static u32 dark[C_COUNT];
+
+int theme_count(void) { return nthemes; }
+const char *theme_name(int i) { return themes[i].name; }
+u32 theme_rgb(int c) { return themes[cur].c[c]; }
+static void use_theme(int i) {
+    int k, a; cur = i; strcpy(sys.theme, themes[i].name); a = 255 - themes[i].scan;
+    for (k = 0; k < C_COUNT; k++) { u32 c = themes[i].c[k]; dark[k] = ((c >> 16 & 255) * a / 255) << 16 | ((c >> 8 & 255) * a / 255) << 8 | (c & 255) * a / 255; }
+    scan = themes[i].scan;
+    invalidate();
+}
+/* themes come from /src/config/themes.wren; the boot manager reads the copy in /silden/themes.cfg */
+static int adding; static char keep_name[16];
+void theme_clear(void) { strcpy(keep_name, sys.theme); nthemes = 0; adding = 1; }
+void theme_add(const char *name, int scan, const u32 *c) {
+    Theme *t; if (nthemes >= 40) return;
+    t = &themes[nthemes++]; memset(t, 0, sizeof *t); strncpy(t->name, name, 15); memcpy(t->c, c, sizeof t->c); t->scan = scan < 0 ? 0 : scan > 255 ? 255 : scan;
+    if (!stricmp(t->name, keep_name) || nthemes == 1) use_theme(nthemes - 1);
+}
+void themes_done(void) {                                       /* after themes.wren ran */
+    char b[4096]; int n = 0, i, k;
+    if (!adding) return; adding = 0;
+    if (!nthemes) { nthemes = 1; strcpy(themes[0].name, "amber"); }
+    if (!set_theme(keep_name)) use_theme(0);
+    for (i = 0; i < nthemes && n < 3900; i++) { n += sprintf(b + n, "%s", themes[i].name); for (k = 0; k < C_COUNT; k++) n += sprintf(b + n, " %06x", themes[i].c[k]); n += sprintf(b + n, " %d\n", themes[i].scan); }
+    { size_t ol; char *o = read_file("/silden/themes.cfg", &ol); if (!o || ol != (size_t)n || memcmp(o, b, n)) write_file("/silden/themes.cfg", b, n); free(o); }
+}
+int set_theme(const char *n) { int i; for (i = 0; i < nthemes; i++) if (!stricmp(themes[i].name, n)) { use_theme(i); return 1; } for (i = 0; *n && i < nthemes; i++) if (!strnicmp(themes[i].name, n, strlen(n))) { use_theme(i); return 1; } return 0; }
+
+/* config/themes.cfg:  name  13 colours as rrggbb  scanline strength */
+void load_themes(void) {
+    char *t = read_file("/silden/themes.cfg", 0), *p, keep[16]; int n = 0;
+    if (!t) return;
+    strcpy(keep, sys.theme);
+    for (p = t; *p && n < 40; ) {
+        char *e = strchr(p, '\n'), *q; Theme th; int k = 0;
+        if (!e) e = p + strlen(p);
+        memset(&th, 0, sizeof th);
+        while (p < e && isspace((u8)*p)) p++;
+        if (p < e && *p != '#') {
+            for (k = 0; p < e && !isspace((u8)*p); p++) if (k < 15) th.name[k++] = *p;
+            for (k = 0; k < C_COUNT; k++, p = q) { th.c[k] = strtoul(p, &q, 16); if (q == p || q > e) break; }
+            if (k == C_COUNT) { th.scan = strtoul(p, &q, 10) & 255; themes[n++] = th; }
+        }
+        p = *e ? e + 1 : e;
+    }
+    free(t);
+    if (n) nthemes = n;
+    if (!set_theme(keep)) use_theme(0);
+}
+
+void invalidate(void) {
+#ifndef BOOTMGR
+    void pane_forget(void); pane_forget();
+#endif
+    if (shown) memset(shown, 0xff, sys.cols * sys.rows * sizeof(Cell));
+    /* only the edges around the characters: everything else is drawn over at the next flush(), without going dark in between */
+    if (gop && !screen_hold) { u32 b = themes[cur].c[C_BACK]; int w = sys.cols * sys.fw, h = sys.rows * sys.fh, r = sys.xres - ox - w, d = sys.yres - oy - h;
+        if (oy) blt(&b, 0, 0, 0, sys.xres, oy); if (d > 0) blt(&b, 0, 0, oy + h, sys.xres, d); if (ox) blt(&b, 0, 0, 0, ox, sys.yres); if (r > 0) blt(&b, 0, ox + w, 0, r, sys.yres); }
+}
+
+static const struct { int h, w, mag; const u8 *f; } fs[] = {{ 14, 8, 1, font_14 }, { 16, 8, 1, font_16 }, { 18, 10, 1, font_18 }, { 20, 10, 1, font_20 }, { 22, 11, 1, font_22 }, { 24, 12, 1, font_24 },
+    { 28, 14, 1, font_28 }, { 32, 16, 1, font_32 }, { 36, 20, 2, font_18 }, { 40, 20, 2, font_20 }, { 48, 24, 2, font_24 }};
+#define NFS ((int)(sizeof fs / sizeof *fs))
+#ifndef BOOTMGR
+/* the next larger (d > 0) or smaller text size, or 0 when there is none that leaves room for the interface */
+int font_next(int d) {
+    int i; for (i = 0; i < NFS && fs[i].h != sys.fh; i++);
+    i += d; if (i < 0 || i >= NFS || sys.xres / fs[i].w < 86 && d > 0) return 0;           /* all tab names need 86 columns */
+    return fs[i].h;
+}
+#endif
+void set_font(int h) {
+    int i, n;
+    font_choice = h;
+    if (!h) h = sys.yres < 900 ? 16 : sys.yres < 1200 ? 20 : sys.yres < 1700 ? 24 : 32;
+    for (i = 0; i < NFS - 1 && fs[i].h < h; i++);
+    font = fs[i].f; mag = fs[i].mag; sys.fh = fs[i].h; sys.fw = fs[i].w; bpr = (sys.fw / mag + 7) / 8;
+    sys.cols = sys.xres / sys.fw; sys.rows = sys.yres / sys.fh;
+    ox = (sys.xres - sys.cols * sys.fw) / 2; oy = (sys.yres - sys.rows * sys.fh) / 2;
+    free(scr); free(shown); free(line);
+    n = sys.cols * sys.rows * sizeof(Cell);
+    scr = calloc(n, 1); shown = malloc(n); line = malloc(sys.cols * sys.fw * sys.fh * 4);
+    invalidate();
+}
+
+#ifndef BOOTMGR
+/* Turned on at start. A start that crashes in the middle leaves "trying" behind, and the next start stays safe. */
+static int wc_on;
+void video_init(void) {
+    char *t = read_file("/silden/video.cfg", 0), v[16] = "fast";
+    if (t) { cfg_get(t, "video", v, 16); free(t); }
+    if (!strcmp(v, "trying")) { write_file("/silden/video.cfg", "video=safe\n", 11); klog("video: last start failed while switching, staying safe\n"); }
+    if (strcmp(v, "fast") || sys.safemode) { video_direct = 0; return; }
+    if (!sys.readonly) write_file("/silden/video.cfg", "video=trying\n", 13);
+    wc_on = video_wc(); invalidate(); flush();
+    if (!sys.readonly) write_file("/silden/video.cfg", "video=fast\n", 11);
+}
+void scroll_stats(void);
+int c_video(int c, char **v) {
+    int i; u64 us[3];
+    if (c > 1) {
+        if (strcmp(v[1], "fast") && strcmp(v[1], "safe")) { printf("usage: video [fast | safe]\n"); return 1; }
+        if (!write_file("/silden/video.cfg", v[1][0] == 'f' ? "video=fast\n" : "video=safe\n", 11)) { printf(T_BAD "cannot save (read-only disc)" T_TEXT "\n"); return 1; }
+        if (v[1][0] == 's') video_direct = 0; else video_direct = 1;
+        printf("Saved. %s\n", v[1][0] == 'f' && !wc_on ? "Restart to make screen memory write-combining." : "");
+        return 0;
+    }
+    for (i = 0; i < 3; i++) us[i] = video_bench();
+    redraw();
+    printf(T_SUB "%-12s" T_TEXT "%dx%d, %d characters per screen\n", "screen", sys.xres, sys.yres, sys.cols * sys.rows);
+    printf(T_SUB "%-12s" T_TEXT "%s\n", "drawing", video_direct ? "direct to screen memory" : "through the firmware (safe)");
+    printf(T_SUB "%-12s" T_TEXT "%s\n", "memory", wc_on ? "write-combining (fast)" : "uncached as the firmware left it");
+    printf(T_SUB "%-12s" T_TEXT "%d.%d / %d.%d / %d.%d ms for a full screen\n", "speed", (int)(us[0] / 1000), (int)(us[0] / 100 % 10), (int)(us[1] / 1000), (int)(us[1] / 100 % 10), (int)(us[2] / 1000), (int)(us[2] / 100 % 10));
+    scroll_stats(); printf(T_SUB "video fast | video safe" T_TEXT "\n");
+    return 0;
+}
+#endif
+int mode_count(void) { return gop->Mode->MaxMode; }
+void mode_info(int i, int *w, int *h) { GOP_INFO *f; u64 n; *w = *h = 0; if (!EFI_ERR(gop->QueryMode(gop, i, &n, &f))) { *w = f->HRes; *h = f->VRes; BS->FreePool(f); } }
+static EFI_EDID *edid;
+int native_mode(void) {
+    int i, w, ht, best = gop->Mode->Mode, bw = 0, bh = 0; EFI_EDID *e = edid;
+    if (e && e->Size >= 128 && e->Edid && (e->Edid[54] | e->Edid[55])) { u8 *d = e->Edid + 54; bw = d[2] | (d[4] & 0xf0) << 4; bh = d[5] | (d[7] & 0xf0) << 4; }
+    if (bw) for (i = 0; i < mode_count(); i++) { mode_info(i, &w, &ht); if (w == bw && ht == bh) return i; }
+    /* the monitor did not say: keep what the firmware chose, but go to Full HD if that is available and larger */
+    mode_info(best, &bw, &bh);
+    if (bw * bh < 1920 * 1080) for (i = 0; i < mode_count(); i++) { mode_info(i, &w, &ht); if (w == 1920 && ht == 1080) return i; }
+    return best;
+}
+static int use_mode(int i) {
+    int w, h, k, m, a, b, n = 0; static GOP *all[4]; static int nall = -1;
+    /* A boot menu such as Ventoy or GRUB may have changed the screen without the firmware noticing,
+     * so the first time the mode is always set, even if it claims to be set already. */
+    if ((!mode_known || i != (int)gop->Mode->Mode) && EFI_ERR(gop->SetMode(gop, i)) && i != (int)gop->Mode->Mode) return 0;
+    mode_info(i, &w, &h);
+    if (!w) { w = gop->Mode->Info->HRes; h = gop->Mode->Info->VRes; }
+    if (nall < 0) { nall = nmirror; memcpy(all, mirror, sizeof all); }
+    for (k = 0; k < nall; k++) for (m = 0; m < (int)all[k]->Mode->MaxMode; m++) {
+        GOP_INFO *f; u64 z; if (EFI_ERR(all[k]->QueryMode(all[k], m, &z, &f))) continue;
+        a = f->HRes; b = f->VRes; if (a == w && b == h && ((mode_known && m == (int)all[k]->Mode->Mode) || !EFI_ERR(all[k]->SetMode(all[k], m)))) { mirror[n++] = all[k]; break; }
+    }
+    nmirror = n; mode_known = 1;
+    sys.xres = w; sys.yres = h; set_font(font_choice);
+    return 1;
+}
+int set_resolution(int w, int h) {
+    int i, a, b;
+    if (!w) { if (!use_mode(native_mode())) return 0; redraw(); return 1; }
+    for (i = 0; i < mode_count(); i++) { mode_info(i, &a, &b); if (a == w && b == h) { if (!use_mode(i)) return 0; redraw(); return 1; } }
+    return 0;
+}
+void screen_keep(void) { mode_known = 1; }                        /* the boot manager has set the mode already, and its picture stays */
+int screen_init(void) {
+    /* Use the real display drivers. The console's own graphics interface is only a front for them,
+     * and its idea of the current mode can be out of date. */
+    EFI_GUID gg = G_GOP; u64 n = 0; EFI_HANDLE *h; int i; GOP *g;
+    if (!EFI_ERR(BS->LocateHandleBuffer(2, &gg, 0, &n, &h))) for (i = 0; i < (int)n; i++) {
+        EFI_EDID *e;
+        if (h[i] == ST->ConOutH || !proto(h[i], (EFI_GUID)G_DP) || !(g = proto(h[i], gg)) || !g->Mode || !g->Mode->MaxMode) continue;
+        e = proto(h[i], (EFI_GUID)G_EDID); if (e && (e->Size < 128 || !e->Edid)) e = 0;
+        if (!gop) gop = g, edid = e;
+        else if (!edid && e) { if (nmirror < 4) mirror[nmirror++] = gop; gop = g; edid = e; }       /* prefer a screen that identifies itself */
+        else if (nmirror < 4) mirror[nmirror++] = g;
+    }
+    if (!gop && !(gop = proto(ST->ConOutH, (EFI_GUID)G_GOP)) && !(gop = locate((EFI_GUID)G_GOP))) return 0;
+    gmap = calloc(0x2800, 2);
+    for (i = 0; i < FONT_GLYPHS; i++) gmap[font_cp[i]] = i;
+    use_theme(0);
+    if (!use_mode(native_mode())) use_mode(gop->Mode->Mode);
+    return 1;
+}
+
+#ifndef BOOTMGR
+/* ---- smooth scrolling ----
+ * Everything here is made of whole characters, so text can only move by whole lines. For fingers, a tab may say which part
+ * of it scrolls: scroll_begin(), draw the lines from one above it to one below it, scroll_end(). While it is being
+ * scrolled, that part is shown moved by some pixels, up to half a line up or down (sa.s), with the extra lines at the edges.
+ * The tab itself still gets K_WHEELUP and K_WHEELDOWN for whole lines. What is drawn there after scroll_end() stays in place. */
+static struct { Rect r; int on, open, top, lo, hi, s, pend, pos, tab, fw, fh, cap; u64 at, moved; Cell *mv; } sa;       /* s and pos: 1/256 pixel */
+static struct { u32 *px, *dk; } pr[300]; static Cell *pc; static u32 *pmem; static int pane, pcap; static u32 fr_n, fr_us, fr_max, zo_n, zo_us, zo_max;
+static int unit_(void) { return sys.fh * 256; }
+void scroll_begin(Rect r, int top, int lo, int hi) {
+    int i, n = (r.h + 2) * r.w, m = top - sa.top;
+    sa.open = 0; if (r.w < 1 || r.h < 1 || r.h > 290 || r.x < 0 || r.y < 1 || r.x + r.w > sys.cols || r.y + r.h >= sys.rows) return;
+    if (!sa.mv || memcmp(&sa.r, &r, sizeof r) || sa.tab != sys.tab || sa.fh != sys.fh || sa.fw != sys.fw) {
+        if (n > sa.cap) { free(sa.mv); sa.mv = malloc((sa.cap = n) * sizeof *sa.mv); }
+        if (pane) memset(shown, 0xff, sys.cols * sys.rows * sizeof(Cell)); pane = 0; free(pmem); free(pc); pmem = 0; pc = 0; sa.r = r; sa.s = sa.pend = 0; sa.tab = sys.tab; sa.fh = sys.fh; sa.fw = sys.fw;
+    } else {
+        sa.s = sa.pend && m ? sa.pos - m * unit_() : m || sa.pend ? 0 : sa.s; if (sa.s > unit_() || sa.s < -unit_()) sa.s = 0; sa.pend = 0;
+        if (pc && m && m > -r.h && m < r.h) {                                         /* the lines drawn before are still good, one place on */
+            static u32 *t[600]; int k = r.h + 2, c = r.w * (int)sizeof(Cell); static Cell *cc; static int ccn; if (ccn < n) { free(cc); cc = malloc((ccn = n) * sizeof *cc); }
+            for (i = 0; i < k; i++) t[i * 2] = pr[i].px, t[i * 2 + 1] = pr[i].dk; memcpy(cc, pc, n * sizeof *cc);
+            for (i = 0; i < k; i++) { int f = ((i + m) % k + k) % k; pr[i].px = t[f * 2]; pr[i].dk = t[f * 2 + 1]; memcpy(pc + i * r.w, cc + f * r.w, c); }
+        }
+    }
+    for (i = 0; i < n; i++) sa.mv[i].ch = ' ', sa.mv[i].fg = C_TEXT, sa.mv[i].bg = C_BACK;
+    fill(r, ' ', C_TEXT, C_BACK); sa.top = top; sa.lo = lo < top ? lo : top; sa.hi = hi > top ? hi : top; sa.on = sa.open = 1;
+}
+void pane_forget(void) { free(pmem); free(pc); pmem = 0; pc = 0; pane = 0; }                  /* other colours or another font */
+void scroll_end(void) { sa.open = 0; }
+void scroll_off(void) { sa.on = sa.open = 0; }                                       /* before a tab draws itself: perhaps it has no such part */
+void scroll_still(void) { sa.s = sa.pend = 0; }
+int scroll_in(int x, int y) { return sa.on && sa.tab == sys.tab && x >= sa.r.x && x < sa.r.x + sa.r.w && y >= sa.r.y && y < sa.r.y + sa.r.h; }
+/* d: how far to go, in 1/256 pixel. Gives the number of whole lines that the tab has to move on by, if any. -1000000: wait, 1000000: the end is reached */
+int scroll_feed(int d) {
+    i64 ns = (i64)sa.s + d, a = (i64)(sa.lo - sa.top) * unit_(), b = (i64)(sa.hi - sa.top) * unit_(); int n, u = unit_(), end = 0; u64 t = ticks_ms();
+    if (sa.pend) { if (t - sa.at > 300) { sa.s = sa.pend = 0; sa.on = 0; } return -1000000; }
+    if (ns < a) ns = a, end = d < 0; if (ns > b) ns = b, end = d > 0; sa.moved = t;
+    if (ns > (i64)u * sys.rows) ns = (i64)u * sys.rows; if (ns < -(i64)u * sys.rows) ns = -(i64)u * sys.rows;
+    n = (int)((ns + (ns < 0 ? -u / 2 : u / 2)) / u);
+    if (!n) { sa.s = (int)ns; return end ? 1000000 : 0; }
+    sa.pend = 1; sa.pos = (int)ns; sa.at = t; return n;
+}
+/* the fingers are gone: on to the nearest whole line. 1: still on the way */
+int scroll_settle(void) { if (!sa.on || sa.pend || !sa.s) return 0; sa.moved = ticks_ms(); sa.s = sa.s * 3 / 4; if (sa.s < 256 && sa.s > -256) sa.s = 0; return 1; }
+/* the line that is shown at a place on the screen (in pixels) */
+int scroll_row(int x, int y, int py_) { int l; if (!scroll_in(x, y) || !sa.s) return y; l = (py_ + (sa.s >> 8)) / sys.fh; return l < sa.r.y ? sa.r.y : l >= sa.r.y + sa.r.h ? sa.r.y + sa.r.h - 1 : l; }
+void scroll_stats(void) { if (fr_n) printf(T_SUB "%-12s" T_TEXT "%d pictures, %d.%d ms each, at most %d.%d ms\n", "scrolling", fr_n, fr_us / fr_n / 1000, fr_us / fr_n / 100 % 10, fr_max / 1000, fr_max / 100 % 10);
+    if (zo_n) printf(T_SUB "%-12s" T_TEXT "%d pictures, %d.%d ms each, at most %d.%d ms\n", "zooming", zo_n, zo_us / zo_n / 1000, zo_us / zo_n / 100 % 10, zo_max / 1000, zo_max / 100 % 10); }
+#endif
+
+/* ---- character grid ---- */
+Rect rect(int x, int y, int w, int h) { Rect r; r.x = x; r.y = y; r.w = w; r.h = h; return r; }
+void put(int x, int y, int ch, int fg, int bg) {
+    Cell *c;
+#ifndef BOOTMGR
+    if (sa.open && x >= sa.r.x && x < sa.r.x + sa.r.w && y >= sa.r.y - 1 && y <= sa.r.y + sa.r.h) {
+        c = sa.mv + (y - sa.r.y + 1) * sa.r.w + x - sa.r.x; c->ch = ch; c->fg = fg < C_COUNT ? fg : C_TEXT; c->bg = bg < C_COUNT ? bg : C_BACK; if (y < sa.r.y || y == sa.r.y + sa.r.h) return;
+    }
+#endif
+    if (x < 0 || y < 0 || x >= sys.cols || y >= sys.rows) return;
+    c = scr + y * sys.cols + x; c->ch = ch; c->fg = fg < C_COUNT ? fg : C_TEXT; c->bg = bg < C_COUNT ? bg : C_BACK;
+}
+void fill(Rect r, int ch, int fg, int bg) { int x, y; for (y = r.y; y < r.y + r.h; y++) for (x = r.x; x < r.x + r.w; x++) put(x, y, ch, fg, bg); }
+int utf8_next(const char **s) {
+    const u8 *p = (const u8 *)*s; int c = *p++;
+    if (c >= 0xE0 && (p[0] & 0xC0) == 0x80 && (p[1] & 0xC0) == 0x80) c = (c & 15) << 12 | (p[0] & 63) << 6 | (p[1] & 63), p += 2;
+    else if (c >= 0xC0 && (p[0] & 0xC0) == 0x80) c = (c & 31) << 6 | (p[0] & 63), p++;
+    *s = (const char *)p; return c;
+}
+int text(int x, int y, int fg, int bg, const char *f, ...) {
+    char b[1024]; const char *s = b; va_list ap; int c;
+    va_start(ap, f); vsnprintf(b, sizeof b, f, ap); va_end(ap);
+    while (*s) { c = utf8_next(&s); if (c == 1 && *s) { fg = *s++ - 'a'; continue; } put(x++, y, c, fg, bg); }
+    return x;
+}
+void box(Rect r, int fg, int bg, const char *title) {
+    int i;
+    for (i = 1; i < r.w - 1; i++) put(r.x + i, r.y, 0x2500, fg, bg), put(r.x + i, r.y + r.h - 1, 0x2500, fg, bg);
+    for (i = 1; i < r.h - 1; i++) put(r.x, r.y + i, 0x2502, fg, bg), put(r.x + r.w - 1, r.y + i, 0x2502, fg, bg);
+    put(r.x, r.y, 0x250c, fg, bg); put(r.x + r.w - 1, r.y, 0x2510, fg, bg);
+    put(r.x, r.y + r.h - 1, 0x2514, fg, bg); put(r.x + r.w - 1, r.y + r.h - 1, 0x2518, fg, bg);
+    if (title && *title) text(r.x + 2, r.y, C_HI, bg, " %s ", title);
+}
+#ifndef BOOTMGR
+/* The mouse pointer: an arrow in one solid colour, the theme's accent (C_GW), with an outline in the background colour.
+ * Every character is one block: # outline, o the colour. The tip is at the top left. */
+static const char *arrow[] = {
+    "#...........",
+    "##..........",
+    "#o#.........",
+    "#oo#........",
+    "#ooo#.......",
+    "#oooo#......",
+    "#ooooo#.....",
+    "#oooooo#....",
+    "#ooooooo#...",
+    "#oooooooo#..",
+    "#ooooooooo#.",
+    "#oooooo#####",
+    "#ooo#oo#....",
+    "#oo##oo#....",
+    "#o#..#oo#...",
+    "##...#oo#...",
+    "#.....##...." };
+#define AH ((int)(sizeof arrow / sizeof *arrow))
+#define AW 12
+static int ax, ay, ak, aon;                                         /* where the arrow is on the screen now, block size */
+int pointer_pixel(int *x, int *y);
+static void arrow_dirty(void) {                                      /* the cells under it must be drawn again */
+    int x, y, x1 = (ax + (AW + 1) * ak) / sys.fw, y1 = (ay + (AH + 1) * ak) / sys.fh;
+    if (aon) for (y = ay < 0 ? 0 : ay / sys.fh; y <= y1 && y < sys.rows; y++) for (x = ax < 0 ? 0 : ax / sys.fw; x <= x1 && x < sys.cols; x++) *(u32 *)(shown + y * sys.cols + x) = 0xffffffff;
+}
+static void arrow_place(void) {
+    int x = 0, y = 0, k = sys.fh >= 48 ? 4 : sys.fh >= 32 ? 3 : sys.fh >= 20 ? 2 : 1, on = !sys.safemode && pointer_pixel(&x, &y);
+    x -= k; y -= k;                                                  /* the tip of the coloured part, inside the outline */
+    if (on == aon && (!on || (x == ax && y == ay && k == ak))) return;
+    arrow_dirty(); aon = on; ax = x; ay = y; ak = k; arrow_dirty();
+}
+/* put the part of the arrow that falls on this piece of the screen (x0, y0, w wide, h high) into its pixels */
+static void arrow_over(u32 *d, int x0, int y0, int w, int h, const u32 *pal) {
+    int r, c, i, j;
+    if (!aon || x0 >= ax + (AW + 1) * ak || x0 + w <= ax || y0 >= ay + (AH + 1) * ak || y0 + h <= ay) return;
+    for (r = 0; r < AH; r++) for (c = 0; c < AW; c++) {
+        char a = arrow[r][c]; u32 col; int px = ax + c * ak - x0, py = ay + r * ak - y0;
+        if (a == '.') continue;
+        col = pal[a == '#' ? C_BACK : C_GW];
+        for (j = 0; j < ak; j++) if (py + j >= 0 && py + j < h) for (i = 0; i < ak; i++) if (px + i >= 0 && px + i < w) d[(py + j) * w + px + i] = col;
+    }
+}
+#endif
+/* what is on the screen at a cell, for select.c */
+int cell_at(int x, int y) { return x < 0 || y < 0 || x >= sys.cols || y >= sys.rows ? 0 : scr[y * sys.cols + x].ch; }
+#ifndef BOOTMGR
+int select_row(int y, int *x0, int *x1);
+int popup_at(int x, int y);
+static Cell *lit; static int litn;
+/* the row with the highlighted cells in other colours; the grid itself stays as it was drawn */
+static Cell *lit_row(int y) {
+    int a, b, x; Cell *r = scr + y * sys.cols;
+    if (!select_row(y, &a, &b)) return r;
+    if (litn < sys.cols) { free(lit); lit = malloc((litn = sys.cols) * sizeof *lit); }
+    memcpy(lit, r, sys.cols * sizeof *lit); for (x = a < 0 ? 0 : a; x <= b && x < sys.cols; x++) if (!popup_at(x, y)) if (lit[x].ch != 0xFFFE) lit[x].fg = C_BACK, lit[x].bg = C_HI;
+    return lit;
+}
+#endif
+/* one character into pixels, w to a row. y0: its first row on the screen, for the scan lines; -1: without them, -2: only dark rows */
+static void glyph(u32 *d, int w, const Cell *a, int y0) {
+    int ch = a->ch, r, fw = sys.fw, fh = sys.fh, per = fh >= 36 ? 6 : fh >= 24 ? 4 : 3; const u8 *g0 = font + (ch < 0x2800 ? gmap[ch] : 0) * (fh / mag) * bpr, *g; u32 *pal = themes[cur].c;
+    for (r = 0; r < fh; r++, d += w) {
+        int dk = y0 == -2 || (y0 >= 0 && scan && (y0 + r) % per == per - 1); u32 f = dk ? dark[a->fg] : pal[a->fg], k = dk ? dark[a->bg] : pal[a->bg], *q = d, *qe = d + fw; int bits;
+        g = g0 + r / mag * bpr; bits = *g++ << 8; if (bpr == 2) bits |= *g++;
+        if (!bits) { while (q < qe) *q++ = k; continue; }
+        if (mag == 2) { for (; q < qe; bits <<= 1, q += 2) q[0] = q[1] = bits & 0x8000 ? f : k; continue; }
+        for (; q < qe; bits <<= 1) *q++ = bits & 0x8000 ? f : k;
+    }
+}
+#ifndef BOOTMGR
+/* ---- a part of the screen that is made of pixels, not letters: web pages (page.c) ----
+ * Its cells hold the sign CV; flush() takes their pixels from page_row(). Whatever is drawn on top of it with letters, such as
+ * a menu, simply replaces the sign in its cells. */
+#define CV 0xFFFE
+static Rect cvr; static int cv_on; u32 *page_row(int y); void page_over(u32 *d, int x0, int y, int n);
+void canvas_set(Rect r) { cvr = r; cv_on = 1; fill(r, CV, C_TEXT, C_BACK); }
+int canvas_at(int x, int y) { return cv_on && x >= cvr.x && x < cvr.x + cvr.w && y >= cvr.y && y < cvr.y + cvr.h && cell_at(x, y) == CV; }
+int canvas_shown(void) { int x, y; if (!cv_on) return 0; for (y = cvr.y; y < cvr.y + cvr.h; y += cvr.h > 1 ? cvr.h - 1 : 1) for (x = cvr.x; x < cvr.x + cvr.w; x += cvr.w > 1 ? cvr.w - 1 : 1) if (cell_at(x, y) == CV) return 1; return 0; }
+void canvas_place(int *x, int *y) { *x = cvr.x * sys.fw; *y = cvr.y * sys.fh; }                     /* its left upper corner, in the pixels of the grid */
+/* its rows y0 to y1 have new pixels */
+void canvas_dirty(int y0, int y1) { int x, y; if (!cv_on || !shown) return; for (y = cvr.y + y0 / sys.fh; y <= cvr.y + (y1 - 1) / sys.fh && y < cvr.y + cvr.h && y < sys.rows; y++) if (y >= 0) for (x = cvr.x; x < cvr.x + cvr.w && x < sys.cols; x++) *(u32 *)(shown + y * sys.cols + x) = 0xffffffff; }
+/* the cells a[0..n) of row y, from column x on, into pixels: d, w numbers to a row. y0 as for glyph() */
+static void cells(u32 *d, int w, const Cell *a, int x, int n, int y, int y0) {
+    int i, j, r, fw = sys.fw, fh = sys.fh;
+    for (i = 0; i < n; i = j) {
+        if (a[i].ch != CV) { glyph(d + i * fw, w, a + i, y0); j = i + 1; continue; }
+        for (j = i + 1; j < n && a[j].ch == CV; j++);
+        for (r = 0; r < fh; r++) { int py_ = (y - cvr.y) * fh + r, px_ = (x + i - cvr.x) * fw, k = (j - i) * fw; u32 *s = cv_on && px_ >= 0 ? page_row(py_) : 0, *q = d + r * w + i * fw; if (s) { copy8(q, s + px_, k >> 1); if (k & 1) q[k - 1] = s[px_ + k - 1]; page_over(q, px_, py_, k); } else { int c = themes[cur].c[C_BACK]; while (k--) *q++ = c; } }
+    }
+}
+static int pane_row(int y) { return pane && y >= sa.r.y && y < sa.r.y + sa.r.h; }
+/* Should the scrolling part be shown moved? From the first pixel until a moment after the last. */
+static void pane_check(void) {
+    int want = sa.on && sa.tab == sys.tab && sa.mv && sa.fh == sys.fh && sa.fw == sys.fw && (sa.s >> 8 || (sa.moved && ticks_ms() - sa.moved < 400)), i, n = sa.r.h + 2, w = sa.r.w * sys.fw, x, y; u64 z = (u64)w * sys.fh;
+    if (want && !pmem) {
+        pmem = malloc(z * n * 8); pc = malloc((u64)n * sa.r.w * sizeof(Cell)); if (!pmem || !pc) { free(pmem); free(pc); pmem = 0; pc = 0; want = 0; }
+        else { memset(pc, 0xff, (u64)n * sa.r.w * sizeof(Cell)); for (i = 0; i < n; i++) pr[i].px = pmem + z * 2 * i, pr[i].dk = pmem + z * (2 * i + 1); }
+    }
+    if (want == pane) return; pane = want;
+    for (y = sa.r.y; y < sa.r.y + sa.r.h && y < sys.rows; y++) for (x = sa.r.x; x < sa.r.x + sa.r.w && x < sys.cols; x++) *(u32 *)(shown + y * sys.cols + x) = 0xffffffff;
+}
+static void pane_show(void) {
+    int i, x, y, j, fw = sys.fw, fh = sys.fh, w = sa.r.w * fw, rw = sa.r.w, off = sa.s >> 8, per = fh >= 36 ? 6 : fh >= 24 ? 4 : 3; u64 t0 = rdtsc_(); u32 us;
+    for (i = 0; i < sa.r.h + 2; i++) {                             /* the lines that changed, or came in */
+        Cell *a = sa.mv + i * rw, *b = pc + i * rw;
+        for (x = 0; x < rw; x++) if (*(u32 *)(a + x) != *(u32 *)(b + x)) { b[x] = a[x]; glyph(pr[i].px + x * fw, w, a + x, -1); if (scan) glyph(pr[i].dk + x * fw, w, a + x, -2); }
+    }
+    for (y = 0; y < sa.r.h; y++) {
+        Cell *a = lit_row(sa.r.y + y) + sa.r.x, *b = sa.mv + (y + 1) * rw;
+        for (j = 0; j < fh; j++) {
+            int t = y * fh + j + off + fh, row = t / fh, r = t % fh, dk = scan && ((sa.r.y + y) * fh + j) % per == per - 1; u32 *q = (dk ? pr[row].dk : pr[row].px) + (u64)r * w, *d = line + j * w;
+            copy8(d, q, w >> 1); if (w & 1) d[w - 1] = q[w - 1];
+        }
+        for (x = 0; x < rw; x++) if (*(u32 *)(a + x) != *(u32 *)(b + x)) glyph(line + x * fw, w, a + x, (sa.r.y + y) * fh);                       /* drawn on top: it stays */
+        arrow_over(line, sa.r.x * fw, (sa.r.y + y) * fh, w, fh, themes[cur].c);
+        blt(line, 2, ox + sa.r.x * fw, oy + (sa.r.y + y) * fh, w, fh);
+    }
+    us = (u32)((rdtsc_() - t0) * 1000 / tsc_ms()); fr_n++; fr_us += us; if (us > fr_max) fr_max = us; if (fr_n > 2000) fr_n /= 2, fr_us /= 2;
+}
+#endif
+void flush(void) {
+    if (screen_hold) { screen_held++; return; }
+    int y, x, cols = sys.cols, fw = sys.fw, fh = sys.fh;
+    u32 *pal = themes[cur].c;
+#ifndef BOOTMGR
+    arrow_place(); pane_check();
+#endif
+    for (y = 0; y < sys.rows; y++) {
+#ifndef BOOTMGR
+        Cell *a = lit_row(y), *b = shown + y * cols;
+#else
+        Cell *a = scr + y * cols, *b = shown + y * cols;
+#endif
+        for (x = 0; x < cols; x++) {
+            int s, e, i, w, lim = cols;
+#ifndef BOOTMGR
+            if (pane_row(y)) { if (x >= sa.r.x && x < sa.r.x + sa.r.w) { x = sa.r.x + sa.r.w - 1; continue; } if (x < sa.r.x) lim = sa.r.x; }
+#endif
+            if (*(u32 *)(a + x) == *(u32 *)(b + x)) continue;
+            for (s = x, e = i = x + 1; i < lim && i - e < 4; i++) if (*(u32 *)(a + i) != *(u32 *)(b + i)) e = i + 1;
+            w = (e - s) * fw;
+#ifndef BOOTMGR
+            memcpy(b + s, a + s, (e - s) * sizeof *a); cells(line, w, a + s, s, e - s, y, y * fh);
+#else
+            for (i = s; i < e; i++) { b[i] = a[i]; glyph(line + (i - s) * fw, w, a + i, y * fh); }
+#endif
+#ifndef BOOTMGR
+            arrow_over(line, s * fw, y * fh, w, fh, pal);
+#endif
+            blt(line, 2, ox + s * fw, oy + y * fh, w, fh);
+            x = e - 1;
+        }
+    }
+#ifndef BOOTMGR
+    if (pane) pane_show();
+#endif
+}
+void blit(int px, int py, int w, int h, u32 *rgb) {
+    if (px < 0 || py < 0 || px + w > sys.xres || py + h > sys.yres) return;
+    blt(rgb, 2, px, py, w, h); check_break();
+}
+#ifndef BOOTMGR
+/* a line of text straight to the screen, past the character grid: for the black box, which may run in the middle of anything */
+void raw_text(int row, const char *s) {
+    static u32 px[48 * 48]; int i, x, y, fh = sys.fh, fw = sys.fw; u32 f = themes[cur].c[C_HI], b = 0x500000;
+    if (!font || row < 0 || row >= sys.rows) return;
+    for (i = 0; s[i] && i < sys.cols - 6; i++) {
+        const u8 *g = font + gmap[(u8)s[i]] * (fh / mag) * bpr;
+        for (y = 0; y < fh; y++) for (x = 0; x < fw; x++) px[y * fw + x] = g[y / mag * bpr + (x / mag >> 3)] & (0x80 >> (x / mag & 7)) ? f : b;
+        blt(px, 2, ox + (i + 3) * fw, oy + row * fh, fw, fh);
+    }
+}
+#endif
+
+/* ---------------------------------------------------------------- the splash screen
+ * From the boot manager until everything is ready: the name in large letters, cut by stripes like a sunset on an 80's poster, and a
+ * line that fills up. The boot manager draws it, the kernel goes on with it, then the whole interface appears at once. */
+static int sp_k, sp_x, sp_y, sp_w, sp_h, sp_done;
+static u32 mix(u32 a, u32 b, int t) { return ((a >> 16 & 255) + ((int)(b >> 16 & 255) - (int)(a >> 16 & 255)) * t / 256) << 16 | ((a >> 8 & 255) + ((int)(b >> 8 & 255) - (int)(a >> 8 & 255)) * t / 256) << 8 | ((a & 255) + ((int)(b & 255) - (int)(a & 255)) * t / 256); }
+static void sp_place(void) { sp_k = sys.yres / 230; if (sp_k < 2) sp_k = 2; sp_w = 9 * 16 * sp_k; sp_h = 32 * sp_k; sp_x = (sys.xres - sp_w) / 2; sp_y = sys.yres * 43 / 100 - sp_h / 2; }
+static void sp_text(int x, int y, int cols, int right, int fg, const char *s) {      /* a line of ordinary letters, its place cleared first */
+    int n = (int)strlen(s), w = cols * sys.fw, i; u32 *b = malloc((u64)w * sys.fh * 4), k = themes[cur].c[C_BACK]; Cell c; if (!b) return; if (n > cols) n = cols;
+    for (i = 0; i < w * sys.fh; i++) b[i] = k; c.fg = fg; c.bg = C_BACK;
+    for (i = 0; i < n; i++) { c.ch = (u8)s[i]; glyph(b + (right ? cols - n + i : i) * sys.fw, w, &c, -1); }
+    blt(b, 2, x, y, w, sys.fh); free(b);
+}
+void splash_step(int percent, const char *what) {
+    int h = sp_k > 3 ? sp_k : 3, y, x, w, c; u32 b; if (!screen_hold) return; if (!sp_k) sp_place();
+    y = sp_y + sp_h + sys.yres / 45; if (percent > 100) percent = 100; x = sp_w * percent / 100; if (x < sp_done) x = sp_done;
+    b = themes[cur].c[C_GW]; if (x > sp_done) blt(&b, 0, sp_x + sp_done, y, x - sp_done, h); sp_done = x;
+    b = themes[cur].c[C_LINE]; if (x < sp_w) blt(&b, 0, sp_x + x, y + h / 3, sp_w - x, h - h / 3 * 2);
+    c = sp_w / sys.fw; w = c / 3; sp_text(sp_x + sp_w - (c - w) * sys.fw, y + h + sys.fh / 2, c - w, 1, C_SUB, what); sp_text(sp_x, y + h + sys.fh / 2, w, 0, C_SUB, OS_VERSION);
+}
+void splash_hint(const char *s) { int n = (int)strlen(s); sp_text((sys.xres - n * sys.fw) / 2, sys.yres - sys.fh * 3, n, 0, C_LINE, s); }
+/* the boot manager drew it: go on from there */
+void splash_go_on(int percent) { sp_place(); sp_done = sp_w * percent / 100; }
+void splash_draw(void) {
+    static const char name[] = "SILDEN_OS"; int x, y, i, gap; u32 *b, *pal = themes[cur].c, k = pal[C_BACK]; if (!screen_hold) return;
+    sp_place(); sp_done = 0; blt(&k, 0, 0, 0, sys.xres, sys.yres); if (!(b = malloc((u64)sp_w * sp_k * 4))) return;
+    for (y = 0; y < 32; y++) for (gap = 0; gap < sp_k; gap++) {                        /* rows of the letters, sp_k rows of pixels for each */
+        int py = y * sp_k + gap, t = py * 256 / sp_h, cutat = sp_h * 44 / 100, per = sp_h / 11, in = (py - cutat) % per, n = (py - cutat) / per; u32 c = t < 128 ? mix(pal[C_HI], pal[C_TEXT], t * 2) : mix(pal[C_TEXT], pal[C_GW], (t - 128) * 2);
+        if (py >= cutat && in < (n + 1) * per / 9) c = k;                                  /* the stripes get thicker towards the bottom */
+        for (i = 0; i < 9; i++) { const u8 *g = font_32 + gmap[(u8)name[i]] * 64 + y * 2; int bits = g[0] << 8 | g[1]; for (x = 0; x < 16 * sp_k; x++) b[gap * sp_w + i * 16 * sp_k + x] = bits >> (15 - x / sp_k) & 1 ? c : k; }
+        if (gap == sp_k - 1) blt(b, 2, sp_x, sp_y + y * sp_k, sp_w, sp_k);
+    }
+    free(b);
+}
+#ifndef BOOTMGR
+void splash_end(void) { if (!screen_hold) return; screen_hold = 0; invalidate(); }
+
+/* ---------------------------------------------------------------- zooming
+ * The letters exist in eleven sizes. While two fingers go apart or together, a picture of the screen is stretched instead,
+ * so it follows them; when they let go it slides to the nearest size, and only then the text is laid out anew. */
+static u32 *zp, *zo, *zm; static int zw, zh, zs, znear, *zx, *zy, *zy2;                  /* the picture has zs numbers in a row, two of them blank; zx, zy: where a column, a row comes from, in 1/16 pixel */
+static void zoom_free(void) { free(zp); free(zo); free(zm); free(zx); free(zy); free(zy2); zp = zo = zm = 0; zx = zy = zy2 = 0; }
+static void z_row0(void *a, int y) { int x, r; cells(zp + (u64)y * sys.fh * zs, zs, scr + y * sys.cols, 0, sys.cols, y, -1); for (r = 0; r < sys.fh; r++) for (x = zw; x < zs; x++) zp[((u64)y * sys.fh + r) * zs + x] = themes[cur].c[C_BACK]; }
+#define BLEND(a, b, f) ((a) == (b) ? (a) : (((((a) & 0xff00ff) * (16 - (f)) + ((b) & 0xff00ff) * (f)) >> 4) & 0xff00ff) | (((((a) & 0xff00) * (16 - (f)) + ((b) & 0xff00) * (f)) >> 4) & 0xff00))
+#define ZDIM(c, a) ((((c) & 0xff00ff) * (a) >> 8 & 0xff00ff) | (((c) & 0xff00) * (a) >> 8 & 0xff00))
+static int zside;                                             /* from column zside on (the panel at the right) rows come from zy2: it keeps to its top */
+static void z_part(int y0, int y1, int x0, int x1, const int *ym, u32 *r0, u32 *r1) {
+    int y, x, q, have = -9; u32 *t, *s, k = themes[cur].c[C_BACK]; if (x0 >= x1) return;
+    for (y = y0; y < y1; y++) {
+        int row = ym[y] >> 4, fy = ym[y] & 15; u32 *d = zo + (u64)y * zw;
+        if (ym[y] < 0) { for (x = x0; x < x1; x++) d[x] = k; continue; }
+        if (znear) { s = zp + (u64)row * zs; for (x = x0; x < x1; x++) d[x] = s[zx[x] >> 4]; continue; }
+        for (q = 0; q < 2 && have != row; q++) {                   /* two rows of the picture, stretched sideways */
+            if (!q && have == row - 1) { t = r0; r0 = r1; r1 = t; continue; }
+            t = q ? r1 : r0; s = zp + (u64)(row + q < zh ? row + q : zh - 1) * zs;
+            for (x = x0; x < x1; x++) { u32 *p = s + (zx[x] >> 4), a_ = p[0], b_ = p[1]; int f = zx[x] & 15; t[x] = BLEND(a_, b_, f); }
+        }
+        have = row; for (x = x0; x < x1; x++) { u32 a_ = r0[x], b_ = r1[x]; d[x] = BLEND(a_, b_, fy); }
+    }
+}
+static void z_band(void *a, int band) {
+    int y0 = zh * band / 24, y1 = zh * (band + 1) / 24, y, x, per = sys.fh >= 36 ? 6 : sys.fh >= 24 ? 4 : 3, sh = 256 - scan; u32 *r0 = zm + (u64)band * 2 * zw;
+    z_part(y0, y1, 0, zside, zy, r0, r0 + zw); z_part(y0, y1, zside, zw, zy2, r0, r0 + zw);
+    if (scan) for (y = y0; y < y1; y++) if (y % per == per - 1) { u32 *d = zo + (u64)y * zw, was = d[0], now = ZDIM(was, sh); for (x = 0; x < zw; x++) { if (d[x] != was) was = d[x], now = ZDIM(was, sh); d[x] = now; } }      /* the scan lines stand still */
+}
+/* Where everything will be when the text has the new size: the frame at the top and on the left keeps to the top left corner, the one
+ * below and on the right to its own edges, and what is in the middle keeps to its top, or to its end where that no longer fits. scale: 256 is now */
+static void z_map(int *m, int n, int scale, int a, int b, int used, int blank) {
+    int i, a2 = a * scale / 256, b2 = n - (n - b) * scale / 256, up = used * scale / 256 - (b2 - a2); if (up < 0) up = 0;
+    for (i = 0; i < n; i++) {
+        i64 v; if (i < a2) v = (i64)i * 4096 / scale; else if (i >= b2) v = ((i64)n << 4) - (i64)(n - i) * 4096 / scale;
+        else { v = ((i64)a << 4) + (i64)(i - a2 + up) * 4096 / scale; if (v >= (i64)b << 4) { m[i] = blank; continue; } }
+        m[i] = v < 0 ? 0 : v > (n - 1) << 4 ? (n - 1) << 4 : (int)v;
+    }
+}
+int term_used(void);
+/* scale: 256 is the size that the text has now. 0 when there is no memory for it */
+int zoom_show(int scale) {
+    u64 t0 = rdtsc_(); u32 us; Rect v = sys.view;
+    if (!screen_hold || !zp) {
+        zw = sys.cols * sys.fw; zh = sys.rows * sys.fh; zs = zw + 2; zoom_free(); zp = malloc((u64)zs * zh * 4); zo = malloc((u64)zw * zh * 4); zm = malloc((u64)zw * 48 * 4); zx = malloc(zw * 4); zy = malloc(zh * 4); zy2 = malloc(zh * 4);
+        if (!zp || !zo || !zm || !zx || !zy || !zy2) { zoom_free(); return 0; }
+        parallel(z_row0, 0, sys.rows); screen_hold = 1; znear = 0;
+    }
+    if (v.w < 1 || v.h < 1 || v.x < 0 || v.y < 0 || v.x + v.w > sys.cols || v.y + v.h > sys.rows) v = rect(0, 0, sys.cols, sys.rows);
+    z_map(zx, zw, scale, v.x * sys.fw, (v.x + v.w) * sys.fw, 0, zw << 4); z_map(zy, zh, scale, v.y * sys.fh, (v.y + v.h) * sys.fh, sys.tab == 0 ? term_used() * sys.fh : 0, -1); z_map(zy2, zh, scale, v.y * sys.fh, (v.y + v.h) * sys.fh, 0, -1);
+    zside = zw - (zw - (v.x + v.w) * sys.fw) * scale / 256; if (zside < 0) zside = 0; if (zside > zw) zside = zw;
+    parallel(z_band, 0, 24); blt(zo, 2, ox, oy, zw, zh);
+    us = (u32)((rdtsc_() - t0) * 1000 / tsc_ms()); zo_n++; zo_us += us; if (us > zo_max) zo_max = us; if (us > 45000 && !znear) znear = 1;      /* a slow PC: coarser, but it keeps up */
+    return 1;
+}
+void zoom_done(void) { zoom_free(); if (screen_hold) { screen_hold = 0; invalidate(); flush(); } }
+int zoom_on(void) { return zp != 0; }
+/* how many sizes up or down the one lies that is closest to scale; *exact: what that size is in scale's units. *lo, *hi: how far it goes */
+int font_steps(int scale, int *exact, int *lo, int *hi) {
+    int i, now, best, lowest = 0, last, want = sys.fh * scale; for (now = 0; now < NFS && fs[now].h != sys.fh; now++); if (now == NFS) { *exact = *lo = *hi = 256; return 0; }
+    for (last = now; last + 1 < NFS && sys.xres / fs[last + 1].w >= 86; last++);
+    for (best = lowest, i = lowest; i <= last; i++) if (abs(fs[i].h * 256 - want) < abs(fs[best].h * 256 - want)) best = i;
+    *lo = fs[lowest].h * 256 / sys.fh; *hi = fs[last].h * 256 / sys.fh; *exact = fs[best].h * 256 / sys.fh; return best - now;
+}
+#endif

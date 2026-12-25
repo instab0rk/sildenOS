@@ -1,0 +1,30 @@
+--- a/arch/x86/Kconfig
++++ b/arch/x86/Kconfig
+@@ -213,8 +213,6 @@
+ 	select HAVE_CONTEXT_TRACKING_USER		if X86_64
+ 	select HAVE_CONTEXT_TRACKING_USER_OFFSTACK	if HAVE_CONTEXT_TRACKING_USER
+ 	select HAVE_C_RECORDMCOUNT
+-	select HAVE_OBJTOOL_MCOUNT		if HAVE_OBJTOOL
+-	select HAVE_OBJTOOL_NOP_MCOUNT		if HAVE_OBJTOOL_MCOUNT
+ 	select HAVE_BUILDTIME_MCOUNT_SORT
+ 	select HAVE_DEBUG_KMEMLEAK
+ 	select HAVE_DMA_CONTIGUOUS
+@@ -260,7 +258,6 @@
+ 	select HAVE_NOINSTR_HACK		if HAVE_OBJTOOL
+ 	select HAVE_NMI
+ 	select HAVE_NOINSTR_VALIDATION		if HAVE_OBJTOOL
+-	select HAVE_OBJTOOL			if X86_64
+ 	select HAVE_OPTPROBES
+ 	select HAVE_PAGE_SIZE_4KB
+ 	select HAVE_PCSPKR_PLATFORM
+--- a/include/linux/objtool.h
++++ b/include/linux/objtool.h
+@@ -159,6 +159,8 @@
+ #define ASM_REACHABLE
+ #else
+ #define ANNOTATE_INTRA_FUNCTION_CALL
++.macro VALIDATE_UNRET_BEGIN
++.endm
+ .macro UNWIND_HINT type:req sp_reg=0 sp_offset=0 signal=0
+ .endm
+ .macro STACK_FRAME_NON_STANDARD func:req

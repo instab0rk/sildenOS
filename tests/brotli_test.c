@@ -1,0 +1,3 @@
+#include "../src/web/brotli.c"
+static u8 *slurp(const char *p, int *n) { FILE *f = fopen(p, "rb"); u8 *b; fseek(f, 0, 2); *n = ftell(f); rewind(f); b = malloc(*n + 1); fread(b, 1, *n, f); fclose(f); return b; }
+int main(int c, char **v) { int n, m, i, bad = 0; brotli_dictionary(slurp(DICT, &n)); for (i = 1; i + 1 < c; i += 2) { u8 *a = slurp(v[i], &n), *o = slurp(v[i + 1], &m), *r; int k = 0; r = brotli(a, n, &k, 100000000); if (!r || k != m || memcmp(r, o, k)) printf("BAD %s %d %d %p\n", v[i], k, m, r), bad++; free(r); free(a); free(o); } printf("%d checked, %d bad\n", c / 2, bad); return bad; }

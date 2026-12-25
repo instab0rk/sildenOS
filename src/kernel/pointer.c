@@ -1,0 +1,361 @@
+/* The mouse pointer.
+ *
+ * Movement comes from three places: the laptop's touchpad over I2C (touchpad.c), a PS/2 mouse or touchpad (kbd.c,
+ * when SildenOS drives the keyboard controller itself), and whatever pointing devices the firmware has drivers for
+ * (USB mice, some touch screens). They all call mouse_input().
+ *
+ * The pointer is an arrow drawn by flush() on top of the screen (the picture is in screen.c). Programs get clicks and the
+ * wheel from getkey() as keys (K_CLICK, K_RCLICK, K_WHEELUP, K_WHEELDOWN), with the cell in os()->mx and os()->my.
+ * hotspot() turns a click on an area into an ordinary key, which is how the tab labels work.
+ * Typing hides the pointer; moving brings it back.
+ */
+#include "kernel.h"
+void touchpad_start(void); void touchpad_poll(void); int touchpad_polled(void); const char *touchpad_status(void); int touchpad_reports(void);
+const char *touchscreen_status(void); void touchpad_mode(int multi); void touchpad_set(int on); void touchpad_log(void);
+const char *kbd_mouse_status(void);
+
+#define G_SPTR {0x31878c87,0x0b75,0x11d5,{0x9a,0x4f,0x00,0x90,0x27,0x3f,0xc1,0x4d}}
+#define G_APTR {0x8d59d32b,0xc655,0x4ae9,{0x9b,0x15,0xf2,0x59,0x04,0x99,0x2a,0x43}}
+typedef struct { i32 dx, dy, dz; u8 l, r; } SPState;
+typedef struct { u64 rx, ry, rz; u8 l, r; } SPMode;
+typedef struct SP { EFI_STATUS (*Reset)(struct SP *, u8); EFI_STATUS (*GetState)(struct SP *, SPState *); EFI_EVENT Wait; SPMode *Mode; } SP;
+typedef struct { u64 minx, miny, minz, maxx, maxy, maxz; u32 attr; } APMode;
+typedef struct { u64 x, y, z; u32 buttons; } APState;
+typedef struct AP { EFI_STATUS (*Reset)(struct AP *, u8); EFI_STATUS (*GetState)(struct AP *, APState *); EFI_EVENT Wait; APMode *Mode; } AP;
+
+static SP *sp[8]; static int nsp; static AP *ap[4]; static int nap, ap_b;
+static EFI_EVENT moved;
+static volatile int adx, ady, awh, cur_b, bh, bt, nin; static volatile u8 bq[32];
+static int px, py, have_pos, visible, last_b, wheel_left, started, enabled = 1, speed = 10, tp_started;
+static u64 reports, last_click; static int lcx = -1, lcy; static int ap_hover;       /* ap_hover: this device also moves without touching: a tablet or an emulator's mouse */
+
+static struct { Rect r; int key; } hs[48]; static int nhs;
+
+/* ---------------------------------------------------------------- input from the drivers */
+static int src_b[3]; static u64 src_t[3]; static u32 src_n[3]; static int same_pad, fw_on = 1; static u64 tp_seen;
+static struct { u32 t; short dx, dy; char src, b; } tr[32]; static int trn;                   /* the last movements, for "mouse log" */
+static const char *src_name[3] = { "PS/2", "touchpad", "firmware" };
+/* One report. dx16, dy16: 1/16 counts of a device with about 8 counts per mm. Slow movement is exact (0.75 pixel per
+ * count at 1920 wide, speed 10); fast movement goes up to 2.4 times as far, by speed rather than by size of the report. */
+static u64 moved_at;
+static void move(int src, int dx16, int dy16, int wheel, int b) {
+    moved_at = ticks_ms();
+    u64 t = BS->RaiseTPL(16), now = ticks_ms(); int w = sys.cols * sys.fw, dt = (int)(now - src_t[src]), ax = dx16 < 0 ? -dx16 : dx16, ay = dy16 < 0 ? -dy16 : dy16, v, m, all, cap;
+    if (w <= 0) w = 1280;
+    if (ax > 16 * 2000) ax = 0, dx16 = 0; if (ay > 16 * 2000) ay = 0, dy16 = 0;                 /* no finger does that */
+    if (src_t[src] == 0 || dt > 100) dt = 100; if (dt < 8) dt = 8;
+    v = (ax > ay ? ax : ay) * 1000 / 16 / dt;                                                   /* counts per second */
+    m = v <= 600 ? 256 : v >= 3500 ? 614 : 256 + (v - 600) * 358 / 2900;
+    dx16 = (int)((i64)dx16 * speed * w / 1600 * m / 256); dy16 = (int)((i64)dy16 * speed * w / 1600 * m / 256);     /* now 1/256 pixel */
+    cap = w * 256 / 8; if (dx16 > cap) dx16 = cap; if (dx16 < -cap) dx16 = -cap; if (dy16 > cap) dy16 = cap; if (dy16 < -cap) dy16 = -cap;
+    adx += dx16; ady += dy16; awh += wheel; nin++; src_n[src]++; src_t[src] = now;
+    if (dx16 || dy16 || b != src_b[src]) { tr[trn & 31].t = (u32)now; tr[trn & 31].dx = dx16 / 256; tr[trn & 31].dy = dy16 / 256; tr[trn & 31].src = src; tr[trn & 31].b = b; trn++; }
+    src_b[src] = b; all = src_b[0] | src_b[1] | src_b[2];                                       /* one device's "nothing pressed" must not end another's click */
+    if (all != cur_b) { int n = (bh + 1) & 31; if (n != bt) { bq[bh] = all; bh = n; } cur_b = all; }
+    BS->RestoreTPL(t);
+    if (moved) ((EFI_STATUS (*)(EFI_EVENT))BS->SignalEvent)(moved);
+}
+/* dx, dy in counts (y grows downwards), wheel in notches (up is positive), buttons: 1 left, 2 right, 4 middle.
+ * Safe to call from a timer callback. */
+void mouse_input(int dx, int dy, int wheel, int b) { move(0, dx * 16, dy * 16, wheel, b); }
+static int natural;
+void touchpad_input(int dx, int dy, int wheel, int b) { tp_seen = ticks_ms(); move(1, dx * 16, dy * 16, natural ? -wheel : wheel, b); }   /* a touchpad that pretends to be a mouse */
+/* The firmware may have a driver for the same touchpad; then every touch arrives twice, the second time perhaps as a
+ * position, which throws the pointer about. After a few reports at the same moment the firmware's copy is ignored. */
+static int twin(void) {
+    if (same_pad >= 4) return 1;
+    if (!tp_seen || ticks_ms() - tp_seen > 60) return 0;
+    if (++same_pad == 4) klog("pointer: the firmware reports the touchpad too: its copy is ignored from now on\n");
+    return 1;
+}
+/* for touch screens and tablets: a position from 0 to 65535 on both axes */
+static void mouse_at(int x, int y, int b) {
+    u64 t = BS->RaiseTPL(16); int w = sys.cols * sys.fw, h = sys.rows * sys.fh;
+    px = (int)((u64)x * w / 65536) * 256; py = (int)((u64)y * h / 65536) * 256; have_pos = 2;
+    src_b[2] = b; src_n[2]++; nin++; b |= src_b[0] | src_b[1];
+    if (b != cur_b) { int n = (bh + 1) & 31; if (n != bt) { bq[bh] = b; bh = n; } cur_b = b; }
+    BS->RestoreTPL(t);
+}
+
+/* ---------------------------------------------------------------- firmware devices */
+/* usb_only: this driver has the touchpad, but the firmware still drives it as well: only its USB mice are asked */
+int is_usb(EFI_HANDLE h);
+static void find_firmware(int usb_only) {
+    EFI_GUID g = G_SPTR, ga = G_APTR; EFI_HANDLE *h; u64 n, i; SP *s;
+    nsp = nap = 0;
+    if (!usb_only && (s = proto(ST->ConInH, g))) sp[nsp++] = s;                          /* the firmware joins all its mice here */
+    else if (!EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) {
+        for (i = 0; i < n && nsp < 8; i++) if ((!usb_only || is_usb(h[i])) && (s = proto(h[i], g))) sp[nsp++] = s;
+        BS->FreePool(h);
+    }
+    if (!EFI_ERR(BS->LocateHandleBuffer(2, &ga, 0, &n, &h))) {
+        for (i = 0; i < n && nap < 4; i++) { if (usb_only && !is_usb(h[i])) continue; { AP *a = proto(h[i], ga); if (a && a->Mode && a->Mode->maxx > a->Mode->minx && a->Mode->maxy > a->Mode->miny) ap[nap++] = a; } }
+        BS->FreePool(h);
+    }
+    klog("pointer: %d firmware mouse device(s), %d touch device(s)\n", nsp, nap);
+}
+void pointer_rescan(int usb_only) { find_firmware(usb_only); }
+/* firmware counts to ours: a device says how many counts it gives per mm (0: unknown); some give tens of thousands */
+static int to16(i32 d, u64 per_mm) { i64 v = (i64)d * 16; if (per_mm) v = v * 8 / (i64)per_mm; return v > 1 << 20 ? 1 << 20 : v < -(1 << 20) ? -(1 << 20) : (int)v; }
+static int scr_own_; static void ap_touch(int x, int y, int b);
+static void poll_firmware(void) {
+    int i;
+    if (!fw_on) return;
+    for (i = 0; i < nsp; i++) {
+        SPState s; memset(&s, 0, sizeof s);
+        if (EFI_ERR(sp[i]->GetState(sp[i], &s))) continue;
+        if (twin()) continue;
+        { SPMode *m = sp[i]->Mode; move(2, to16(s.dx, m ? m->rx : 0), to16(s.dy, m ? m->ry : 0), s.dz > 0 ? 1 : s.dz < 0 ? -1 : 0, (s.l ? 1 : 0) | (s.r ? 2 : 0)); }
+    }
+    for (i = 0; i < nap; i++) {
+        static APState last[4]; APState s; APMode *m = ap[i]->Mode; memset(&s, 0, sizeof s);
+        if (EFI_ERR(ap[i]->GetState(ap[i], &s))) continue;
+        if (!memcmp(&s, &last[i], sizeof s)) continue;                /* some firmware answers again and again with the same state */
+        last[i] = s;
+        if (scr_own_ || twin()) continue;                            /* touchpad.c reads the screen itself */
+        if (s.x < m->minx) s.x = m->minx; if (s.x > m->maxx) s.x = m->maxx; if (s.y < m->miny) s.y = m->miny; if (s.y > m->maxy) s.y = m->maxy;
+        { int X = (int)((s.x - m->minx) * 65535 / (m->maxx - m->minx)), Y = (int)((s.y - m->miny) * 65535 / (m->maxy - m->miny)), b = s.buttons & 1 ? 1 : s.buttons & 2 ? 2 : 0; static int lx, ly, lb;
+          if (!b && !lb && (X != lx || Y != ly)) ap_hover = 1;
+          if (ap_hover || (b & 2)) mouse_at(X, Y, b); else ap_touch(X, Y, b);        /* a finger, one at a time: the firmware does not tell about more */
+          lx = X; ly = Y; lb = b; }
+    }
+}
+
+/* ---------------------------------------------------------------- gestures (gesture.c) */
+#include "gesture.h"
+static u64 framed; static int wheel_go;                                            /* when the last picture was; what is left of a turn of the wheel */
+static int natural = 1; static int scroll_speed = 10, gestures = 1; static volatile int ascroll, azoom;   /* ascroll: 1/256 pixel, positive shows what is further down */
+int gestures_wanted(void) { return gestures; }
+void pad_move(int dx, int dy) { tp_seen = ticks_ms(); move(1, dx * 128 / 100, dy * 128 / 100, 0, src_b[1]); }                /* 8 counts per mm */
+void pad_buttons(int b) { tp_seen = ticks_ms(); move(1, 0, 0, 0, b); }
+void pad_scroll(int dy, int per_s) {                            /* 1/100 mm; fast fingers scroll further */
+    int w = sys.cols * sys.fw, v = (per_s < 0 ? -per_s : per_s) / 100, m = v <= 40 ? 256 : v >= 250 ? 640 : 256 + (v - 40) * 384 / 210; i64 p;
+    p = (i64)dy * 256 * 8 / 100 * (w > 0 ? w : 1920) / 1920 * scroll_speed / 10 * m / 256;                                     /* 8 pixels per mm at 1920 wide */
+    tp_seen = moved_at = ticks_ms(); ascroll += natural ? -(int)p : (int)p;
+}
+/* a pinch: 1000 when it begins, more when the fingers go apart; 0: they let go. The picture on the screen follows (zoom_step) */
+static int zratio, zstate, zsteps, zpage, zax, zay; static double zcur;                                       /* zstate: 1 fingers on it, 2 let go, 3 the tab is laying its text out anew */
+/* over a web page (zpage) only the page grows, around the place where the pointer or the fingers are: x, y in pixels */
+static void pinch(int r, int x, int y) { moved_at = ticks_ms(); if (r) { if (!zstate) zcur = 256, zax = x, zay = y, zpage = sys.fw && sys.fh && canvas_at(x / sys.fw, y / sys.fh); if (zstate < 2) zstate = 1, zratio = r; } else if (zstate == 1) zstate = 2; }
+void pad_pinch(int r) { tp_seen = ticks_ms(); pinch(r, px / 256, py / 256); }
+
+/* the touch screen: things happen where the finger is; the pointer stays away */
+int ev_x, ev_y, ev_sx, ev_sy;
+static struct { char what; int x, y, px, py; } tq[32]; static int tqh, tqt, scr_w = 28700, scr_h = 17900, tcx, tcy; static volatile int tscroll; static u64 scr_seen, tap_at; static int tapx, tapy;
+static int lpx, lpy;
+static void cell_px(int x, int y, int *cx, int *cy) {               /* 1/100 mm on the glass -> character cell */
+    int w = sys.fw ? sys.fw : 8, h = sys.fh ? sys.fh : 16, X = (int)((i64)x * sys.xres / scr_w) - (sys.xres - sys.cols * w) / 2, Y = (int)((i64)y * sys.yres / scr_h) - (sys.yres - sys.rows * h) / 2;
+    lpx = X < 0 ? 0 : X; lpy = Y < 0 ? 0 : Y; *cx = X < 0 ? 0 : X / w >= sys.cols ? sys.cols - 1 : X / w; *cy = Y < 0 ? 0 : Y / h >= sys.rows ? sys.rows - 1 : Y / h; if (Y > 0) *cy = scroll_row(*cx, *cy, Y);
+}
+static void tput(char what, int x, int y) { int n = (tqh + 1) & 31; if (what == 'd' && tqh != tqt && tq[(tqh - 1) & 31].what == 'd') { cell_px(x, y, &tq[(tqh - 1) & 31].x, &tq[(tqh - 1) & 31].y); tq[(tqh - 1) & 31].px = lpx; tq[(tqh - 1) & 31].py = lpy; return; } if (n == tqt) return; tq[tqh].what = what; cell_px(x, y, &tq[tqh].x, &tq[tqh].y); tq[tqh].px = lpx; tq[tqh].py = lpy; tqh = n; }
+void scr_contact(void) { gesture_reset(); if (visible) { visible = 0; sys.mouse = 0; flush(); } }
+void scr_tap(int x, int y) { tput('t', x, y); } void scr_hold(int x, int y) { tput('h', x, y); } void scr_drag(int x, int y) { tput('d', x, y); } void scr_drop(void) { tput('u', 0, 0); }
+void scr_scroll(int dy, int x, int y) { cell_px(x, y, &tcx, &tcy); tscroll -= (int)((i64)dy * sys.yres * 256 / scr_h); moved_at = ticks_ms(); }      /* 1/256 pixel: the text stays under the finger */
+void scr_pinch(int r, int x, int y) { int a, b; if (r) cell_px(x, y, &a, &b); pinch(r, lpx, lpy); }
+static void ap_touch(int x, int y, int b) {
+    Touch c; int w = 28700, h = sys.xres ? 28700 * sys.yres / sys.xres : 17900; c.id = 1; c.x = (int)((i64)x * w / 65536); c.y = (int)((i64)y * h / 65536);
+    scr_w = w; scr_h = h; nin++; src_n[2]++; moved_at = ticks_ms(); touch_frame(ticks_ms(), &c, b ? 1 : 0);
+}
+void screen_touch(u64 t, const Touch *c, int n, int w, int h) { scr_seen = moved_at = t; scr_own_ = 1; nin++; scr_w = w; scr_h = h; touch_frame(t, c, n); }
+
+/* ---------------------------------------------------------------- settings */
+static void load_cfg(void) {
+    char *t = sys.safemode ? 0 : read_file("/silden/mouse.cfg", 0), v[16];
+    if (!t) return;
+    if (cfg_get(t, "speed", v, 16)) { speed = atoi(v); if (speed < 1) speed = 1; if (speed > 40) speed = 40; }
+    if (cfg_get(t, "pointer", v, 16)) enabled = strcmp(v, "off") != 0;
+    if (cfg_get(t, "firmware", v, 16)) fw_on = strcmp(v, "off") != 0;
+    if (cfg_get(t, "scroll", v, 16)) natural = strcmp(v, "classic") != 0;
+    if (cfg_get(t, "scrollspeed", v, 16)) { scroll_speed = atoi(v); if (scroll_speed < 1) scroll_speed = 1; if (scroll_speed > 40) scroll_speed = 40; }
+    if (cfg_get(t, "gestures", v, 16)) gestures = strcmp(v, "off") != 0;
+    free(t);
+}
+static int save_cfg(void) { char b[160]; int n = snprintf(b, sizeof b, "pointer=%s\nspeed=%d\nfirmware=%s\nscroll=%s\nscrollspeed=%d\ngestures=%s\n", enabled ? "on" : "off", speed, fw_on ? "on" : "off", natural ? "natural" : "classic", scroll_speed, gestures ? "on" : "off"); return write_file("/silden/mouse.cfg", b, n); }
+
+/* ---------------------------------------------------------------- for the screen and getkey */
+static void start(void) {
+    started = 1;
+    load_cfg();
+    BS->CreateEvent(0, 0, 0, 0, &moved);
+    if (!sys.safemode && !sys.installer) find_firmware(0);
+}
+EFI_EVENT pointer_event(void) { return moved; }
+/* firmware pointers are asked rather than waited for: an event that is always "ready" would keep the CPU busy */
+int pointer_events(EFI_EVENT *ev, int max) { return 0; }
+int pointer_busy(void);
+int pointer_wait_ms(void) { int b = pointer_busy(); return touchpad_polled() ? (b ? 3 : 8) : b ? 8 : nsp + nap ? 20 : 100; }  /* the touchpad is read by asking it, so often */
+int pointer_cell(int *x, int *y) {
+    if (!enabled || !sys.fw || !sys.fh) return 0;
+    *x = px / 256 / sys.fw; *y = py / 256 / sys.fh;
+    if (*x >= sys.cols) *x = sys.cols - 1; if (*y >= sys.rows) *y = sys.rows - 1; *y = scroll_row(*x, *y, py / 256);
+    return 1;
+}
+/* for flush(): where the arrow's tip is, in pixels */
+int pointer_pixel(int *x, int *y) { if (!visible || !enabled) return 0; *x = px / 256; *y = py / 256; return 1; }
+void pointer_typed(void) { gesture_typed(ticks_ms()); touch_stop(); ascroll = tscroll = wheel_go = 0; scroll_still(); if (zstate == 1) zstate = 2; if (visible) { visible = 0; sys.mouse = 0; flush(); } }     /* any key hides the arrow until it is moved again */
+static int nclick; static char lastclick[90];                                        /* for "mouse": where the last click went */
+void hotspot_clear(void) { nhs = 0; }
+void hotspot(Rect r, int key) { if (nhs < 48) { hs[nhs].r = r; hs[nhs].key = key; nhs++; } }
+static int hit(int x, int y) { int i; for (i = nhs - 1; i >= 0; i--) if (x >= hs[i].r.x && y >= hs[i].r.y && x < hs[i].r.x + hs[i].r.w && y < hs[i].r.y + hs[i].r.h) return hs[i].key; return 0; }
+/* mouse play <file>: finger movements from a file, as if they came from the touchpad (p) or the touch screen (s). A line is
+ * "milliseconds p|s x,y x,y ..." with a position in 1/100 mm for every finger; none: all lifted. For tests. */
+static char *play, *play_at; static u64 play_t0;
+int pointer_busy(void) { return play || page_busy() || (moved_at && ticks_ms() - moved_at < 1000) || gesture_active() || touch_active(); }
+static void play_step(void) {
+    while (play) {
+        char *q = play_at, *e; u64 ms = strtoul(q, &e, 10); Touch c[5]; int n = 0, w;
+        if (e == q) { free(play); play = 0; return; }
+        if (ticks_ms() - play_t0 < ms) return;
+        while (*e == ' ') e++; w = *e ? *e++ : 0;
+        while (*e && *e != '\n') { int x; if (*e == ' ') { e++; continue; } x = (int)strtoul(e, &q, 10); if (*q != ',' || n == 5) break; c[n].id = n; c[n].x = x; c[n].y = (int)strtoul(q + 1, &e, 10); if (*e == ':') c[n].id = (int)strtoul(e + 1, &e, 10); n++; }
+        while (*e && *e != '\n') e++; play_at = *e ? e + 1 : e;
+        if (w == 's') screen_touch(ticks_ms(), c, n, 28700, 28700 * sys.yres / sys.xres); else if (w == 'p') { moved_at = ticks_ms(); gesture_size(11000, 7000); gesture_frame(ticks_ms(), c, n, 0); gesture_tick(ticks_ms()); }
+    }
+}
+/* a finger is less exact than an arrow: something to press in the row above or below counts too */
+static int hit_near(int x, int y) { int n = hit(x, y), i, d; if (n) return n; for (d = 1; d <= 2; d++) for (i = -1; i <= 1; i++) { if ((n = hit(x + i * d, y - 1))) return n; if ((n = hit(x + i * d, y + 1))) return n; } return 0; }
+static int zoom_left, held, drag, hx, hy, hcx, hcy; static u64 drag_at; int kbd_ctrl(void);
+static int clicked(Key *k, int touch) {                             /* a click or tap at sys.mx, sys.my */
+    u64 t = ticks_ms(); int n, near = touch ? 2 : 0, dbl = t - last_click < 450 && abs(sys.mx - lcx) <= near && abs(sys.my - lcy) <= near / 2;
+    last_click = dbl ? 0 : t; lcx = sys.mx; lcy = sys.my; sys.touch = touch;
+    k->key = dbl ? K_DCLICK : K_CLICK; nclick++; snprintf(lastclick, sizeof lastclick, "at %d s in %s, column %d row %d%s", (int)(t / 1000), sys.tabs[sys.tab].name, sys.mx, sys.my, touch ? ", a finger" : "");
+    if ((n = touch ? hit_near(sys.mx, sys.my) : hit(sys.mx, sys.my)) > 0) k->key = n; else if (n < 0) { k->key = 0; k->ch = -n; }
+    return 1;
+}
+/* called by getkey() each time round: moves the pointer, and gives a click, a drag or a wheel turn as a key.
+ * A click counts when the button is let go: until then it may still become a drag, which highlights text. */
+/* Two fingers, a finger on the screen, the wheel. In a part that scrolls smoothly (screen.c) the text moves by pixels at
+ * once, and the tab hears of whole lines; elsewhere it goes by lines. */
+static int scrolled(Key *k, volatile int *acc, int x, int y, int touch) {
+    int n, d; u64 t = ticks_ms();
+    if (canvas_at(x, y)) {                                          /* a web page goes by pixels anyway */
+        if (t - framed < 7 || !(d = *acc)) return 0; framed = moved_at = t; *acc = 0; sys.touch = touch;
+        if (linux_wheel(d)) return 0;
+        if (!page_scroll(d)) { gesture_halt(); touch_stop(); wheel_go = 0; } flush(); return 0;
+    }
+    if (scroll_in(x, y)) {
+        if (t - framed < 7) return 0; if (!(d = *acc)) return 0;
+        n = scroll_feed(d); if (n == -1000000) return 0; framed = t; *acc = 0; moved_at = t;
+        if (n == 1000000) { gesture_halt(); touch_stop(); wheel_go = 0; n = 0; }
+        if (!n) { flush(); return 0; }
+    } else { if (!sys.fh || !(n = *acc / (sys.fh * 256))) return 0; *acc -= n * sys.fh * 256; }
+    sys.touch = touch; sys.mx = x; sys.my = y; k->key = n > 0 ? K_WHEELDOWN : K_WHEELUP; sys.lines = n > 0 ? n : -n; if (sys.lines > sys.rows) sys.lines = sys.rows; return 1;
+}
+static u64 zframed;
+static void zoom_step(void) {
+    int exact, lo, hi, n; double want; u64 t = ticks_ms(); if (!zstate) return; moved_at = t;
+    if (zpage) {
+        if (zstate == 1) { if (t - zframed < 10) return; zframed = t; zcur += (zratio * 256 / 1000.0 - zcur) * .55; if (page_zoom_show(zcur / 256, zax, zay)) return; }
+        page_zoom_done(); zstate = zpage = 0; return;
+    }
+    if (zstate == 3) { if (!zoom_left && (!zsteps || screen_held || t - zframed > 600)) { zstate = 0; zoom_done(); } return; }                 /* everything is drawn for the new size by now */
+    if (t - zframed < 10) return; zframed = t; font_steps(256, &exact, &lo, &hi); want = zratio * 256 / 1000.0;
+    if (want < lo) want = lo - (lo - want) * .2; if (want > hi) want = hi + (want - hi) * .2; if (want < 100) want = 100; if (want > 1200) want = 1200;      /* past the last size it gives a little */
+    if (zstate == 1) zcur += (want - zcur) * .55;
+    else { n = font_steps((int)want, &exact, &lo, &hi); zcur += (exact - zcur) * .4; if (zcur > exact - 1.5 && zcur < exact + 1.5) { zcur = exact; zsteps = n; zoom_left = n; zstate = 3; } }
+    if (!zoom_show((int)(zcur + .5))) { if (zstate == 1) zstate = 2; }
+}
+int linux_pointer(int x, int y, int moved, int buttons, int wheel, int smooth, int touch); int linux_wheel(int d);
+int pointer_poll(Key *k) {
+    int late, dx, dy, dw, dz, b = -1, w = sys.cols * sys.fw * 256, h = sys.rows * sys.fh * 256, ox = px / 256, oy = py / 256, was, n;
+    if (!started) start();
+    { extern int screen_hold, locked; static u64 first; if (!first || (!tp_started && (screen_hold || locked))) first = ticks_ms(); late = ticks_ms() - first > 2500; }      /* not during the start: the firmware and the other parts of the system get time to settle first */
+    if (!tp_started && !sys.safemode && !sys.installer && late) { tp_started = 1; touchpad_start(); }
+    touchpad_poll(); touch_tick(ticks_ms());
+    poll_firmware(); if (play) play_step();
+    { u64 t = BS->RaiseTPL(16);
+      dx = adx; dy = ady; dw = awh; dz = azoom; n = nin; adx = ady = awh = azoom = nin = 0;
+      if (bt != bh) { b = bq[bt]; bt = (bt + 1) & 31; }
+      BS->RestoreTPL(t); }
+    reports += n;
+    memset(k, 0, sizeof *k); sys.lines = 3;
+    if (!enabled || w <= 0 || h <= 0) return 0;
+    if (!have_pos) { px = w / 2; py = h / 2; have_pos = 1; }
+    was = visible;
+    if (dx || dy || have_pos == 2) {
+        px += dx; py += dy;
+        if (px < 0) px = 0; if (py < 0) py = 0; if (px >= w) px = w - 1; if (py >= h) py = h - 1;
+        visible = 1; if (have_pos == 2) have_pos = 1;                /* only moving it shows the arrow */
+    }
+    if (linux_pointer(px / 256, py / 256, dx || dy, b, dw, ascroll, tqt != tqh || tscroll)) { ascroll = 0; wheel_left = wheel_go = 0; if (b >= 0) last_b = b; held = 0; if (visible != was || (visible && (px / 256 != ox || py / 256 != oy))) flush(); sys.mouse = visible; return 0; }
+    if (visible != was || (visible && (px / 256 != ox || py / 256 != oy))) flush();
+    sys.mouse = visible;
+
+    /* the touch screen */
+    if (tqt != tqh) {
+        char what = tq[tqt].what; int x = tq[tqt].x, y = tq[tqt].y; static int hpx, hpy; if (what != 'u') ev_x = tq[tqt].px, ev_y = tq[tqt].py; if (what == 'h') hpx = ev_x, hpy = ev_y; ev_sx = hpx; ev_sy = hpy; tqt = (tqt + 1) & 31; sys.touch = 1;
+        if (what == 'u') { k->key = K_DROP; return 1; }
+        sys.mx = x; sys.my = y;
+        if (what == 't') return clicked(k, 1);
+        if (what == 'h') { hcx = x; hcy = y; k->key = K_HOLD; return 1; }
+        sys.sx = hcx; sys.sy = hcy; k->key = K_DRAG; return 1;
+    }
+    if (tscroll && scrolled(k, &tscroll, tcx, tcy, 1)) return 1;
+
+    /* buttons */
+    if (dx || dy || b >= 0 || dw || ascroll) { pointer_cell(&sys.mx, &sys.my); sys.touch = 0; }
+    if (b >= 0) {
+        int down = b & ~last_b, up = last_b & ~b; last_b = b;
+        if (down & 1) { held = 1; drag = 0; hx = px; hy = py; hcx = sys.mx; hcy = sys.my; }
+        if (down & 2) { k->key = K_RCLICK; return 1; }
+        if (down & 4) { ev_x = px / 256; ev_y = py / 256; return clicked(k, 0); }
+        if ((up & 1) && held) { held = 0; if (drag) { drag = 0; k->key = K_DROP; return 1; } sys.mx = hcx; sys.my = hcy; ev_x = hx / 256; ev_y = hy / 256; return clicked(k, 0); }
+    }
+    if (held) {
+        moved_at = ticks_ms();
+        if (!drag && (abs(px - hx) > sys.fw * 192 || abs(py - hy) > sys.fh * 128) && (sys.mx != hcx || sys.my != hcy)) drag = 1, dx = 1;
+        if (drag && (dx || dy || (ticks_ms() - drag_at > 50 && (sys.my <= sys.view.y || sys.my >= sys.view.y + sys.view.h - 1)))) {       /* at the edge it goes on, so the text scrolls */
+            drag_at = ticks_ms(); sys.sx = hcx; sys.sy = hcy; ev_x = px / 256; ev_y = py / 256; ev_sx = hx / 256; ev_sy = hy / 256; k->key = K_DRAG; return 1;
+        }
+    }
+
+    /* zooming and scrolling */
+    if (dw && kbd_ctrl()) dz += dw, dw = 0;                       /* Ctrl and the wheel: zoom */
+    zoom_left += dz; wheel_left += dw; zoom_step();
+    if (zoom_left) { screen_held = 0; zframed = ticks_ms(); k->key = zoom_left > 0 ? K_ZOOMIN : K_ZOOMOUT; zoom_left += zoom_left > 0 ? -1 : 1; return 1; }
+    /* fingers scroll by single lines; what came in since the last time is one event, so it never falls behind */
+    { int x = sys.mx, y = sys.my; if (visible || ascroll || wheel_left) pointer_cell(&x, &y);
+      if (wheel_left && (scroll_in(x, y) || canvas_at(x, y))) { wheel_go -= wheel_left * 3 * sys.fh * 256; wheel_left = 0; }                     /* a notch is three lines, on the way for a moment */
+      if (wheel_go && ticks_ms() - framed >= 7) { int d = wheel_go / 4; if (d < 256 && d > -256) d = wheel_go; wheel_go -= d; ascroll += d; }
+      if (ascroll && scrolled(k, &ascroll, x, y, 0)) return 1; }
+    if (!gesture_active() && !touch_active() && !ascroll && !tscroll && !wheel_go && ticks_ms() - framed >= 12 && scroll_settle()) { framed = ticks_ms(); flush(); }
+    if (wheel_left) { k->key = wheel_left > 0 ? K_WHEELUP : K_WHEELDOWN; wheel_left += wheel_left > 0 ? -1 : 1; return 1; }
+    return 0;
+}
+int pointer_pending(void) { return tqt != tqh || wheel_left != 0 || zoom_left != 0 || (sys.fh && ascroll / (sys.fh * 256) != 0) || bt != bh; }
+
+/* ---------------------------------------------------------------- the mouse command */
+int c_mouse(int c, char **v) {
+    if (!started) start();
+    if (c > 1) {
+        if (!strcmp(v[1], "speed") && c > 2) { speed = atoi(v[2]); if (speed < 1) speed = 1; if (speed > 40) speed = 40; }
+        else if (!strcmp(v[1], "on") || !strcmp(v[1], "off")) { enabled = v[1][1] == 'n'; if (!enabled) { visible = 0; sys.mouse = 0; flush(); } }
+        else if (!strcmp(v[1], "touchpad") && c > 2 && (!strcmp(v[2], "on") || !strcmp(v[2], "off"))) { if (sys.safemode && v[2][1] == 'n') { printf("Not in %s: the touchpad starts on a normal start.\n", sys.installer ? "the installer" : "safe mode"); return 1; } tp_started = 1; touchpad_set(v[2][1] == 'n'); printf("touchpad: %s\n", touchpad_status()); return 0; }
+        else if (!strcmp(v[1], "firmware") && c > 2 && (!strcmp(v[2], "on") || !strcmp(v[2], "off"))) fw_on = v[2][1] == 'n';
+        else if (!strcmp(v[1], "scroll") && c > 2 && (!strcmp(v[2], "natural") || !strcmp(v[2], "classic") || atoi(v[2]) > 0)) { if (atoi(v[2]) > 0) scroll_speed = atoi(v[2]) > 40 ? 40 : atoi(v[2]); else natural = v[2][0] == 'n'; }
+        else if (!strcmp(v[1], "gestures") && c > 2 && (!strcmp(v[2], "on") || !strcmp(v[2], "off"))) { gestures = v[2][1] == 'n'; save_cfg(); if (tp_started) touchpad_mode(gestures); }
+        else if (!strcmp(v[1], "play") && c > 2) { char *t = read_file(v[2], 0); if (!t) { printf("cannot read %s\n", v[2]); return 1; } free(play); play = play_at = t; play_t0 = ticks_ms(); return 0; }
+        else if (!strcmp(v[1], "save")) { const char *f = c > 2 ? v[2] : "/home/fingers.txt"; int n = touchpad_save(f); if (n > 0) printf("%s: the last %d reports from the touchpad and the touch screen. Again: mouse play %s\n", f, n, f); else printf(n ? "cannot write %s\n" : "no fingers yet\n", f); return n <= 0; }
+        else if (!strcmp(v[1], "log")) {
+            int i; touchpad_log(); if (c < 3) { printf(T_SUB "mouse log all: also the last movements" T_TEXT "\n"); return 0; }
+            printf(T_SUB "last movements, in pixels (time, source, right, down, buttons):" T_TEXT "\n");
+            for (i = trn > 32 ? trn - 32 : 0; i < trn; i++) printf("%8u %-8s %5d %5d  %d\n", tr[i & 31].t, src_name[(int)tr[i & 31].src], tr[i & 31].dx, tr[i & 31].dy, tr[i & 31].b);
+            return 0;
+        }
+        else { printf("usage: mouse [on | off | speed 1-40 | touchpad on|off | firmware on|off | gestures on|off | log | log all | save]\n       mouse scroll natural | classic | 1-40\n"); return 1; }
+        if (!save_cfg()) printf(T_GW "Not saved (read-only disc): this lasts until you restart." T_TEXT "\n");
+    }
+    printf(T_SUB "%-10s" T_TEXT "%s, speed %d (mouse speed 1-40), at column %d row %d (cells %dx%d pixels)\n", "pointer", enabled ? "on" : "off", speed, px / 256 / (sys.fw ? sys.fw : 1), py / 256 / (sys.fh ? sys.fh : 1), sys.fw, sys.fh);
+    printf(T_SUB "%-10s" T_TEXT "%s\n", "touchpad", tp_started ? touchpad_status() : sys.installer ? "off in the installer (it starts on the installed system)" : "starts 3 seconds after boot");
+    printf(T_SUB "%-10s" T_TEXT "%s\n", "screen", touchscreen_status() ? touchscreen_status() : scr_own_ ? "touch" : nap && src_n[2] && !ap_hover ? "touch, one finger at a time (through the firmware)" : nap ? "no touch screen of its own driver; the firmware has one" : "no touch screen found");
+    printf(T_SUB "%-10s" T_TEXT "%s\n", "PS/2", kbd_mouse_status());
+    printf(T_SUB "%-10s" T_TEXT "%d mouse, %d touch (USB mice and other devices the firmware drives)\n", "firmware", nsp, nap);
+    if (same_pad >= 4) printf(T_SUB "%-10s" T_TEXT "reports the touchpad a second time: ignored\n", "");
+    else if (!fw_on) printf(T_SUB "%-10s" T_TEXT "switched off (mouse firmware on)\n", "");
+    printf(T_SUB "%-10s" T_TEXT "%d reports so far, %d from the touchpad\n", "movement", (int)reports, touchpad_reports());
+    printf(T_SUB "%-10s" T_TEXT "%s, speed %d (mouse scroll natural | classic | 1-40)\n", "scrolling", natural ? "natural: the text follows the fingers" : "classic: the fingers move the window", scroll_speed);
+    { u32 q[4]; void vm_inputs(u32 *); vm_inputs(q); printf(T_SUB "%-10s" T_TEXT "%d in SildenOS%s%s; to Firefox %u messages, %u taken\n", "clicks", nclick, nclick ? ", the last " : "", lastclick, q[2], q[3]); }
+    printf(T_SUB "Two fingers scroll, pinching changes the text size (also Ctrl with +, - and 0). Tap to click, with two fingers for COPY and PASTE.\n"
+           "mouse log shows what the touchpad driver found." T_TEXT "\n");
+    return 0;
+}

@@ -1,0 +1,47 @@
+/* Fast screen memory, for the kernel and the boot manager. */
+#include "kernel.h"
+/* ---- write-combining framebuffer ----
+ * The firmware leaves screen memory uncached: every pixel is a separate trip to the graphics chip, so full-screen
+ * updates crawl on real hardware. Linux marks it write-combining. We do the same: PAT slot 5 becomes write-combining
+ * and the page table entries for the framebuffer (split to 4 KB pages where needed) point at that slot. */
+u64 rdmsr_(u32 m); void wrmsr_(u32 m, u64 v); u64 cr0_(void); void cr0_set(u64); u64 cr3_(void); void cr3_set(u64); u64 cr4_(void); void wbinvd_(void); u32 cpuid1d_(void);
+asm(".text\n"
+".globl rdmsr_\nrdmsr_:\n rdmsr\n shl $32,%rdx\n or %rdx,%rax\n ret\n"
+".globl wrmsr_\nwrmsr_:\n mov %rdx,%rax\n shr $32,%rdx\n wrmsr\n ret\n"
+".globl cpuid1d_\ncpuid1d_:\n push %rbx\n mov $1,%eax\n xor %ecx,%ecx\n cpuid\n mov %edx,%eax\n pop %rbx\n ret\n"
+".globl cr0_\ncr0_:\n mov %cr0,%rax\n ret\n.globl cr0_set\ncr0_set:\n mov %rcx,%cr0\n ret\n"
+".globl cr3_\ncr3_:\n mov %cr3,%rax\n ret\n.globl cr3_set\ncr3_set:\n mov %rcx,%cr3\n ret\n"
+".globl cr4_\ncr4_:\n mov %cr4,%rax\n ret\n.globl wbinvd_\nwbinvd_:\n wbinvd\n ret\n");
+#define PTE_ADDR 0x000FFFFFFFFFF000ULL
+static int wc_page(u64 a, int levels) {
+    u64 *t = (u64 *)(cr3_() & PTE_ADDR), *e = 0; int l, shift;
+    for (l = levels; l >= 1; l--) {
+        shift = 12 + 9 * (l - 1); e = &t[(a >> shift) & 511];
+        if (!(*e & 1)) return 0;
+        if (l == 1) { *e = (*e & ~(u64)0x98) | 0x88; return 1; }                        /* 4 KB: PAT(7)=1 PCD=0 PWT=1 */
+        if (*e & 0x80) {                                                                /* large page */
+            u64 big = (u64)1 << shift, base = *e & PTE_ADDR & ~(big - 1), flags = *e & ~(PTE_ADDR & ~(big - 1)) & ~((u64)1 << 12), *n; int i;
+            if (l > 3) return 0;
+            n = page_alloc(4096); if (!n) return 0;
+            for (i = 0; i < 512; i++) {
+                u64 sub = base + (u64)i * (big >> 9), pat = *e >> 12 & 1;
+                n[i] = l == 2 ? sub | (flags & ~(u64)0x80) | pat << 7 : sub | flags | pat << 12;   /* 2 MB -> 4 KB moves the PAT bit */
+            }
+            *e = (u64)n | (*e & 0x8000000000000007ULL & ~((u64)1 << 63)) | 0x7 | 0x60;      /* points at the new table: present, writable, user */
+        }
+        t = (u64 *)(*e & PTE_ADDR);
+    }
+    return 0;
+}
+int video_wc(void) {
+    u64 pat, cr0, base, size, a, old = BS->RaiseTPL(31); int i, ok = 1, levels = cr4_() >> 12 & 1 ? 5 : 4;
+    if (!(cpuid1d_() >> 16 & 1)) { BS->RestoreTPL(old); return 0; }
+    cr0 = cr0_(); cr0_set(cr0 & ~((u64)1 << 16));                                   /* page tables may be write-protected */
+    cr0_set((cr0 & ~((u64)1 << 16)) | 1u << 30); wbinvd_();                         /* caches off while PAT changes (as the manuals say) */
+    pat = rdmsr_(0x277); pat = (pat & ~((u64)0xff << 40)) | (u64)0x01 << 40; wrmsr_(0x277, pat);
+    wbinvd_(); cr0_set(cr0 & ~((u64)1 << 16));
+    for (i = 0; i < 5; i++) { fb_range(i, &base, &size); if (!base) continue; for (a = base & ~4095ULL; a < base + size; a += 4096) if (!wc_page(a, levels)) ok = 0; }
+    cr3_set(cr3_()); wbinvd_(); cr0_set(cr0);
+    BS->RestoreTPL(old);
+    return ok;
+}

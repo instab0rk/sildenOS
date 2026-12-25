@@ -1,0 +1,277 @@
+/* Built-in (PS/2) keyboard, read directly.
+   The firmware's PS/2 driver only knows a US keyboard: the extra key next to left Shift (< > on a Norwegian
+   keyboard) never arrives through it. So we stop that driver and read the keyboard controller ourselves, with the
+   real layout. USB keyboards still come through the firmware (input.c).
+   Everything that touches the controller runs in one timer callback, every 10 ms, so nothing reads it twice. */
+#include "kernel.h"
+
+void outb_(int port, int v); int inb_(int port);
+void key_break(void);
+int kbd_layout_no(void);
+
+/* scan code set 1: Norwegian (normal, Shift, AltGr) and US (normal, Shift). 0 = no character */
+static const struct { u8 sc; u16 n, s, a, un, us; } tab[] = {
+    {0x02,'1','!',0,'1','!'}, {0x03,'2','"','@','2','@'}, {0x04,'3','#',0xA3,'3','#'}, {0x05,'4',0xA4,'$','4','$'},
+    {0x06,'5','%',0x20AC,'5','%'}, {0x07,'6','&',0,'6','^'}, {0x08,'7','/','{','7','&'}, {0x09,'8','(','[','8','*'},
+    {0x0A,'9',')',']','9','('}, {0x0B,'0','=','}','0',')'}, {0x0C,'+','?',0,'-','_'}, {0x0D,'\\','`',0xB4,'=','+'},
+    {0x10,'q','Q',0,'q','Q'}, {0x11,'w','W',0,'w','W'}, {0x12,'e','E',0x20AC,'e','E'}, {0x13,'r','R',0,'r','R'},
+    {0x14,'t','T',0,'t','T'}, {0x15,'y','Y',0,'y','Y'}, {0x16,'u','U',0,'u','U'}, {0x17,'i','I',0,'i','I'},
+    {0x18,'o','O',0,'o','O'}, {0x19,'p','P',0,'p','P'}, {0x1A,0xE5,0xC5,0,'[','{'}, {0x1B,0xA8,'^','~',']','}'},
+    {0x1E,'a','A',0,'a','A'}, {0x1F,'s','S',0,'s','S'}, {0x20,'d','D',0,'d','D'}, {0x21,'f','F',0,'f','F'},
+    {0x22,'g','G',0,'g','G'}, {0x23,'h','H',0,'h','H'}, {0x24,'j','J',0,'j','J'}, {0x25,'k','K',0,'k','K'},
+    {0x26,'l','L',0,'l','L'}, {0x27,0xF8,0xD8,0,';',':'}, {0x28,0xE6,0xC6,0,'\'','"'}, {0x29,'|',0xA7,0,'`','~'},
+    {0x2B,'\'','*',0,'\\','|'}, {0x2C,'z','Z',0,'z','Z'}, {0x2D,'x','X',0,'x','X'}, {0x2E,'c','C',0,'c','C'},
+    {0x2F,'v','V',0,'v','V'}, {0x30,'b','B',0,'b','B'}, {0x31,'n','N',0,'n','N'}, {0x32,'m','M',0xB5,'m','M'},
+    {0x33,',',';','<',',','<'}, {0x34,'.',':','>','.','>'}, {0x35,'-','_',0,'/','?'}, {0x39,' ',' ',' ',' ',' '},
+    {0x56,'<','>','|','\\','|'},
+    {0x37,'*','*',0,'*','*'}, {0x4A,'-','-',0,'-','-'}, {0x4E,'+','+',0,'+','+'},
+};
+/* keys without a character: scan code -> K_ value (the E0 versions are the same keys on the arrow block) */
+static int special(int sc) {
+    switch (sc) {
+    case 0x01: return K_ESC; case 0x47: return K_HOME; case 0x48: return K_UP; case 0x49: return K_PGUP; case 0x4B: return K_LEFT;
+    case 0x4D: return K_RIGHT; case 0x4F: return K_END; case 0x50: return K_DOWN; case 0x51: return K_PGDN; case 0x52: return K_INS; case 0x53: return K_DEL;
+    case 0x57: return K_F11; case 0x58: return K_F12;
+    }
+    if (sc >= 0x3B && sc <= 0x44) return K_F1 + sc - 0x3B;
+    return 0;
+}
+
+int linux_scan(int sc, int e0, int up); int linux_focus(void);
+static EFI_HANDLE fw;                          /* the firmware driver's keyboard, to give it back */
+static EFI_EVENT tick, ready;
+static int on; static char why[80] = "not started";
+static Key q[64]; static volatile int qh, qt;
+int kbd_caps; static int e0, e1, lsh, rsh, lct, rct, lal, ral, lwin, rwin, num = 1, led;
+static u64 bytes;
+
+static void kput(Key k) {
+    int n = (qh + 1) & 63;
+    if (n == qt) return;                       /* full: drop */
+    q[qh] = k; qh = n;
+    ((EFI_STATUS (*)(EFI_EVENT))BS->SignalEvent)(ready);
+}
+static void leds(void) { if (!(inb_(0x64) & 2)) { outb_(0x60, 0xED); led = 1; } }
+static void scan(int b) {
+    int up = b & 0x80, sc = b & 0x7f, x = e0, i, sh, c = 0; Key k;
+    bytes++;
+    if (b == 0xFA) { if (led == 1 && !(inb_(0x64) & 2)) { outb_(0x60, (kbd_caps ? 4 : 0) | (num ? 2 : 0)); led = 2; } else led = 0; return; }
+    if (b == 0xFE || b == 0xEE || b == 0x00 || b == 0xFF) return;   /* answers and errors */
+    if (e1) { e1--; return; }                  /* Pause sends E1 1D 45 E1 9D C5: ignore */
+    if (b == 0xE1) { e1 = 5; return; }
+    if (b == 0xE0) { e0 = 1; return; }
+    e0 = 0;
+#ifndef BOOTMGR
+    if (linux_scan(sc, x, up)) return;                      /* the LINUX tab: nearly every key goes there */
+#endif
+    if (x && (sc == 0x2A || sc == 0x36)) return;            /* fake Shift around the arrow block */
+    switch (sc) {
+    case 0x2A: lsh = !up; return; case 0x36: rsh = !up; return;
+    case 0x1D: if (x) rct = !up; else lct = !up; return;
+    case 0x38: if (x) ral = !up; else lal = !up; return;
+    case 0x5B: if (x) { lwin = !up; return; } break;
+    case 0x5C: if (x) { rwin = !up; return; } break;
+    case 0x3A: if (!up) { kbd_caps = !kbd_caps; leds(); } return;
+    case 0x45: if (!up && !x) { num = !num; leds(); } return;
+    case 0x46: return;
+    }
+    if (up) return;
+    memset(&k, 0, sizeof k);
+    k.shift = lsh || rsh; k.ctrl = lct || rct; k.alt = lal; k.logo = lwin || rwin;
+    if (sc == 0x1C) { k.ch = '\n'; kput(k); return; }
+    if (sc == 0x0E) { k.ch = 8; kput(k); return; }
+    if (sc == 0x0F) { k.ch = 9; kput(k); return; }
+    if (x && sc == 0x35) { k.ch = '/'; kput(k); return; }
+    if (!x && sc >= 0x47 && sc <= 0x53 && sc != 0x4A && sc != 0x4E && num) {        /* number pad with Num Lock */
+        static const char d[] = "789-456+1230"; k.ch = sc == 0x53 ? (kbd_layout_no() ? ',' : '.') : d[sc - 0x47]; kput(k); return;
+    }
+    if ((k.key = special(sc))) { kput(k); return; }
+    if (x) return;                             /* media and other laptop keys */
+    for (i = 0; i < (int)(sizeof tab / sizeof *tab); i++) if (tab[i].sc == sc) break;
+    if (i == (int)(sizeof tab / sizeof *tab)) return;
+    sh = k.shift;
+    if (kbd_layout_no()) {
+        int letter = (tab[i].n >= 'a' && tab[i].n <= 'z') || tab[i].n == 0xE5 || tab[i].n == 0xF8 || tab[i].n == 0xE6;
+        if (letter && kbd_caps) sh = !sh;
+        if (ral || (k.ctrl && k.alt)) { if (tab[i].a) { c = tab[i].a; k.ctrl = k.alt = 0; } else c = tab[i].n; }
+        else c = sh ? tab[i].s : tab[i].n;
+    } else {
+        if (kbd_caps && tab[i].un >= 'a' && tab[i].un <= 'z') sh = !sh;
+        c = sh ? tab[i].us : tab[i].un;
+    }
+    if (!c) return;
+    if (k.ctrl) {                              /* Ctrl+letter: the letter, lower case */
+        if (c >= 'A' && c <= 'Z') c += 32;
+        if (c == 'c' && !k.alt) key_break();
+    }
+    k.ch = c; kput(k);
+}
+/* a character that came from the firmware's keyboard driver: which key was that? 0: none. *mod: 1 Shift, 2 AltGr */
+int kbd_find(int ch, int *mod) {
+    int i, no = kbd_layout_no(); *mod = 0; if (ch == '\n') return 0x1C; if (ch == 8) return 0x0E; if (ch == 9) return 0x0F;
+    for (i = 0; i < (int)(sizeof tab / sizeof *tab); i++) { if ((no ? tab[i].n : tab[i].un) == ch) return tab[i].sc; if ((no ? tab[i].s : tab[i].us) == ch) { *mod = 1; return tab[i].sc; } if (no && tab[i].a == ch) { *mod = 2; return tab[i].sc; } } return 0;
+}
+int kbd_ctrl(void) { return lct || rct; }
+/* ---- a PS/2 mouse or touchpad on the controller's second port ---- */
+void mouse_input(int dx, int dy, int wheel, int b);
+static int aux_on, aux_id, aux_n, aux_stale, aux_packets; static u8 aux_p[4]; static char aux_why[80] = "not started (needs: keyboard own)"; static EFI_HANDLE fw_mouse;
+static void aux_byte(int b) {
+    int dx, dy, w = 0;
+    aux_stale = 0;
+    if (!aux_on) return;
+    if (!aux_n && !(b & 8)) return;                              /* out of step: the first byte always has bit 3 set */
+    aux_p[aux_n++] = b;
+    if (aux_n < (aux_id == 3 ? 4 : 3)) return;
+    aux_n = 0;
+    if (aux_p[0] & 0xC0) return;                                 /* moved too fast to count */
+    dx = aux_p[1] - (aux_p[0] << 4 & 0x100); dy = aux_p[2] - (aux_p[0] << 3 & 0x100);
+    if (aux_id == 3) w = (signed char)aux_p[3];
+    aux_packets++;
+    mouse_input(dx, -dy, -w, aux_p[0] & 7);                     /* PS/2 counts up and wheel-down as positive */
+}
+static void kpoll(EFI_EVENT e, void *ctx) {
+    int i, s, aux = 0;
+    for (i = 0; i < 32; i++) {
+        s = inb_(0x64);
+        if (s == 0xFF || !(s & 1)) break;
+        if (s & 0x20) { aux_byte(inb_(0x60)); aux = 1; continue; }   /* from the mouse or touchpad */
+        scan(inb_(0x60));
+    }
+    if (!aux && aux_n && ++aux_stale > 5) aux_n = 0;            /* half a packet, then nothing: start again */
+}
+
+int kbd_get(Key *k) {
+    u64 t; int r = 0;
+    if (!on) return 0;
+    t = BS->RaiseTPL(16);
+    if (qt != qh) { *k = q[qt]; qt = (qt + 1) & 63; r = 1; }
+    BS->RestoreTPL(t);
+    return r;
+}
+EFI_EVENT kbd_event(void) { return on ? ready : 0; }
+
+/* controller helpers, used only while our timer is not running */
+static int wait_in(void) { int i; for (i = 0; i < 100000; i++) if (!(inb_(0x64) & 2)) return 1; return 0; }
+/* a byte from the keyboard side (aux 0) or the mouse side (aux 1); bytes from the other side are dropped, so a
+ * mouse or touchpad that is moved meanwhile cannot be mistaken for an answer */
+static int read_from(int aux, int *v) { int i, s; for (i = aux ? 100000 : 300000; i > 0; i--) { s = inb_(0x64); if (s & 1) { int b = inb_(0x60); if (((s & 0x20) != 0) == aux) { *v = b; return 1; } } } return 0; }
+static int read_out(int *v) { return read_from(0, v); }
+static int dev_cmd(int c, int want) {            /* a command to the keyboard; returns 1 when it answers 'want' */
+    int v, tries;
+    if (!wait_in()) return 0;
+    outb_(0x60, c);
+    for (tries = 0; tries < 4; tries++) { if (!read_out(&v)) return 0; if (v == want) return 1; }
+    return 0;
+}
+static void drain(void) { int i; for (i = 0; i < 64 && (inb_(0x64) & 1); i++) { inb_(0x60); BS->Stall(100); } }
+static int ctl_read(int cmd, int *v) { if (!wait_in()) return 0; outb_(0x64, cmd); return read_out(v); }
+static void ctl_write_cfg(int cfg) { if (wait_in()) { outb_(0x64, 0x60); if (wait_in()) outb_(0x60, cfg); } }
+static int read_aux(int *v) { return read_from(1, v); }
+static int aux_cmd(int c) {                                      /* a command to the mouse; 1 when it says yes (FA) */
+    int v, i;
+    if (!wait_in()) return 0; outb_(0x64, 0xD4);
+    if (!wait_in()) return 0; outb_(0x60, c);
+    for (i = 0; i < 3; i++) { if (!read_aux(&v)) return 0; if (v == 0xFA) return 1; if (v == 0xFE || v == 0xFC) return 0; }
+    return 0;
+}
+static int is_pnp(EFI_HANDLE h, int cls) {                      /* PNP03xx keyboards, PNP0Fxx mice */
+    EFI_DP *d = proto(h, (EFI_GUID)G_DP);
+    for (; d && d->Type != 0x7f; d = (EFI_DP *)((u8 *)d + d->Len)) {
+        if (d->Len < 4) break;
+        if (d->Type == 2 && d->SubType == 1) { u32 hid = *(u32 *)((u8 *)d + 4); if ((hid & 0xffff) == 0x41d0 && ((hid >> 16) & 0xff00) == cls) return 1; }
+    }
+    return 0;
+}
+/* with the controller to ourselves (TPL 31, timer not running) */
+static void aux_off(int cfg0, const char *why) {                  /* back to how the firmware left it, second port off */
+    if (wait_in()) outb_(0x64, 0xA7);
+    if (cfg0 >= 0) ctl_write_cfg(cfg0 | 0x20);
+    drain(); snprintf(aux_why, sizeof aux_why, "%s", why);
+}
+static void aux_start(void) {
+    int v = -1, cfg0 = -1, cfg;
+    aux_on = aux_n = aux_id = 0;
+    drain();
+    if (!ctl_read(0x20, &cfg0)) { strcpy(aux_why, "the keyboard controller did not say how it is set up"); return; }
+    if (wait_in()) outb_(0x64, 0xA8);                            /* second port on */
+    if (!ctl_read(0xA9, &v) || v != 0) { snprintf(aux_why, sizeof aux_why, "no second PS/2 port (test %d)", v); aux_off(cfg0, aux_why); return; }
+    cfg = cfg0 & ~0x22;                                          /* its clock on, no interrupts; everything else as it was */
+    if (cfg != cfg0) ctl_write_cfg(cfg);
+    if (!aux_cmd(0xF6)) { aux_off(cfg0, "no PS/2 mouse or touchpad"); return; }
+    if (aux_cmd(0xF3) && aux_cmd(200) && aux_cmd(0xF3) && aux_cmd(100) && aux_cmd(0xF3) && aux_cmd(80) && aux_cmd(0xF2) && read_aux(&v)) aux_id = v;   /* the wheel "knock" */
+    if (aux_cmd(0xF3)) aux_cmd(100);
+    if (!aux_cmd(0xF4)) { aux_off(cfg0, "the mouse did not start"); return; }
+    /* the keyboard must still answer, and still be set up as before */
+    if (!dev_cmd(0xEE, 0xEE) || !ctl_read(0x20, &v) || (v & 0x51) != (cfg0 & 0x51)) { aux_cmd(0xF5); aux_off(cfg0, "switched off again: the keyboard did not answer properly with it on"); dev_cmd(0xF4, 0xFA); return; }
+    aux_on = 1; snprintf(aux_why, sizeof aux_why, "own driver, %s", aux_id == 3 ? "with wheel" : "no wheel");
+}
+const char *kbd_mouse_status(void) { static char b[120]; if (!aux_on) return aux_why; snprintf(b, sizeof b, "%s, %d packets", aux_why, aux_packets); return b; }
+static int is_ps2_keyboard(EFI_HANDLE h) { return is_pnp(h, 0x0300); }
+static void give_back(void) { if (fw) BS->ConnectController(fw, 0, 0, 1); fw = 0; if (fw_mouse) BS->ConnectController(fw_mouse, 0, 0, 1); fw_mouse = 0; }
+static void take_mouse(void) {                                   /* the firmware's PS/2 mouse driver reads the same port: stop it */
+    EFI_GUID g = {0x31878c87,0x0b75,0x11d5,{0x9a,0x4f,0x00,0x90,0x27,0x3f,0xc1,0x4d}}; EFI_HANDLE *h; u64 n, i;
+    fw_mouse = 0;
+    if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) return;
+    for (i = 0; i < n && !fw_mouse; i++) if (is_pnp(h[i], 0x0f00)) fw_mouse = h[i];
+    BS->FreePool(h);
+    if (fw_mouse && EFI_ERR(BS->DisconnectController(fw_mouse, 0, 0))) fw_mouse = 0;
+}
+static int start(void) {
+    EFI_GUID g = G_CONINEX; EFI_HANDLE *h; u64 n, i; int v, cfg;
+    if (on) return 1;
+    if (inb_(0x64) == 0xFF) { strcpy(why, "this PC has no PS/2 keyboard controller"); return 0; }
+    fw = 0;
+    if (!EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) { for (i = 0; i < n && !fw; i++) if (is_ps2_keyboard(h[i])) fw = h[i]; BS->FreePool(h); }
+    if (!fw) { strcpy(why, "the firmware shows no PS/2 keyboard"); return 0; }
+    if (EFI_ERR(BS->DisconnectController(fw, 0, 0))) { fw = 0; strcpy(why, "the firmware would not let go of the keyboard"); return 0; }
+    { u64 t = BS->RaiseTPL(31);                                  /* nothing else may touch the controller now */
+      for (i = 0; i < 32 && (inb_(0x64) & 1); i++) inb_(0x60);
+      cfg = -1;
+      if (wait_in()) { outb_(0x64, 0x20); if (read_out(&v)) cfg = v; }
+      if (cfg >= 0 && ((cfg & 0x50) != 0x40)) { cfg = (cfg | 0x40) & ~0x10; if (wait_in()) { outb_(0x64, 0x60); if (wait_in()) outb_(0x60, cfg); } }   /* translated scan codes, keyboard clock on */
+      if (wait_in()) outb_(0x64, 0xAE);                         /* keyboard interface on */
+      v = dev_cmd(0xEE, 0xEE);                                    /* echo: is it there? */
+      if (v) { dev_cmd(0xF4, 0xFA); if (dev_cmd(0xF3, 0xFA)) dev_cmd(0x00, 0xFA); }   /* scanning on, fast repeat */
+      BS->RestoreTPL(t);
+    }
+    if (v && sys.installer) strcpy(aux_why, "off when started from a USB stick (installer mode)");
+    else if (v) { u64 t; take_mouse(); t = BS->RaiseTPL(31); aux_start(); BS->RestoreTPL(t); klog("keyboard: PS/2 mouse: %s\n", aux_why); }
+    if (!v) { give_back(); strcpy(why, "the keyboard did not answer; using the firmware's driver"); return 0; }
+    qh = qt = 0; e0 = e1 = lsh = rsh = lct = rct = lal = ral = lwin = rwin = 0;
+    if (EFI_ERR(BS->CreateEvent(0, 0, 0, 0, &ready)) || EFI_ERR(BS->CreateEvent(0x80000200, 16, kpoll, 0, &tick))) { give_back(); strcpy(why, "no timer"); return 0; }
+    BS->SetTimer(tick, 1, 100000);                               /* every 10 ms */
+    on = 1; strcpy(why, "own driver");
+    return 1;
+}
+static void stop(void) {
+    if (!on) return;
+    BS->SetTimer(tick, 0, 0); BS->CloseEvent(tick); on = 0;
+    if (aux_on) { u64 t = BS->RaiseTPL(31); aux_cmd(0xF5); BS->RestoreTPL(t); aux_on = 0; strcpy(aux_why, "not started (needs: keyboard own)"); }
+    BS->CloseEvent(ready); give_back(); strcpy(why, "firmware driver (keyboard firmware)");
+}
+void kbd_init(void) {
+    char *t = sys.safemode ? 0 : read_file("/silden/keyboard.cfg", 0), v[16] = "own";
+    if (t) { cfg_get(t, "keyboard", v, 16); free(t); }
+    if (sys.installer) { strcpy(why, "firmware driver (installer)"); strcpy(aux_why, "off when started from a USB stick (installer mode)"); return; }
+    if (sys.safemode) { strcpy(why, "firmware driver (safe mode)"); return; }
+    if (!strcmp(v, "trying")) { if (!sys.readonly) write_file("/silden/keyboard.cfg", "keyboard=firmware\n", 18); strcpy(why, "firmware driver (the last start stopped while switching)"); return; }
+    if (strcmp(v, "own")) { strcpy(why, "firmware driver (keyboard firmware)"); return; }
+    void kbd_fast_repeat(void); kbd_fast_repeat();
+    if (!sys.readonly) write_file("/silden/keyboard.cfg", "keyboard=trying\n", 16);
+    start();
+    if (!sys.readonly) write_file("/silden/keyboard.cfg", "keyboard=own\n", 13);
+    klog("keyboard: %s\n", why);
+}
+int c_keyboard(int c, char **v) {
+    if (c > 1) {
+        if (strcmp(v[1], "own") && strcmp(v[1], "firmware")) { printf("usage: keyboard [own | firmware]\n"); return 1; }
+        if (v[1][0] == 'o') { if (!start()) { printf(T_BAD "%s" T_TEXT "\n", why); return 1; } } else stop();
+        if (!write_file("/silden/keyboard.cfg", v[1][0] == 'o' ? "keyboard=own\n" : "keyboard=firmware\n", v[1][0] == 'o' ? 13 : 18)) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n");
+    }
+    printf("built-in keyboard  " T_HI "%s" T_TEXT "\n", why);
+    printf("layout             " T_HI "%s" T_TEXT "   (keymap no | us)\n", sys.keymap);
+    if (on) printf("bytes read         %d\n", (int)bytes);
+    printf(T_SUB "own: SildenOS reads the PS/2 keyboard itself, so every key of the layout works (also < > |).\n"
+           "firmware: the PC's own driver, US keys only. USB keyboards always use the firmware's driver." T_TEXT "\n");
+    return 0;
+}

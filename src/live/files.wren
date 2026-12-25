@@ -1,0 +1,312 @@
+// FILES tab: a file manager with a preview on the right. Your own files belong in /home.
+import "silden" for Screen, Sys, Color, Rect, Text, File, Tabs, Commands, Session, Key
+
+class Files {
+  construct new() {
+    var saved = Session.get("files.dir")
+    _dir = (saved != null && File.isDir(saved)) ? saved : "/home"
+    _sel = 0
+    _top = 0
+    _clip = null        // path waiting to be pasted
+    _cutting = false
+    _mode = null        // "folder", "file", "rename", "delete" while asking something
+    _input = ""
+    _message = ""
+    _before = []        // earlier states of _input, for Ctrl+Z
+    _undo = null        // [text, function] that takes back the last thing done here
+    _entries = []
+    _checked = 0
+    load(null)
+  }
+
+  dir { _dir }
+
+  path(name) { _dir == "/" ? "/" + name : _dir + "/" + name }
+
+  load(keep) {
+    _entries = File.list(_dir)
+    if (_entries == null) _entries = []
+    _checked = Sys.ticks
+    if (keep != null) {
+      for (i in 0..._entries.count) {
+        if (_entries[i].name == keep) _sel = i
+      }
+    }
+    _sel = _sel.min(_entries.count - 1).max(0)
+  }
+
+  open(dir) {
+    _dir = dir
+    _sel = 0
+    _top = 0
+    load(null)
+  }
+
+  up() {
+    if (_dir == "/") return
+    var parts = _dir.split("/")
+    var was = parts[-1]
+    parts.removeAt(-1)
+    _dir = parts.join("/")
+    if (_dir == "") _dir = "/"
+    _top = 0
+    load(was)
+  }
+
+  selected { _entries.count > 0 ? _entries[_sel] : null }
+
+  draw(v) {
+    if (_mode == null && Sys.ticks - _checked > 2000) load(selected == null ? null : selected.name)   // notice changes made elsewhere
+    var listWidth = v.w > 100 ? (v.w / 2).floor : v.w
+    var nameWidth = listWidth - 34
+    var h = v.h - 5
+    Screen.clear(v)
+    Screen.text(v.x + 1, v.y, Color.hi, _dir)
+    if (_clip != null) Screen.text(v.x + listWidth - 32, v.y, Color.gw, (_cutting ? "moving: " : "copying: ") + Text.cut(_clip.split("/")[-1], 22))
+    Screen.text(v.x + 1, v.y + 1, Color.sub, "  " + Text.left("NAME", nameWidth) + " " + Text.right("SIZE", 9) + "  CHANGED")
+    if (_sel < _top) _top = _sel
+    if (_sel >= _top + h) _top = _sel - h + 1
+    if (_entries.count == 0) Screen.text(v.x + 3, v.y + 3, Color.sub, "empty")
+    Screen.scrollBegin(v.x + 1, v.y + 2, listWidth - 2, h, _top, _entries.count)
+    var i = (_top - 1).max(0)
+    while (i < _entries.count && i <= _top + h) {
+      var e = _entries[i]
+      var on = i == _sel
+      var bg = on ? Color.input : Color.back
+      var fg = on ? Color.hi : (e.isDir ? Color.pc : Color.text)
+      var y = v.y + 2 + i - _top
+      Screen.fill(v.x + 1, y, listWidth - 2, 1, " ", fg, bg)
+      Screen.text(v.x + 1, y, fg, bg, (on ? "> " : "  ") + Text.left(e.name, nameWidth))
+      Screen.text(v.x + listWidth - 30, y, fg, bg, Text.right(e.isDir ? "dir" : Text.size(e.size), 9) + "  " + e.changed)
+      i = i + 1
+    }
+    Screen.scrollEnd()
+    if (listWidth < v.w) {
+      for (y in 0...v.h - 3) Screen.put(v.x + listWidth, v.y + y, "│", Color.line, Color.back)
+      preview(Rect.new(v.x + listWidth + 2, v.y, v.w - listWidth - 3, v.h - 3))
+    }
+    for (x in 0...v.w) Screen.put(v.x + x, v.y + v.h - 3, "─", Color.line, Color.back)
+    var y = v.y + v.h - 2
+    if (_mode == "delete") {
+      Screen.text(v.x + 1, y, Color.bad, "Delete %(selected.name)%(selected.isDir ? " and everything in it" : "")? Press Y")
+    } else if (_mode != null) {
+      var question = {"folder": "New folder:", "file": "New text file:", "rename": "New name:"}[_mode]
+      Screen.text(v.x + 1, y, Color.hi, question + " " + Color.ink(Color.text) + _input + "_")
+    } else {
+      Screen.text(v.x + 1, y, Color.gw, _message)
+    }
+    var keys = [["Enter", "open"], ["Backspace", "up"], ["N", "folder"], ["T", "text file"], ["R", "rename"], ["C", "copy"], ["X", "cut"], ["V", "paste"], ["Del", "delete"], ["^Z", "undo"], ["H", "home"]]
+    Screen.text(v.x + 1, y + 1, Color.sub, keys.map {|k| Color.ink(Color.hi) + k[0] + Color.ink(Color.sub) + " " + k[1] }.join(" "))
+  }
+
+  preview(r) {
+    var e = selected
+    if (e == null) return
+    var p = path(e.name)
+    if (e.isDir) {
+      var inside = File.list(p)
+      if (inside == null) return
+      Screen.text(r.x, r.y, Color.sub, "%(inside.count) items")
+      for (i in 0...inside.count.min(r.h - 2)) Screen.text(r.x, r.y + 2 + i, inside[i].isDir ? Color.pc : Color.text, Text.cut(inside[i].name + (inside[i].isDir ? "/" : ""), r.w - 1))
+      return
+    }
+    var data = e.size < 4194304 ? File.read(p, 6000) : null
+    if (data == null) {
+      Screen.text(r.x, r.y, Color.sub, "no preview")
+      return
+    }
+    var bytes = data.bytes
+    if (bytes.contains(0)) {                       // binary: show bytes
+      var hex = "0123456789abcdef"
+      for (line in 0...r.h) {
+        if (line * 16 >= bytes.count) break
+        var s = ""
+        for (i in 0...16) {
+          var at = line * 16 + i
+          if (at < bytes.count) s = s + " " + hex[bytes[at] >> 4] + hex[bytes[at] & 15]
+        }
+        Screen.text(r.x, r.y + line, Color.text, Text.cut(s, r.w - 1))
+      }
+      return
+    }
+    var y = 0
+    for (line in data.split("\n")) {
+      if (y >= r.h) break
+      Screen.text(r.x, r.y + y, Color.text, Text.cut(line.replace("\r", "").replace("\t", "    "), r.w - 1))
+      y = y + 1
+    }
+  }
+
+  report(ok, what) { _message = ok ? what : (Sys.readonly ? "Read-only disc: install SildenOS first" : what + " failed") }
+
+  // the mouse: click a row to select it, double-click to open it; the wheel or two fingers scroll the list
+  mouse(k) {
+    var v = Screen.view
+    if (k.name == "wheelup" || k.name == "wheeldown") {      // the list moves; the selected line stays in sight
+      var h = v.h - 5
+      _top = (_top + (k.name == "wheelup" ? -Sys.scrollLines : Sys.scrollLines)).min(_entries.count - h).max(0)
+      _sel = _sel.max(_top).min(_top + h - 1).min(_entries.count - 1).max(0)
+    } else if (k.name == "click" || k.name == "doubleclick") {
+      var listWidth = v.w > 100 ? (v.w / 2).floor : v.w
+      var i = _top + Sys.mouseY - (v.y + 2)
+      if (Sys.mouseX < v.x || Sys.mouseX >= v.x + listWidth || Sys.mouseY < v.y + 2 || Sys.mouseY >= v.y + v.h - 3) return true
+      if (i < 0 || i >= _entries.count) return true
+      var again = Sys.touch && i == _sel            // a finger: one tap selects, the next one opens
+      _sel = i
+      if (again || k.name == "doubleclick") return key(Key.new_("", "enter", false, false, false))
+    }
+    return true
+  }
+
+  key(k) {
+    if (_mode == "delete") {
+      _mode = null
+      if (k.char == "y" || k.char == "Y") {
+        var e = selected
+        if (_dir == "/" && ["silden", "efi", "src"].contains(e.name.trim())) {
+          _message = "SildenOS needs that folder"
+        } else {
+          report(File.remove(path(e.name)), "Deleted " + e.name)
+          load(null)
+        }
+      }
+      return true
+    }
+    if (_mode != null) return k.isMouse || askKey(k)
+    if (k.isMouse) return mouse(k)
+
+    _message = ""
+    var h = Screen.view.h - 5
+    if (k.name == "up") {
+      _sel = (_sel - 1).max(0)
+    } else if (k.name == "down") {
+      _sel = (_sel + 1).min(_entries.count - 1).max(0)
+    } else if (k.name == "pageup") {
+      _sel = (_sel - h).max(0)
+    } else if (k.name == "pagedown") {
+      _sel = (_sel + h).min(_entries.count - 1).max(0)
+    } else if (k.name == "home") {
+      _sel = 0
+    } else if (k.name == "end") {
+      _sel = (_entries.count - 1).max(0)
+    } else if (k.name == "left" || k.name == "backspace") {
+      up()
+    } else if (k.name == "delete") {
+      if (selected != null) _mode = "delete"
+    } else if (k.name == "enter" || k.name == "right") {
+      var e = selected
+      if (e == null) return true
+      var p = path(e.name)
+      if (e.isDir) {
+        open(p)
+      } else if (p.endsWith(".html") || p.endsWith(".htm")) {
+        Sys.run("web \"%(p)\"")
+      } else {
+        Sys.edit(p)
+      }
+    } else if (k.name == "paste" || (k.ctrl && k.char == "v")) {
+      if (_clip != null) paste()
+    } else if (k.ctrl && k.char == "z") {
+      undo()
+    } else if (k.ctrl && k.char != "c" && k.char != "x") {
+      return false
+    } else if (k.char == "h" || k.char == "H") {
+      open("/home")
+    } else if (k.char == "n" || k.char == "N") {
+      ask("folder", "")
+    } else if (k.char == "t" || k.char == "T") {
+      ask("file", "")
+    } else if ((k.char == "r" || k.char == "R") && selected != null) {
+      ask("rename", selected.name)
+    } else if ((k.char == "c" || k.char == "C" || k.char == "x" || k.char == "X") && selected != null) {
+      _clip = path(selected.name)
+      _cutting = k.char == "x" || k.char == "X"
+      _message = (_cutting ? "Cut " : "Copied ") + selected.name + ": Ctrl+V puts it in the folder you go to"
+    } else if ((k.char == "v" || k.char == "V") && _clip != null) {
+      paste()
+    } else {
+      return false
+    }
+    return true
+  }
+
+  ask(mode, start) {
+    _mode = mode
+    _input = start
+    _before = []
+  }
+
+  askKey(k) {
+    if (k.name == "escape") {
+      _mode = null
+    } else if (k.name == "backspace") {
+      if (_input.count > 0) change(_input.take(_input.count - 1).join())
+    } else if (k.name == "paste") {
+      change((_input + Sys.clipboard.split("\n")[0].trim().where {|c| !"/\\:*?\"<>|".contains(c) }.join()).take(100).join())
+    } else if (k.ctrl && k.char == "z") {
+      if (_before.count > 0) _input = _before.removeAt(-1)
+    } else if (k.name == "enter") {
+      var mode = _mode
+      _mode = null
+      if (_input == "" || _input.contains("/")) return true
+      var p = path(_input)
+      if (mode == "folder") {
+        report(File.makeDir(p), "Folder made")
+        _undo = ["new folder", Fn.new { File.list(p) != null && File.list(p).count == 0 && File.remove(p) }]
+      } else if (File.exists(p) != 0) {
+        _message = "That name is taken"
+      } else if (mode == "file") {
+        if (File.write(p, "")) {
+          load(_input)
+          Sys.edit(p)
+          return true
+        }
+        report(false, "New file")
+      } else {
+        var old = path(selected.name)
+        report(File.copy(old, p) && File.remove(old), "Renamed")
+        _undo = ["rename", Fn.new { File.exists(old) == 0 && File.copy(p, old) && File.remove(p) }]
+      }
+      load(_input)
+    } else if (k.isChar && !k.ctrl && !"\\:*?\"<>|".contains(k.char) && _input.count < 100) {
+      change(_input + k.char)
+    }
+    return true
+  }
+
+  change(to) {
+    _before.add(_input)
+    _input = to
+  }
+
+  // takes back the last new folder, rename, copy or move (not a deletion: that is final)
+  undo() {
+    if (_undo == null) {
+      _message = "Nothing to undo"
+      return
+    }
+    report(_undo[1].call(), "Undone: " + _undo[0])
+    _undo = null
+    load(null)
+  }
+
+  paste() {
+    var name = _clip.split("/")[-1]
+    var target = path(name)
+    if (File.exists(target) != 0) target = path("copy of " + name)
+    var ok = File.copy(_clip, target) && (!_cutting || File.remove(_clip))
+    report(ok, _cutting ? "Moved" : "Copied")
+    var from = _clip
+    if (ok) _undo = _cutting ? ["move", Fn.new { File.exists(from) == 0 && File.copy(target, from) && File.remove(target) }] : ["copy", Fn.new { File.remove(target) }]
+    if (_cutting) _clip = null
+    load(target.split("/")[-1])
+  }
+}
+
+var files = Files.new()
+Tabs.add("FILES", files)
+Commands.add("files", "open the file manager, optionally in a folder") {|args|
+  if (args.count > 0 && File.isDir(args[0])) files.open(args[0])
+  Sys.goTab("FILES")
+}
+Session.onSleep { Session.set("files.dir", files.dir) }

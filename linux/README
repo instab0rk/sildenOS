@@ -1,0 +1,21 @@
+The small Linux that runs beside SildenOS
+=========================================
+kernel     Linux 6.12.60, unchanged except for silden.patch, built with silden.config. Linux is free software under the
+           GNU General Public License, version 2 (COPYING in its source). The exact source:
+             https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.60.tar.xz
+             or https://github.com/gregkh/linux/tree/v6.12.60
+test.img   what it starts for "linux test": init.c as the only program (contains parts of the GNU C library, LGPL)
+
+system.img the programs that Firefox needs, from Ubuntu 24.04's packages, unchanged but for cage. packages.txt has their names and versions; the
+           sources are at http://archive.ubuntu.com/ubuntu (or https://launchpad.net/ubuntu/+source/<name>/<version>), the licences in
+           each package. Firefox is not in it: it comes from Mozilla when the button is pressed. base.sh makes the image again.
+cage       the window manager, cage 0.1.5+20240127 from Ubuntu's source with cage.patch, which lets programs in the background use the
+           clipboard; built without Xwayland. Licence: cage.LICENSE (MIT)
+system/    the start program (init), the installer (install), the session, and settings
+
+Building both again, on any Linux with gcc, make, flex, bison, bc, patch and python3 (Arch: pacman -S base-devel bc python):
+  tar xf linux-6.12.60.tar.xz && linux/build.sh linux-6.12.60
+test.sh alone packs init.c again.
+
+silden.patch only leaves out "objtool", a tool that checks the finished kernel and needs one more library.
+silden.config: no drivers for real devices, because it never sees any: everything it finds is made up by src/kernel/vm.c.

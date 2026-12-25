@@ -1,0 +1,24 @@
+--- a/cage.c
++++ b/cage.c
+@@ -22,6 +22,7 @@
+ #include <wlr/render/allocator.h>
+ #include <wlr/render/wlr_renderer.h>
+ #include <wlr/types/wlr_compositor.h>
++#include <wlr/types/wlr_data_control_v1.h>
+ #include <wlr/types/wlr_data_device.h>
+ #include <wlr/types/wlr_export_dmabuf_v1.h>
+ #include <wlr/types/wlr_gamma_control_v1.h>
+@@ -354,6 +355,13 @@
+ 		ret = 1;
+ 		goto end;
+ 	}
++
++	/* for SildenOS: programs in the background (wl-copy, wl-paste) may read and set the clipboard */
++	if (!wlr_data_control_manager_v1_create(server.wl_display)) {
++		wlr_log(WLR_ERROR, "Unable to create the data control manager");
++		ret = 1;
++		goto end;
++	}
+ 
+ 	if (!wlr_data_device_manager_create(server.wl_display)) {
+ 		wlr_log(WLR_ERROR, "Unable to create the data device manager");

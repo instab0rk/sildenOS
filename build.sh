@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Builds SildenOS: compiler -> kernel + boot manager -> bootable ISO (also a USB image).
+#   ./build.sh          build everything
+#   ./build.sh clean    remove build output (also the virtual test disk)
+set -euo pipefail
+cd "$(dirname "$0")"
+B=build; ISO=$B/sildenos.iso; ESP_MB=${ESP_MB:-128}
+say() { printf '\e[33m==>\e[0m %s\n' "$*"; }
+[[ ${1:-} == clean ]] && { rm -rf $B; say "cleaned"; exit; }
+
+need=(gcc:gcc mformat:mtools mcopy:mtools xorriso:libisoburn)
+miss=(); for t in "${need[@]}"; do command -v "${t%%:*}" >/dev/null || miss+=("${t##*:}"); done
+((${#miss[@]})) && { echo "Missing. Run: sudo pacman -S --needed ${miss[*]}   (or ./deps.sh)"; exit 1; }
+mkdir -p $B
+
+if [[ ! -x $B/tcc-host || -n $(find src/tcc -newer $B/tcc-host -print -quit) ]]; then
+  say "building the cross compiler (TinyCC -> UEFI)"
+  gcc -std=gnu11 -O2 -w -DONE_SOURCE=1 -Isrc/tcc src/tcc/tcc.c -o $B/tcc-host -lm -ldl
+fi
+
+INC=(-Isrc/kernel -Isrc/lib/include -Isrc/tcc/include -Isrc/tcc)
+while read -r d; do INC+=("-Isrc/$d"); done < <(sed -n 's/^+I //p' src/build.lst | tr -d '\r')
+mapfile -t FLAGS < <(grep '^-' src/build.lst | tr ' ' '\n')
+mapfile -t KSRC < <(grep -Ev '^[-#+]|^\s*$' src/build.lst | sed 's,^,src/,')
+say "compiling the kernel (${#KSRC[@]} files)"
+$B/tcc-host -w "${FLAGS[@]}" "${INC[@]}" -o $B/kernel.efi "${KSRC[@]}"
+say "compiling the boot manager"
+$B/tcc-host -w -DBOOTMGR "${FLAGS[@]}" "${INC[@]}" -o $B/bootx64.efi src/boot/loader.c src/kernel/{screen,wc,input,fs,snapmeta}.c \
+  src/lib/lib.c src/tcc/lib/{libtcc1.c,chkstk.S,alloca.S}
+
+say "assembling the system tree"
+S=$B/stage; rm -rf $S; mkdir -p $S/efi/boot $S/silden/snap/fresh $S/home/documents $S/home/downloads
+cp $B/bootx64.efi $S/efi/boot/bootx64.efi
+cp $B/kernel.efi $S/silden/snap/fresh/kernel.efi
+mkdir -p $S/silden/firmware && cp firmware/mediatek/* $S/silden/firmware/    # Wi-Fi card firmware (MediaTek, redistributable)
+mkdir -p $S/silden/fonts && cp fonts/* $S/silden/fonts/    # letters for web pages (Liberation, DejaVu) and Brotli's word list
+mkdir -p $S/silden/linux && cp linux/{kernel,test.img,README,silden.config,silden.patch,packages.txt,cage.patch,cage.LICENSE} $S/silden/linux/    # a small Linux that runs beside SildenOS (GPL 2, see linux/README)
+if [[ -s linux/system.img ]]; then cp linux/system.img $S/silden/linux/; sha256sum linux/system.img | cut -c1-64 | tr -d "\n" > $S/silden/linux/id; ESP_MB=$((ESP_MB + $(stat -c %s linux/system.img) / 1000000 + 64)); fi    # the programs for Firefox, made by linux/base.sh
+printf 'Starting from this image is the installer: only the screen, disks and keyboard run.\ninstall does not copy this file.\n' > $S/silden/installer
+mkdir -p $S/home/programs && cp -r programs/* $S/home/programs/
+cp -r src $S/src; cp -r src $S/silden/snap/fresh/src
+printf 'default=fresh\ntimeout=3\n' > $S/silden/boot.cfg
+size=$(stat -c %s $B/kernel.efi)
+crc=$(gzip -1 -c $B/kernel.efi | tail -c8 | od -An -tx4 -N4 | tr -d ' ')
+printf 'parent=\ndate=%s\nnote=%s\nsize=%s\ncrc=%s\nstate=good\ntries=0\n' "$(date '+%F %H:%M')" "built on $(uname -n)" "$size" "$crc" > $S/silden/snap/fresh/meta.txt
+
+say "making the bootable image (${ESP_MB} MB)"
+E=$B/esp.img; rm -f $E $ISO; truncate -s ${ESP_MB}M $E
+mformat -i $E -F -c 2 -v SILDENOS ::
+mcopy -i $E -s -Q $S/efi $S/silden $S/src $S/home ::/
+# USB sticks and disks use the large, writable partition; CDs can only point at an image below 32 MB, so Linux is not on it
+I=$B/iso; rm -rf $I; mkdir -p $I/efi; cp README.md $I/ 2>/dev/null || true
+truncate -s 31M $I/efi/cd.img; mformat -i $I/efi/cd.img -c 2 -v SILDENOS ::
+rm -rf $S/silden/linux; mcopy -i $I/efi/cd.img -s -Q $S/efi $S/silden $S/src $S/home ::/
+xorriso -as mkisofs -quiet -V SILDENOS -J -R -o $ISO \
+  -append_partition 2 0xef $E -appended_part_as_gpt \
+  -e efi/cd.img -no-emul-boot $I 2>&1 | grep -v '^$' || true
+[[ -s $ISO ]] || { echo "xorriso failed"; exit 1; }
+rm -f $B/usb.img
+say "done: $ISO ($(du -h $ISO | cut -f1))"
+echo "    try it:        ./run.sh"
+echo "    to USB stick:  sudo ./write-usb.sh /dev/sdX"

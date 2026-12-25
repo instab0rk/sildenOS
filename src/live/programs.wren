@@ -1,0 +1,73 @@
+// PROGRAMS tab: what is in /home/programs. A program is a folder with a main.wren; its first line says what it does.
+import "silden" for Screen, Sys, Color, Text, File, Tabs, Programs
+
+class ProgramsTab {
+  construct new() {
+    _at = 0
+    _list = []
+    _checked = null
+  }
+  load() {
+    _checked = Sys.ticks
+    var l = File.list("/home/programs")
+    _list = []
+    if (l == null) return
+    for (e in l) {
+      var main = "/home/programs/%(e.name)/main.wren"
+      if (e.isDir && File.exists(main) == 1) {
+        var t = File.read(main, 200)
+        var line = t.split("\n")[0].replace("\r", "")
+        _list.add([e.name, line.startsWith("//") ? line[2..-1].trim().replace(e.name + ": ", "") : ""])
+      }
+    }
+  }
+  draw(v) {
+    if (_checked == null || Sys.ticks - _checked > 3000) load()
+    Screen.clear(v)
+    var running = Programs.running
+    Screen.text(v.x + 2, v.y + 1, Color.sub, "/home/programs")
+    _at = _at.min(_list.count - 1).max(0)
+    for (i in 0..._list.count) {
+      var y = v.y + 3 + i
+      if (y >= v.bottom - 3) break
+      var on = i == _at
+      if (on) Screen.fill(v.x + 1, y, v.w - 2, 1, " ", Color.text, Color.node)
+      var runs = running.contains(_list[i][0])
+      Screen.text(v.x + 2, y, runs ? Color.ok : Color.hi, on ? Color.node : Color.back, (runs ? "● " : "  ") + Text.left(_list[i][0], 20) + Color.ink(Color.text) + Text.cut(_list[i][1], v.w - 28))
+    }
+    if (_list.count == 0) Screen.text(v.x + 2, v.y + 3, Color.text, "No programs yet.  programs new <name>  in the terminal makes one.")
+    var k = [["Enter", "open"], ["X", "stop"], ["B", "start with the PC"], ["E", "edit"]]
+    Screen.text(v.x + 2, v.bottom - 1, Color.sub, k.map {|p| Color.ink(Color.hi) + p[0] + Color.ink(Color.sub) + " " + p[1] }.join("   "))
+  }
+  key(k) {
+    if (_list.count == 0) return false
+    var name = _list[_at][0]
+    if (k.name == "up" || k.name == "wheelup") {
+      _at = (_at - 1).max(0)
+    } else if (k.name == "down" || k.name == "wheeldown") {
+      _at = (_at + 1).min(_list.count - 1)
+    } else if (k.name == "click" || k.name == "doubleclick") {
+      var i = Sys.mouseY - Screen.view.y - 3
+      if (i < 0 || i >= _list.count) return true
+      var again = k.name == "doubleclick" || (Sys.touch && i == _at)
+      _at = i
+      if (again) Sys.run("programs open \"%(_list[i][0])\"")
+    } else if (k.name == "enter") {
+      Sys.run("programs open \"%(name)\"")
+    } else if (k.char == "x") {
+      Sys.run("programs stop \"%(name)\"")
+    } else if (k.char == "b") {
+      var t = File.read("/silden/programs.cfg")
+      var on = t != null && t.split("\n").contains(name)
+      Sys.run("programs boot \"%(name)\" %(on ? "off" : "on")")
+      Sys.status(Color.text, name + (on ? " does not start with the PC any more" : " starts with the PC from now on"))
+    } else if (k.char == "e") {
+      Sys.edit("/home/programs/%(name)/main.wren")
+    } else {
+      return false
+    }
+    return true
+  }
+}
+
+Tabs.add("PROGRAMS", ProgramsTab.new())

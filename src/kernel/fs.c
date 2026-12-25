@@ -1,0 +1,177 @@
+/* Files: a thin layer over the firmware's FAT driver, which also brings USB, SATA and NVMe. */
+#include "kernel.h"
+EFI_FILE *root;
+static EFI_GUID gfi = G_FINFO, gfs = G_FSINFO;
+int utf8_next(const char **s);
+
+static void to16(u16 *o, const char *s, int slash) { while (*s) { int c = utf8_next(&s); *o++ = slash && c == '/' ? '\\' : c; } *o = 0; }
+static void from16(char *o, const u16 *s, int n) {
+    char *e = o + n - 4;
+    for (; *s && o < e; s++) { int c = *s; if (c < 0x80) *o++ = c; else if (c < 0x800) *o++ = 0xC0 | c >> 6, *o++ = 0x80 | c & 63; else *o++ = 0xE0 | c >> 12, *o++ = 0x80 | c >> 6 & 63, *o++ = 0x80 | c & 63; }
+    *o = 0;
+}
+/* make a clean absolute path: handles relative paths, "." and ".." */
+void abs_path(char *out, const char *p) {
+    char t[700], *s, *q; int n = 0;
+    if (*p == '/' || *p == '\\') snprintf(t, sizeof t, "%s", p); else snprintf(t, sizeof t, "%s/%s", sys.cwd, p);
+    out[0] = 0;
+    for (s = t; *s; s = q) {
+        while (*s == '/' || *s == '\\') s++;
+        for (q = s; *q && *q != '/' && *q != '\\'; q++);
+        if (q == s || (q - s == 1 && *s == '.')) continue;
+        if (q - s == 2 && s[0] == '.' && s[1] == '.') { while (n && out[--n] != '/'); out[n] = 0; continue; }
+        if (n + (q - s) + 2 > 480) break;
+        out[n++] = '/'; memcpy(out + n, s, q - s); n += q - s; out[n] = 0;
+    }
+    if (!n) strcpy(out, "/");
+}
+EFI_FILE *open_root(EFI_HANDLE h) { EFI_SFS *v = proto(h, (EFI_GUID)G_SFS); EFI_FILE *r; return v && !EFI_ERR(v->OpenVolume(v, &r)) ? r : 0; }
+int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst, int depth); int remove_path(const char *path);
+static EFI_FILE *fopen_in(EFI_FILE *r, const char *path, u64 mode, u64 attr) {
+    u16 w[600]; EFI_FILE *f; const char *p = path;
+    while (*p == '/') p++;
+    to16(w, *p ? p : "\\", 1);
+    if (!r || EFI_ERR(r->Open(r, &f, w, mode, attr))) return 0;
+    return f;
+}
+static EFI_FILE *fo(const char *p, u64 mode, u64 attr) { char a[512]; abs_path(a, p); return fopen_in(root, a, mode, attr); }
+static int info(EFI_FILE *f, EFI_FILE_INFO *i, u64 cap) { return !EFI_ERR(f->GetInfo(f, &gfi, &cap, i)); }
+
+static char *slurp(EFI_FILE *f, size_t *len) {
+    u64 b[80]; EFI_FILE_INFO *i = (void *)b; char *p; u64 n, done = 0;
+    if (!info(f, i, sizeof b) || (i->Attr & 0x10)) { f->Close(f); return 0; }
+    p = malloc(i->FileSize + 1);
+    while (p && done < i->FileSize) { n = i->FileSize - done; if (n > 1 << 20) n = 1 << 20; if (EFI_ERR(f->Read(f, &n, p + done)) || !n) { free(p); p = 0; } done += n; }
+    f->Close(f);
+    if (p) { p[done] = 0; if (len) *len = done; }
+    return p;
+}
+EFI_FILE *file_open(const char *path, int write) { return write == 1 ? fo(path, 0x8000000000000003ULL, 0) : fo(path, write ? 3 : 1, 0); }     /* write 2: only if it is there */
+/* also into another folder of the same disk; the new name must be free */
+int file_rename(const char *from, const char *to) {
+    char a[512], b[512]; u64 u[200]; EFI_FILE_INFO *i = (void *)u; EFI_FILE *f; int ok = 0, n, same, k; abs_path(a, from); abs_path(b, to); if (!(f = fo(a, 3, 0))) return 0;
+    k = (int)(strrchr(a, '/') - a); same = k == (int)(strrchr(b, '/') - b) && !strnicmp(a, b, k); if (info(f, i, sizeof u)) { to16(i->Name, same ? b + k + 1 : b, 1); for (n = 0; i->Name[n]; n++); i->Size = 80 + 2 * (n + 1); ok = !EFI_ERR(f->SetInfo(f, &gfi, i->Size, i)); } f->Close(f);
+    if (!ok && !same && copy_between(root, a, root, b, 0)) ok = remove_path(a); return ok;
+}
+      /* for vmdev.c, which reads and writes pieces */
+char *read_file(const char *path, size_t *len) { EFI_FILE *f = fo(path, 1, 0); return f ? slurp(f, len) : 0; }
+
+static int spill(EFI_FILE *f, const char *d, size_t len) {
+    u64 n; int ok = 1;
+    while (len && ok) { n = len > 1 << 20 ? 1 << 20 : len; ok = !EFI_ERR(f->Write(f, &n, (void *)d)) && n; d += n; len -= n; }
+    if (EFI_ERR(f->Flush(f))) ok = 0;
+    if (EFI_ERR(f->Close(f))) ok = 0;
+    return ok;
+}
+static int write_in(EFI_FILE *r, const char *path, const void *d, size_t len) {
+    EFI_FILE *f = fopen_in(r, path, 3, 0);
+    if (f) f->Delete(f);                                        /* start from an empty file */
+    f = fopen_in(r, path, 0x8000000000000003ULL, 0);
+    return f ? spill(f, d, len) : 0;
+}
+int write_file_raw(const char *path, const void *d, size_t len) { char a[512]; abs_path(a, path); return write_in(root, a, d, len); }
+/* write to a temporary name first, so a power cut never leaves half a file under the real name */
+int write_file(const char *path, const void *d, size_t len) {
+    char a[512], t[520]; u64 b[160]; EFI_FILE_INFO *i = (void *)b; EFI_FILE *f; int ok = 0;
+    abs_path(a, path); snprintf(t, sizeof t, "%s~", a);
+    if (sys.readonly || exists(a) == 2) return 0;
+    if (!write_in(root, t, d, len)) { remove_path(t); return 0; }
+    if ((f = fo(a, 3, 0))) f->Delete(f);
+    if ((f = fo(t, 3, 0))) {
+        if (info(f, i, sizeof b)) { to16(i->Name, strrchr(a, '/') + 1, 0); { int n = 0; while (i->Name[n]) n++; i->Size = 80 + 2 * (n + 1); } ok = !EFI_ERR(f->SetInfo(f, &gfi, i->Size, i)); }
+        f->Close(f);
+    }
+    if (!ok) { ok = write_in(root, a, d, len); remove_path(t); }
+    return ok;
+}
+int exists(const char *path) { u64 b[80]; EFI_FILE_INFO *i = (void *)b; EFI_FILE *f = fo(path, 1, 0); int r = 0; if (f) { r = 1; if (info(f, i, sizeof b) && (i->Attr & 0x10)) r = 2; f->Close(f); } return r; }
+int make_dir(const char *path) {
+    char a[512], *p; EFI_FILE *f; abs_path(a, path);
+    for (p = a + 1;; p++) if (*p == '/' || !*p) { char c = *p; *p = 0; if (!exists(a)) { f = fopen_in(root, a, 0x8000000000000003ULL, 0x10); if (!f) return 0; f->Close(f); } *p = c; if (!c) break; }
+    return exists(a) == 2;
+}
+static int by_name(const void *a, const void *b) { const Entry *x = a, *y = b; return x->dir != y->dir ? y->dir - x->dir : stricmp(x->name, y->name); }
+static int list_in(EFI_FILE *d, Entry **out) {
+    u64 b[160], n; EFI_FILE_INFO *i = (void *)b; int k = 0, cap = 32; Entry *e = malloc(cap * sizeof *e);
+    d->SetPosition(d, 0);
+    for (;;) {
+        n = sizeof b; if (EFI_ERR(d->Read(d, &n, i)) || !n) break;
+        if (i->Name[0] == '.' && (!i->Name[1] || (i->Name[1] == '.' && !i->Name[2]))) continue;
+        if (k == cap) e = realloc(e, (cap *= 2) * sizeof *e);
+        memset(&e[k], 0, sizeof *e);
+        from16(e[k].name, i->Name, sizeof e[k].name); e[k].size = i->FileSize; e[k].dir = (i->Attr & 0x10) != 0;
+        e[k].mod.year = i->Modify.Year; e[k].mod.month = i->Modify.Month; e[k].mod.day = i->Modify.Day; e[k].mod.hour = i->Modify.Hour; e[k].mod.min = i->Modify.Minute;
+        k++;
+    }
+    qsort(e, k, sizeof *e, by_name);
+    *out = e; return k;
+}
+int list_dir(const char *path, Entry **out) { EFI_FILE *d; int n; if (exists(path) != 2 || !(d = fo(path, 1, 0))) return -1; n = list_in(d, out); d->Close(d); return n; }
+int remove_path(const char *path) {
+    char a[512], b[700]; Entry *e; int n, i; EFI_FILE *f;
+    abs_path(a, path);
+    if (!strcmp(a, "/")) return 0;
+    if (exists(a) == 2) { n = list_dir(a, &e); for (i = 0; i < n; i++) { snprintf(b, sizeof b, "%s/%s", a, e[i].name); if (!remove_path(b)) { free(e); return 0; } } if (n >= 0) free(e); }
+    f = fo(a, 3, 0);
+    return f && f->Delete(f) == 0;
+}
+/* copy a file or directory between two volumes (used by snapshots and the installer) */
+int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst, int depth) {
+    u64 b[80]; EFI_FILE_INFO *i = (void *)b; EFI_FILE *f = fopen_in(from, src, 1, 0), *d; Entry *e; int n, k, ok = 1;
+    if (!f || !info(f, i, sizeof b)) return 0;
+    if (i->Attr & 0x10) {
+        if (!(d = fopen_in(to, dst, 0x8000000000000003ULL, 0x10))) { f->Close(f); return 0; }
+        d->Close(d);
+        n = list_in(f, &e); f->Close(f);
+        for (k = 0; k < n && ok && depth < 12; k++) { char *a = malloc(1200); snprintf(a, 600, "%s/%s", src, e[k].name); snprintf(a + 600, 600, "%s/%s", dst, e[k].name); ok = copy_between(from, a, to, a + 600, depth + 1); free(a); }
+        free(e); return ok;
+    }
+    if (i->FileSize > 16 << 20) {                                /* a large one: in pieces */
+        u64 left = i->FileSize; char *p = malloc(1 << 20); if (!p || !write_in(to, dst, "", 0) || !(d = fopen_in(to, dst, 3, 0))) { free(p); f->Close(f); return 0; }
+        while (left && ok) { u64 m = 1 << 20; if (EFI_ERR(f->Read(f, &m, p)) || !m) ok = 0; else { u64 w = m; if (EFI_ERR(d->Write(d, &w, p)) || w != m) ok = 0; left -= m; } }
+        free(p); f->Close(f); if (EFI_ERR(d->Flush(d))) ok = 0; if (EFI_ERR(d->Close(d))) ok = 0; return ok;
+    }
+    { size_t len; char *p = slurp(f, &len); if (!p) return 0; ok = write_in(to, dst, p, len); free(p); }
+    return ok;
+}
+int copy_tree(const char *a, const char *b, int quiet) { char x[512], y[512]; abs_path(x, a); abs_path(y, b); return copy_between(root, x, root, y, 0); }
+
+void fs_stat(void) {
+    u64 b[80], n = sizeof b; EFI_FS_INFO *i = (void *)b;
+    if (!root || EFI_ERR(root->GetInfo(root, &gfs, &n, i))) return;
+    sys.disk_total = i->VolSize; sys.disk_free = i->FreeSpace; if (i->ReadOnly) sys.readonly = 1;
+}
+int fs_init(EFI_HANDLE dev) {
+    EFI_BLK *blk = proto(dev, (EFI_GUID)G_BLK);
+    strcpy(sys.cwd, "/src");
+    if (!(root = open_root(dev))) return 0;
+    if (blk && blk->Media->ReadOnly) sys.readonly = 1;
+    fs_stat();
+    if (!sys.readonly) { if (!write_file_raw("/silden/rwtest", "x", 1)) sys.readonly = 1; else remove_path("/silden/rwtest"); }
+    return 1;
+}
+
+/* ---- settings: "key=value" lines ---- */
+char *cfg_get(const char *t, const char *key, char *out, int n) {
+    int k = strlen(key), i = 0; const char *p = t;
+    out[0] = 0;
+    while (p && *p) { if (!strncmp(p, key, k) && p[k] == '=') { for (p += k + 1; *p && *p != '\n' && *p != '\r' && i < n - 1; ) out[i++] = *p++; out[i] = 0; return out; } p = strchr(p, '\n'); if (p) p++; }
+    return 0;
+}
+void settings_save(void) {
+    char b[300]; int n;
+    if (sys.readonly || sys.safemode) return;
+    n = snprintf(b, sizeof b, "theme=%s\nresolution=%dx%d\nfont=%d\nkeymap=%s\n", sys.theme, sys.xres, sys.yres, font_choice, sys.keymap);
+    write_file("/silden/settings.cfg", b, n);
+}
+void settings_load(void) {
+    char *t = read_file("/silden/settings.cfg", 0), v[40], *x;
+    if (!t) t = read_file("/src/config/settings.cfg", 0);
+    if (!t) return;
+    if (cfg_get(t, "font", v, 40)) font_choice = atoi(v);
+    if (cfg_get(t, "resolution", v, 40) && (x = strchr(v, 'x'))) { if (!set_resolution(atoi(v), atoi(x + 1))) set_font(font_choice); } else set_font(font_choice);
+    if (cfg_get(t, "theme", v, 40) && !set_theme(v)) strncpy(sys.theme, v, 15);       /* themes.wren may not have run yet */
+    if (cfg_get(t, "keymap", v, 40)) set_keymap(v);
+    free(t);
+}
+int copy_path(const char *a, const char *b) { char x[512], y[512]; int n; abs_path(x, a); abs_path(y, b); n = strlen(x); if (sys.readonly || (!strnicmp(x, y, n) && (!y[n] || y[n] == 47))) return 0; return copy_between(root, x, root, y, 0); }

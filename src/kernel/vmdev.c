@@ -1,0 +1,212 @@
+/* The devices of the pretended PC in vm.c: virtio over memory-mapped registers (the OASIS standard, version 1.2), which Linux has drivers for.
+ *
+ * A device has queues in Linux's memory: Linux puts requests in, writes "look" into a register, and gets an interrupt when they are done. The
+ * registers are answered on the core that asked; all the work is done by the main core, in vmdev_poll(), since the firmware's
+ * functions (files, network) may only be called there. */
+#include "vm.h"
+#include "net.h"
+enum { BALLOON, ROOT, DATA, NET, KEYS, PTR, GPU, RNG, SHARE, ND };
+u8 *share_in(void); u8 *share_ask(u32 n, u32 room, u32 *len); void share_end(void);
+static const u8 id_[ND] = { 5, 2, 2, 1, 18, 18, 16, 4, 9 }, irq_[ND] = { 5, 9, 10, 11, 12, 14, 3, 6, 15 }, nq_[ND] = { 3, 1, 1, 2, 2, 2, 2, 1, 1 };
+typedef struct { u32 num, ready; u64 desc, avail, used; u16 last, done; } Q;
+typedef struct { u32 on, status, fsel, dsel, qsel, gen; volatile u32 isr, kick; u64 drv; Q q[3]; u8 cfg[256]; int sel, sub; } Dev;
+static Dev dev[ND]; static int running, scrw, scrh; volatile u32 vm_work; static volatile int ilock;
+typedef struct { u8 *p; u32 n; int w; } Seg;                                 /* a piece of a request; w: Linux wants something written there */
+int xchg_(volatile int *p, int v); void pause_(void); u64 rdtsc_(void); void or_(volatile u32 *p, u32 v);
+
+static u64 offered(int i) { u64 f = 1ull << 32; if (i == BALLOON) f |= 1 << 5; if (i == ROOT) f |= 1 << 5 | 1 << 6 | 1 << 2; if (i == DATA) f |= 1 << 6 | 1 << 9 | 1 << 2; if (i == NET) f |= 1 << 5 | 1 << 16; if (i == SHARE) f |= 1; return f; }
+static void interrupt(int i, u32 why) { while (xchg_(&ilock, 1)) pause_(); dev[i].isr |= why; vm_line(irq_[i], 1); ilock = 0; }
+/* ---- the registers ---- */
+static void input_cfg(int i);
+void vmdev_mmio(u64 a, int write, int size, u32 *v) {
+    u32 r = (u32)(a - VM_MMIO), i = r >> 9; Dev *d; Q *q; r &= 511; if (i >= ND || !dev[i].on) { if (!write) *v = 0; return; } d = &dev[i]; q = d->qsel < nq_[i] ? &d->q[d->qsel] : 0;
+    if (r >= 0x100) { r -= 0x100; if (r + size > 256) return; if (!write) { *v = 0; memcpy(v, d->cfg + r, size); return; } if (id_[i] == 18 && r < 2) { d->cfg[r] = (u8)*v; input_cfg(i); } else if (i == GPU && r == 4) *(u32 *)d->cfg &= ~*v; return; }
+    if (!write) switch (r) {
+        case 0: *v = 0x74726976; return; case 4: *v = 2; return; case 8: *v = id_[i]; return; case 12: *v = 0x444C4953; return; case 0x10: *v = (u32)(offered(i) >> (d->fsel ? 32 : 0)); if (d->fsel > 1) *v = 0; return;
+        case 0x34: *v = q ? 256 : 0; return; case 0x44: *v = q ? q->ready : 0; return; case 0x60: *v = d->isr; return; case 0x70: *v = d->status; return; case 0xFC: *v = d->gen; return; case 0xB0: case 0xB4: case 0xB8: case 0xBC: *v = 0xffffffff; return; default: *v = 0; return; }
+    switch (r) {
+    case 0x14: d->fsel = *v; return; case 0x24: d->dsel = *v; return; case 0x20: if (d->dsel < 2) d->drv = (d->drv & ~(0xffffffffULL << d->dsel * 32)) | (u64)*v << d->dsel * 32; return; case 0x30: d->qsel = *v; return;
+    case 0x50: if (*v < 3) { or_(&d->kick, 1u << *v); or_(&vm_work, 0); { static volatile int l; while (xchg_(&l, 1)) pause_(); vm_work++; l = 0; } } return;
+    case 0x64: { int none; while (xchg_(&ilock, 1)) pause_(); d->isr &= ~*v; none = !d->isr; if (none) vm_line(irq_[i], 0); ilock = 0; return; }
+    case 0x70: d->status = *v; if (!*v) { u32 k; for (k = 0; k < 3; k++) memset(&d->q[k], 0, sizeof(Q)); d->isr = d->kick = 0; d->drv = 0; vm_line(irq_[i], 0); } return; }
+    if (!q) return;
+    switch (r) { case 0x38: q->num = *v && *v <= 256 && !(*v & (*v - 1)) ? *v : 0; return; case 0x44: q->ready = q->num ? *v & 1 : 0; q->last = q->done = 0; return;
+    case 0x80: *(u32 *)&q->desc = *v; return; case 0x84: ((u32 *)&q->desc)[1] = *v; return; case 0x90: *(u32 *)&q->avail = *v; return; case 0x94: ((u32 *)&q->avail)[1] = *v; return; case 0xA0: *(u32 *)&q->used = *v; return; case 0xA4: ((u32 *)&q->used)[1] = *v; return; }
+}
+/* ---- the queues ---- */
+/* the next request: its pieces in s, their number, or -1 when there is none. *head: its name for put_() */
+static int take(Q *q, Seg *s, int max, int *head) {
+    u16 *av; u32 i, n = 0, hops = 0; u8 *t; if (!q->ready || !(av = (u16 *)vm_mem(q->avail)) || q->last == *(volatile u16 *)(av + 1)) return -1;
+    i = *head = av[2 + (q->last++ & (q->num - 1))]; t = vm_mem(q->desc); if (!t || i >= q->num) return 0;
+    for (;;) { u8 *e = t + i * 16; u64 a = *(u64 *)e; u32 l = *(u32 *)(e + 8); int f = *(u16 *)(e + 12);
+        while (l && (int)n < max) { u32 k = 0x200000 - (u32)(a & 0x1fffff); u8 *p; if (k > l) k = l; if (!(p = vm_mem(a))) return n; if (n && s[n - 1].p + s[n - 1].n == p && s[n - 1].w == (f >> 1 & 1)) s[n - 1].n += k; else s[n].p = p, s[n].n = k, s[n++].w = f >> 1 & 1; a += k; l -= k; }
+        if (!(f & 1) || ++hops >= q->num) break; i = *(u16 *)(e + 14); if (i >= q->num) break; }
+    return n;
+}
+static void done(int i, int k, int head, u32 len) { Q *q = &dev[i].q[k]; u8 *u = vm_mem(q->used); u16 x; if (!u) return; x = q->done++ & (q->num - 1); *(u32 *)(u + 4 + x * 8) = head; *(u32 *)(u + 8 + x * 8) = len; *(volatile u16 *)(u + 2) = q->done; { static volatile int all_written; xchg_(&all_written, 0); }      /* before the flag is read: else both sides could miss each other */
+    if (!(*(volatile u16 *)vm_mem(q->avail) & 1)) interrupt(i, 1); }
+static u32 gather(Seg *s, int n, int w, void *d, u32 at, u32 len) { u32 got = 0; int i; for (i = 0; i < n && got < len; i++) { u32 k; if (s[i].w != w) continue; if (at >= s[i].n) { at -= s[i].n; continue; } k = s[i].n - at; if (k > len - got) k = len - got; if (w) memcpy(s[i].p + at, (u8 *)d + got, k); else memcpy((u8 *)d + got, s[i].p + at, k); got += k; at = 0; } return got; }
+
+/* ---- disks: files of ours. The second one only takes the room that is used: pieces of 1 MB, found through a table at its start ---- */
+enum { PIECE = 1 << 20, PIECES = 4096 };
+static EFI_FILE *file[2]; static u32 *table; static u32 npiece; static u64 pos[2];
+EFI_FILE *file_open(const char *path, int write);
+static int at(int k, u64 p) { if (pos[k] == p) return 1; pos[k] = ~0ULL; if (EFI_ERR(file[k]->SetPosition(file[k], p))) return 0; pos[k] = p; return 1; }
+static int rw1(int k, u64 p, u8 *b, u64 n, int write) { u64 l = n; EFI_STATUS r; if (!at(k, p)) { klog("vm: disk %d: no position %llx\n", k, p); return 0; } pos[k] = ~0ULL; { u64 t0 = ticks_ms(); r = write ? file[k]->Write(file[k], &l, b) : file[k]->Read(file[k], &l, b); if (EFI_ERR(r) || ticks_ms() - t0 > 700) klog("vm: disk %d %s %x at %llx, %d of %d bytes, %d ms, buffer %llx\n", k, write ? "write" : "read", (unsigned)r, p, (int)l, (int)n, (int)(ticks_ms() - t0), (u64)b); } if (EFI_ERR(r)) return 0; if (l < n) { if (write) return 0; memset(b + l, 0, n - l); } pos[k] = l == n ? p + n : ~0ULL; return 1; }
+static int rw(int k, u64 p, u8 *b, u64 n, int write) { int i; for (i = 0; i < 4; i++) { if (rw1(k, p, b, n, write)) return 1; BS->Stall(20000 << i); } return 0; }          /* a disk may have a bad moment; to Linux an error is final */
+static int data_rw(u64 p, u8 *b, u64 n, int write) {
+    while (n) { u32 i = (u32)(p / PIECE), o = (u32)(p % PIECE); u64 k = PIECE - o; if (k > n) k = n; if (i >= PIECES) return 0;
+        if (!table[i]) { if (!write) { memset(b, 0, k); goto on; } { static u8 *z; u64 np = PIECES * 4 + (u64)npiece * PIECE; if (!z) z = calloc(1, PIECE); if (!z || !rw(1, np, z, PIECE, 1)) return 0; table[i] = ++npiece; if (!rw(1, i * 4, (u8 *)&table[i], 4, 1)) return 0; } }
+        if (!rw(1, PIECES * 4 + (u64)(table[i] - 1) * PIECE + o, b, k, write)) return 0;
+    on: p += k; b += k; n -= k; } return 1;
+}
+static void disk(int i) {
+    static Seg s[300]; int n, head, j; u32 h[4]; while ((n = take(&dev[i].q[0], s, 300, &head)) >= 0) {
+        u8 st = 0; u32 wrote = 0, last; u64 p; if (n < 2 || gather(s, n, 0, h, 0, 16) < 16) { done(i, 0, head, 0); continue; } p = *(u64 *)(h + 2) * 512; last = n - 1;
+        if (h[0] == 0 || h[0] == 1) { u32 skip = h[0] ? 16 : 0; for (j = 0; j < n && !st; j++) { u8 *b = s[j].p; u32 l = s[j].n; if (s[j].w != !h[0]) continue; if (skip) { u32 k = skip > l ? l : skip; b += k; l -= k; skip -= k; } if (j == (int)last && !h[0]) l--; if (!l) continue; if (h[0] && i == ROOT) st = 1; else if (!(i == ROOT ? rw(0, p, b, l, 0) : data_rw(p, b, l, h[0]))) st = 1; p += l; if (!h[0]) wrote += l; } }
+        else if (h[0] == 4) { if (i == DATA && EFI_ERR(file[1]->Flush(file[1]))) st = 1; } else if (h[0] == 8) gather(s, n, 1, i == ROOT ? "silden-root\0\0\0\0\0\0\0\0" : "silden-data\0\0\0\0\0\0\0\0", 0, 20); else st = 2;
+        s[last].p[s[last].n - 1] = st; done(i, 0, head, wrote + 1); }
+}
+
+/* ---- network: Linux gets a small network of its own (10.77.0.x), and SildenOS is its router. Out: its packets get our address and a port that is kept
+ * for them; in: only what belongs to such a port. So the firewall counts for Linux too, and nobody can call it from outside. ---- */
+enum { NNAT = 2048, NAT0 = 50000 };
+static const u8 mac_us[6] = { 2, 0x53, 0x44, 0, 0, 1 }, mac_vm[6] = { 2, 0x53, 0x44, 0, 0, 2 };
+#define IP_US 0x01004D0AU
+#define IP_VM 0x02004D0AU
+static struct { u32 dst; u16 port, dport; u8 proto, us; u64 t; } nat[NNAT]; static int nnat; u64 vm_rx, vm_tx;
+static u16 be(u16 x) { return x << 8 | x >> 8; }
+static u32 sum(const void *p, int n, u32 s) { const u8 *b = p; for (; n > 1; n -= 2, b += 2) s += b[0] << 8 | b[1]; if (n) s += b[0] << 8; return s; }
+static u16 fold(u32 s) { while (s >> 16) s = (s & 0xffff) + (s >> 16); return (u16)~s; }
+static void to_linux(const u8 *f, int n) {
+    static Seg s[20]; static u8 h[12 + 1600]; int k, head; if (n > 1600) return; memset(h, 0, 12); h[10] = 1; memcpy(h + 12, f, n); if ((k = take(&dev[NET].q[0], s, 20, &head)) < 0) return;
+    done(NET, 0, head, gather(s, k, 1, h, 0, 12 + n)); vm_rx += n;
+}
+/* an IP packet to Linux: f has 34 free bytes in front of the n */
+static void ip_linux(u32 src, int pr, u8 *f, int n) { static u16 id; u8 *ip = f + 14; memcpy(f, mac_vm, 6); memcpy(f + 6, mac_us, 6); f[12] = 8; f[13] = 0; memset(ip, 0, 20); ip[0] = 0x45; *(u16 *)(ip + 2) = be(20 + n); *(u16 *)(ip + 4) = be(++id); ip[8] = 63; ip[9] = pr; *(u32 *)(ip + 12) = src; *(u32 *)(ip + 16) = IP_VM; *(u16 *)(ip + 10) = be(fold(sum(ip, 20, 0))); to_linux(f, n + 34); }
+/* new checksum when 16-bit words change (RFC 1624) */
+static void fix(u8 *c, u32 was, u32 is) { u32 s = (u16)~be(*(u16 *)c); s += (u16)~(was >> 16) + (u16)~was + (is >> 16) + (is & 0xffff); while (s >> 16) s = (s & 0xffff) + (s >> 16); *(u16 *)c = be((u16)~s); }
+static u32 host(u32 x) { return x << 24 | (x & 0xff00) << 8 | (x >> 8 & 0xff00) | x >> 24; }
+static int nat_port(int pr, u32 dst, u16 port, u16 dport, int us) {                      /* us: Linux asked its router, and gets the answer from there */
+    int i, old = 0; u64 t = ticks_ms(); for (i = 0; i < NNAT; i++) { if (nat[i].proto == pr && nat[i].port == port && nat[i].dst == dst && nat[i].dport == dport && nat[i].us == us) { nat[i].t = t; return NAT0 + i; } if (!nat[i].proto) { if (nat[old].proto) old = i; } else if (nat[old].proto && nat[i].t < nat[old].t) old = i; }
+    nat[old].proto = pr; nat[old].dst = dst; nat[old].port = port; nat[old].dport = dport; nat[old].t = t; nat[old].us = us; return NAT0 + old;
+}
+static void dhcp(u8 *p, int n) {                                                   /* address, router and name server for the only machine */
+    static u8 f[700]; u8 *u = f + 34, *b = u + 8, *o; int i = 240, type = 0; if (n < 244) return; while (i + 2 < n && p[i] != 255) { if (!p[i]) { i++; continue; } if (p[i] == 53) type = p[i + 2]; i += 2 + p[i + 1]; } if (type != 1 && type != 3) return;
+    memset(f, 0, sizeof f); memcpy(b, p, 240); b[0] = 2; *(u32 *)(b + 16) = IP_VM; *(u32 *)(b + 20) = IP_US; o = b + 240;
+#define OPT(c, l, v) { u32 v_ = (v); *o++ = c; *o++ = l; memcpy(o, &v_, l); o += l; }
+    OPT(53, 1, type == 1 ? 2 : 5) OPT(54, 4, IP_US) OPT(51, 4, 0xFFFFFF7FU) OPT(1, 4, 0x00FFFFFF) OPT(3, 4, IP_US) OPT(6, 4, IP_US) *o++ = 255; n = (int)(o - u); if (n < 308) n = 308; *(u16 *)u = be(67); *(u16 *)(u + 2) = be(68); *(u16 *)(u + 4) = be(n); ip_linux(IP_US, 17, f, n);
+}
+static void refuse(const u8 *ip, const u8 *q) {                                  /* the answer of a closed port to the first packet of a connection */
+    static u8 f[60]; u8 *p = f + 34; u32 seq = host(*(u32 *)(q + 4)) + 1, a = *(u32 *)(ip + 16), b = IP_VM; memset(p, 0, 20); memcpy(p, q + 2, 2); memcpy(p + 2, q, 2); *(u32 *)(p + 8) = host(seq); p[12] = 0x50; p[13] = 0x14; *(u16 *)(p + 16) = be(fold(sum(p, 20, sum(&b, 4, sum(&a, 4, 6 + 20))))); ip_linux(a, 6, f, 20);
+}
+static void from_linux(u8 *f, int n) {
+    static u8 o[1700]; u8 *ip = f + 14, *p, *c; int h, len, pr, port; u32 dst; vm_tx += n;
+    if (f[12] == 8 && f[13] == 6 && n >= 42) { if (f[21] == 1 && *(u32 *)(f + 38) != IP_VM) { u8 a[60]; memset(a, 0, 60); memcpy(a, f + 6, 6); memcpy(a + 6, mac_us, 6); memcpy(a + 12, f + 12, 10); a[21] = 2; memcpy(a + 22, mac_us, 6); memcpy(a + 28, f + 38, 4); memcpy(a + 32, f + 22, 10); to_linux(a, 60); } return; }
+    if (f[12] != 8 || f[13] || n < 34 || ip[0] >> 4 != 4) return; h = (ip[0] & 15) * 4; len = (ip[2] << 8 | ip[3]) - h; if (h < 20 || len < 8 || len + h > n - 14 || (ip[6] & 0x3f) || ip[7]) return; p = ip + h; pr = ip[9]; dst = *(u32 *)(ip + 16);
+    if (pr == 17 && p[2] == 0 && p[3] == 67) { dhcp(p + 8, len - 8); return; } if (net.state != 2 || dst == 0xffffffff || (dst & 0xf0) == 0xe0 || len > 1480) return;
+    if (dst == IP_US) { if ((pr == 17 || pr == 6) && p[2] == 0 && p[3] == 53) dst = net.dns; else if (pr == 1 && p[0] == 8) { memcpy(o + 34, p, len); o[34] = 0; fix(o + 36, 0x0800, 0); ip_linux(IP_US, 1, o, len); return; } else return; }
+    else if ((dst & 0xffffff) == (IP_US & 0xffffff)) return;
+    if (pr != 6 && pr != 17 && !(pr == 1 && p[0] == 8)) return; if (pr == 6 && len < 20) return;
+    memcpy(o + 34, p, len); p = o + 34; c = pr == 6 ? p + 16 : pr == 17 ? p + 6 : p + 2;
+    { u32 was = pr == 1 ? *(u16 *)(p + 4) : *(u16 *)p; port = nat_port(pr, dst, (u16)was, pr == 1 ? 0 : *(u16 *)(p + 2), *(u32 *)(ip + 16) == IP_US); if (pr == 1) *(u16 *)(p + 4) = be(port); else *(u16 *)p = be(port);
+      if (pr != 17 || *(u16 *)c) { fix(c, be((u16)was), port); if (pr != 1) { fix(c, host(IP_VM), host(net.ip)); if (dst != *(u32 *)(ip + 16)) fix(c, host(IP_US), host(dst)); } if (pr == 17 && !*(u16 *)c) *(u16 *)c = 0xffff; } }
+    if (pr == 6 && p[13] & 2) { int i = 20, e = (p[12] >> 4) * 4; while (i + 3 < e && p[i] && i < len) { if (p[i] == 1) { i++; continue; } if (p[i] == 2 && p[i + 1] == 4) { int m = p[i + 2] << 8 | p[i + 3]; if (m > 1440) { fix(c, m, 1440); p[i + 2] = 1440 >> 8; p[i + 3] = 1440 & 255; } } if (p[i + 1] < 2) break; i += p[i + 1]; } }
+    if (pr == 6 && p[13] & 2) { char why[100]; u16 dp = be(*(u16 *)(p + 2)); if (!fw_ask(6, dst, dp, why, sizeof why)) { fw_out(6, dst, p, len); refuse(ip, ip + h); return; } }      /* closed by the firewall: Linux hears so at once */
+    nat_send(dst, pr, o, len);
+}
+int vm_net_in(const u8 *ip, const u8 *q, int len) {
+    static u8 o[1700]; int pr = ip[9], i; u32 src = *(u32 *)(ip + 12), from = src; u8 *p = o + 34, *c; u16 is; if (!running || len > 1500 || len < 8 || (pr != 6 && pr != 17 && pr != 1) || (pr == 6 && len < 20)) return 0;
+    if (pr == 1 && q[0]) return 0; i = be(pr == 1 ? *(u16 *)(q + 4) : *(u16 *)(q + 2)) - NAT0; if (i < 0 || i >= NNAT || nat[i].proto != pr || nat[i].dst != src || (pr != 1 && nat[i].dport != *(u16 *)q)) return 0;
+    if (pr != 1 && !(pr == 17 && !*(u16 *)(q + 6)) && fold(sum(q, len, sum(ip + 12, 8, pr + len)))) return 1; nat[i].t = ticks_ms(); memcpy(p, q, len); c = pr == 6 ? p + 16 : pr == 17 ? p + 6 : p + 2; is = nat[i].port; if (pr != 1 && src == net.dns && nat[i].us) from = IP_US;
+    if (pr == 1) *(u16 *)(p + 4) = is; else *(u16 *)(p + 2) = is; if (pr != 17 || *(u16 *)c) { fix(c, NAT0 + i, be(is)); if (pr != 1) { fix(c, host(net.ip), host(IP_VM)); if (from != src) fix(c, host(src), host(from)); } if (pr == 17 && !*(u16 *)c) *(u16 *)c = 0xffff; }
+    ip_linux(from, pr, o, len); return 1;
+}
+static void net_out(void) { static Seg s[40]; static u8 b[1700]; int n, head, k = 0; while (k++ < 128 && (n = take(&dev[NET].q[1], s, 40, &head)) >= 0) { u32 l = gather(s, n, 0, b, 0, sizeof b); done(NET, 1, head, 0); if (l > 12 + 14) from_linux(b + 12, (int)l - 12); } if (k > 128) or_(&dev[NET].kick, 2); }
+
+/* ---- keyboard and pointer ---- */
+enum { NEV = 1024 }; static struct { u16 type, code; u32 value; } ev[2][NEV]; static u32 evh[2], evt[2];
+static void bit(u8 *b, int k) { b[k >> 3] |= 1 << (k & 7); }
+static void input_cfg(int i) {
+    Dev *d = &dev[i]; u8 *b = d->cfg + 8; int sel = d->cfg[0], sub = d->cfg[1], n = 0, k; memset(b, 0, 128);
+    if (sel == 1 && !sub) { strcpy((char *)b, i == KEYS ? "SildenOS keyboard" : "SildenOS pointer"); n = (int)strlen((char *)b); } else if (sel == 3 && !sub) { b[0] = 6; b[2] = 0x27; b[3] = 6; b[4] = i; n = 8; }
+    else if (sel == 0x11 && i == KEYS) { if (sub == 1) { for (k = 1; k < 128; k++) bit(b, k); n = 16; } else if (sub == 0x14) { b[0] = 3; n = 1; } }
+    else if (sel == 0x11) { if (sub == 1) { for (k = 0x110; k < 0x115; k++) bit(b, k); n = 0x24; } else if (sub == 2) { bit(b, 8); bit(b, 11); bit(b, 6); bit(b, 12); n = 2; } else if (sub == 3) { b[0] = 3; n = 1; } }
+    else if (sel == 0x12 && i == PTR && sub < 2) { *(u32 *)(b + 4) = 32767; n = 20; }
+    d->cfg[2] = n;
+}
+extern u64 last_key_at; void vm_inputs(u32 *o) { o[0] = evh[0]; o[1] = evt[0]; o[2] = evh[1]; o[3] = evt[1]; }
+void vm_input(int k, int type, int code, int value) { last_key_at = ticks_ms(); /* using Firefox is using the PC: it does not lock */ if (!running || evh[k] - evt[k] >= NEV) return; ev[k][evh[k] % NEV].type = type; ev[k][evh[k] % NEV].code = code; ev[k][evh[k] % NEV].value = value; evh[k]++; }
+static void input_go(int i) { int k = i - KEYS, n, head; Seg s[4]; while (evt[k] != evh[k] && (n = take(&dev[i].q[0], s, 4, &head)) >= 0) { done(i, 0, head, gather(s, n, 1, &ev[k][evt[k] % NEV], 0, 8)); evt[k]++; } while ((n = take(&dev[i].q[1], s, 4, &head)) >= 0) done(i, 1, head, 0); }
+
+/* ---- the screen ----
+ * Linux draws into its own memory and says which part has changed. Nothing is copied but from there to the real screen. The answer to that
+ * message comes when the picture has been shown, so Linux never draws more pictures than can be seen. */
+enum { NRES = 64 }; typedef struct { u32 id, w, h, fmt, n; struct { u64 a; u32 n, pad; } *e; } Res; static Res res[NRES]; static Res *shown_;
+static struct { int head; u32 h[6]; } late_[64]; static int nlate; int vm_y0, vm_y1; u32 vm_frames; static u64 painted; static u32 *rowbuf;
+static Res *find_res(u32 id) { int i; for (i = 0; i < NRES; i++) if (res[i].id == id) return &res[i]; return 0; }
+u32 *vm_row(int y) {                                                            /* a row of the picture. Its memory is in many pieces; they are mostly asked for from top to bottom */
+    static Res *was; static u32 at_i; static u64 at_o; Res *r = shown_; u64 want; u32 left, got = 0; if (!rowbuf) return 0; if (!r || !r->e || y < 0 || y >= (int)r->h || y >= scrh) { memset(rowbuf, 0, scrw * 4); return rowbuf; }
+    want = (u64)y * r->w * 4; if (was != r || at_o > want || at_i >= r->n) was = r, at_i = 0, at_o = 0; left = (r->w < (u32)scrw ? r->w : (u32)scrw) * 4; if (left < (u32)scrw * 4) memset(rowbuf, 0, scrw * 4);
+    { u32 i = at_i; u64 b = at_o; int first = 1; while (i < r->n && left) { u64 o = want + got, a; u32 k; u8 *p; if (o >= b + r->e[i].n) { b += r->e[i++].n; continue; } if (first) at_i = i, at_o = b, first = 0;
+        a = r->e[i].a + (o - b); k = r->e[i].n - (u32)(o - b); if (k > left) k = left; if (k > 0x200000 - (u32)(a & 0x1fffff)) k = 0x200000 - (u32)(a & 0x1fffff); if ((p = vm_mem(a))) memcpy((u8 *)rowbuf + got, p, k); got += k; left -= k; } }
+    return rowbuf;
+}
+void vm_picture(int *w, int *h) { *w = shown_ ? (int)shown_->w : 0; *h = shown_ ? (int)shown_->h : 0; }
+void vm_link(int on) { if (!running) return; dev[NET].cfg[6] = on; dev[NET].gen++; interrupt(NET, 2); }                      /* like pulling out the cable: programs notice */
+int vm_screen(int *w, int *h) { *w = scrw; *h = scrh; return running && shown_ != 0; }
+void vm_resize(int w, int h) { w &= ~7; if (!running || (w == scrw && h == scrh)) return; { u32 *b = calloc(w + 16, 4); if (!b) return; free(rowbuf); rowbuf = b; } scrw = w; scrh = h; *(u32 *)dev[GPU].cfg |= 1; dev[GPU].gen++; interrupt(GPU, 2); }
+static void gpu(void) {
+    static Seg s[300]; static u8 b[16]; int n, head; u32 h[16], a[110], len; Res *r;
+    while (nlate < 60 && (n = take(&dev[GPU].q[0], s, 300, &head)) >= 0) {
+        memset(h, 0, sizeof h); gather(s, n, 0, h, 0, 64); memset(a, 0, sizeof a); a[0] = 0x1100; len = 24; if (h[1] & 1) a[1] = 1, a[2] = h[2], a[3] = h[3], a[4] = h[4];
+        switch (h[0]) {
+        case 0x100: a[0] = 0x1101; a[8] = scrw; a[9] = scrh; a[10] = 1; len = 24 + 16 * 24; break;
+        case 0x101: if (find_res(h[6]) || !h[6] || !(r = find_res(0)) || h[8] > 8192 || h[9] > 8192) { a[0] = 0x1203; break; } r->id = h[6]; r->fmt = h[7]; r->w = h[8]; r->h = h[9]; break;
+        case 0x102: case 0x107: if (h[6] && (r = find_res(h[6]))) { if (shown_ == r) shown_ = 0; free(r->e); r->e = 0; r->n = 0; vm_row(-1); if (h[0] == 0x102) memset(r, 0, sizeof *r); } break;
+        case 0x103: if (h[10]) a[0] = 0x1202; else { shown_ = h[11] ? find_res(h[11]) : 0; vm_y0 = 0; vm_y1 = scrh; } break;
+        case 0x104: if (h[10] && shown_ && h[10] == shown_->id) { int y0 = h[7], y1 = h[7] + h[9]; if (vm_y1 <= vm_y0) vm_y0 = y0, vm_y1 = y1; else { if (y0 < vm_y0) vm_y0 = y0; if (y1 > vm_y1) vm_y1 = y1; } late_[nlate].head = head; memcpy(late_[nlate++].h, a, 24); continue; } break;
+        case 0x105: break;
+        case 0x106: if (!(r = find_res(h[6])) || !h[6] || h[7] > 16384) { a[0] = 0x1203; break; } free(r->e); r->e = calloc(h[7] + 1, 16); r->n = r->e ? h[7] : 0; gather(s, n, 0, r->e, 32, r->n * 16); break;
+        default: a[0] = 0x1200; }
+        done(GPU, 0, head, gather(s, n, 1, a, 0, len)); }
+    while ((n = take(&dev[GPU].q[1], s, 300, &head)) >= 0) done(GPU, 1, head, 0);      /* the arrow is SildenOS' own */
+}
+static void gpu_shown(void) { static Seg s[300]; int i; Q *q = &dev[GPU].q[0]; for (i = 0; i < nlate; i++) { u8 *t = vm_mem(q->desc); u32 k = late_[i].head, hops = 0; if (!t) break; for (;;) { u8 *e = t + k * 16; if (*(u16 *)(e + 12) & 2) { u8 *p = vm_mem(*(u64 *)e); if (p) memcpy(p, late_[i].h, 24); break; } if (!(*(u16 *)(e + 12) & 1) || ++hops > 256) break; k = *(u16 *)(e + 14) & 255; } done(GPU, 0, late_[i].head, 24); } if (nlate >= 60) or_(&dev[GPU].kick, 1); nlate = 0; }                         /* 60: gpu() had to stop, there may be more */
+void vmdev_state(char *o, int n) {                                              /* for "browser report": what is waiting where */
+    static const char *nm[] = { "memory", "system", "disk", "network", "keys", "pointer", "screen", "random", "files" }; int i, k, l = 0; o[0] = 0; for (i = 0; i < ND; i++) for (k = 0; k < nq_[i]; k++) { Q *q = &dev[i].q[k]; u16 *av, *us; int asked, shown; if (!dev[i].on || !q->ready || !(av = (u16 *)vm_mem(q->avail)) || !(us = (u16 *)vm_mem(q->used))) continue; asked = (u16)(av[1] - q->last); shown = (u16)(q->last - us[1]); if (i == NET && !k || i == KEYS || i == PTR || i == BALLOON) asked = 0; if (asked || shown || dev[i].isr) l += snprintf(o + l, n - l, "%s %s: %d not looked at, %d not answered%s", l ? "," : "", nm[i], asked, shown, dev[i].isr ? ", interrupt open" : ""); if (l > n - 80) return; }
+}
+/* new rows to be shown? At most every 15 ms. Asked by whoever draws, then vm_painted() */
+int vm_news(int *y0, int *y1) { if (!running || (!nlate && vm_y1 <= vm_y0) || ticks_ms() - painted < 15) return 0; *y0 = vm_y0; *y1 = vm_y1; return 1; }
+void vm_painted(void) { painted = ticks_ms(); vm_frames++; vm_y0 = vm_y1 = 0; gpu_shown(); }
+
+/* ---- memory that Linux does not need, and random numbers ---- */
+static void balloon(void) {
+    static Seg s[80]; int n, head, i; Q *q = &dev[BALLOON].q[2];
+    while (q->ready && q->last != *(volatile u16 *)(vm_mem(q->avail) + 2)) { u8 *t = vm_mem(q->desc); u32 k = *(u16 *)(vm_mem(q->avail) + 4 + (q->last & (q->num - 1)) * 2), hops = 0; q->last++; head = k; for (;;) { u8 *e = t + (k & 255) * 16; vm_memory_back(*(u64 *)e, *(u32 *)(e + 8)); if (!(*(u16 *)(e + 12) & 1) || ++hops > 255) break; k = *(u16 *)(e + 14); } done(BALLOON, 2, head, 0); }
+    for (i = 0; i < 2; i++) while ((n = take(&dev[BALLOON].q[i], s, 80, &head)) >= 0) done(BALLOON, i, head, 0);
+}
+static void rng(void) { Seg s[8]; int n, head, i; while ((n = take(&dev[RNG].q[0], s, 8, &head)) >= 0) { u32 l = 0; for (i = 0; i < n; i++) if (s[i].w) { u32 k = s[i].n > 256 ? 256 : s[i].n; random_bytes(s[i].p, k); l += k; } done(RNG, 0, head, l); } }
+
+/* files of SildenOS and the clipboard: share.c */
+static void share(void) {
+    static Seg s[300]; int n, head, i, k = 0; while (k++ < 64 && (n = take(&dev[SHARE].q[0], s, 300, &head)) >= 0) { u8 *t = share_in(), *r; u32 room = 0, l = 0, len; for (i = 0; i < n; i++) if (s[i].w) room += s[i].n; else l += s[i].n; if (!t || l > 266000 || room < 11) { done(SHARE, 0, head, 0); continue; } gather(s, n, 0, t, 0, l); r = share_ask(l, room, &len); done(SHARE, 0, head, gather(s, n, 1, r, 0, len)); }
+    if (k > 64) or_(&dev[SHARE].kick, 1);
+}
+
+int vmdev_busy(void) { int i; if (!running) return 0; for (i = 0; i < ND; i++) if (dev[i].kick) return 1; return 0; }
+static u32 grab(volatile u32 *p) { u32 x = (u32)xchg_((volatile int *)p, 0); return x; }
+void vmdev_poll(void) {
+    static int in; if (!running || in) return; in = 1;
+    if (grab(&dev[BALLOON].kick)) balloon(); if (grab(&dev[ROOT].kick)) disk(ROOT); if (grab(&dev[DATA].kick)) disk(DATA); if (grab(&dev[NET].kick)) net_out(); if (grab(&dev[RNG].kick)) rng(); if (grab(&dev[GPU].kick)) gpu(); if (grab(&dev[SHARE].kick)) share();
+    grab(&dev[KEYS].kick); grab(&dev[PTR].kick); if (dev[KEYS].on) input_go(KEYS), input_go(PTR); in = 0;
+}
+void vmdev_start(char *cmd, int cn, const char *root, const char *data, int w, int h) {
+    int i, n = (int)strlen(cmd); u64 b[80]; memset(dev, 0, sizeof dev); memset(nat, 0, sizeof nat); memset(res, 0, sizeof res); shown_ = 0; nlate = 0; evh[0] = evh[1] = evt[0] = evt[1] = 0; vm_y0 = vm_y1 = 0; vm_rx = vm_tx = 0; vm_frames = 0; scrw = w &= ~7; scrh = h; pos[0] = pos[1] = ~0ULL;
+    dev[BALLOON].on = dev[NET].on = dev[RNG].on = 1; if (w) dev[SHARE].on = 1, *(u16 *)dev[SHARE].cfg = 6, memcpy(dev[SHARE].cfg + 2, "silden", 6); if (w) dev[GPU].on = dev[KEYS].on = dev[PTR].on = 1, rowbuf = calloc(w + 16, 4); dev[GPU].cfg[8] = 1; memcpy(dev[NET].cfg, mac_vm, 6); dev[NET].cfg[6] = 1;
+    if (root && (file[0] = file_open(root, 0))) { EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; u64 l = sizeof b; if (!EFI_ERR(file[0]->GetInfo(file[0], &g, &l, f))) { *(u64 *)dev[ROOT].cfg = f->FileSize / 512; dev[ROOT].on = 1; } }
+    if (data && (table = calloc(PIECES, 4)) && (file[1] = file_open(data, 1))) { if (!rw(1, 0, (u8 *)table, PIECES * 4, 0)) memset(table, 0, PIECES * 4); for (npiece = 0, i = 0; i < PIECES; i++) if (table[i] > npiece) npiece = table[i]; if (!npiece) rw(1, 0, (u8 *)table, PIECES * 4, 1); *(u64 *)dev[DATA].cfg = (u64)PIECES * PIECE / 512; dev[DATA].on = 1; }
+    for (i = ROOT; i <= DATA; i++) *(u32 *)(dev[i].cfg + 12) = 126, *(u32 *)(dev[i].cfg + 20) = 512;
+    for (i = 0; i < ND; i++) if (dev[i].on) n += snprintf(cmd + n, cn - n, " virtio_mmio.device=512@0x%x:%d", (u32)VM_MMIO + i * 512, irq_[i]); running = 1;
+}
+void vmdev_stop(void) { int i; if (!running) return; running = 0; share_end(); for (i = 0; i < 2; i++) if (file[i]) { file[i]->Close(file[i]); file[i] = 0; } free(table); table = 0; for (i = 0; i < NRES; i++) free(res[i].e); memset(res, 0, sizeof res); shown_ = 0; free(rowbuf); rowbuf = 0; }

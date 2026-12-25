@@ -1,0 +1,310 @@
+/* Commands, tabs, global keys. Any command can be replaced live by a file in /src/live with the same name. */
+#include "kernel.h"
+struct Cmd cmds[160]; int ncmds;
+extern int prompt_again, *nobreak; void capture_stop(void); void snap_refresh(void);
+void (*safe_chrome)(void);
+
+Sys sys; Sys *os(void) { return &sys; }
+
+void add_command(const char *n, const char *h, CmdFn f) { if (ncmds < 160) { cmds[ncmds].name = strdup(n); cmds[ncmds].help = h; cmds[ncmds].fn = f; cmds[ncmds].ctx = 0; cmds[ncmds++].owner = cur_owner; } }
+static struct Cmd *find_cmd(const char *n) { int i; for (i = ncmds - 1; i >= 0; i--) if (!strcmp(cmds[i].name, n)) return &cmds[i]; return 0; }
+/* tabs keep this order, wherever they come from; tabs from your own live files go before SYSTEM */
+int is_program(void *o);
+static int tab_rank(const char *n) { static const char *o[] = { "TERMINAL", "FILES", "EDITOR", "SNAPSHOTS", "WEB", 0 }; int i; for (i = 0; o[i]; i++) if (!strcmp(o[i], n)) return i; if (!strcmp(n, "PROGRAMS")) return 101; if (cur_owner && is_program(cur_owner)) return 102; return strcmp(n, "SYSTEM") ? 50 : 100; }
+void add_tab(const char *n, DrawFn d, KeyFn k) {
+    Tab *t; int p, r = tab_rank(n);
+    if (sys.ntabs >= 11) return;
+    for (p = 0; p < sys.ntabs && tab_rank(sys.tabs[p].name) <= r; p++);
+    memmove(&sys.tabs[p + 1], &sys.tabs[p], (sys.ntabs - p) * sizeof *t); sys.ntabs++;
+    if (sys.ntabs > 1 && p <= sys.tab) sys.tab++;
+    t = &sys.tabs[p]; memset(t, 0, sizeof *t); strncpy(t->name, n, 15); t->draw = d; t->key = k; t->owner = cur_owner;
+}
+void unregister(void *o) {
+    int i, j;
+    for (i = j = 0; i < ncmds; i++) if (cmds[i].owner != o) cmds[j++] = cmds[i]; ncmds = j;
+    for (i = j = 0; i < sys.ntabs; i++) { if (sys.tabs[i].owner != o) sys.tabs[j++] = sys.tabs[i]; else if (sys.tab == i) sys.tab = 0; else if (sys.tab > i) sys.tab--; } sys.ntabs = j;
+    if (wren_owns_chrome(o) || (cc_is_c_module(o) && sys.chrome != safe_chrome && !wren_owns_chrome(0))) sys.chrome = safe_chrome;
+    sys.tick = 0; session_forget(o);                               /* a module that is still loaded and wants these re-adds them on load */
+}
+void go_tab(const char *n) { int i; for (i = 0; i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, n)) sys.tab = i; }
+void set_status(int c, const char *f, ...) { va_list ap; va_start(ap, f); vsnprintf(sys.status, sizeof sys.status, f, ap); va_end(ap); sys.status_col = c; }
+
+static int do_chrome(void *a) { sys.chrome(); return 0; }
+static int do_draw(void *a) { Tab *t = a; if (t->draw) t->draw(sys.view); return 0; }
+void redraw(void) {
+    static int busy; Tab *t; extern int locked; void lock_draw(void);
+    if (locked) { lock_draw(); return; }                       /* login.c */
+    if (busy) return;                                        /* a crash message inside a draw must not draw again */
+    busy = 1; (*nobreak)++; hotspot_clear();
+    if (sys.chrome == safe_chrome) sys.chrome();
+    else if (guarded(do_chrome, 0, "interface (chrome)") == -1000) { sys.chrome = safe_chrome; sys.chrome(); prompt_again = 1; set_status(C_BAD, "Live interface crashed: using the built-in one"); }
+    t = &sys.tabs[sys.tab]; scroll_off();
+    if (!t->owner) t->draw(sys.view); else if (guarded(do_draw, t, t->name) == -1000) { t->draw = 0; sys.tab = 0; set_status(C_BAD, "Tab %s crashed and was switched off", t->name); }
+    scroll_end(); popup_draw();
+    (*nobreak)--; busy = 0;
+    flush();
+}
+/* The text size, everywhere: a pinch, Ctrl with the wheel, or Ctrl with + - 0. Saved when it has been left alone for a moment. */
+void tab_key(Tab *t, Key k);
+static u64 zoomed_at;
+static int zoom(int d) {
+    if (canvas_shown() && page_zoom_key(d)) return 1;                                      /* on a web page: only the page */
+    int h = d ? font_next(d) : 0;
+    if (h || !d) { set_font(h); zoomed_at = ticks_ms(); set_status(C_TEXT, "Text size: %d px%s, %d x %d characters", sys.fh, d ? "" : " (automatic)", sys.cols, sys.rows); }
+    return 1;
+}
+void zoom_tick(void) { if (zoomed_at && ticks_ms() - zoomed_at > 1200) { zoomed_at = 0; settings_save(); } }
+int handle_global_key(Key k) {
+    int i;
+    if (k.logo && k.ch == 'l') { void lock_soon(void); lock_soon(); return 1; }
+    if (select_key(k)) return 1;
+    if (k.key == K_ZOOMIN || k.key == K_ZOOMOUT) return zoom(k.key == K_ZOOMIN ? 1 : -1);
+    if (k.ctrl && !k.alt && (k.ch == '+' || k.ch == '=' || k.ch == '-' || k.ch == '0')) return zoom(k.ch == '0' ? 0 : k.ch == '-' ? -1 : 1);
+    if (k.key == K_F12) { for (i = 0; i < theme_count() && strcmp(theme_name(i), sys.theme); i++); set_theme(theme_name((i + 1) % theme_count())); settings_save(); set_status(C_TEXT, "Theme: %s", sys.theme); return 1; }
+    /* Start(Windows)+Shift+Left/Right, also Start+Left/Right, and Ctrl+PgUp/PgDn for keyboards whose firmware hides the Start key */
+    if (((k.logo || (k.ctrl && k.shift)) && (k.key == K_LEFT || k.key == K_RIGHT)) || (k.ctrl && (k.key == K_PGUP || k.key == K_PGDN))) {
+        int d = k.key == K_LEFT || k.key == K_PGUP ? -1 : 1; sys.tab = (sys.tab + d + sys.ntabs) % sys.ntabs; snap_refresh(); return 1;
+    }
+    if (k.key >= K_F1 && k.key < K_F1 + sys.ntabs) { sys.tab = k.key - K_F1; snap_refresh(); return 1; }
+    return 0;
+}
+
+static int c_installer(int c, char **v) {
+    if (c > 1 && (!strcmp(v[1], "on") || !strcmp(v[1], "off"))) {
+        if (!write_file("/silden/installer.cfg", v[1][1] == 'n' ? "installer=on\n" : "installer=off\n", v[1][1] == 'n' ? 13 : 14)) { printf(T_BAD "This disk is read-only." T_TEXT "\n"); return 1; }
+        printf("Saved. It applies to the next start from this USB stick (an internal disk always starts everything).\n"); return 0;
+    }
+    printf("This start: %s\n", sys.installer ? T_GW "installer mode" T_TEXT ": only the screen, disks and keyboard run" : T_OK "everything" T_TEXT);
+    printf(T_SUB "A start from a USB stick or disc is for installing. installer off makes this stick start everything; installer on goes back." T_TEXT "\n");
+    return 0;
+}
+static int split_args(char *s, char **av, int max) {
+    int n = 0;
+    while (*s && n < max - 1) {
+        char *o; while (isspace((u8)*s)) s++; if (!*s) break;
+        av[n++] = o = s;
+        while (*s && !isspace((u8)*s)) if (*s == '"' || (*s == '\'' && (s == av[n - 1] || s[-1] == '='))) { char qc = *s; for (s++; *s && *s != qc; ) *o++ = *s++; if (*s) s++; } else *o++ = *s++;
+        if (*s) s++; *o = 0;
+    }
+    av[n] = 0; return n;
+}
+static void touched(const char *p) { char a[512]; abs_path(a, p); if (!strncmp(a, "/src", 4)) src_diff(0); }
+struct job { CmdFn f; int c; char **v; };
+static int do_job(void *a) { struct job *j = a; return j->f(j->c, j->v); }
+
+/* ---- aliases: kept in /silden/aliases.cfg, so they survive restarts, updates and rollbacks ---- */
+static struct { char *name, *val; } al[200]; static int nal; static int run_line(const char *line, int depth, const char *skip);
+static int al_find(const char *n) { int i; for (i = 0; i < nal; i++) if (!strcmp(al[i].name, n)) return i; return -1; }
+static void al_set(const char *n, const char *v) { int i = al_find(n); if (i < 0) { if (nal == 200) return; i = nal++; al[i].name = strdup(n); } else free(al[i].val); al[i].val = strdup(v); }
+static int al_save(void) { char *b; int i, n = 0, k = 64, ok; for (i = 0; i < nal; i++) k += strlen(al[i].name) + strlen(al[i].val) + 2; b = malloc(k); b[0] = 0; for (i = 0; i < nal; i++) n += sprintf(b + n, "%s=%s\n", al[i].name, al[i].val); ok = write_file("/silden/aliases.cfg", b, n); free(b); return ok; }
+void alias_load(void) { char *t = read_file("/silden/aliases.cfg", 0), *p, *e, *q; if (!t) return; for (p = t; *p; p = e) { if ((e = strchr(p, '\n'))) *e++ = 0; else e = p + strlen(p); if (*p && p[strlen(p) - 1] == '\r') p[strlen(p) - 1] = 0; if ((q = strchr(p, '=')) && q > p) { *q = 0; al_set(p, q + 1); } } free(t); }
+static void al_saved(void) { if (sys.readonly) printf(T_GW "Read-only disc: this lasts until you restart." T_TEXT "\n"); else if (!al_save()) printf(T_BAD "Could not save the aliases." T_TEXT "\n"); }
+static int c_alias(int c, char **v) {
+    char b[600], *q; int i;
+    if (c < 2) { for (i = 0; i < nal; i++) printf(T_HI "  %-12s" T_TEXT "%s\n", al[i].name, al[i].val); if (!nal) printf("No aliases yet. Example: " T_HI "alias ll=\"ls /home\"" T_TEXT "   then type: ll\n"); return 0; }
+    b[0] = 0; for (i = 1; i < c; i++) { if (strlen(b) + strlen(v[i]) > 590) { printf("too long\n"); return 1; } strcat(b, v[i]); if (i < c - 1) strcat(b, " "); }
+    for (q = b; *q && *q != '=' && *q != ' '; q++);
+    if (!*q) { i = al_find(b); if (i < 0) printf("%s is not an alias\n", b); else printf("%s=%s\n", b, al[i].val); return i < 0; }
+    *q++ = 0; if (*q == '=' ) q++; while (*q == ' ') q++;
+    if (!b[0] || !*q || strchr(b, '"') || strchr(b, ';') || strchr(b, '>') || strchr(b, '#')) { printf("usage: alias name=\"command\"\n"); return 1; }
+    if (!strcmp(b, "alias") || !strcmp(b, "unalias")) { printf("%s cannot be an alias\n", b); return 1; }
+    al_set(b, q); printf("%s" T_SUB " now means " T_TEXT "%s\n", b, q); al_saved(); return 0;
+}
+static int c_unalias(int c, char **v) { int i; if (c < 2) { printf("usage: unalias <name>\n"); return 1; } if ((i = al_find(v[1])) < 0) { printf("%s is not an alias\n", v[1]); return 1; } free(al[i].name); free(al[i].val); al[i] = al[--nal]; printf("removed %s\n", v[1]); al_saved(); return 0; }
+
+static int run_one(char *b, int depth, const char *skip) {
+    char *av[64], *redir = 0, *t, word[200]; int add = 0, n, r = 0, i; struct Cmd *c; struct job j; const char *p = b;
+    while (isspace((u8)*p)) p++;
+    for (i = 0; p[i] && !isspace((u8)p[i]) && i < 199; i++) word[i] = p[i]; word[i] = 0;
+    if (word[0] && (!skip || strcmp(word, skip)) && (n = al_find(word)) >= 0) {             /* replace the first word, keep the rest */
+        char *x; if (depth > 10) { printf(T_BAD "the alias %s goes round in circles" T_TEXT "\n", word); return -1; }
+        x = malloc(strlen(al[n].val) + strlen(p + i) + 1); strcpy(x, al[n].val); strcat(x, p + i); r = run_line(x, depth + 1, word); free(x); return r;
+    }
+    n = split_args(b, av, 64);
+    for (i = 1; i < n - 1; i++) if (!strcmp(av[i], ">") || !strcmp(av[i], ">>")) add = av[i][1], redir = av[i + 1], n = i, av[i] = 0;
+    if (!n || av[0][0] == '#') return 0;
+    if (!(c = find_cmd(av[0])) && !redir) { int program_open(const char *, int, char **); if ((r = program_open(av[0], n, av)) >= 0) return r; r = 0; }
+    if (!c) { printf(T_BAD "%s: unknown command." T_TEXT " Type " T_HI "help" T_TEXT ".\n", av[0]); return -1; }
+    j.f = c->fn; j.c = n; j.v = av;
+    if (redir) capture(0, 0);
+    { void *pc = cmd_ctx; cmd_ctx = c->ctx; r = guarded(do_job, &j, av[0]); cmd_ctx = pc; }
+    if (redir) { size_t k; if (r == -1000) capture_stop(); else { capture(&t, &k);
+        if (add) { size_t o; char *old = read_file(redir, &o), *nw; if (old) { nw = malloc(o + k + 1); memcpy(nw, old, o); memcpy(nw + o, t, k); free(old); free(t); t = nw; k += o; } }
+        if (!write_file(redir, t, k)) printf(T_BAD "cannot write %s" T_TEXT "\n", redir); else touched(redir); free(t); } }
+    return r;
+}
+/* several commands on one line are separated by ; */
+static int run_line(const char *line, int depth, const char *skip) {
+    char *b = strdup(line), *p = b, *q; int r = 0, quote = 0, last; scroll_off();
+    for (q = b; ; q++) {
+        if (quote) { if (*q == quote) quote = 0; } else if (*q == '"' || (*q == '\'' && (q == b || isspace((u8)q[-1]) || q[-1] == '='))) quote = *q;
+        if (*q && (*q != ';' || quote)) continue;
+        last = !*q; *q = 0; r = run_one(p, depth, skip); p = q + 1; if (last || r == -1000) break;
+    }
+    free(b); return r;
+}
+int run_command(const char *line) { int r = run_line(line, 0, 0); printf(T_TEXT); invalidate(); return r; }
+
+/* keys for a tab; tabs from live files run guarded like everything else that is live */
+struct tk { Tab *t; Key k; }; extern u32 term_out;
+static int do_key(void *a) { struct tk *x = a; return x->t->key(x->k); }
+void tab_key(Tab *t, Key k) { struct tk x; u32 o = term_out; if (!t->key) return; x.t = t; x.k = k; if (t->owner) guarded(do_key, &x, t->name); else t->key(k); if (term_out != o) prompt_again = 1; }
+int open_in_editor(const char *p) { int r = ed_open(p); go_tab("EDITOR"); return r; }
+
+/* ---- completion ---- */
+int complete_line(char *b, int *len, int *pos, int cap) {
+    int s = *pos, i, n = 0, k, first; char w[400], dir[400], best[200], *sl; Entry *e = 0; int en = 0, cmdpos;
+    while (s && b[s - 1] != ' ') s--;
+    for (i = 0; i < s && b[i] == ' '; i++); cmdpos = i == s;
+    k = *pos - s; if (k > 390) return 0; memcpy(w, b + s, k); w[k] = 0; best[0] = 0; first = 1;
+    if (cmdpos) sl = w; else { strcpy(dir, w); sl = strrchr(w, '/'); if (sl) { sl++; dir[sl - w] = 0; } else sl = w, strcpy(dir, "."); en = list_dir(dir, &e); if (en < 0) en = 0; }
+#define EACH(NAME, ISDIR) { const char *nm = NAME; if (!strnicmp(nm, sl, strlen(sl))) { if (first) snprintf(best, sizeof best, "%s%s", nm, ISDIR ? "/" : ""), first = 0; else { int q = 0; while (best[q] && tolower((u8)best[q]) == tolower((u8)nm[q])) q++; best[q] = 0; } n++; } }
+    if (cmdpos) { for (i = 0; i < ncmds; i++) if (find_cmd(cmds[i].name) == &cmds[i]) EACH(cmds[i].name, 0) for (i = 0; i < nal; i++) EACH(al[i].name, 0) } else for (i = 0; i < en; i++) EACH(e[i].name, e[i].dir)
+    k = strlen(sl);
+    if (n && ((int)strlen(best) > k || n == 1)) {
+        char ins[210]; int m; strcpy(ins, best); if (n == 1 && (!*best || best[strlen(best) - 1] != '/')) strcat(ins, " ");
+        m = strlen(ins); if (*len + m < cap) { memmove(b + *pos - k + m, b + *pos, *len - *pos + 1); memcpy(b + *pos - k, ins, m); *len += m - k; *pos += m - k; }
+        free(e); return 0;
+    }
+    if (n > 1) { printf("\n"); for (i = 0; i < (cmdpos ? ncmds : en); i++) { const char *nm = cmdpos ? cmds[i].name : e[i].name; if (!strnicmp(nm, sl, strlen(sl))) printf("%s%-20s", !cmdpos && e[i].dir ? T_PC : T_TEXT, nm); } printf("\n"); free(e);
+        /* the prompt is printed again with an empty line; keep it simple: show matches only */ return 0; }
+    free(e); return 0;
+}
+
+/* ---- commands ---- */
+static int need(int c, int n, const char *u) { if (c >= n) return 1; printf("usage: %s\n", u); return 0; }
+static int ro(void) { if (sys.readonly) printf(T_BAD "Read-only disc: nothing can be saved here. Use " T_HI "install" T_BAD " or write the ISO to a USB stick." T_TEXT "\n"); return sys.readonly; }
+static int fail(const char *p) { printf(T_BAD "%s: failed" T_TEXT "\n", p); return 1; }
+
+static int c_help(int c, char **v) {
+    static const char *grp[] = { "EDIT THE SYSTEM", "edit run fix diff build modules unload", "SNAPSHOTS", "snap rollback update install upgrade sleep lid reboot poweroff", "INTERNET", "net ping dns get", "LOOK", "theme res font keymap video clear", "FILES", "ls cd pwd cat cp mv rm mkdir find grep hexdump echo", "SYSTEM", "alias unalias help sysinfo disks date" , 0 };
+    int g, i;
+    if (c > 1) { struct Cmd *k = find_cmd(v[1]); if (k) printf(T_HI "%s" T_TEXT "  %s\n", k->name, k->help); else printf("no such command\n"); return 0; }
+    for (g = 0; grp[g]; g += 2) {
+        printf(T_PC "%s" T_TEXT "\n", grp[g]);
+        for (i = 0; i < ncmds; i++) { char t[40], l[300]; snprintf(t, 40, " %s ", cmds[i].name); snprintf(l, 300, " %s ", grp[g + 1]); if (find_cmd(cmds[i].name) == &cmds[i] && strstr(l, t)) printf(T_HI "  %-10s" T_TEXT "%s\n", cmds[i].name, cmds[i].help); }
+    }
+    printf(T_PC "LIVE PROGRAMS" T_TEXT "  (from /src/live, Wren and C)\n ");
+    for (i = 0; i < ncmds; i++) if (cmds[i].owner && find_cmd(cmds[i].name) == &cmds[i]) printf(T_HI " %s" T_TEXT, cmds[i].name);
+    printf("\n\n" T_SUB "Tab completes, arrows recall, PgUp/PgDn scroll, Ctrl+C stops, ; separates commands, command > file saves output, >> adds it." T_TEXT "\n");
+    return 0;
+}
+static int c_ls(int c, char **v) {
+    Entry *e; int n = list_dir(c > 1 ? v[1] : ".", &e), i;
+    if (n < 0) return fail(c > 1 ? v[1] : ".");
+    for (i = 0; i < n; i++) if (e[i].dir) printf(T_SUB "%04d-%02d-%02d %02d:%02d " T_PC "%10s  %s/" T_TEXT "\n", e[i].mod.year, e[i].mod.month, e[i].mod.day, e[i].mod.hour, e[i].mod.min, "dir", e[i].name);
+        else printf(T_SUB "%04d-%02d-%02d %02d:%02d " T_TEXT "%10llu  %s\n", e[i].mod.year, e[i].mod.month, e[i].mod.day, e[i].mod.hour, e[i].mod.min, e[i].size, e[i].name);
+    free(e); return 0;
+}
+static int c_cd(int c, char **v) { char a[512]; abs_path(a, c > 1 ? v[1] : "/src"); if (exists(a) != 2) { printf(T_BAD "no such directory" T_TEXT "\n"); return 1; } strncpy(sys.cwd, a, 255); return 0; }
+static int c_pwd(int c, char **v) { printf("%s\n", sys.cwd); return 0; }
+static int c_cat(int c, char **v) { char *t; size_t n; if (!need(c, 2, "cat <file>")) return 1; if (!(t = read_file(v[1], &n))) return fail(v[1]); fwrite(t, 1, n, stdout); if (n && t[n - 1] != '\n') printf("\n"); free(t); return 0; }
+static void target(char *o, const char *src, const char *dst) { const char *b = strrchr(src, '/'); if (exists(dst) == 2) sprintf(o, "%s/%s", dst, b ? b + 1 : src); else strcpy(o, dst); }
+static int c_cp(int c, char **v) { char t[600], a[512], b[512]; int n; if (!need(c, 3, "cp <from> <to>") || ro()) return 1; target(t, v[1], v[2]); abs_path(a, v[1]); abs_path(b, t); n = strlen(a); if (!strnicmp(a, b, n) && (!b[n] || b[n] == '/')) { printf(T_BAD "cannot copy something into itself" T_TEXT "\n"); return 1; } if (!copy_tree(a, b, 0)) return fail(v[1]); touched(b); return 0; }
+static int c_mv(int c, char **v) { if (!need(c, 3, "mv <from> <to>")) return 1; if (c_cp(c, v)) return 1; if (!remove_path(v[1])) return fail(v[1]); touched(v[1]); return 0; }
+static int c_rm(int c, char **v) {
+    char a[512]; int i; if (!need(c, 2, "rm <file or directory> ...") || ro()) return 1;
+    for (i = 1; i < c; i++) { abs_path(a, v[i]); if (!strcmp(a, "/") || !stricmp(a, "/silden") || !stricmp(a, "/silden/snap") || !strnicmp(a, "/efi", 4)) { printf(T_BAD "%s is needed to start the machine" T_TEXT "\n", a); continue; } if (!strncmp(a, "/src/live/", 10)) cc_unload(a); if (!remove_path(a)) fail(v[i]); }
+    if (!sys.readonly) src_diff(0); return 0;
+}
+static int c_mkdir(int c, char **v) { if (!need(c, 2, "mkdir <dir>") || ro()) return 1; return make_dir(v[1]) ? 0 : fail(v[1]); }
+static int c_echo(int c, char **v) { int i; for (i = 1; i < c; i++) printf("%s%s", v[i], i < c - 1 ? " " : ""); printf("\n"); return 0; }
+static void walk(const char *d, const char *pat, int grep) {
+    Entry *e; int n = list_dir(d, &e), i; char p[600];
+    if (exists(d) == 1) { char *t = read_file(d, 0), *q, *z; int l = 1; for (q = t; q && *q; q = z ? z + 1 : 0, l++) { if ((z = strchr(q, '\n'))) *z = 0; if (strstr(q, pat)) printf(T_PC "%s" T_SUB ":%d: " T_TEXT "%.200s\n", d, l, q); if (!z) break; } free(t); return; }
+    for (i = 0; i < n; i++) { snprintf(p, sizeof p, "%s/%s", strcmp(d, "/") ? d : "", e[i].name); if (grep) { if (e[i].dir || e[i].size < 2000000) walk(p, pat, 1); } else { if (strstr(e[i].name, pat)) printf("%s%s\n", p, e[i].dir ? "/" : ""); if (e[i].dir) walk(p, pat, 0); } check_break(); }
+    if (n >= 0) free(e);
+}
+static int c_grep(int c, char **v) { if (!need(c, 2, "grep <text> [file or directory]")) return 1; walk(c > 2 ? v[2] : ".", v[1], 1); return 0; }
+static int c_find(int c, char **v) { if (!need(c, 2, "find <part of name> [directory]")) return 1; walk(c > 2 ? v[2] : ".", v[1], 0); return 0; }
+static int c_hex(int c, char **v) { u8 *t; size_t n, i, j; if (!need(c, 2, "hexdump <file>")) return 1; if (!(t = (u8 *)read_file(v[1], &n))) return fail(v[1]); for (i = 0; i < n; i += 16) { printf(T_SUB "%08x " T_TEXT, (u32)i); for (j = 0; j < 16; j++) if (i + j < n) printf(" %02x", t[i + j]); else printf("   "); printf(T_PC "  "); for (j = 0; j < 16 && i + j < n; j++) printf("%c", t[i + j] >= 32 && t[i + j] < 127 ? t[i + j] : '.'); printf(T_TEXT "\n"); } free(t); return 0; }
+static int c_edit(int c, char **v) { go_tab("EDITOR"); if (c > 1) ed_open(v[1]); return 0; }
+static int c_fix(int c, char **v) { if (!cc_errline) { printf("No compile error to fix.\n"); return 0; } { int l = cc_errline; char m[256], f[256]; strcpy(m, cc_errmsg); strcpy(f, cc_errfile); if (ed_open(f)) { Key k; char t[12]; memset(&k, 0, sizeof k); go_tab("EDITOR"); k.ctrl = 1; k.ch = 'g'; ed_key(k); k.ctrl = 0; snprintf(t, 12, "%d", l); { int i; for (i = 0; t[i]; i++) k.ch = t[i], ed_key(k); } k.ch = '\n'; ed_key(k); set_status(C_BAD, "line %d: %s", l, m); } } return 0; }
+static int c_run(int c, char **v) { char a[512]; if (!need(c, 2, "run <file.wren or file.c> [arguments]")) return 1; abs_path(a, v[1]); return cc_run(a, 0, c - 1, v + 1); }
+static void join(char *o, int c, char **v, int from) { int i; o[0] = 0; for (i = from; i < c; i++) { if (strlen(o) + strlen(v[i]) > 76) break; strcat(o, v[i]); if (i < c - 1) strcat(o, " "); } }
+static int c_build(int c, char **v) { char n[100]; if (ed_modified()) { printf(T_GW "The editor has unsaved changes: press F3 then Ctrl+S first." T_TEXT "\n"); return 1; } join(n, c, v, 1); return !snap_update(n); }
+static int c_diff(int c, char **v) { if (ro()) return 1; if (!src_diff(1)) printf("/src matches " T_HI "%s" T_TEXT "\n", sys.snapshot); return 0; }
+static int c_snap(int c, char **v) {
+    Snap *s; int n, i; char d[32];
+    if (c > 2 && !strcmp(v[1], "delete")) return ro() || !snap_delete(v[2]);
+    n = snap_list(&s); snap_default(d);
+    printf(T_SUB "  %-10s %-17s %-10s %-6s %s" T_TEXT "\n", "SNAPSHOT", "CREATED", "FROM", "STATE", "NOTE");
+    for (i = 0; i < n; i++) printf("%s%s %-10s %-17s %-10s %-6s %s%s" T_TEXT "\n", !strcmp(s[i].name, sys.snapshot) ? T_PC : !strcmp(s[i].state, "bad") ? T_BAD : T_TEXT, !strcmp(s[i].name, d) ? "*" : " ", s[i].name, s[i].date, s[i].parent, s[i].state, s[i].note, !strcmp(s[i].name, sys.snapshot) ? "  [running]" : "");
+    printf(T_SUB "  * starts next.  rollback <name>   snap delete <name>   build [note]" T_TEXT "\n"); free(s); return 0;
+}
+static int c_rollback(int c, char **v) { Snap s; if (c < 2) { if (snap_read(sys.snapshot, &s) && s.parent[0]) return !snap_rollback(s.parent); printf("usage: rollback <name>\n"); return 1; } return !snap_rollback(v[1]); }
+static int c_theme(int c, char **v) { int i; if (c > 1) { if (!set_theme(v[1])) { printf(T_BAD "no theme called %s" T_TEXT "\n", v[1]); return 1; } settings_save(); return 0; } for (i = 0; i < theme_count(); i++) printf("%s%s" T_TEXT "\n", strcmp(theme_name(i), sys.theme) ? "  " : T_HI "> ", theme_name(i)); printf(T_SUB "theme <name>, F12 for the next one, or edit /src/config/themes.cfg" T_TEXT "\n"); return 0; }
+static int c_res(int c, char **v) {
+    int i, w, h, ow = sys.xres, oh = sys.yres; char *x;
+    if (c < 2) { for (i = 0; i < mode_count(); i++) { mode_info(i, &w, &h); if (w) printf("%s%5d x %-5d" T_TEXT "%s", w == sys.xres && h == sys.yres ? T_HI ">" : " ", w, h, i % 4 == 3 ? "\n" : ""); } printf("\n" T_SUB "res 1920x1080   res auto" T_TEXT "\n"); return 0; }
+    if (!strcmp(v[1], "auto")) w = h = 0; else if ((x = strchr(v[1], 'x'))) w = atoi(v[1]), h = atoi(x + 1); else { printf("usage: res <width>x<height> or res auto\n"); return 1; }
+    if (!set_resolution(w, h)) { printf(T_BAD "This screen or its firmware does not offer %s. See: res" T_TEXT "\n", v[1]); return 1; }
+    if (c > 2 && !strcmp(v[2], "keep")) { settings_save(); return 0; }
+    printf(T_HI "Keep this resolution? Press Y within 10 seconds." T_TEXT "\n"); redraw();
+    { Key k = getkey(10000); if (k.ch == 'y' || k.ch == 'Y') { settings_save(); printf("Saved: %dx%d\n", sys.xres, sys.yres); } else { set_resolution(ow, oh); printf("Went back to %dx%d\n", ow, oh); } }
+    return 0;
+}
+static int c_font(int c, char **v) { if (c < 2) { printf("font size is %d px. Use: font 14 | 16 | 18 | 20 | 22 | 24 | 28 | 32 | 36 | 40 | 48 | auto, or pinch, or Ctrl with + - 0\n", sys.fh); return 0; } set_font(atoi(v[1])); settings_save(); return 0; }
+static int c_keymap(int c, char **v) { if (c < 2) { printf("keyboard is %s. Use: keymap us | no\n", sys.keymap); if (!strcmp(sys.keymap, "no")) printf(T_SUB "AltGr+, and AltGr+. type < and > if the key next to Z does not." T_TEXT "\n"); return 0; } if (!set_keymap(v[1])) { printf("us or no\n"); return 1; } settings_save(); return 0; }
+static int c_clear(int c, char **v) { term_clear(); return 0; }
+static int c_date(int c, char **v) { Clock t = now(); printf("%04d-%02d-%02d %02d:%02d:%02d\n", t.year, t.month, t.day, t.hour, t.min, t.sec); return 0; }
+static int c_sysinfo(int c, char **v) {
+    printf(T_SUB "%-10s" T_HI "%s %s" T_TEXT "  snapshot %s%s\n", "system", OS_NAME, OS_VERSION, sys.snapshot, sys.safemode ? "  SAFE MODE" : "");
+    printf(T_SUB "%-10s" T_TEXT "%s\n" T_SUB "%-10s" T_TEXT "%s\n" T_SUB "%-10s" T_TEXT "%d MB, %d MB in use by SildenOS\n", "cpu", sys.cpu, "firmware", sys.firmware, "memory", (int)(sys.mem_total >> 20), (int)(mem_used() >> 20));
+    fs_stat(); printf(T_SUB "%-10s" T_TEXT "%d MB, %d MB free%s\n" T_SUB "%-10s" T_TEXT "%dx%d, %dx%d characters\n", "disk", (int)(sys.disk_total >> 20), (int)(sys.disk_free >> 20), sys.readonly ? " (read-only)" : "", "screen", sys.xres, sys.yres, sys.cols, sys.rows); return 0;
+}
+static int c_modules(int c, char **v) { char n[64][64]; int i, k = cc_modules(n, 64); for (i = 0; i < k; i++) printf("  %s\n", n[i]); printf(T_SUB "%d live files loaded from /src/live" T_TEXT "\n", k); return 0; }
+static int c_unload(int c, char **v) { char a[512], p[600]; if (!need(c, 2, "unload <file in /src/live>")) return 1; snprintf(p, sizeof p, "/src/live/%s%s", v[1], strchr(v[1], '.') ? "" : ".wren"); abs_path(a, p); if (!exists(a) && !strchr(v[1], '.')) { snprintf(p, sizeof p, "/src/live/%s.c", v[1]); abs_path(a, p); } cc_unload(a); return 0; }
+static int c_reboot(int c, char **v) { if (ed_modified() && (c < 2 || strcmp(v[1], "now"))) { printf(T_GW "The editor has unsaved changes. Save with F3, Ctrl+S or type: %s now" T_TEXT "\n", v[0]); return 1; } reboot(!strcmp(v[0], "poweroff") ? 2 : 0); return 0; }
+static int c_disks(int c, char **v) { cmd_disks(); return 0; }
+
+/* ---- SYSTEM and THEMES tabs ---- */
+/* ---- SYSTEM tab: machine, resolutions, themes ---- */
+static int tsel = -1;
+static int th_x, th_y, th_n;                                    /* where the theme list is, for clicks */
+void system_draw(Rect v) {
+    int y = v.y + 1, x = v.x + 2, i, w, h, c = 0, tx = v.x + 54, wide = v.w >= 100;
+    static const char *n[] = { "Back","Node","Text","Sub","Line","Inet","Gw","Pc","Ok","Unk","Bad","Hi","Input" };
+    fill(v, ' ', C_TEXT, C_BACK);
+    text(x, y++, C_HI, C_BACK, OS_NAME " " OS_VERSION); y++;
+    text(x, y++, C_TEXT, C_BACK, T_SUB "%-10s" T_TEXT "%.40s", "CPU", sys.cpu);
+    text(x, y++, C_TEXT, C_BACK, T_SUB "%-10s" T_TEXT "%d%% now, %d of %d threads busy", "LOAD", cpu_usage(), sys.busy, sys.cpus);
+    text(x, y++, C_TEXT, C_BACK, T_SUB "%-10s" T_TEXT "%d MB", "MEMORY", (int)(sys.mem_total >> 20));
+    text(x, y++, C_TEXT, C_BACK, T_SUB "%-10s" T_TEXT "%.40s", "FIRMWARE", sys.firmware);
+    text(x, y++, C_TEXT, C_BACK, T_SUB "%-10s" T_TEXT "%d MB free of %d MB%s", "DISK", (int)(sys.disk_free >> 20), (int)(sys.disk_total >> 20), sys.readonly ? ", read-only" : "");
+    text(x, y++, C_TEXT, C_BACK, T_SUB "%-10s" T_TEXT "%s%s", "SNAPSHOT", sys.snapshot, sys.safemode ? " (safe mode)" : ""); y++;
+    text(x, y++, C_PC, C_BACK, "RESOLUTIONS" T_SUB "  change with: res <width>x<height>");
+    for (i = 0; i < mode_count() && y < v.y + v.h - 1; i++) { int on; mode_info(i, &w, &h); if (!w) continue; on = w == sys.xres && h == sys.yres; text(x + c * 15, y, on ? C_BACK : C_TEXT, on ? C_TEXT : C_BACK, " %dx%d ", w, h); if (++c == 3) c = 0, y++; }
+    if (!wide) { tx = x; y += 2; } else y = v.y + 1;
+    if (tsel < 0 || tsel >= theme_count()) tsel = 0;
+    for (i = 0; i < theme_count(); i++) if (!strcmp(theme_name(i), sys.theme)) tsel = i;
+    if (y + 2 >= v.y + v.h) { th_n = 0; return; }                   /* large text: no room for the themes (F12 switches) */
+    text(tx, y, C_PC, C_BACK, "THEMES" T_SUB "  Up/Down switch at once, E edits themes.wren");
+    th_x = tx; th_y = y + 2; th_n = 0;
+    for (i = 0; i < theme_count() && y + 2 + i < v.y + v.h; i++, th_n++) text(tx, y + 2 + i, i == tsel ? C_BACK : C_TEXT, i == tsel ? C_TEXT : C_BACK, " %-13s ", theme_name(i));
+    if (v.x + v.w - (tx + 17) >= 26) for (c = 0; c < C_COUNT && y + 2 + c < v.y + v.h; c++) { int cy = y + 2 + c; text(tx + 17, cy, C_SUB, C_BACK, "%-6s", n[c]); fill(rect(tx + 24, cy, 6, 1), 0x2588, c, C_BACK); text(tx + 31, cy, c, C_BACK, "sample 123"); }
+}
+int system_key(Key k) {
+    if (k.key == K_CLICK && sys.mx >= th_x && sys.mx < th_x + 15 && sys.my >= th_y && sys.my < th_y + th_n) { tsel = sys.my - th_y; set_theme(theme_name(tsel)); settings_save(); return 1; }
+    if (k.key == K_UP || k.key == K_DOWN) { int n = theme_count(); tsel = (tsel + (k.key == K_UP ? n - 1 : 1)) % n; set_theme(theme_name(tsel)); settings_save(); return 1; }
+    if (k.ch == 'e' || k.ch == 'E') { ed_open("/src/config/themes.wren"); go_tab("EDITOR"); return 1; }
+    return 0;
+}
+
+void shell_init(void) {
+    static const struct { const char *n, *h; CmdFn f; } t[] = {
+        { "edit", "open the editor, or a file in it", c_edit }, { "run", "run a .wren or .c file once", c_run }, { "fix", "open the editor at the last compile error", c_fix }, { "diff", "what changed in /src since this snapshot", c_diff },
+        { "build", "save your changes in /src as the next snapshot (update1, update2, ...), rebuilding the kernel if needed", c_build }, { "update", "is there a new version of SildenOS on the internet? Then install it", c_update }, { "modules", "list loaded live files", c_modules }, { "unload", "remove a live file until next start", c_unload },
+        { "snap", "list snapshots; snap delete <name>", c_snap }, { "rollback", "go back to a snapshot (default: the one before this)", c_rollback }, { "install", "install SildenOS on an internal disk (erases it)", cmd_install }, { "reboot", "restart", c_reboot }, { "poweroff", "turn the machine off", c_reboot },
+        { "js", "JavaScript on web pages: js on | off | log, or js <code>", c_js }, { "log", "what happened since the start; log last: the start before (after a freeze)", c_log }, { "programs", "what is in /home/programs: programs open | stop | boot | new <name>", c_programs }, { "user", "your name and password: user new | password | name | remove", c_user }, { "lock", "lock the PC (or Start+L); lock after 10: by itself after 10 minutes", c_lock }, { "browser", "Firefox or SildenWeb: browser firefox | silden | boot | share | install", c_browser }, { "web", "open the browser: web <address or search words>", c_web }, { "linux", "the Linux that Firefox runs in: linux status | stop | test", c_linux }, { "theme", "list themes or switch (also in the SYSTEM tab)", c_theme }, { "res", "list resolutions or switch", c_res }, { "video", "screen speed test; video fast | safe", c_video }, { "font", "text size: 16 20 24 32 auto", c_font }, { "keymap", "keyboard layout: us, no", c_keymap }, { "keyboard", "built-in keyboard driver: keyboard own | firmware", c_keyboard }, { "wifi", "Wi-Fi: wifi scan, wifi connect, wifi off, wifi log", c_wifi }, { "mouse", "pointer and touchpad: mouse speed 1-40, mouse off, mouse log", c_mouse }, { "cookies", "cookies kept for web sites; cookies clear [site]", c_cookies }, { "clear", "empty the terminal", c_clear },
+        { "ls", "list a directory", c_ls }, { "cd", "change directory", c_cd }, { "pwd", "show current directory", c_pwd }, { "cat", "print a file", c_cat }, { "cp", "copy files or directories", c_cp }, { "mv", "move or rename", c_mv }, { "rm", "delete", c_rm }, { "mkdir", "make a directory", c_mkdir },
+        { "find", "find files by name", c_find }, { "grep", "search for text in files", c_grep }, { "hexdump", "show bytes", c_hex }, { "echo", "print text", c_echo },
+        { "alias", "make your own command: alias ll=\"ls /home\"; kept after restart", c_alias }, { "unalias", "remove an alias", c_unalias },
+        { "net", "connection status; net dns <address>", c_net }, { "firewall", "what may pass in and out: firewall allow | block tcp 8080", c_firewall }, { "ping", "test a connection", c_ping }, { "dns", "look up a host name", c_dns }, { "get", "download a web address to a file", c_get }, { "forgot", "from the USB stick: remove a forgotten password from the installed SildenOS", cmd_forgot }, { "upgrade", "from USB: update an installed SildenOS, keeping its files", cmd_upgrade },
+        { "cores", "the processor's cores and threads: cores [all | cores | off | test]", c_cores }, { "sleep", "save everything and switch off; starts where you left off", c_sleep }, { "lid", "what closing the lid does: lid sleep | lid nothing", c_lid }, { "battery", "charge, time left and battery health", c_battery }, { "temp", "processor temperature and fan speed", c_temp }, { "fan", "fan control: fan auto | max | firmware | test", c_fan }, { "installer", "what a start from a USB stick runs: installer on | off", c_installer },
+        { "help", "this list", c_help }, { "sysinfo", "machine details", c_sysinfo }, { "disks", "list disks", c_disks }, { "date", "date and time", c_date } };
+    int i; for (i = 0; i < (int)(sizeof t / sizeof *t); i++) add_command(t[i].n, t[i].h, t[i].f);
+    ui_init(); safe_chrome = sys.chrome;
+    add_tab("TERMINAL", term_draw, 0); add_tab("EDITOR", ed_draw, ed_key); add_tab("SNAPSHOTS", snap_draw, snap_key); add_tab("SYSTEM", system_draw, system_key);
+    sys.status_col = C_TEXT;
+}

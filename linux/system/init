@@ -1,0 +1,62 @@
+#!/bin/bash
+# The first program of the Linux behind SildenOS' WEB tab: prepares what Firefox needs, installs it if asked to, starts it, and
+# switches off when it is closed. It talks with SildenOS over the serial port, a line at a time (src/kernel/linux.c):
+#   to SildenOS:    @up, @firefox <version>, @missing, @progress <percent> <text>, @failed <text>; anything else is for the log
+#   from SildenOS:  online, offline, open <address>, clip (something was copied there), report (answers: @report <line>, last: end), off
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t devtmpfs dev /dev 2>/dev/null
+mkdir -p /dev/pts /dev/shm; mount -t devpts devpts /dev/pts -o gid=5,mode=620; mount -t tmpfs tmpfs /dev/shm -o mode=1777
+mount -t tmpfs tmpfs /run -o mode=755; mount -t tmpfs tmpfs /tmp -o mode=1777; mount -t tmpfs tmpfs /var -o mode=755; mkdir -p /var/tmp /var/lib /var/log /var/cache; chmod 1777 /var/tmp
+exec > /dev/ttyS0 2>&1; stty -echo < /dev/ttyS0
+opt() { sed -n "s/.*\\b$1=\\([^ ]*\\).*/\\1/p" /proc/cmdline; }
+off() { sync; umount /home/silden/SildenOS/downloads 2>/dev/null; umount /home/silden/SildenOS 2>/dev/null; umount /home 2>/dev/null; printf "\\$(printf %o "$1")" | dd of=/dev/port bs=1 seek=1488 2>/dev/null; sleep 5; }
+trap '' INT TERM
+user() { setpriv --reuid=1000 --regid=1000 --init-groups --inh-caps=-all "$@"; }
+hostname sildenOS; mkdir -p /run/user/1000 /run/dbus /run/udev; chown 1000:1000 /run/user/1000; chmod 700 /run/user/1000
+cat > /run/env <<END
+export HOME=/home/silden USER=silden SHELL=/bin/bash XDG_RUNTIME_DIR=/run/user/1000 LIBSEAT_BACKEND=seatd LANG=C.UTF-8 TZ=$(opt tz)
+export WLR_DRM_NO_ATOMIC=1 WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 XKB_DEFAULT_LAYOUT=$(k=$(opt keymap); echo ${k:-us})
+export MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland GDK_SCALE=$(s=$(opt scale); echo ${s:-1}) NO_AT_BRIDGE=1 GTK_USE_PORTAL=0 MOZ_CRASHREPORTER_DISABLE=1 MOZ_DISABLE_AUTO_SAFE_MODE=1 LIBGL_ALWAYS_SOFTWARE=1
+END
+# what SildenOS says
+( while read -r word rest; do case $word in
+    online) : > /run/online ;;
+    offline) rm -f /run/online ;;
+    open) printf '%s\n' "$rest" > /run/address; [ -e /run/user/1000/on ] && ( . /run/env; . /run/user/1000/on; user /home/firefox/firefox --new-tab "$rest" & ) ;;
+    clip) user /silden/clip in & ;;
+    report) /silden/report & ;;
+    off) : > /run/ending; pkill -TERM -u 1000 -x "firefox|firefox-bin"; ( sleep 4; pkill -TERM -x cage ) & ;;
+  esac; done < /dev/ttyS0 ) &
+echo "@up"
+ip link set lo up; ip addr add 10.77.0.2/24 dev eth0; ip link set eth0 up; ip route add default via 10.77.0.1
+U=$(command -v systemd-udevd || ls /usr/lib/systemd/systemd-udevd /lib/systemd/systemd-udevd 2>/dev/null | head -1); $U --daemon; udevadm trigger --action=add &
+# swap that is compressed memory: gives Firefox air when there are many tabs
+if [ -e /sys/block/zram0/disksize ]; then echo lz4 > /sys/block/zram0/comp_algorithm 2>/dev/null; echo 2G > /sys/block/zram0/disksize && mkswap /dev/zram0 >/dev/null && swapon /dev/zram0; fi
+# the only part that lasts: /home, on the second disk (/silden/linux/data.img in SildenOS)
+if [ -b /dev/vdb ]; then
+  blkid /dev/vdb >/dev/null 2>&1 || { echo "making the home file system"; mkfs.ext4 -q -m 0 -E lazy_itable_init=1,lazy_journal_init=1,nodiscard -J size=16 /dev/vdb; }
+  e2fsck -p /dev/vdb >/dev/null 2>&1; mount /dev/vdb /home -o noatime,commit=15 || { echo "@failed the disk for Firefox (data.img) cannot be used"; mount -t tmpfs tmpfs /home; }
+else mount -t tmpfs tmpfs /home; fi
+mkdir -p /home/silden; chown 1000:1000 /home/silden
+# SildenOS' /home (or only its downloads: "browser share"), and its clipboard: two folders served by src/kernel/share.c
+S=/home/silden/SildenOS; T=/run/silden; mkdir -p $T $S /run/clip; mount -t 9p -o trans=virtio,version=9p2000.L,msize=262144,access=any,cache=none,nosuid,nodev,noexec silden $T && mount --bind $T/clip /run/clip
+case $(opt share) in
+  off) ;;
+  downloads) mkdir -p $S/downloads; mount --bind $T/home $S/downloads || echo "no shared folder" ;;
+  *) if mount --bind $T/home $S; then mkdir -p $S/downloads; else echo "no shared folder"; fi ;;
+esac
+user /silden/folders
+# the time: the PC's clock may show local time, so a web server is asked (only what any server tells everybody)
+clock() { local l; exec 3<>/dev/tcp/detectportal.firefox.com/80 || return; printf 'HEAD / HTTP/1.1\r\nHost: detectportal.firefox.com\r\nConnection: close\r\n\r\n' >&3; while IFS= read -r -t 4 l <&3; do case $l in Date:*) date -u -s "${l#Date: }" >/dev/null; break;; esac; done; exec 3>&-; }
+for i in $(seq 60); do [ -e /run/online ] && break; sleep .2; done          # up to 12 seconds
+[ -e /run/online ] && { clock 2>/dev/null & c=$!; ( sleep 4; kill $c 2>/dev/null ) & wait $c 2>/dev/null; }
+app=$(opt app)
+if [ -z "$app" ] && [ ! -x /home/firefox/firefox ]; then
+  if [ "$(opt install)" = 1 ]; then /silden/install || { off 1; }; else echo "@missing"; off 42; fi
+fi
+[ -x /home/firefox/firefox ] && echo "@firefox $(sed -n 's/^Version=//p' /home/firefox/application.ini | head -1)"
+udevadm settle -t 5; SEATD_VTBOUND=0 seatd -u silden -g silden -l error & sleep .1
+echo "ready after $(cut -d' ' -f1 /proc/uptime) s"
+user /silden/clip watch &
+user /bin/bash /silden/session ${app:-/home/firefox/firefox $(cat /run/address 2>/dev/null)}; r=$?
+echo "the program ended ($r)"; [ -e /run/ending ] && r=0; off $((r ? 1 : 42))

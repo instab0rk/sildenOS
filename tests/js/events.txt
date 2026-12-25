@@ -1,0 +1,179 @@
+win cap 1 b true
+doc cap 1 b true
+o cap 1 b true
+m cap 1 b true
+b cap 2 b true
+b bub 2
+on b false 0
+m bub 3
+o bub 3
+doc bub 3
+win bub 3
+1 7
+disp: false truetrue
+stopped
+never
+stop: undefined
+1
+imm: undefined
+passive: true
+he 5 oo
+obj: undefined
+win cap 1 a true
+doc cap 1 a true
+doc bub 3
+win bub 3
+retfalse: 
+win cap 1 a true
+doc cap 1 a true
+doc bub 3
+win bub 3
+hash: #frag
+win cap 1 c true
+doc cap 1 c true
+in click true
+doc bub 3
+win bub 3
+input
+change true
+win cap 1 c true
+doc cap 1 c true
+p false
+doc bub 3
+win bub 3
+chk: true
+win cap 1 l true
+doc cap 1 l true
+doc bub 3
+win bub 3
+win cap 1 c true
+doc cap 1 c true
+doc bub 3
+win bub 3
+input
+change false
+lab: false
+win cap 1 q1 true
+doc cap 1 q1 true
+doc bub 3
+win bub 3
+win cap 1 q2 true
+doc cap 1 q2 true
+doc bub 3
+win bub 3
+radio: false true
+win cap 1 s true
+doc cap 1 s true
+doc bub 3
+win bub 3
+invalid
+win cap 1 s true
+doc cap 1 s true
+doc bub 3
+win bub 3
+submit s
+submit 
+submit: undefined
+win cap 1 su true
+doc cap 1 su true
+doc bub 3
+win bub 3
+details: true
+blur i s
+focusout i s
+focus s i
+focusin s i
+blur s 
+focusout s 
+focus: BODY
+onerror Uncaught Error: boo
+err: undefined
+mouse: [3,true,false,1,0,3,3]
+key: ["a","KeyA",0,false]
+new URL('http://a.b/c?d#e').href: http://a.b/c?d#e
+new URL('HTTP://EXAMPLE.com:80/%7Efoo/../bar').href: http://example.com/bar
+new URL('../x','http://a/b/c/d').href: http://a/b/x
+new URL('?q','http://a/b/c?z#f').href: http://a/b/c?q
+new URL('#q','http://a/b/c?z#f').href: http://a/b/c?z#q
+new URL('//h/p','https://a/b').href: https://h/p
+new URL('http://u:p@h:81/').username: u
+new URL('x'): !TypeError
+new URL('mailto:a@b.c').pathname: a@b.c
+new URL('http://a/ä b?ö=ü&x=a b').href: http://a/%C3%A4%20b?%C3%B6=%C3%BC&x=a%20b
+new URL('http://a/b').searchParams.get('x'): null
+(()=>{const u=new URL('http://a/?x=1');u.searchParams.append('y','2 3');u.hash='z';u.pathname='/q r';return u.href})(): http://a/q%20r?x=1&y=2+3#z
+new URLSearchParams('a=1&a=2&b=%20+').getAll('a'): ["1","2"]
+new URLSearchParams('a=1&b=%20+').get('b').length: 2
+[...new URLSearchParams({x:1,y:'&'})]: [["x","1"],["y","&"]]
+URL.canParse('::'): false
+new URL('http://a.b').origin: http://a.b
+new URL('data:text/plain,hi').pathname: text/plain,hi
+new URL('./a/./b/../c?x','https://h/d/').href: https://h/d/a/c?x
+new URL('https://h:443/').host: h
+new URL('javascript:alert(1)').protocol: javascript:
+encodeURIComponent('å&'): %C3%A5%26
+btoa('hello'): aGVsbG8=
+atob('aGk='): hi
+atob('*'): !InvalidCharacterError
+btoa('é'): 6Q==
+btoa('☺'): !InvalidCharacterError
+new TextEncoder().encode('é☺').length: 5
+new TextDecoder().decode(new Uint8Array([0xc3,0xa9])): é
+structuredClone({a:[1,new Date(0)],m:new Map([[1,2]])}).m.get(1): 2
+structuredClone(()=>1): !DataCloneError
+crypto.getRandomValues(new Uint8Array(4)).length: 4
+typeof performance.now(): number
+new Blob(['ab','c']).size: 3
+new Headers({'X-A':'1'}).get('x-a'): 1
+[...new Headers([['b','1'],['a','2'],['a','3']])]: [["a","2, 3"],["b","1"]]
+new Response('x',{status:404}).ok: false
+new Request('/x',{method:'post'}).method: POST
+new AbortController().signal.aborted: false
+typeof XMLHttpRequest.DONE: number
+new FormData(f).has('q'): true
+navigator.onLine: true
+matchMedia('(min-width:100px)').matches: true
+matchMedia('print').matches: false
+innerWidth>1600: true
+typeof scrollY: number
+isSecureContext: false
+window===self: true
+top===window: true
+frames.length: 0
+'onclick' in window: true
+'ontouchstart' in window: false
+typeof window.chrome=='x': false
+'IntersectionObserver' in window: true
+document.hidden: false
+history.length>0: true
+(history.pushState({a:1},'','?zz'),history.state.a+location.search): 1?zz
+(history.replaceState(null,'','?yy'),location.search): ?yy
+history.pushState(0,'','http://other.com/'): !SecurityError
+(12345.678).toLocaleString('en-US'): 12,345.678
+(0.256).toLocaleString('en-US',{style:'percent'}): 26%
+(1234.5).toLocaleString('en-US',{style:'currency',currency:'EUR'}): €1,234.50
+(1e6).toLocaleString('en-US',{notation:'compact'}): 1M
+new Intl.DateTimeFormat('en-US',{timeZone:'UTC'}).format(new Date(0)): 1/1/1970
+new Date(0).toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',year:'numeric',month:'long',day:'numeric'}): Thursday, January 1, 1970
+new Date(0).toLocaleTimeString('en-US',{timeZone:'UTC'}): 12:00:00 AM
+new Date(0).toLocaleString('en-US',{timeZone:'UTC'}): 1/1/1970, 12:00:00 AM
+new Date(0).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'2-digit'}): Jan 01
+new Date(0).toLocaleTimeString('en-US',{timeZone:'UTC',hour:'2-digit',minute:'2-digit'}): 12:00 AM
+new Date(0).toLocaleTimeString('en-US',{timeZone:'UTC',hour12:false}): 00:00:00
+new Date(0).toLocaleDateString('en-US',{timeZone:'UTC',year:'numeric',month:'2-digit',day:'2-digit'}): 01/01/1970
+new Date(0).toLocaleDateString('en-US',{timeZone:'UTC',month:'long',year:'numeric'}): January 1970
+new Intl.DateTimeFormat('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}).format(0): Jan 1, 1970, 12:00 AM
+new Intl.PluralRules('en').select(1): one
+new Intl.RelativeTimeFormat('en',{numeric:'auto'}).format(-1,'day'): yesterday
+new Intl.RelativeTimeFormat('en').format(3,'hours'): in 3 hours
+new Intl.ListFormat('en').format(['a','b','c']): a, b, and c
+['b','a','C','ä'].sort(new Intl.Collator('en').compare): ["a","ä","b","C"]
+['a10','a2'].sort((x,y)=>x.localeCompare(y,'en',{numeric:true})): ["a2","a10"]
+'a'.localeCompare('B'): -1
+'a'.localeCompare('A'): -1
+'a'.localeCompare('á','en',{sensitivity:'base'}): 0
+(5).toLocaleString('en-US',{minimumFractionDigits:2}): 5.00
+(5).toLocaleString('en-US',{minimumIntegerDigits:2}): 05
+(-1234.567).toLocaleString('en-US',{maximumFractionDigits:0}): -1,235
+hashchange frag
+TypeError hey i i i iotrue1 mc p q raf rotrue t0 t20 xhr1200

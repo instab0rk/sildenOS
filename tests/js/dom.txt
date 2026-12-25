@@ -1,0 +1,208 @@
+document.title: A b
+t.nodeName: DIV
+t.tagName+t.localName: DIVdiv
+t.children.length: 2
+t.childNodes.length: 4
+t.firstChild.nodeType: 1
+t.childNodes[1].nodeType+t.childNodes[1].data: 8c
+t.lastChild.nodeValue: tail
+t.innerHTML: <p>one <b>two</b></p><!--c--><p class="p">three</p>tail
+t.outerHTML: <div id="t" class="x y" data-foo-bar="5" title="hi"><p>one <b>two</b></p><!--c--><p class="p">three</p>tail</div>
+t.textContent: one twothreetail
+t.innerText: one two
+
+three
+
+tail
+t.dataset.fooBar: 5
+Object.keys(t.dataset): ["fooBar"]
+t.classList.contains('y'): true
+t.classList+'': x y
+t.className: x y
+t.getAttributeNames(): ["id","class","data-foo-bar","title"]
+t.attributes.length: 4
+t.attributes[1].name: class
+t.attributes.title.value: hi
+t.matches('.x.y'): true
+t.matches('div > p'): false
+t.querySelector('b').closest('div').id: t
+t.querySelectorAll('p').length: 2
+document.querySelectorAll('p:not(.p)').length: 1
+document.querySelector(':visible'): !SyntaxError
+document.querySelector(''): !SyntaxError
+document.querySelector('div >'): !SyntaxError
+document.querySelector('> p'): !SyntaxError
+document.querySelectorAll('[data-foo-bar="5"]').length: 1
+t.contains(t.firstChild): true
+t.contains(t): true
+t.compareDocumentPosition(t.firstChild): 20
+t.firstChild.compareDocumentPosition(t): 10
+t.firstChild.compareDocumentPosition(t.lastChild): 4
+t.lastChild.compareDocumentPosition(t.firstChild): 2
+t.getAttribute('nix'): null
+t.hasAttribute('title'): true
+t.toggleAttribute('hidden'): true
+t.hidden: true
+(t.hidden=false,t.outerHTML.slice(0,60)): <div id="t" class="x y" data-foo-bar="5" title="hi"><p>one <
+t.nextElementSibling.id: f
+t.previousElementSibling.id: r
+document.body.contains(document.body): true
+document.documentElement.outerHTML.length>500: true
+f.elements.length: 7
+f.elements.a.value: 1
+f.a.value: 1
+f.b.checked: true
+f.s.value: y
+f.s.selectedIndex: 1
+f.s.options.length: 2
+f.s.options[0].text: x
+f.s.options[1].selected: true
+f.s.type: select-one
+f.ta.value: hello
+f.ta.defaultValue: hello
+f.ra.value: 2
+f.ra.length: 2
+f.bt.type: submit
+f.action: http://10.0.2.2:8099/go
+f.method: get
+f.length: 7
+[...new FormData(f)]: [["a","1"],["b","on"],["s","y"],["ta","hello"],["ra","2"]]
+new URLSearchParams(new FormData(f))+'': a=1&b=on&s=y&ta=hello&ra=2
+(f.a.value='zz',f.a.getAttribute('value')): 1
+f.a.defaultValue: 1
+(f.reset(),f.a.value): 1
+(f.s.value='1',f.s.selectedIndex): 0
+(f.s.value='nix',f.s.selectedIndex): -1
+f.s.value: 
+(f.s.selectedIndex=1,f.s.value): y
+f.checkValidity(): true
+(f.a.required=true,f.a.value='',f.checkValidity()): false
+f.a.validity.valueMissing: true
+f.a.type: text
+(f.a.type='nix',f.a.type): text
+f.a.name: a
+f.a.form.id: f
+f.enctype: application/x-www-form-urlencoded
+f.a.maxLength: -1
+f.a.size: 20
+f.ta.rows: 2
+f.ta.textLength: 5
+f.a.selectionStart: 0
+$('#an').href.slice(-20): :8099/x/y.html?q=1#z
+$('#an').hash: #z
+$('#an').search: ?q=1
+$('#an').pathname.slice(-9): /x/y.html
+$('#an').protocol: http:
+$('#an').getAttribute('href'): ../x/y.html?q=1#z
+$('#tb').rows.length: 1
+$('#tb').rows[0].cells.length: 2
+$('#tb').tBodies.length: 1
+$('#tb').rows[0].cells[1].cellIndex: 1
+$('#tb').insertRow().rowIndex: 1
+$('#tb').innerHTML: <tbody><tr><td>1</td><td>2</td></tr><tr></tr></tbody>
+$('#tp').content.nodeType: 11
+$('#tp').content.firstChild.outerHTML: <li>q</li>
+$('#tp').innerHTML: <li>q</li>
+$('#tp').childNodes.length: 0
+$('#tp').outerHTML: <template id="tp"><li>q</li></template>
+$('#tp').content.cloneNode(true).childNodes.length: 1
+t.cloneNode().outerHTML: <div id="t" class="x y" data-foo-bar="5" title="hi"></div>
+t.cloneNode(true).isEqualNode(t): true
+document.createElement('DIV').tagName: DIV
+document.createElement('x y'): !InvalidCharacterError
+document.createElement('x-y').constructor.name: HTMLElement
+document.createElement('foo').constructor.name: HTMLUnknownElement
+document.createElement('section').constructor.name: HTMLElement
+document.createElement('a') instanceof HTMLAnchorElement: true
+t instanceof HTMLElement: true
+t instanceof EventTarget: true
+document instanceof Document: true
+document.createTextNode('a') instanceof Text: true
+Object.prototype.toString.call(t): [object HTMLDivElement]
+Object.prototype.toString.call(document): [object HTMLDocument]
+Object.prototype.toString.call(window): [object Window]
+Object.prototype.toString.call(document.createTextNode('')): [object Text]
+String(t): [object HTMLDivElement]
+String(location).slice(0,8): http://1
+t.childNodes+'': [object NodeList]
+t.children+'': [object HTMLCollection]
+document.createDocumentFragment()+'': [object DocumentFragment]
+new Event('a')+'': [object Event]
+Array.isArray(t.childNodes): false
+Array.from(t.childNodes).length: 4
+[...t.children].length: 2
+t.childNodes instanceof NodeList: true
+t.children instanceof HTMLCollection: true
+t.childNodes.item(99): null
+t.childNodes[99]: undefined
+typeof t.childNodes.forEach: function
+typeof t.children.forEach: undefined
+getComputedStyle($('.p')).width: 100px
+getComputedStyle($('.p')).paddingLeft: 5px
+getComputedStyle($('.p')).padding: 3px 5px
+getComputedStyle($('.p')).margin: 10px
+getComputedStyle($('.p')).borderTopWidth: 2px
+getComputedStyle($('#fl')).display: flex
+getComputedStyle($('#fl')).color: rgba(1, 2, 3, 0.5)
+getComputedStyle($('#fl i')).display: block
+getComputedStyle($('#fl i')).fontStyle: italic
+getComputedStyle(t).position: static
+getComputedStyle(t).fontSize: 16px
+getComputedStyle(t).getPropertyValue('font-size'): 16px
+getComputedStyle(t).fontWeight: 400
+getComputedStyle(t).opacity: 1
+getComputedStyle(t).zIndex: auto
+getComputedStyle(t).backgroundColor: rgba(0, 0, 0, 0)
+getComputedStyle(t).overflow: visible
+getComputedStyle(t).visibility: visible
+getComputedStyle(t).float: none
+getComputedStyle(t).transitionDuration: 0s
+$('.p').offsetWidth: 114
+$('.p').clientWidth: 110
+$('.p').clientLeft: 2
+$('.p').scrollWidth: 110
+$('.p').getBoundingClientRect().left: 18
+$('.p').offsetLeft: 18
+$('.p').offsetParent: <BODY>
+(t.style.color='red',t.getAttribute('style')): color: red;
+(t.style.backgroundColor='#fff',t.style.cssText): color: red; background-color: rgb(255, 255, 255);
+t.style.length: 2
+t.style[0]: color
+t.style.color: red
+(t.style.setProperty('--a','1'),t.style.getPropertyValue('--a')): 1
+getComputedStyle(t).getPropertyValue('--a'): 1
+(t.style.width='10',t.style.width): 
+(t.style.width='10px',t.style.width): 10px
+(t.style.width='',t.style.width): 
+(t.style.margin='1px 2px',t.style.marginLeft): 2px
+('color' in t.style): true
+('nixda' in t.style): false
+('webkitTransform' in t.style): true
+(t.style.color='',t.style.color): 
+t.style.removeProperty('margin'): 
+(t.style='color:blue',t.style.color): blue
+(t.removeAttribute('style'),t.style.length): 0
+(t.style.opacity=.5,t.style.opacity): 0.5
+t.style.opacity='': 
+CSS.supports('display','grid'): true
+CSS.supports('(display: grid)'): true
+CSS.supports('nix','x'): false
+CSS.escape('1a b'): \31 a\ b
+--mut
+ins: <i>2</i>x<b>1</b>2
+insadj: <u>a</u><b>B1C</b><u>z</u>t
+repl: px<hr>2
+frag: ab<p></p>0
+tblfrag: <tr><td>1</td></tr>
+trdiv: 1
+sel: 22
+tpl: <tr><td>1</td></tr>1
+esc: <div title="&quot;&amp;&lt;">&lt;a&gt;&amp;"&nbsp;</div>
+ent: <&éA©
+hier: !HierarchyRequestError
+nochild: !NotFoundError
+badins: !NotFoundError
+null: !TypeError
+comment: a--b<!--a--b-->
+svg: <svg viewBox="0 0 1 1"><linearGradient id="q"></linearGradient><path d="M0"></path></svg>http://www.w3.org/2000/svglinearGradientsvg
+svgel: <svg viewBox="0 0"><path></path></svg>trueSVG

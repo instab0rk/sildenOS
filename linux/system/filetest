@@ -1,0 +1,21 @@
+#!/bin/bash
+# tests/files.py starts this instead of Firefox (append=app=/silden/filetest): the shared folder, compared with a normal file system
+A=/home/silden/SildenOS/t; B=/tmp/t; rm -rf $A $B; mkdir $A $B; bad=0
+same() { if diff -r $A $B > /dev/null; then echo "FILETEST ok $1"; else echo "FILETEST BAD $1"; diff -rq $A $B | head -5; bad=1; fi; }
+both() { local D; for D in $A $B; do (cd $D && eval "$1") 2>&1 | head -3; done; }
+head -c 3000000 /dev/urandom > /tmp/r
+both 'cp /tmp/r a; cp a b; cat b >> a; cat /tmp/r >> a'; same "copy and append"
+both 'head -c 1000001 /tmp/r > p; mv p q; tail -c +1000002 /tmp/r >> q; cmp q /tmp/r'; same "append after a new name"
+both 'exec 5>w; head -c 700000 /tmp/r >&5; stat -c %s w; mv w w2; stat -c %s w2; tail -c +700001 /tmp/r >&5; exec 5>&-; cmp w2 /tmp/r'; same "a new name while writing"
+both 'exec 5>x; for i in 1 2 3 4 5 6 7 8 9; do head -c 12345 /tmp/r >&5; head -c 777 /tmp/r >> x; stat -c %s x; done | tail -1; exec 5>&-'; for D in $A $B; do ls -l $D/x | cut -d" " -f5; done; rm $A/x $B/x
+S=1; for i in $(seq 60); do S=$(((S * 1103515245 + 12345) % 2147483648)); O=$((S % 2900000)); S=$(((S * 1103515245 + 12345) % 2147483648)); L=$((S % 70000 + 1)); both "dd if=/tmp/r of=s bs=65536 iflag=skip_bytes,count_bytes oflag=seek_bytes skip=$L count=$L seek=$O conv=notrunc status=none"; done; same "60 pieces in any order"
+both 'truncate -s 1234567 a; truncate -s 40 b; truncate -s 90000 b; : > q; echo hei >> q'; same "shorter and longer"
+both 'mkdir -p d/e/f; for i in $(seq 120); do echo $i > "d/e/file number $i with a long name æøå.txt"; done; mv d/e d/g; mv d/g/f f; cp -r d d2; rm -r d; mkdir z; rmdir z; mv -f a b'; same "folders, 120 files, æøå"
+both 'mkdir full; echo 1 > full/1; rmdir full; rm full; rm nothing; cat nothing; mkdir full; cd nothing' | sort | uniq -c
+# somebody asks for the size all the time while another one appends: nothing may get lost
+both 'touch going; for k in 1 2 3; do ( while [ -e going ]; do stat ap > /dev/null 2>&1; done ) & done; for r in 1 2 3; do ( exec 5>>ap; for i in $(seq 80); do dd if=/tmp/r bs=4096 count=1 skip=$((i + r * 80)) status=none >&5; done ); mv ap ap2; mv ap2 ap; done; rm going; wait'; same "appending while others look"
+both 'rm -r full f'; ls -a $A | tr "\n" " "; echo; (cd $A; ls ../../../../ >/dev/null; ls "$A/../.." | tr "\n" " "; touch 'a:b?c'; ls | grep a_b_c)
+(cd $A && df -h . | tail -1; s=$(date +%s%N); cat /tmp/r /tmp/r /tmp/r /tmp/r /tmp/r /tmp/r > big; echo "wrote 18 MB in $((($(date +%s%N) - s) / 1000000)) ms"; s=$(date +%s%N); cat big > /dev/null; echo "read 18 MB in $((($(date +%s%N) - s) / 1000000)) ms"; s=$(date +%s%N); dd if=big of=/dev/null bs=512 count=500 status=none; echo "500 small requests in $((($(date +%s%N) - s) / 1000000)) ms"; s=$(date +%s%N); dd if=/dev/vda of=/dev/null bs=4096 count=500 iflag=direct status=none; echo "the same on a disk: $((($(date +%s%N) - s) / 1000000)) ms"; stat -c '%y %s' big; date)
+P=/home/silden/SildenOS/programs; { echo x > $P/x; mkdir $P/y; mv /tmp/r $P/r; rm -r $P/NETWORK_TOOL; echo >> $P/NETWORK_TOOL/main.wren; mv $P $P.old; } 2>/dev/null
+if [ -s $P/NETWORK_TOOL/main.wren ] && [ "$(ls $P)" = NETWORK_TOOL ] && grep -q '^Timer' $P/NETWORK_TOOL/main.wren; then echo "FILETEST ok programs can be read, not changed"; else echo "FILETEST BAD programs"; ls -la $P; bad=1; fi
+rm -rf $A; [ -e $A ] && bad=1; echo "FILETEST END $bad"

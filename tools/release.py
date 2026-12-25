@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Makes the files of a release, for GitHub and for "update" inside SildenOS (src/kernel/update.c). Run it after build.sh.
+   tools/release.py <folder>            the ISO, update.txt, the pack, Linux in parts, SHA256SUMS
+   tools/release.py linux-id            a number for what the Linux image is made of (linux/base.sh and what it puts in)
+The version comes from src/kernel/kernel.h, what is new from the first part of CHANGES.md."""
+import datetime, gzip, hashlib, pathlib, re, shutil, struct, sys
+ROOT = pathlib.Path(__file__).resolve().parent.parent; PART = 24 << 20
+def linux_id():
+    h = hashlib.sha256()
+    for f in [ROOT/'linux/base.sh', ROOT/'linux/cage', *sorted(p for p in (ROOT/'linux/system').rglob('*') if p.is_file())]: h.update(str(f.relative_to(ROOT)).encode() + b'\0' + f.read_bytes() + b'\0')
+    return h.hexdigest()[:16]
+if sys.argv[1:] == ['linux-id']: print(linux_id()); sys.exit()
+if len(sys.argv) != 2: sys.exit(__doc__)
+out = pathlib.Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True); assert not any(out.iterdir()), f'{out} is not empty'
+V = re.search(r'OS_VERSION "([^"]+)"', (ROOT/'src/kernel/kernel.h').read_text())[1]; assert V in (ROOT/'src/boot/loader.c').read_text(), 'src/boot/loader.c has another version'
+changes = (ROOT/'CHANGES.md').read_text(); m = re.search(r'^## (\S+)[^\n]*\n(.*?)(?=^## |\Z)', changes, re.M | re.S); assert m and m[1] == V, f'CHANGES.md does not begin with ## {V}'
+notes = [' '.join(x.split()) for x in re.findall(r'^- (.*?)(?=^- |\Z)', m[2], re.M | re.S)]; assert notes and len(notes) <= 12
+S = ROOT/'build/stage'; files = {'kernel.efi': ROOT/'build/kernel.efi', 'efi/boot/bootx64.efi': ROOT/'build/bootx64.efi'}
+def tree(folder, name, skip=()): files.update({f'{name}/{p.relative_to(folder).as_posix()}': p for p in sorted(folder.rglob('*')) if p.is_file() and '__pycache__' not in p.parts and p.name not in skip})
+tree(ROOT/'src', 'src'); tree(ROOT/'fonts', 'fonts'); tree(ROOT/'firmware/mediatek', 'firmware'); tree(ROOT/'programs', 'programs')
+for n in ('kernel', 'test.img', 'README', 'silden.config', 'silden.patch', 'packages.txt', 'cage.patch', 'cage.LICENSE'): files['linux/' + n] = ROOT/'linux'/n
+b = bytearray(b'SILDENPACK1\n')
+for n, p in files.items(): d = p.read_bytes(); e = n.encode(); assert len(e) < 300 and len(n.encode()) == len(n), n; b += struct.pack('<II', len(e), len(d)) + e + d
+b += struct.pack('<II', 0, 0); pack = gzip.compress(bytes(b), 9, mtime=0); assert len(pack) < 60 << 20
+names = []; sha = lambda d: hashlib.sha256(d).hexdigest()
+def add(n, d): (out/n).write_bytes(d); names.append(n); return f'{n} {len(d)} {sha(d)}'
+t = [f'version={V}', f'date={datetime.date.today()}', 'pack=' + add(f'sildenos-{V}.pack', pack)]
+img = (ROOT/'linux/system.img').read_bytes(); t += [f'linux={sha(img)}', f'linuxsource={linux_id()}']
+t += ['part=' + add(f'sildenos-{V}-linux.{i + 1}', img[o:o + PART]) for i, o in enumerate(range(0, len(img), PART))]; assert len(img) <= 16 * PART
+plain = lambda s: re.sub(r'\*\*|`', '', s)[:250]
+t += ['note=' + plain(n) for n in notes]; add('update.txt', ('\n'.join(t) + '\n').encode())
+shutil.copy(ROOT/'build/sildenos.iso', out/f'sildenos-{V}.iso'); names.append(f'sildenos-{V}.iso'); shutil.copy(ROOT/'write-usb.sh', out/'write-usb.sh'); names.append('write-usb.sh')
+(out/'SHA256SUMS').write_text(''.join(f'{hashlib.sha256((out/n).read_bytes()).hexdigest()}  {n}\n' for n in sorted(names)))
+(out.parent/(out.name + '-notes.md')).write_text(m[2].strip() + f"""
+
+**On a PC with SildenOS:** type `update`.
+
+**New installation:** write `sildenos-{V}.iso` to a USB stick (`sudo ./write-usb.sh /dev/sdX`, or Ventoy), start from it, and type `install`. An installed SildenOS that is older than 1.18 gets this version with `upgrade` from the stick.
+
+The other files belong to `update`; `SHA256SUMS` has the sums of all of them.
+""")
+print(f'{V}: ' + ', '.join(f'{n} {(out/n).stat().st_size / 1e6:.1f} MB' for n in names))

@@ -1,0 +1,8 @@
+#!/bin/bash
+# Where programs find SildenOS' files: the Downloads folder is /home/downloads there, and the file window has a shortcut
+cd /home/silden; D=SildenOS/downloads; [ -w $D ] || { rm -f .config/user-dirs.dirs .config/gtk-3.0/bookmarks; exit 0; }
+mkdir -p .config/gtk-3.0; printf 'XDG_DOWNLOAD_DIR="$HOME/SildenOS/downloads"\n' > .config/user-dirs.dirs
+printf 'file:///home/silden/SildenOS SildenOS\nfile:///home/silden/SildenOS/downloads downloads\n' > .config/gtk-3.0/bookmarks
+# what was downloaded before there was a shared folder
+if [ -d Downloads ] && [ -n "$(ls -A Downloads)" ]; then ( for f in Downloads/*; do [ -e "$D/${f##*/}" ] || { cp -r "$f" "$D/" 2>/dev/null && rm -rf "$f"; }; done; rmdir Downloads; echo "earlier downloads moved to SildenOS" ) & fi
+exit 0

@@ -1,0 +1,3 @@
+#!/bin/bash
+# as the ordinary user: a window manager with a single window (cage), and Firefox in it
+. /run/env; cd; exec cage -s -- dbus-run-session -- /bin/bash -c 'printf "export WAYLAND_DISPLAY=%s DBUS_SESSION_BUS_ADDRESS=%s\n" "$WAYLAND_DISPLAY" "$DBUS_SESSION_BUS_ADDRESS" > /run/user/1000/on; exec "$@"' - "$@"

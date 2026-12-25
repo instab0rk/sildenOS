@@ -1,0 +1,26 @@
+#!/bin/bash
+# Fetches the newest Firefox from Mozilla, checks it, and puts it in /home/firefox. Firefox keeps itself up to date from there.
+opt() { sed -n "s/.*\\b$1=\\([^ ]*\\).*/\\1/p" /proc/cmdline; }
+fail() { echo "@failed $*"; exit 1; }
+say() { echo "@progress $*"; }
+from=$(opt from); from=${from:-"https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US"}
+sums=$(opt sums); sums=${sums:-https://archive.mozilla.org/pub/firefox/releases}
+get() { curl -fsSL --connect-timeout 15 --retry 4 --retry-delay 2 --retry-all-errors "$@"; }
+[ -e /run/online ] || fail "no internet connection. Connect first (wifi), then try again"
+say 2 "asking Mozilla for the newest version"
+head=$(get -I -w '\nurl %{url_effective}\n' "$from" 2>/tmp/err) || fail "Mozilla's server does not answer: $(tail -1 /tmp/err | cut -c1-120)"
+url=$(sed -n 's/^url //p' <<<"$head" | tail -1); size=$(tr -d '\r' <<<"$head" | sed -n 's/^[Cc]ontent-[Ll]ength: *//p' | tail -1); size=${size:-0}
+v=$(sed -n 's,.*/releases/\([^/]*\)/.*,\1,p' <<<"$url"); name=${url##*/}; name=${name//%20/ }; f=/home/download.part
+[ -n "$v" ] || fail "an unexpected answer from Mozilla ($url)"
+rm -rf "$f" /home/firefox.new; mb=$((size / 1000000)); say 4 "downloading Firefox $v"
+get -o "$f" -C - "$url" 2>/tmp/err & p=$!
+while kill -0 $p 2>/dev/null; do n=$(stat -c %s "$f" 2>/dev/null || echo 0); [ "$size" -gt 0 ] && say $((4 + n * 76 / size)) "downloading Firefox $v, $((n / 1000000)) of $mb MB"; sleep .4; done
+wait $p || fail "the download stopped: $(tail -1 /tmp/err | cut -c1-120)"
+say 82 "checking it"
+want=$(get "$sums/$v/SHA256SUMS" 2>/dev/null | while read -r h n; do n=${n#\*}; n=${n#./}; [ "$n" = "linux-x86_64/en-US/$name" ] && [ ${#h} = 64 ] && echo "$h"; done | head -1); have=$(sha256sum "$f" | cut -d' ' -f1)
+if [ -n "$want" ]; then [ "$want" = "$have" ] || { rm -f "$f"; fail "the download is damaged (its checksum is wrong). Try again"; }; echo "checksum right"; else echo "no list of checksums for $v: relying on the encrypted connection"; fi
+say 85 "unpacking"
+mkdir -p /home/firefox.new; tar xf "$f" -C /home/firefox.new --strip-components=1 --no-same-owner 2>/tmp/err || fail "it cannot be unpacked: $(tail -1 /tmp/err | cut -c1-120)"
+rm -f "$f"; [ -x /home/firefox.new/firefox ] || fail "there is no Firefox in it"
+rm -rf /home/firefox; mv /home/firefox.new /home/firefox; chown -R 1000:1000 /home/firefox; sync
+say 100 "starting Firefox $v"

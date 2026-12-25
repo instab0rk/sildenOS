@@ -1,0 +1,12 @@
+#!/bin/bash
+# "browser report" in SildenOS: what Linux and Firefox are doing, for a second and a half. Every line goes to the log there.
+say() { while IFS= read -r l; do echo "@report ${l:0:150}"; done; }
+loc() { mawk '/LOC:/{for(i=2;i<=NF&&$i~/^[0-9]+$/;i++)printf "%s ",$i}' /proc/interrupts; }
+a=($(loc)); s=${EPOCHREALTIME/./}; sleep 1; e=${EPOCHREALTIME/./}; b=($(loc)); t=; for i in "${!a[@]}"; do t+=" $((b[i] - a[i]))"; done
+{ echo "Linux: up $(cut -d' ' -f1 /proc/uptime) s, load $(cut -d' ' -f1-3 /proc/loadavg), $(mawk '/MemTotal/{t=$2}/MemAvailable/{a=$2}END{printf "%d of %d MB free",a/1024,t/1024}' /proc/meminfo), $(date +%T)"
+  echo "a second took $(((e - s) / 1000)) ms; timer interrupts in it, core by core:$t"
+  top -b -H -d 1.5 -n 2 -w 120 | mawk '/^top -/{n++} n==2 && $1~/^[0-9]+$/ && $9>=1 && k<8 {k++; printf "%5.1f%% %s %s", $9, $8, $12; for(i=13;i<=NF;i++)printf " %s",$i; print ""}' | sed 's/^/busy: /'
+  for p in $(pgrep -x 'firefox|firefox-bin|cage'); do echo "$(cat /proc/$p/comm) $p: $(mawk '/^State/{print $2,$3}' /proc/$p/status), waits in $(cat /proc/$p/wchan 2>/dev/null), threads $(ls /proc/$p/task | wc -l)"; done | head -6
+  ps -eLo stat,wchan:24,comm --no-headers | mawk '$1~/^D/{print "stuck: "$2" "$3}' | head -4
+  dmesg --level=emerg,alert,crit,err,warn 2>/dev/null | tail -4 | sed 's/^/kernel: /'
+  echo end; } 2>&1 | say
