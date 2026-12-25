@@ -82,6 +82,7 @@ static void y_disktotal(WrenVM *vm) { ret_num(vm, (double)sys.disk_total); } sta
 static void y_ro(WrenVM *vm) { ret_bool(vm, sys.readonly); } static void y_dirty(WrenVM *vm) { ret_bool(vm, sys.dirty); }
 static void y_mods(WrenVM *vm) { ret_num(vm, sys.nmodules); } static void y_ticks(WrenVM *vm) { ret_num(vm, (double)ticks_ms()); } static void y_curs(WrenVM *vm) { wrenSetSlotBool(vm, 0, cursor_shown()); }
 static void y_net(WrenVM *vm) { char b[40]; net_status(b, 40); ret_str(vm, b); }
+static void y_link(WrenVM *vm) { char b[80]; int p, s = net_link(b, 80, &p); wrenEnsureSlots(vm, 2); wrenSetSlotNewList(vm, 0); wrenSetSlotDouble(vm, 1, s); wrenInsertInList(vm, 0, -1, 1); wrenSetSlotString(vm, 1, b); wrenInsertInList(vm, 0, -1, 1); wrenSetSlotDouble(vm, 1, p); wrenInsertInList(vm, 0, -1, 1); }
 static void y_wall(WrenVM *vm) { char b[40]; fw_status(b, 40); ret_str(vm, b); }
 static void y_args(WrenVM *vm) { ret_list_str(vm, (const char **)run_args, run_argc); }
 static void y_clock(WrenVM *vm) { Clock c = now(); int v[6], i; v[0] = c.year; v[1] = c.month; v[2] = c.day; v[3] = c.hour; v[4] = c.min; v[5] = c.sec; wrenEnsureSlots(vm, 2); wrenSetSlotNewList(vm, 0); for (i = 0; i < 6; i++) { wrenSetSlotDouble(vm, 1, v[i]); wrenInsertInList(vm, 0, -1, 1); } }
@@ -202,7 +203,7 @@ static const struct { const char *cls, *sig; WrenForeignMethodFn fn; } binds[] =
     { "Sys", "firefoxTab", y_firefox }, { "Sys", "version", y_version }, { "Sys", "snapshot", y_snap }, { "Sys", "user", y_user }, { "Sys", "theme", y_theme }, { "Sys", "keymap", y_keymap }, { "Sys", "cpu", y_cpu }, { "Sys", "cpus", y_cpus }, { "Sys", "cpusBusy", y_busy }, { "Sys", "scrollLines", y_lines }, { "Sys", "touch", y_touch }, { "Sys", "clipboard", y_clip }, { "Sys", "copy(_)", y_copy }, { "Sys", "cores", k_cores },
     { "Task", "start_(_,_)", k_start }, { "Task", "done_(_)", k_done }, { "Task", "result_(_)", k_result }, { "Task", "stop_(_)", k_stop },
     { "Sys", "cpuUsage", y_usage }, { "Sys", "cpuHistory(_)", y_hist }, { "Sys", "memUsed", y_memused }, { "Sys", "memTotal", y_memtotal }, { "Sys", "diskTotal", y_disktotal }, { "Sys", "diskFree", y_diskfree },
-    { "Sys", "readonly", y_ro }, { "Sys", "dirty", y_dirty }, { "Sys", "modules", y_mods }, { "Sys", "ticks", y_ticks }, { "Sys", "cursorShown", y_curs }, { "Sys", "mouseX", y_mx }, { "Sys", "mouseY", y_my }, { "Sys", "mouse", y_mouse }, { "Sys", "battery_", y_bat }, { "Sys", "installer", y_inst }, { "Sys", "temperature", y_temp }, { "Sys", "fanSpeed", y_fan }, { "Sys", "network", y_net }, { "Sys", "firewall", y_wall }, { "Sys", "args", y_args },
+    { "Sys", "link", y_link }, { "Sys", "readonly", y_ro }, { "Sys", "dirty", y_dirty }, { "Sys", "modules", y_mods }, { "Sys", "ticks", y_ticks }, { "Sys", "cursorShown", y_curs }, { "Sys", "mouseX", y_mx }, { "Sys", "mouseY", y_my }, { "Sys", "mouse", y_mouse }, { "Sys", "battery_", y_bat }, { "Sys", "installer", y_inst }, { "Sys", "temperature", y_temp }, { "Sys", "fanSpeed", y_fan }, { "Sys", "network", y_net }, { "Sys", "firewall", y_wall }, { "Sys", "args", y_args },
     { "Sys", "clock_", y_clock }, { "Sys", "status(_,_)", y_status }, { "Sys", "statusText", y_stext }, { "Sys", "statusColor", y_scol }, { "Sys", "run(_)", y_run }, { "Sys", "key_(_)", y_key }, { "Sys", "sleep(_)", y_sleep }, { "Sys", "interrupted", y_intr },
     { "Sys", "tab", y_tab }, { "Sys", "tabs", y_tabs }, { "Sys", "goTab(_)", y_gotab }, { "Sys", "edit(_)", y_edit }, { "Sys", "themes", y_themes }, { "Sys", "setTheme(_)", y_settheme }, { "Sys", "themeColor(_)", y_themecolor },
     { "Term", "write(_)", t_write }, { "Term", "clear()", t_clear },
@@ -466,6 +467,7 @@ int find_program(const char *name, char *real, int n) {                       /*
     Entry *e; int i, k = list_dir("/home/programs", &e), ok = 0; char p[400]; if (k < 0) return 0;
     for (i = 0; i < k && !ok; i++) if (e[i].dir && !stricmp(e[i].name, name)) { snprintf(p, sizeof p, PROGS "%s/main.wren", e[i].name); if (exists(p) == 1) snprintf(real, n, "%s", e[i].name), ok = 1; } free(e); return ok;
 }
+int program_close(void *o) { WMod *m; for (m = wmods; m; m = m->next) if (m == o) return wren_quit(m); return 0; }
 static void program_tab(const char *path) { WMod *m; int i; for (m = wmods; m; m = m->next) if (!stricmp(m->path, path)) for (i = 0; i < sys.ntabs; i++) if (sys.tabs[i].owner == m) { sys.tab = i; return; } }
 int program_open(const char *name, int argc, char **argv) {
     char real[200], p[400]; WMod *m; int ok; if (!find_program(name, real, sizeof real)) return -1; snprintf(p, sizeof p, PROGS "%s/main.wren", real);

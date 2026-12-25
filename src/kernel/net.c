@@ -207,6 +207,12 @@ int net_up(int ms) {
     while (net.state != 2) { check_break(); net_tick(); if (ticks_ms() >= e) { strcpy(net.why, !net.nic ? "no network adapter found (type: net)" : "the network did not hand out an address"); return 0; } if (!net.nic && ticks_ms() + 1000 < e) next_scan = next_scan > ticks_ms() + 1000 ? ticks_ms() + 1000 : next_scan; BS->Stall(2000); }
     return 1;
 }
+/* for the top bar: 0 offline, 1 on the way, 2 online; what it goes through, and how strong the Wi-Fi signal is (-1: no Wi-Fi) */
+int wifi_link(char *name, int n, int *percent);
+int net_link(char *o, int n, int *percent) {
+    char s[40]; int w = wifi_link(s, sizeof s, percent); if (net.nic && strcmp(net.nic->kind, "MT7921 driver")) { *percent = -1; snprintf(o, n, "CABLE"); return net.state; }
+    if (w == 3) { snprintf(o, n, "WI-FI %s", s); return net.state == 2 ? 2 : 1; } *percent = -1; snprintf(o, n, w == 1 || w == 2 ? "WI-FI joining" : w < 0 ? "OFFLINE" : "WI-FI not connected"); return w > 0;
+}
 void net_status(char *o, int n) { if (net.state == 2) snprintf(o, n, "%d.%d.%d.%d", IP4(net.ip)); else strncpy(o, net.state == 1 ? "connecting" : "no adapter", n); }
 int net_online(void) { return net.state == 2; }
 const char *net_error(void) { return net.why; }

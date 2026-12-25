@@ -54,9 +54,24 @@ static int zoom(int d) {
     return 1;
 }
 void zoom_tick(void) { if (zoomed_at && ticks_ms() - zoomed_at > 1200) { zoomed_at = 0; settings_save(); } }
+/* The desktop is the first tab, the terminals; the other tabs lie on top of it like windows. Start+Enter one more terminal, Start+Q closes what is in
+ * front, Start+B Firefox, Ctrl+D back to the desktop, Ctrl+Q closes Firefox, Start with the arrow keys goes from one terminal to the next */
+int linux_tab(void); void firefox_open(const char *what); void firefox_close(void); int program_close(void *owner);
+static void home(void) { sys.tab = 0; }
+static int desktop_key(Key k) {
+    int c = k.ch < 128 ? tolower(k.ch) : 0; Tab *t = &sys.tabs[sys.tab];
+    if (k.ctrl && !k.alt && !k.shift && !k.logo) { if (c == 'd') { home(); return 1; } if (c == 'q' && linux_tab()) { firefox_close(); home(); return 1; } }
+    if (!k.logo || k.ctrl || k.alt) return 0;
+    if (c == '\n') { home(); term_new(); return 1; }
+    if (c == 'b') { for (int i = 0; i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, "WEB")) { firefox_open(0); return 1; } set_status(C_GW, "There is no browser in this start of SildenOS"); return 1; }
+    if (c == 'q') { if (!sys.tab) term_close(); else { if (linux_tab()) firefox_close(); else if (t->owner && is_program(t->owner)) program_close(t->owner); home(); } return 1; }
+    if (!sys.tab && !k.shift && term_count() > 1 && (k.key == K_LEFT || k.key == K_RIGHT || k.key == K_UP || k.key == K_DOWN)) { term_move(k.key); return 1; }
+    return 0;
+}
 int handle_global_key(Key k) {
     int i;
     if (k.logo && k.ch == 'l') { void lock_soon(void); lock_soon(); return 1; }
+    if (desktop_key(k)) return 1;
     if (select_key(k)) return 1;
     if (k.key == K_ZOOMIN || k.key == K_ZOOMOUT) return zoom(k.key == K_ZOOMIN ? 1 : -1);
     if (k.ctrl && !k.alt && (k.ch == '+' || k.ch == '=' || k.ch == '-' || k.ch == '0')) return zoom(k.ch == '0' ? 0 : k.ch == '-' ? -1 : 1);

@@ -1,4 +1,4 @@
-// The SildenOS interface: title bar, tabs, LIVE_STATS and the status line.
+// The SildenOS interface: top bar, tabs, LIVE_STATS and the status line. The first tab is the desktop: only terminals, as tiles.
 // Save this file and the screen changes at once. If it stops with an error, the built-in one takes over.
 import "silden" for Screen, Sys, Color, Rect, Text, Tabs, Interface
 
@@ -10,9 +10,10 @@ class UI {
     var rows = Screen.rows
     var tabs = Sys.tabs
     var active = Sys.tab
-    var side = (cols >= 120 && active != "EDITOR" && active != "WEB") ? (Tabs.panel > 0 ? Tabs.panel : 36) : 0
+    var desktop = active == "TERMINAL"
+    var side = (cols >= 120 && !desktop && active != "EDITOR" && active != "WEB") ? (Tabs.panel > 0 ? Tabs.panel : 36) : 0
 
-    // title bar
+    // top bar: who, then from the right: time, battery, heat, memory, processor, network
     Screen.fill(0, 0, cols, 1, " ", Color.text, Color.node)
     Screen.text(1, 0, Color.hi, Color.node, "SILDEN_OS " + Color.ink(Color.sub) + "//" + Color.ink(Color.text) + " %(Sys.user)@sildenOS")
     Screen.text(cols - 20, 0, Color.text, Color.node, Sys.time.toString)
@@ -23,6 +24,22 @@ class UI {
       var c = bat.low ? Color.bad : (bat.charging ? Color.ok : (bat.percent <= 25 ? Color.gw : Color.text))
       Screen.text(cols - 33, 0, c, Color.node, "BAT " + Text.right("%(bat.percent)\%", 4) + (bat.charging ? " ↑" : (bat.onMains ? "" : " ↓")))
     }
+
+    var end = cols - 42
+    if (cols >= 110) {
+      var mem = Sys.memTotal > 0 ? (Sys.memUsed * 100 / Sys.memTotal).floor : 0
+      var cpu = Sys.cpuUsage
+      Screen.text(end - 9, 0, Color.sub, Color.node, "MEM " + Color.ink(mem > 85 ? Color.bad : Color.text) + Text.right("%(mem)\%", 4))
+      Screen.text(end - 19, 0, Color.sub, Color.node, "CPU " + Color.ink(cpu > 85 ? Color.bad : Color.text) + Text.right("%(cpu)\%", 4))
+      end = end - 19
+    }
+    var link = Sys.link
+    if (link[2] >= 0) {                                  // Wi-Fi: how strong the signal is
+      end = end - 5
+      for (i in 0..3) Screen.put(end + i, 0, "▂▄▆▇"[i * 3], link[2] > i * 25 ? Color.ok : Color.line, Color.node)
+    }
+    var name = Text.cut(link[1], cols < 110 ? 14 : 30)
+    Screen.text(end - 2 - name.count, 0, [Color.sub, Color.gw, Color.ok][link[0]], Color.node, name)
 
     // tabs
     Screen.fill(0, 1, cols, 1, " ", Color.text, Color.back)
@@ -36,15 +53,16 @@ class UI {
 
     // the frame the active tab draws in
     var main = Rect.new(0, 2, cols - side, rows - 3)
-    Screen.box(main, Color.line, active)
-    Screen.view = main.inner
+    if (!desktop) Screen.box(main, Color.line, active)
+    Screen.view = desktop ? main : main.inner            // on the desktop every terminal has a frame of its own
     if (side > 0 && Tabs.panel == 0) stats(Rect.new(cols - side, 2, side, rows - 3))   // a program may have something of its own there
 
     // status line with a blinking cursor
     Screen.fill(0, rows - 1, cols, 1, " ", Color.text, Color.node)
-    var end = Screen.text(1, rows - 1, Sys.statusColor, Color.node, Text.cut(Sys.statusText, cols - 44))
-    if (Sys.cursorShown) Screen.put(end + 1, rows - 1, "_", Color.text, Color.node)
-    Screen.text(cols - 40, rows - 1, Color.sub, Color.node, "F1-F%(tabs.count) or Start+Shift+←→ tabs  F12 theme")
+    var last = Screen.text(1, rows - 1, Sys.statusColor, Color.node, Text.cut(Sys.statusText, cols - 62))
+    if (Sys.cursorShown) Screen.put(last + 1, rows - 1, "_", Color.text, Color.node)
+    var keys = desktop ? "Start+Enter new terminal  Start+Q close  Start+B Firefox" : "Ctrl+D terminals  F1-F%(tabs.count) tabs  F12 theme"
+    Screen.text(cols - 1 - keys.count, rows - 1, Color.sub, Color.node, keys)
   }
 
   row(x, y, label, color, value) {

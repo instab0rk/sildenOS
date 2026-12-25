@@ -1,5 +1,15 @@
 # What is new
 
+## 1.25
+- The first tab is a desktop now: only terminals, as tiles. Start+Enter opens one more (up to nine, if the screen has room), Start+Q closes it. Start with the arrow keys, or a click, goes from one to another.
+- Every terminal has its own text, folder and half-typed line. They come back after `sleep`. One command runs at a time: while one works, the other terminals wait.
+- Ctrl+D leads back to the terminals from everywhere, also from Firefox.
+- Start+B opens Firefox. Ctrl+Q or Start+Q closes it, in the background, and you are back at the terminals at once.
+- Start+Q on a program's tab ends the program.
+- Closing Firefox no longer makes the PC stand still while its memory is tidied up. The memory is kept for the next start, and given back when something else needs it.
+- The top bar shows the network (the name of the Wi-Fi network and how strong its signal is, or CABLE), the processor and the memory, beside temperature, battery and time.
+- LIVE_STATS is still beside the other tabs; the terminals use the whole width.
+
 ## 1.24
 - No more lag after the start: starting the Wi-Fi card, listening for networks and joining one goes on in the background. Before, keys and the screen stood still for those seconds. The same when a lost connection comes back, and for `L` on the Wi-Fi page of NETWORK_TOOL.
 - Firefox loading its files no longer holds up keys and the screen: they get their turn every few milliseconds.

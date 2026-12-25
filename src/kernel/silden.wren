@@ -172,6 +172,7 @@ class Sys {
   foreign static threads                              // a list of [core, percent] for each thread of the processor in use; the first is the main one
   foreign static installer                           // started from a USB stick or disc: only what installing needs runs
   foreign static network
+  foreign static link                                // [0 offline, 1 connecting or 2 online, "WI-FI name" or "CABLE", signal in percent or -1]
   foreign static firewall                            // "on", "on, 3 blocked" or "OFF"
   foreign static args                                // for "run file.wren a b c"
   foreign static clock_

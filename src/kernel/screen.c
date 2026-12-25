@@ -552,8 +552,9 @@ int zoom_show(int scale) {
         if (!zp || !zo || !zm || !zx || !zy || !zy2) { zoom_free(); return 0; }
         parallel(z_row0, 0, sys.rows); screen_hold = 1; znear = 0;
     }
+    if (sys.tab == 0 && term_count() > 1) v = term_desk();
     if (v.w < 1 || v.h < 1 || v.x < 0 || v.y < 0 || v.x + v.w > sys.cols || v.y + v.h > sys.rows) v = rect(0, 0, sys.cols, sys.rows);
-    z_map(zx, zw, scale, v.x * sys.fw, (v.x + v.w) * sys.fw, 0, zw << 4); z_map(zy, zh, scale, v.y * sys.fh, (v.y + v.h) * sys.fh, sys.tab == 0 ? term_used() * sys.fh : 0, -1); z_map(zy2, zh, scale, v.y * sys.fh, (v.y + v.h) * sys.fh, 0, -1);
+    z_map(zx, zw, scale, v.x * sys.fw, (v.x + v.w) * sys.fw, 0, zw << 4); z_map(zy, zh, scale, v.y * sys.fh, (v.y + v.h) * sys.fh, sys.tab == 0 && term_count() < 2 ? term_used() * sys.fh : 0, -1); z_map(zy2, zh, scale, v.y * sys.fh, (v.y + v.h) * sys.fh, 0, -1);
     zside = zw - (zw - (v.x + v.w) * sys.fw) * scale / 256; if (zside < 0) zside = 0; if (zside > zw) zside = zw;
     parallel(z_band, 0, 24); blt(zo, 2, ox, oy, zw, zh);
     us = (u32)((rdtsc_() - t0) * 1000 / tsc_ms()); zo_n++; zo_us += us; if (us > zo_max) zo_max = us; if (us > 45000 && !znear) znear = 1;      /* a slow PC: coarser, but it keeps up */
