@@ -11,7 +11,7 @@ def where():                                                       # the folder 
     m = len(v.text()); v.run('pwd', '$ '); time.sleep(.2); return [l for l in clean(v.text()[m:]).splitlines() if l.startswith('/')][0]
 def frames(n):                                                     # how many tiles: the corners at the top left of a frame, in the text grid
     v.shot(n); im = Image.open(B/f'{n}.png').convert('L'); fw, fh = 10, 20; c = 0
-    for y in range(2, 53):
+    for y in range(1, 53):
         for x in range(0, 192):
             t = im.crop((x*fw, y*fh, (x+1)*fw, (y+1)*fh)); lit = lambda a, b: max(t.crop((a, b, a+1, b+1)).getdata()) > 45
             right = sum(lit(a, b) for a in (7, 8, 9) for b in range(8, 12)); down = sum(lit(a, b) for a in range(3, 7) for b in (15, 17, 18)); left = sum(lit(a, b) for a in (0, 1, 2) for b in range(20)); up = sum(lit(a, b) for a in range(10) for b in (1, 3, 5))

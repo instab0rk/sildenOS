@@ -33,7 +33,7 @@ enum { C_BACK, C_NODE, C_TEXT, C_SUB, C_LINE, C_INET, C_GW, C_PC, C_OK, C_UNK, C
 typedef struct { int x, y, w, h; } Rect;                    /* in character cells */
 enum { K_NONE, K_UP, K_DOWN, K_RIGHT, K_LEFT, K_HOME, K_END, K_INS, K_DEL, K_PGUP, K_PGDN, K_F1, K_F2, K_F3, K_F4, K_F5, K_F6, K_F7, K_F8, K_F9, K_F10, K_F11, K_F12, K_ESC,
        K_CLICK, K_RCLICK, K_WHEELUP, K_WHEELDOWN, K_DCLICK, K_ZOOMIN, K_ZOOMOUT,
-       K_DRAG, K_DROP, K_HOLD, K_COPY, K_PASTE };    /* from the mouse or touchpad: the pointer's cell is in os()->mx, my.
+       K_DRAG, K_DROP, K_HOLD, K_COPY, K_PASTE, K_SEARCH };    /* from the mouse or touchpad: the pointer's cell is in os()->mx, my.
                                                                     A double click gives K_CLICK, then K_DCLICK. os()->lines: how many
                                                                     lines a K_WHEEL... stands for. K_ZOOM...: a pinch, changes the text size.
                                                                     K_DRAG: moved with the button down, from os()->sx, sy; K_DROP: let go. K_HOLD: a finger resting on the

@@ -1,5 +1,12 @@
 # What is new
 
+## 1.26
+- Start+Space (outside Firefox also Ctrl+Space) opens a search window in the middle of the screen. Type a part of a name, Enter opens it: programs, places like FILES, EDITOR or Firefox, and the files and folders in `/home` and `/src`.
+- Text opens in the editor, folders in FILES, and web pages, pictures, PDF, music and film in Firefox. Several words can come in any order.
+- The row of tabs at the top is gone, and what is open has that row more. F1, F2 ... still work; the search window shows them.
+- With nothing typed, the window lists the programs and places. The mouse and a finger work as well: a tap on "Start+Space search" at the bottom right opens it.
+- FILES and `web` open a file from `/home` in Firefox. Before, Firefox searched the internet for its name.
+
 ## 1.25
 - The first tab is a desktop now: only terminals, as tiles. Start+Enter opens one more (up to nine, if the screen has room), Start+Q closes it. Start with the arrow keys, or a click, goes from one to another.
 - Every terminal has its own text, folder and half-typed line. They come back after `sleep`. One command runs at a time: while one works, the other terminals wait.

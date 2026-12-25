@@ -40,7 +40,7 @@ void redraw(void) {
     else if (guarded(do_chrome, 0, "interface (chrome)") == -1000) { sys.chrome = safe_chrome; sys.chrome(); prompt_again = 1; set_status(C_BAD, "Live interface crashed: using the built-in one"); }
     t = &sys.tabs[sys.tab]; scroll_off();
     if (!t->owner) t->draw(sys.view); else if (guarded(do_draw, t, t->name) == -1000) { t->draw = 0; sys.tab = 0; set_status(C_BAD, "Tab %s crashed and was switched off", t->name); }
-    scroll_end(); popup_draw();
+    scroll_end(); spot_draw(); popup_draw();
     (*nobreak)--; busy = 0;
     flush();
 }
@@ -71,7 +71,7 @@ static int desktop_key(Key k) {
 int handle_global_key(Key k) {
     int i;
     if (k.logo && k.ch == 'l') { void lock_soon(void); lock_soon(); return 1; }
-    if (desktop_key(k)) return 1;
+    if (spot_key(k) || desktop_key(k)) return 1;
     if (select_key(k)) return 1;
     if (k.key == K_ZOOMIN || k.key == K_ZOOMOUT) return zoom(k.key == K_ZOOMIN ? 1 : -1);
     if (k.ctrl && !k.alt && (k.ch == '+' || k.ch == '=' || k.ch == '-' || k.ch == '0')) return zoom(k.ch == '0' ? 0 : k.ch == '-' ? -1 : 1);

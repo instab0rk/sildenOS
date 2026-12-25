@@ -64,7 +64,7 @@ if __name__ == '__main__':
     v = boot()
     def grab(n): v.shot(n); return Image.open(B/f'{n}.png').convert('RGB')
     Z = 20 / 18
-    def px(im, x, y): return '%02x%02x%02x' % im.getpixel((int(10 + x * Z), int(80 + y * Z)))
+    def px(im, x, y): return '%02x%02x%02x' % im.getpixel((int(10 + x * Z), int(60 + y * Z)))
     def play(n, wait=1.0): v.key('f1'); time.sleep(.3); v.run(f'mouse play /home/fin/j{n}', '$ '); v.key('f5'); time.sleep(2.5 + wait)
     for n in ('dom', 'events'): open_(v, n + '.html', 1); r = said('R/' + n + '.html', 25).split('\n', 1)[1]; (B/f'js_{n}.txt').write_text(r); assert compare(n, r, (D/(n + '.txt')).read_text()) == 0; ok(f'{n}: every answer as expected')
     if EXTRA:

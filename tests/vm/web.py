@@ -6,7 +6,7 @@ from vm import *
 from PIL import Image
 def ok(s): print('  ok  ', s, flush=True)
 W, H = 28700, 28700 * 1080 // 1920; Z = 20 / 18
-def at(x, y): return ((10 + x * Z) / 1920 * W, (80 + y * Z) / 1080 * H)            # CSS pixels in the page -> 1/100 mm on the glass
+def at(x, y): return ((10 + x * Z) / 1920 * W, (60 + y * Z) / 1080 * H)            # CSS pixels in the page -> 1/100 mm on the glass
 class Rec:
     def __init__(s, t=2500): s.t = t; s.l = []
     def move(s, a, b, ms):
@@ -61,7 +61,7 @@ if __name__ == '__main__':
     off = re.search(r'^\s*2\s+(\d+)', subprocess.run(['sgdisk', '-p', str(B/'usb.img')], capture_output=True, text=True).stdout, re.M).group(1); subprocess.run(['mcopy', '-o', '-s', '-i', f'{B}/usb.img@@{int(off)*512}', str(B/'fin'), '::/home/'], check=True)
     v = VM('usb', '--full', '--net', 'card'); v.wait('READY', 120); v.wait('$ '); v.wait('NET online', 30); time.sleep(4); v.run('keymap us', '$ '); v.run('firewall allow tcp 8000-9000', 'is open now'); v.wait('$ ')
     def grab(n): v.shot(n); return Image.open(B/f'{n}.png').convert('RGB')
-    def px(im, x, y): return '%02x%02x%02x' % im.getpixel((int(10 + x * Z), int(80 + y * Z)))
+    def px(im, x, y): return '%02x%02x%02x' % im.getpixel((int(10 + x * Z), int(60 + y * Z)))
     def near(a, b): return all(abs(int(a[i:i+2], 16) - int(b[i:i+2], 16)) < 6 for i in (0, 2, 4))
     def play(n, wait=2.0): v.key('f1'); time.sleep(.3); v.run(f'mouse play /home/fin/{n}', '$ '); v.key('f5'); time.sleep(2.5 + wait)
     v.run('web http://10.0.2.2:8099/a.html'); time.sleep(6); im = grab('web_a'); assert px(im, 100, 40) == 'c80000', px(im, 100, 40); ok('a page with style sheets'); assert px(im, 350, 40) == '00c800'; ok('the wide window counts (@media)')
@@ -75,7 +75,7 @@ if __name__ == '__main__':
     v.key('alt', 'left'); time.sleep(2.5); assert px(grab('web_b2'), 100, 40) == 'c80000'; v.key('alt', 'right'); time.sleep(2.5); assert px(grab('web_b3'), 600, 400) == 'c800c8'; ok('Alt+left, Alt+right'); v.key('backspace'); time.sleep(2.5)
     v.type('/needle'); time.sleep(.6); im = grab('web_find'); assert any(near('%02x%02x%02x' % im.getpixel((x, y)), 'b4d5fe') for y in range(90, 1000, 6) for x in range(10, 200, 3)); ok('searching jumps to the words and highlights them'); v.key('esc')
     v.key('home'); time.sleep(1); v.key('f1'); rel = lambda x, y: (v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': a, 'value': n}} for a, n in (('x', x), ('y', y))]), time.sleep(.05)); [rel(-200, -200) for _ in range(12)]; [rel(20, 30) for _ in range(8)]; time.sleep(.3)
-    def wide(im): return sum(px(im, x, 45) == 'c80000' for x in range(0, 1600, 2)) * 2           # how wide the red link is
+    def wide(im): return sum(px(im, x, 55) == 'c80000' for x in range(0, 1600, 2)) * 2           # how wide the red link is
     play('two', 1.5); im = grab('web_two'); assert px(im, 100, 40) != 'c80000'; ok('two fingers on the touchpad scroll'); v.key('home'); time.sleep(1.5); w0 = wide(grab('web_w0'))
     v.key('f1'); v.run('mouse play /home/fin/pin', '$ '); v.key('f5'); time.sleep(2.62); v.shot('web_pinching'); time.sleep(3); v.shot('web_pinched'); v.key('home'); time.sleep(1.5); w1 = wide(grab('web_w1')); assert w1 > w0 * 1.7, (w0, w1); ok(f'two fingers apart: the page is {w1/w0:.1f} times as large')
     play('pout', 3); v.key('home'); time.sleep(1.5); w2 = wide(grab('web_w2')); assert w2 < w1 / 1.7, (w1, w2); ok('and together: small again')

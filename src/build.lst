@@ -61,6 +61,7 @@ kernel/thermal.c
 kernel/power.c
 kernel/kbd.c
 kernel/select.c
+kernel/spot.c
 kernel/pointer.c
 kernel/gesture.c
 kernel/blackbox.c
