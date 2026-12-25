@@ -31,7 +31,7 @@ static void putch(int c) {
     l[cx].ch = c; l[cx].fg = fg; cx++;
     if (cx > LEN(cy)) LEN(cy) = cx;
 }
-static u64 lastfull, drawn;
+static u64 lastfull, drawn; static int at_prompt;                /* read_line() is waiting for a key */
 static void refresh(void) { if (ticks_ms() - lastfull > 500) { lastfull = ticks_ms(); redraw(); } else if (sys.tab == 0) { term_draw(sys.view); flush(); } last = ticks_ms(); }
 void con_write(const char *s, size_t n) {
     char t[256]; const char *p, *e;
@@ -42,6 +42,7 @@ void con_write(const char *s, size_t n) {
         for (; n; n--, s++) { if (in_seq) { in_seq = 0; continue; } if (*s == 1) { in_seq = 1; continue; } cap_buf[cap_n++] = *s; }
         cap_buf[cap_n] = 0; return;
     }
+    if (at_prompt) { at_prompt = 0; if (cx) { cx = LEN(cy); newline(); } }              /* a message while somebody types: on a line of its own */
     while (n) {
         size_t k = n > 250 ? 250 : n;
         while (k < n && k < 254 && (s[k] & 0xC0) == 0x80) k++;
@@ -170,7 +171,7 @@ again:
     if (cx) newline();
     printf("%s" T_TEXT, prompt); sy = cy; sx = cx;
     for (;;) {
-        Key k; int px = 0, py = 0;
+        Key k; int px = 0, py = 0; u32 out;
         /* repaint the line from the end of the prompt */
         for (i = sy + 1; i <= cy; i++) LEN(i) = 0;
         cy = sy; cx = sx; LEN(cy) = sx; fg = C_HI;
@@ -179,7 +180,7 @@ again:
         /* Keys that are already waiting are handled before the screen is drawn again, so a held arrow key
            never falls behind; the screen still updates at least every 40 ms. */
         if (ticks_ms() - drawn < 40 && ((k = getkey(0)).ch || k.key)) ;
-        else { redraw(); drawn = ticks_ms(); k = getkey(wren_tick()); }
+        else { int w; u64 t0 = ticks_ms(); redraw(); slow_step("drawing", t0); t0 = drawn = ticks_ms(); w = wren_tick(); slow_step("a program's timer", t0); out = term_out; at_prompt = 1; k = getkey(w); at_prompt = 0; if (term_out != out && !k.ch && !k.key) goto again; }      /* a message came: the prompt goes below it */
         cur_on = 0;
         if (!k.ch && !k.key) { zoom_tick(); if (sys.tick) sys.tick(); continue; }
         if (!sys.confirmed) snap_confirm();

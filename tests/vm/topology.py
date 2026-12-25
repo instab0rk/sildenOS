@@ -17,7 +17,7 @@ def moved(a, b, box=(20, 120, 1400, 980)):                                 # by 
     return best[1]
 a = pic('to_0'); v.key('pgdn', hold=10); steps = [pic(f'to_{i}') for i in range(1, 7)]; time.sleep(5); z = pic('to_end'); d = [moved(z, s) for s in steps]; print('       pixels left to go:', d, flush=True)
 assert any(x % 20 for x in d), d; assert ImageChops.difference(a, z).getbbox(); ok('PgDn glides by pixels, not by lines')
-v.cmd('human-monitor-command', **{'command-line': 'mouse_move 5 5'}); v.key('home'); top = (480, 120, 940, 165)       # the box INTERNET; numbers further down change
+v.cmd('human-monitor-command', **{'command-line': 'mouse_move 5 5'}); v.key('home'); top = (480, 120, 940, 158)       # the box INTERNET; numbers further down change
 for _ in range(12):
     time.sleep(.7)
     if not ImageChops.difference(a.crop(top), pic('to_home').crop(top)).getbbox(): break

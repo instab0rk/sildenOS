@@ -435,7 +435,7 @@ class Net {
   foreign static far_(id)
   foreign static drop_(id)
   foreign static wifi_
-  foreign static wifiLook()                          // listens for Wi-Fi networks again (up to 3 s); false without a Wi-Fi card
+  foreign static wifiLook()                          // listens for Wi-Fi networks again, in the background: wifi has them within 3 s; false without a Wi-Fi card
   foreign static random                              // 0 to 65535
   foreign static magic_(mac)
   foreign static wake_(bytes)

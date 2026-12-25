@@ -232,7 +232,7 @@ static int vcpu_main(void *arg) {
     while (!M.stop) {
         if (v->init) { v->init = 0; if (v->id) v->state = WAIT_SIPI; } if (v->state == WAIT_SIPI && v->sipi) { i = v->sipi & 255; start_ap(v, i); if (x0) xsetbv_(1); fpu_(); } v->sipi = 0;
         xchg_(&v->inside, 1);
-        if (v->state != RUNS) { if (!v->init && !v->sipi && !M.stop) vm_hlt(); v->inside = 0; continue; }
+        if (v->state != RUNS) { if (!v->init && !v->sipi && !M.stop) smp_asleep(1), vm_hlt(), smp_asleep(0); v->inside = 0; continue; }
         power_here(&v->pw); deliver(v); if (v->init || M.stop) { v->inside = 0; continue; }
         xchg_(&v->within, 1); { u32 g = M.tlb; VB(0x05C) = g != v->tlb; v->tlb = g; } vm_enter(v->cbp, v->r, v->host + 4096); v->exits++; v->within = 0; v->inside = 0; code = VQ(0x070);
         VQ(0x0A8) = 0; if (VQ(0x088) >> 31 & 1) { u32 e = (u32)VQ(0x088); int ty = e >> 8 & 7; if (ty != 4) VQ(0x0A8) = VQ(0x088); }      /* it was just about to handle an interrupt: again */
@@ -242,7 +242,7 @@ static int vcpu_main(void *arg) {
         case 0x72: v->count[1]++; do_cpuid(v); skip(v, 2); break;
         case 0x7C: v->count[2]++; if (do_msr(v, (int)VQ(0x078) & 1)) skip(v, 2); else inject_fault(v, 13, 0); break;
         case 0x7B: { u32 q = (u32)VQ(0x078); int p = q >> 16; u64 m = q >> 4 & 1 ? 0xff : q >> 5 & 1 ? 0xffff : 0xffffffff; v->count[3]++; if (q & 4) { quit(W_ERROR, "Linux used a port in a way that is not provided (%x)", q); break; } if (q & 1) { u32 x = port_in(p) & (u32)m; RAX_ = m == 0xffffffff ? x : (RAX_ & ~m) | x; } else port_out(v, p, (u32)(RAX_ & m)); VQ(0x578) = VQ(0x080); VD(0x068) = 0; break; }
-        case 0x78: v->count[4]++; skip(v, 1); { u64 t = rdtsc_(); for (;;) { int w; xchg_(&v->inside, 1); deliver(v); w = VQ(0x0A8) >> 31 & 1 || VD(0x00C) & 1 << 4; if (w || M.stop || v->init) break; vm_hlt(); timer_early(v); } v->inside = 0; v->halted += rdtsc_() - t; } break;
+        case 0x78: v->count[4]++; skip(v, 1); { u64 t = rdtsc_(); for (;;) { int w; xchg_(&v->inside, 1); deliver(v); w = VQ(0x0A8) >> 31 & 1 || VD(0x00C) & 1 << 4; if (w || M.stop || v->init) break; smp_asleep(1); vm_hlt(); smp_asleep(0); timer_early(v); } v->inside = 0; v->halted += rdtsc_() - t; } break;
         case 0x8D: { u64 x = (u32)RAX_ | v->r[RDX] << 32; if ((u32)v->r[RCX] || !(x & 1) || x & ~(u64)7 || (x & 6) == 4) { inject_fault(v, 13, 0); break; } xsetbv_(x); v->xcr0 = x; skip(v, 3); break; }
         case 0x89: case 0x76: skip(v, 2); break; case 0x8A: case 0x8B: case 0x8C: case 0x81: case 0x7A: case 0x80: case 0x82: case 0x83: case 0x84: case 0x85: case 0x86: inject_fault(v, 6, -1); break;
         case 0x400: v->count[5]++; { u64 a = VQ(0x080); int u = unit_of(a); if (u >= 0) { if (!give(u) && !M.stop) quit(W_ERROR, "no memory left for Linux"); break; } if (a >= VM_MMIO && a < VM_MMIO + 8192 && mmio(v, a, (u32)VQ(0x078))) break; }

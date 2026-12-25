@@ -10,6 +10,7 @@
  */
 #include "net.h"
 #include "wpa.h"
+#include "fiber.h"
 
 /* ================================================================ log */
 static char wl[48 * 1024]; static int wln;
@@ -74,7 +75,13 @@ static void wr(u32 a, u32 v) { raw_wr(xlate(a), v); }
 static void rmw(u32 a, u32 mask, u32 v) { u32 o = xlate(a); raw_wr(o, (raw_rd(o) & ~mask) | v); }
 static void setb(u32 a, u32 v) { rmw(a, 0, v); }
 static void clrb(u32 a, u32 v) { rmw(a, v, 0); }
-static int poll(u32 a, u32 mask, u32 want, int ms) { u64 end = ticks_ms() + ms; for (;;) { if ((rd(a) & mask) == want) return 1; if (ticks_ms() > end) return 0; BS->Stall(200); } }
+/* Waiting for the card. In the background (a fiber, see wifi_tick) everything else goes on meanwhile: short waits hold the main core for a
+ * millisecond at most, longer ones not at all. After a turn of the others the time may be over, so the card is always asked once more then. */
+static void rest(int us) { static u64 turn; if (!fib_on()) { BS->Stall(us); return; } if (rdtsc_() - turn < tsc_ms()) { BS->Stall(us > 100 ? 100 : us); return; } fib_yield(); turn = rdtsc_(); }
+static void doze(int ms) { if (fib_on()) fib_sleep(ticks_ms() + ms); else sleep_ms(ms); }
+static void snooze(void) { if (fib_on()) fib_sleep(ticks_ms() + 2); else BS->Stall(100); }
+#define WAIT(done, ms) { u64 end_ = ticks_ms() + (ms); for (;;) { int late_ = ticks_ms() >= end_; rx_poll(); if ((done) || late_) break; snooze(); } }
+static int poll(u32 a, u32 mask, u32 want, int ms) { u64 end = ticks_ms() + ms; for (;;) { int late = ticks_ms() > end; if ((rd(a) & mask) == want) return 1; if (late) return 0; rest(200); } }
 
 /* registers (mt792x_regs.h, mt7921/regs.h) */
 #define WFDMA0(o)           (0xd4000 + (o))
@@ -143,7 +150,7 @@ static int tx_kick(Ring *r, int len) {
 }
 static u8 *tx_slot(Ring *r) {                                    /* next free buffer, waiting briefly if the ring is full */
     u64 end = ticks_ms() + 500;
-    for (;;) { tx_clean(r); if (r->queued < r->n - 2) return r->buf[r->head]; if (ticks_ms() > end) return 0; BS->Stall(100); }
+    for (;;) { int late = ticks_ms() > end; tx_clean(r); if (r->queued < r->n - 2) return r->buf[r->head]; if (late) return 0; rest(100); }
 }
 
 /* ================================================================ state */
@@ -206,7 +213,7 @@ static int mcu_send(int kind, int id, int ext, int query, const void *data, int 
     tx_kick(r, tot);
     if (!wait) return 0;
     end = ticks_ms() + 3000; in_mcu++;
-    while (!got_resp && ticks_ms() < end) { rx_poll(); if (!got_resp) BS->Stall(50); }
+    for (;;) { int late = ticks_ms() >= end; rx_poll(); if (got_resp || late) break; rest(50); }
     in_mcu--; want_seq = 0;
     if (!got_resp) { wlog("command %d/%02x/%02x: no answer (seq %d)\n", kind, id, ext, seq); return -1; }
     if (kind == K_MCU && (id == 0x10 || id == 0x07)) return resp_len > 32 ? resp[32] : -3;       /* patch semaphore, patch finish */
@@ -512,7 +519,7 @@ static int bring_up(void) {
     if (!own_driver()) { strcpy(W.why, "could not wake the card (driver own)"); wlog("%s, LPCTL %08x\n", W.why, rd(CONN_ON_LPCTL)); return 0; }
     W.chip = rd(HW_CHIPID) & 0xffff; W.rev = rd(HW_REV) & 0xff;
     wlog("chip %04x revision %02x\n", W.chip, W.rev);
-    clrb(WFSYS_SW_RST_B, 1); sleep_ms(50); setb(WFSYS_SW_RST_B, 1);
+    clrb(WFSYS_SW_RST_B, 1); doze(50); setb(WFSYS_SW_RST_B, 1);
     if (!poll(WFSYS_SW_RST_B, 16, 16, 500)) { strcpy(W.why, "Wi-Fi core did not come out of reset"); wlog("%s\n", W.why); return 0; }
     wr(WFDMA0_HOST_INT_ENA, 0); wr(PCIE_MAC_INT_ENABLE, 0);
     if (!dma_setup()) { wlog("%s\n", W.why); return 0; }
@@ -607,7 +614,7 @@ static int do_scan(int ms, const char *name, int nlen) {
     W.scan_done = 0;
     if (mcu_send(K_CE, 0x03, 0, 0, m, sizeof m, 0)) return 0;
     W.scanning = 1; end = ticks_ms() + ms;
-    while (!W.scan_done && ticks_ms() < end) { rx_poll(); BS->Stall(200); }
+    WAIT(W.scan_done, ms)
     W.scanning = 0;
     wlog("scan%s%s%s %s after %d ms, %d networks\n", name ? " for \"" : "", name ? name : "", name ? "\"" : "", W.scan_done ? "done" : "timed out", (int)(ticks_ms() - end + ms), nbss);
     return 1;
@@ -841,12 +848,12 @@ static int connect_to(Bss *b, const u8 *pmk, char *why, int wn) {
     }
     W.in_fw = 1;
     roc(1, 4000);
-    end = ticks_ms() + 1500; while (!W.roc_granted && ticks_ms() < end) { rx_poll(); BS->Stall(100); }
+    WAIT(W.roc_granted, 1500)
     wlog("channel %d %s\n", W.chan, W.roc_granted ? "granted" : "not granted in time, trying anyway");
     for (tries = 0; tries < 4 && !W.auth_seen; tries++) {
         hdr80211(f, 0xb0, 0, W.bssid, W.bssid); memset(f + 24, 0, 6); f[26] = 1;
         tx80211(f, 30, WCID_AP, 1, 0);
-        end = ticks_ms() + 400; while (!W.auth_seen && ticks_ms() < end) { rx_poll(); BS->Stall(100); }
+        WAIT(W.auth_seen, 400)
     }
     if (!W.auth_seen) { snprintf(why, wn, "the access point did not answer (authentication)"); goto fail; }
     if (W.auth_status) { snprintf(why, wn, "the access point refused authentication (status %d)", W.auth_status); goto fail; }
@@ -865,7 +872,7 @@ static int connect_to(Bss *b, const u8 *pmk, char *why, int wn) {
         }
         if (W.wmm) { static const u8 wmm[] = { 221, 7, 0x00, 0x50, 0xf2, 0x02, 0x00, 0x01, 0x00 }; memcpy(f + n, wmm, sizeof wmm); n += sizeof wmm; }
         tx80211(f, n, WCID_AP, 1, 0);
-        end = ticks_ms() + 600; while (!W.assoc_seen && ticks_ms() < end) { rx_poll(); BS->Stall(100); }
+        WAIT(W.assoc_seen, 600)
     }
     if (!W.assoc_seen) { snprintf(why, wn, "the access point did not answer (association)"); goto fail; }
     if (W.assoc_status) {
@@ -883,13 +890,13 @@ static int connect_to(Bss *b, const u8 *pmk, char *why, int wn) {
     if (b->rsn) {
         int r = 0;
         end = ticks_ms() + 6000;
-        while (!K.done && ticks_ms() < end && W.lost != 2) {
-            rx_poll();
+        while (!K.done && W.lost != 2) {
+            int late = ticks_ms() >= end; rx_poll();
             if (eapol_len) { int l = eapol_len; static u8 e[600]; memcpy(e, eapol_pend, l); eapol_len = 0; r = eapol_rx(e, l); if (r == 1) break; }
-            BS->Stall(100);
+            if (late) break; snooze();
         }
         if (!K.done) { snprintf(why, wn, "%s", W.lost == 2 ? "the password is wrong" : "the access point did not finish the key handshake"); goto fail; }
-        sleep_ms(20); rx_poll();
+        doze(20); rx_poll();
         install_keys(1);
     }
     roc(0, 0);
@@ -1013,18 +1020,29 @@ Nic *wifi_nic(void) {
     memcpy(wnic.mac, W.mac, 6); wnic.send = w_send; wnic.recv = w_recv; wnic.alive = w_alive; wnic.link = w_link;
     return &wnic;
 }
+/* Starting the card, joining and listening take seconds, most of it waiting: that is done by a fiber (fiber.c), so keys, the screen and Firefox go
+ * on. While it is at work (job), nobody else gives the card orders. */
+enum { J_START = 1, J_AGAIN, J_LOOK }; static int job;
+static void work(void *a) {
+    if (job == J_START) { if (start(0)) join_saved(0); next_try = ticks_ms() + 20000; }
+    else if (job == J_AGAIN) { if (join_saved(1)) backoff = 30000; else if ((backoff *= 2) > 600000) backoff = 600000; next_try = ticks_ms() + backoff; }
+    else do_scan(3000, 0, 0);
+    job = 0;
+}
+static void died(void *a) { job = in_mcu = want_seq = W.scanning = 0; if (W.state < 3) W.state = 0; started = 1; next_try = ticks_ms() + 60000; }      /* it crashed, or was stopped with Ctrl+C */
+static void begin(int j) { Fib *f; job = j; f = fib_go(work, 0); if (f) fib_dead(f, died); else work(0); }
+static void settle(void) { if (job && !fib_on()) { printf(T_SUB "One moment, Wi-Fi is busy ..." T_TEXT "\n"); while (job) { check_break(); fib_run(); BS->Stall(200); } } }      /* a command wants the card */
 /* called often: keeps the connection alive, handles key updates, reconnects */
 void wifi_tick(void) {
     u64 t = ticks_ms();
-    if (in_mcu) return;
+    if (in_mcu || job) return;
     if (!started) {
         if (t < 3000 || sys.safemode || sys.installer || tried) return;          /* installer mode: only "wifi on" starts it */
         tried = 1; cfg_load();
         if (!S.have || !S.auto_on) return;
         if (!strcmp(cfg_state, "trying")) { snprintf(cfg_state, sizeof cfg_state, "off"); cfg_save(); printf(T_GW "Wi-Fi: the last start stopped while starting the card; type " T_HI "wifi on" T_GW " to try again." T_TEXT "\n"); return; }
         if (!strcmp(cfg_state, "off")) return;
-        if (start(0)) join_saved(0);
-        next_try = ticks_ms() + 20000;
+        begin(J_START);
         return;
     }
     if (!W.up) return;
@@ -1045,10 +1063,7 @@ void wifi_tick(void) {
         printf(T_GW "Wi-Fi: connection lost (%s)." T_TEXT "\n", W.lost_why);
         leave_bss("connection lost"); W.lost = 0; next_try = t + 3000; backoff = 15000;
     }
-    if (W.state == 0 && S.have && S.auto_on && t > next_try) {      /* try again: 30 s, then doubling up to 10 min */
-        if (join_saved(1)) backoff = 30000; else if ((backoff *= 2) > 600000) backoff = 600000;
-        next_try = ticks_ms() + backoff;
-    }
+    if (W.state == 0 && S.have && S.auto_on && t > next_try) begin(J_AGAIN);      /* try again: 30 s, then doubling up to 10 min */
 }
 
 static int ask_secret(const char *prompt, char *out, int max) {
@@ -1087,7 +1102,7 @@ static Bss *sorted(int pos) {
 int wifi_seen(int i, char *ssid, u8 *bssid, int *chan, int *rssi, const char **sec, int *ours, int *age) {
     Bss *b = sorted(i + 1); if (!b) return 0; memcpy(ssid, b->ssid, 33); ssid[32] = 0; memcpy(bssid, b->bssid, 6); *chan = b->chan; *rssi = b->rssi; *sec = sec_name(b); *ours = W.state == 3 && !memcmp(b->bssid, W.bssid, 6); *age = (int)((ticks_ms() - b->seen) / 1000); return 1;
 }
-int wifi_look(void) { if (!W.up) return 0; do_scan(3000, 0, 0); return 1; }
+int wifi_look(void) { if (!W.up) return 0; if (!job) begin(J_LOOK); return 1; }
 int c_wifi(int argc, char **argv) {
     const char *a = argc > 1 ? argv[1] : "";
     if (!strcmp(a, "log")) {
@@ -1095,6 +1110,7 @@ int c_wifi(int argc, char **argv) {
         else { con_write(wl, wln); log_save(); }
         printf(T_SUB "(saved as /silden/wifi.log on the boot disk)" T_TEXT "\n"); return 0;
     }
+    if (*a && strcmp(a, "status")) settle();
     if (!strcmp(a, "country")) {
         if (argc > 2 && strlen(argv[2]) == 2) { country[0] = toupper(argv[2][0]); country[1] = toupper(argv[2][1]); cfg_load(); country[0] = toupper(argv[2][0]); country[1] = toupper(argv[2][1]); cfg_save(); if (W.up) set_domain(); }
         printf("country rules: " T_HI "%s" T_TEXT "\n", country); return 0;

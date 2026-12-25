@@ -188,7 +188,7 @@ static void run_job(Thr *t, Task *k) {
         }
         k->result = -1000; k->state = CRASHED; t->nokill = 0;
     }
-    t->busy += rdtsc_() - t->since; t->since = 0;
+    if (t->since) t->busy += rdtsc_() - t->since; t->since = 0;
 }
 /* guarded() on a helper: a crash inside ends only this part */
 int smp_guarded(int (*fn)(void *), void *arg, const char *what) {
@@ -357,6 +357,8 @@ void smp_sample(u64 d, int load) {                                          /* e
     for (i = 0; i < nt; i++) { Thr *t = &thr[i]; u64 s = t->since, b = t->busy + (s ? rdtsc_() - s : 0); t->load = b > t->seen ? (int)((b - t->seen) * 100 / d) : 0; if (t->load > 100) t->load = 100; t->seen = b; n += t->load > 0; }
     sys.busy = n;
 }
+/* a job that sleeps (a core of Linux with nothing to do, vm.c) keeps its thread, but does not count as busy meanwhile */
+void smp_asleep(int on) { Thr *t = me(); u64 n = rdtsc_(); if (!t || !t->job) return; if (on && t->since) { t->busy += n - t->since; t->since = 0; } else if (!on && !t->since) t->since = n; }
 /* for proc.c. Thread 0 is the main core */
 int smp_count(void) { return nt; } int smp_load(int i) { return i < 1 ? main_load : i <= nt ? thr[i - 1].load : 0; } int smp_core(int i) { return i < 1 ? (int)main_core : i <= nt ? (int)thr[i - 1].core : 0; }
 int smp_job(int i) { Task *k = i < nt ? thr[i].job : 0; return k && k->state == RUNNING ? k->gen << 8 | (int)(k - task) : -1; }
