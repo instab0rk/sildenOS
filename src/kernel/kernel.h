@@ -4,13 +4,13 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "SildenOS"
-#define OS_VERSION "1.24"
+#define OS_VERSION "1.25"
 
 extern Sys sys;
 void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
 int is_wren(const char *p); int wren_load(const char *path, const char *src); int wren_run(const char *path, const char *src, int argc, char **argv); void wren_unload(const char *path);
 int wren_modules(char names[][64], int max); int is_wren_module(void *o); int wren_owns_chrome(void *o); int cc_is_c_module(void *o); extern void *cmd_ctx; extern void (*safe_chrome)(void);
-void session_load(void); int session_resumed(void); void session_done(void); int go_sleep(const char *why); void session_forget(void *owner); int c_sleep(int, char **);
+const char *session_get(const char *k); void session_set(const char *k, const char *v); int net_link(char *o, int n, int *percent); void session_load(void); int session_resumed(void); void session_done(void); int go_sleep(const char *why); void session_forget(void *owner); int c_sleep(int, char **);
 void term_save(const char *p); void term_restore(const char *p); void ed_session(int save);
 void acpi_tick(void); int c_lid(int, char **);
 /* cpu.c */
@@ -47,6 +47,7 @@ void page_tick(void); int page_scroll(int d); int page_busy(void); int page_sele
 int pointer_pixel(int *x, int *y);
 /* term.c */
 void term_init(void); void con_write(const char *s, size_t n); void term_draw(Rect v);
+void term_new(void); void term_close(void); void term_move(int key); void term_touch(int x, int y); int term_count(void); Rect term_desk(void);      /* the tiles of the desktop */
 void term_scroll(int d); void term_clear(void); char *read_line(const char *prompt); void capture(char **buf, size_t *n);
 /* input.c */
 void input_init(void); void flush_keys(void); int set_keymap(const char *n);

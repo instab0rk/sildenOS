@@ -22,6 +22,7 @@ int linux_scan(int sc, int e0, int up) {
     static int logo; int i, c = 0; if (e0 && (sc == 0x5B || sc == 0x5C)) { logo = !up; if (logo && linux_focus()) all_up(); return 0; }
     if (!linux_focus() || screen_hold) return 0; if (sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45) ; else if (logo || (!e0 && ((sc >= 0x3B && sc <= 0x44) || sc == 0x57 || sc == 0x58))) return 0;      /* the Start key and F1 to F12 stay with SildenOS */
     if (e0) { if (sc == 0x2A || sc == 0x36) return 1; for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) c = ext[i][1]; } else if (sc <= 0x58) c = sc;
+    if (!e0 && !up && (sc == 0x20 || sc == 0x10) && (down[29] || down[97]) && !down[42] && !down[54] && !down[56] && !down[100]) { all_up(); return 0; }      /* Ctrl+D (the desktop) and Ctrl+Q (close) are for SildenOS: shell.c */
     if (c) key(c, !up); return !(sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45);                          /* SildenOS keeps an eye on Shift and Ctrl too */
 }
 /* from other keyboards SildenOS only hears characters: the key is pressed and let go for Linux */
@@ -48,8 +49,11 @@ static void begin(int install) {
     snprintf(x, sizeof x, "tz=%s share=%s%s", kbd_layout_no() ? "Europe/Oslo" : "UTC", shares, install ? " install=1" : ""); if (!linux_begin(v.w * sys.fw, v.h * sys.fh, x, w, sizeof w)) snprintf(note, sizeof note, "%s", w); if (sys.tabs[sys.tab].draw == ldraw) redraw();
 }
 static void safe_address(const char *s, char *o, int n) { int k = 0; static const char hex[] = "0123456789ABCDEF"; if (!strstr(s, "://") && strncmp(s, "about:", 6)) k = snprintf(o, n, strchr(s, ' ') || !strchr(s, '.') ? "https://duckduckgo.com/?q=" : "https://"); for (; *s && k < n - 4; s++) if ((u8)*s <= 32 || (u8)*s > 126 || strchr("\"'\\`$;&|<>(){}*", *s) && *s != '&') o[k++] = '%', o[k++] = hex[(u8)*s >> 4], o[k++] = hex[*s & 15]; else o[k++] = *s; o[k] = 0; }
+/* closing goes on while everything else does: first as if somebody pressed Ctrl+Q, so that Firefox keeps its things in order; after 14 s Linux is switched off */
+static u64 bye; static int again;
+void firefox_close(void) { again = 0; if (!vm_running() || bye) return; bye = ticks_ms(); linux_quit(); set_status(C_TEXT, "Firefox is being closed"); }
 void firefox_open(const char *what) {                                          /* an address or words to search for, or nothing */
-    char m[420]; go_tab("WEB"); address[0] = 0; if (what && *what) safe_address(what, address, 230); if (!version[0]) { redraw(); return; }
+    char m[420]; go_tab("WEB"); if (!firefox_) { redraw(); return; } if (bye) { again = 1; set_status(C_TEXT, "Firefox is just being closed, and opens again then"); redraw(); return; } address[0] = 0; if (what && *what) safe_address(what, address, 230); if (!version[0]) { redraw(); return; }
     if (!vm_running()) begin(0); else if (address[0] && seen_it) { snprintf(m, sizeof m, "open %s\n", address); vm_say(m); address[0] = 0; } redraw();
 }
 static int reporting; static u64 seen_at;
@@ -94,7 +98,8 @@ static int visible(void) { int w, h, i, x; if (!vm_screen(&w, &h)) return 0; for
 /* from the main loop: new pictures, and what has changed */
 void linux_tick(void) {
     static int was, there, linked = -1; int y0, y1, run = vm_running(), here = linux_tab(); if (!firefox_ && !run) return; note_tick();
-    if (there && !here && run) { all_up(); if (buttons) press(0), vm_input(1, 0, 0, 0); } there = here;
+    if (bye && (!run || ticks_ms() - bye > 14000)) { if (run) vm_halt(), run = 0; bye = 0; set_status(C_TEXT, "Firefox is closed"); if (again) { again = 0; begin(0); run = vm_running(); was = 0; } redraw(); }
+    if (there && !here && run && !bye) { all_up(); if (buttons) press(0), vm_input(1, 0, 0, 0); } there = here;
     if (run != was) { was = run; memset(down, 0, sizeof down); buttons = 0; linked = -1; if (!run) seen_it = 0; if (here) redraw(); }
     if (run) { int on = net_online(); if (on != linked) { if (linked >= 0) vm_say(on ? "online\n" : "offline\n"); linked = on; vm_link(on); } }
     if (run && seen_it && clip_linux != clip_count) { clip_linux = clip_count; if (*clipboard()) vm_say("clip\n"); }                /* copied in SildenOS: Firefox may paste it */

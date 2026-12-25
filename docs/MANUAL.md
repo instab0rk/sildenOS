@@ -296,7 +296,7 @@ processor's virtualization (AMD-V, so AMD processors only for now).
   checksum, and opens it. From then on Firefox keeps itself up to date.
 - **At every start** Linux and Firefox get ready behind the splash screen. A key shows the desktop at once. `browser boot off`
   starts Firefox only when you open it.
-- F1 to F12 and the Start key stay with SildenOS, so you can always leave the tab; every other key, the pointer, clicks and two
+- F1 to F12, the Start key, Ctrl+D and Ctrl+Q stay with SildenOS, so you can always leave the tab; every other key, the pointer, clicks and two
   fingers go to Firefox. It goes on while you are in another tab. `web <address or words>` opens a page from the terminal.
 - **Files**: downloads go straight to `/home/downloads`, so FILES and the terminal have them at once. In Firefox's file windows (upload,
   save as) the shortcut `SildenOS` is `/home`; its address there is `file:///home/silden/SildenOS/`. Characters that this disk cannot
@@ -496,6 +496,24 @@ snapshot before it. While the splash screen is there (from when it appears, for 
 files and settings (safe mode), and any other key opens the list of snapshots, where `S` does the same.
 Snapshots cover the kernel and `/src`. They do not cover `/home`, your settings or the boot
 manager (`upgrade` replaces that too, and keeps the old one as `/efi/boot/bootx64.old`).
+
+## Desktop
+
+The first tab is the desktop: one terminal, or several as tiles. Everything else (files, editor, Firefox, programs) opens on top of it.
+
+| | |
+|---|---|
+| Start+Enter | one more terminal, in the same folder (up to nine; each needs 30 x 6 characters) |
+| Start+Q | closes the terminal. On another tab: ends the program or Firefox there, and goes back to the terminals |
+| Start+arrows, or a click | the next terminal gets the keys (its frame is bright) |
+| Ctrl+D | back to the terminals, from everywhere |
+| Start+B | Firefox (or SildenWeb) |
+| Ctrl+Q | closes Firefox |
+
+Every terminal has its own text, folder and line; the commands typed before (arrow up) are shared. One command runs at a time: while it
+does, the other terminals wait. The top bar shows the network, processor, memory, temperature, battery and time. It is drawn by `/src/live/ui.wren`,
+the tiles by `src/kernel/term.c`.
+In Firefox, Ctrl+D (bookmark) is taken by the desktop: use the star in the address bar.
 
 ## Keys
 

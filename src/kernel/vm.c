@@ -62,8 +62,9 @@ static u8 *page(int n) { u8 *p; if (M.used + n > M.npages) return 0; p = M.pages
 #define UNIT 0x200000ULL
 static u64 *npt_leaf(u64 a) { u64 *t = M.npt; int s; for (s = 39; s > 21; s -= 9) { u64 *e = &t[a >> s & 511]; if (!*e) *e = (u64)page(1) | 7; t = (u64 *)(*e & 0xFFFFFFFFFF000ULL); } return &t[a >> 21 & 511]; }
 static int unit_of(u64 a) { if (a < M.low) return (int)(a / UNIT); if (a >= 1ull << 32 && a - (1ull << 32) < M.high) return (int)((a - (1ull << 32) + M.low) / UNIT); return -1; }
+static u64 *old_; static u32 nold;                                             /* memory of a Linux that has ended, kept for the next one */
 static u64 unit_get(void) {                                                   /* from the firmware, on a 2 MB border: ask for more, give back what sticks out */
-    u8 *p = page_alloc(2 * UNIT - 4096); u64 a, e; if (!p) return 0; a = ((u64)p + UNIT - 1) & ~(UNIT - 1); e = (u64)p + 2 * UNIT - 4096; if (a > (u64)p) page_free(p, a - (u64)p); if (e > a + UNIT) page_free((void *)(a + UNIT), e - a - UNIT); return a;
+    u8 *p; u64 a, e; if (nold) return old_[--nold]; if (!(p = page_alloc(2 * UNIT - 4096))) return 0; a = ((u64)p + UNIT - 1) & ~(UNIT - 1); e = (u64)p + 2 * UNIT - 4096; if (a > (u64)p) page_free(p, a - (u64)p); if (e > a + UNIT) page_free((void *)(a + UNIT), e - a - UNIT); return a;
 }
 static int refill(int most) { int n = 0; while (M.npool < POOL && n < most) { u64 a = unit_get(); if (!a) break; lock(&M.mlock); if (M.npool < POOL) M.pool[M.npool++] = a, a = 0; unlock(&M.mlock); if (a) { page_free((void *)a, UNIT); break; } n++; } return n; }
 static u8 *give(int u) {
@@ -262,7 +263,14 @@ int vm_able(char *why, int n) {                                              /* 
     cpuid2(0x8000000A, 0, c); if (!(c[3] & 1)) { snprintf(why, n, "this processor's virtualization is too old (no nested paging)"); return 0; } return 1;
 }
 /* ---- setting up ---- */
-static void vm_forget(void) { u32 i; if (M.unit) for (i = 0; i < M.nunit; i++) if (M.unit[i]) page_free((void *)M.unit[i], UNIT); while (M.npool) page_free((void *)M.pool[--M.npool], UNIT); free(M.unit); M.unit = 0; }      /* Linux's memory back to the firmware */
+/* Giving memory back to the firmware can take seconds, and the PC would stand still. So what Linux had is kept for the next Linux (unit_get), and given back when something else needs it (page_alloc in cpu.c) */
+static void vm_forget(void) {
+    u32 i; u64 *b = calloc(M.nunit + POOL + nold + 1, 8), k = 0; for (i = 0; b && i < nold; i++) b[k++] = old_[i]; if (b) free(old_), old_ = b;
+#define BACK(a) { if (b) b[k++] = a; else page_free((void *)(a), UNIT); }
+    if (M.unit) for (i = 0; i < M.nunit; i++) if (M.unit[i]) BACK(M.unit[i]) while (M.npool) { u64 a = M.pool[--M.npool]; BACK(a) } if (b) nold = (u32)k; free(M.unit); M.unit = 0;
+}
+int vm_spare_free(void) { if (!nold || thread_id()) return 0; page_free((void *)old_[--nold], UNIT); return 1; }                  /* page_alloc() found nothing: 1 when there is a little more now */
+u64 vm_spare(void) { return nold * UNIT; }
 static void vm_free(void) { vm_forget(); if (M.pages) page_free(M.pages, M.npages * 4096); free(M.ring); memset(&M, 0, sizeof M); }
 static int vm_memory(u64 mb) {
     u64 total = (mb & ~1ULL) << 20; M.low = total > 3ull << 30 ? 3ull << 30 : total; M.high = total - M.low; M.nunit = (u32)(total / UNIT); if (!(M.unit = calloc(M.nunit, 8))) return 0;

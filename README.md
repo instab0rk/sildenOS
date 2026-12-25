@@ -30,6 +30,8 @@ Later versions come with `update`.
 | | |
 |---|---|
 | `help` | all commands |
+| Start+Enter, Start+Q | one more terminal, close it; Start+arrows go from one to the next |
+| Start+B, Ctrl+Q, Ctrl+D | Firefox, close it, back to the terminals |
 | F1 to F12 | F1, F2 ... choose the tabs, F12 changes the theme |
 | Ctrl+S in the editor (F3) | saves; files in `/src/live` are applied at once |
 | `build [note]` | keeps your changes as the next snapshot, and rebuilds the kernel if needed |

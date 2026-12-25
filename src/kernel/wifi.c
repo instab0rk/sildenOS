@@ -1099,6 +1099,8 @@ static Bss *sorted(int pos) {
     return pos >= 1 && pos <= nbss ? &bss[idx[pos - 1]] : 0;
 }
 /* for Wren programs (netprobe.c): the networks heard, the strongest first, and asking again */
+/* -1 the card is off or there is none, 0 not connected, 1 and 2 joining, 3 connected */
+int wifi_link(char *name, int n, int *percent) { int p = 2 * (W.rssi + 100); *percent = p < 0 ? 0 : p > 100 ? 100 : p; snprintf(name, n, "%s", W.state ? W.ssid : ""); return W.up ? W.state : -1; }
 int wifi_seen(int i, char *ssid, u8 *bssid, int *chan, int *rssi, const char **sec, int *ours, int *age) {
     Bss *b = sorted(i + 1); if (!b) return 0; memcpy(ssid, b->ssid, 33); ssid[32] = 0; memcpy(bssid, b->bssid, 6); *chan = b->chan; *rssi = b->rssi; *sec = sec_name(b); *ours = W.state == 3 && !memcmp(b->bssid, W.bssid, 6); *age = (int)((ticks_ms() - b->seen) / 1000); return 1;
 }
