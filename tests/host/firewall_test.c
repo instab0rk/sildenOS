@@ -16,7 +16,7 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; 
 #define IP4(a) (int)((a) & 255), (int)((a) >> 8 & 255), (int)((a) >> 16 & 255), (int)((a) >> 24)
 #define stricmp strcasecmp
 #define printf quiet
-struct { u32 ip, dns, gw; int state; } net; struct { int readonly; } sys; static u64 now = 5000; static char *cfg; static char said[4000];
+struct { u32 ip, dns, gw, mask; int state; } net; struct { int readonly; } sys; static u64 now = 5000; static char *cfg; static char said[4000];
 static int quiet(const char *f, ...) { va_list a; int n = strlen(said), k; va_start(a, f); k = vsnprintf(said + n, sizeof said - n, f, a); va_end(a); if (strlen(said) > 3500) said[0] = 0; return k; }
 u64 ticks_ms(void) { return now; } void klog(const char *f, ...) {}
 char *read_file(const char *p, size_t *n) { return cfg ? strdup(cfg) : 0; }
@@ -30,7 +30,7 @@ static u8 pk[64]; static const u8 *P(int s, int d, int flags) { memset(pk, 0, 64
 static const u8 *I(int type) { memset(pk, 0, 64); pk[0] = type; return pk; }
 static int cmd(const char *l) { char b[200], *v[9]; int c = 0; char *p; strcpy(b, l); said[0] = 0; for (p = strtok(b, " "); p; p = strtok(0, " ")) v[c++] = p; v[c] = 0; return c_firewall(c, v); }
 int main(void) {
-    u32 web = IP(93,184,216,34), dns = IP(192,168,1,1), bad1 = IP(192,168,1,66); int i; char s[100]; net.ip = IP(192,168,1,20); net.dns = dns; net.state = 2; fw_load();
+    u32 web = IP(93,184,216,34), dns = IP(192,168,1,1), bad1 = IP(192,168,1,66); int i; char s[100]; net.ip = IP(192,168,1,20); net.dns = dns; net.mask = IP(255,255,255,0); net.state = 2; fw_load();
     /* out */
     T(fw_out(TCP, web, P(40000, 80, 2), 20)); T(fw_out(TCP, web, P(40000, 443, 2), 20));
     for (i = 1; i < 65536; i++) if (i != 80 && i != 443 && fw_out(TCP, web, P(40000, i, 2), 20)) T(!"a tcp port is open");
@@ -49,6 +49,11 @@ int main(void) {
     /* an address: only when we asked */
     T(!fw_in(UDP, bad1, P(67, 68, 0), 300)); T(fw_out(UDP, 0xffffffff, P(68, 67, 0), 300)); T(fw_in(UDP, dns, P(67, 68, 0), 300)); T(!fw_in(UDP, bad1, P(68, 68, 0), 300)); now += 13000; T(!fw_in(UDP, dns, P(67, 68, 0), 300));
     fw_out(UDP, 0xffffffff, P(68, 67, 0), 300); net.state = 1; T(fw_in(UDP, dns, P(67, 68, 0), 300)); T(!fw_in(TCP, web, P(443, 40000, 18), 20)); T(!fw_in(ICMP, web, I(8), 40)); net.state = 2;
+    /* a program asks a device at home: that connection and no other */
+    T(!fw_home(web, 5000, 40000)); T(!fw_home(net.ip, 5000, 40000)); T(!fw_out(TCP, bad1, P(40000, 5000, 2), 20)); T(fw_home(bad1, 5000, 40000));
+    T(fw_out(TCP, bad1, P(40000, 5000, 2), 20)); T(fw_in(TCP, bad1, P(5000, 40000, 18), 20)); T(!fw_in(TCP, bad1, P(5000, 40000, 2), 20)); T(!fw_in(TCP, bad1, P(5000, 40001, 18), 20)); T(!fw_in(TCP, bad1, P(5001, 40000, 18), 20)); T(!fw_in(TCP, dns, P(5000, 40000, 18), 20));
+    T(!fw_out(TCP, bad1, P(40001, 5000, 2), 20)); T(!fw_out(UDP, bad1, P(40000, 5000, 0), 20)); T(!fw_ask(TCP, bad1, 5000, s, 100)); fw_home_end(bad1, 5000, 40000); T(fw_out(TCP, bad1, P(40000, 5000, 17), 20)); now += 6000; T(!fw_out(TCP, bad1, P(40000, 5000, 24), 20)); T(!fw_in(TCP, bad1, P(5000, 40000, 24), 20));
+    for (i = 0; i < 32; i++) T(fw_home(bad1, 7000, 41000 + i)); T(!fw_home(bad1, 7000, 42000)); for (i = 0; i < 32; i++) fw_home_end(bad1, 7000, 41000 + i); now += 6000; T(fw_home(bad1, 7000, 42000)); fw_home_end(bad1, 7000, 42000); now += 6000;
     /* the command */
     T(!cmd("firewall allow tcp 8080")); T(fw_out(TCP, web, P(1, 8080, 2), 20)); T(!fw_out(TCP, web, P(1, 8081, 2), 20)); T(!fw_out(UDP, web, P(1, 8080, 2), 20)); T(!fw_in(TCP, web, P(1, 8080, 2), 20));
     T(!cmd("firewall allow 9000-9010 192.168.1.66")); T(fw_out(TCP, bad1, P(1, 9005, 2), 20)); T(!fw_out(TCP, web, P(1, 9005, 2), 20));

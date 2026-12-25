@@ -1,52 +1,24 @@
-// The tools page's tools. Each one gets what was typed and writes lines; tick() goes on until it says it is finished.
+// The list of tools for the tools page, and the small ones among them.
 import "silden" for Net, Sys
 import "Modules/Core/bytes" for Ip, Bytes
 import "Modules/Core/draw" for Draw
+import "Modules/Core/text" for Words
 import "Modules/Network/dns" for Dns, Lookup
 import "Modules/Network/vendors" for Vendors
+import "Modules/Tools/base" for Base
+import "Modules/Tools/home" for RouterTool, SnmpTool, PlanTool, UptimeTool, NetworksTool
+import "Modules/Tools/internet" for WhoisTool, BenchTool, FilterTool, BoardTool, HealthTool, GamesTool, SeenTool
 import "Modules/Tools/ports" for Ports
+import "Modules/Tools/report" for ReportTool
 
 class Tool {
-  // [name, what to type, example, tool]
+  // [name, what to type ("" for nothing), example, tool], or [heading]. What is under INTERNET asks servers out there
   static all { [
-    ["Port scan", "address, or address and ports (192.168.1.1 1-1024)", "", PortTool], ["Ping", "address or name", "1.1.1.1", PingTool], ["DNS lookup", "name, or name and type (example.com MX)", "example.com", DnsTool], ["Compare name servers", "name", "example.com", CompareTool],
-    ["Web page check", "address", "https://example.com", WebTool], ["Time server", "address or name", "pool.ntp.org", TimeTool], ["Wake a device", "hardware address (AA:BB:CC:DD:EE:FF)", "", WakeTool], ["Who made it", "hardware address", "", VendorTool], ["Subnet calculator", "address/bits (192.168.1.0/24)", "", SubnetTool]
+    ["AT HOME"], ["Port scan", "address, or address and ports (192.168.1.1 1-1024)", "", PortTool], ["Router", "", "", RouterTool], ["SNMP", "address of a printer, network disk or switch", "", SnmpTool], ["Wake a device", "hardware address (AA:BB:CC:DD:EE:FF)", "", WakeTool], ["Free addresses", "", "", PlanTool], ["Who stays online", "", "", UptimeTool],
+    ["THIS PC"], ["Who made it", "hardware address", "", VendorTool], ["Subnet calculator", "address/bits (192.168.1.0/24)", "", SubnetTool], ["Networks seen", "", "", NetworksTool], ["Report", "", "", ReportTool],
+    ["INTERNET"], ["Health check", "", "", HealthTool], ["Me or them", "", "", BoardTool], ["Ping", "address or name", "1.1.1.1", PingTool], ["DNS lookup", "name, or name and type (example.com MX)", "example.com", DnsTool], ["Compare name servers", "name", "example.com", CompareTool], ["Fastest name server", "", "", BenchTool], ["What DNS blocks", "", "", FilterTool],
+    ["Who owns it", "address or name", "example.com", WhoisTool], ["What is seen of us", "the public address (empty: ours); it is looked up at internetdb.shodan.io", "", SeenTool], ["Web page check", "address", "https://example.com", WebTool], ["Game servers", "", "", GamesTool], ["Time server", "address or name", "pool.ntp.org", TimeTool]
   ] }
-}
-
-class Base {
-  construct new(text, out) {
-    _words = text.split(" ").where {|w| w != "" }.toList
-    _say = out
-    _step = 0
-  }
-  words { _words }
-  say(s) { _say.call(s) }
-  step { _step }
-  step=(v) { _step = v }
-  // finds the address of a name first; ready is true when ip is there, failed when there is none
-  resolve(name) {
-    if (Ip.valid(name)) {
-      _ip = name
-    } else {
-      _look = Lookup.new(Net.info.dns, name, 1)
-    }
-  }
-  ip { _ip }
-  ready {
-    if (_ip == null && _look != null && _look.done) {
-      _ip = _look.value
-      if (_ip == null) {
-        say("There is no address for that name: %(_look.error)")
-        _failed = true
-      } else {
-        say("Its address is %(_ip)")
-      }
-      _look = null
-    }
-    return _ip != null
-  }
-  failed { _failed == true }
 }
 
 class PortTool is Base {
@@ -204,29 +176,47 @@ class TimeTool is Base {
   two_(n) { n < 10 ? "0%(n)" : "%(n)" }
 }
 
+// Sends the call, and waits up to two minutes for the device to answer.
 class WakeTool is Base {
   construct new(text, out) {
     super(text, out)
-    if (words[0].count == 17) {
-      for (i in 0...3) Net.wake(words[0])
-      say("  sent. It wakes if Wake-on-LAN is switched on in it, usually only with a cable.")
-    } else {
+    var mac = Words.upper(words[0]).replace("-", ":")
+    if (mac.count != 17) {
       say("  a hardware address looks like AA:BB:CC:DD:EE:FF")
+      _end = 0
+      return
+    }
+    for (i in 0...3) Net.wake(mac)
+    var d = Base.engine.discovery.byMac(mac)
+    say("  sent. It wakes if Wake-on-LAN is switched on in it, usually only with a cable.")
+    _end = 0
+    if (d != null && d.ip != "") {
+      _ip = d.ip
+      _t = Sys.ticks
+      _end = _t + 120000
+      say("  waiting for %(d.title) to answer at %(_ip) ...")
     }
   }
-  tick() { true }
+  tick() {
+    if (_end == 0) return true
+    if (_p == null) _p = Net.ping(_ip, 2000)
+    if (!_p.done) return false
+    if (_p.ok) {
+      say("  it is awake, after %(((Sys.ticks - _t) / 1000).round) s")
+      return true
+    }
+    _p = null
+    if (Sys.ticks < _end) return false
+    say("  no answer in two minutes")
+    return true
+  }
 }
 
 class VendorTool is Base {
   construct new(text, out) {
     super(text, out)
-    var v = Vendors.find(upper_(words[0]))
+    var v = Vendors.find(Words.upper(words[0]).replace("-", ":"))
     say("  " + (v == "" ? "not in the list" : v))
-  }
-  upper_(s) {
-    var o = ""
-    for (c in s.codePoints) o = o + String.fromCodePoint(c >= 97 && c <= 122 ? c - 32 : (c == 45 ? 58 : c))
-    return o
   }
   tick() { true }
 }

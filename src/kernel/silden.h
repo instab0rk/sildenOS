@@ -120,7 +120,7 @@ void net_status(char *out, int n);                           /* address, "connec
 const char *net_error(void);
 u32  dns_lookup(const char *host);                           /* 0 if not found */
 typedef struct Tcp Tcp;
-Tcp *tcp_open(const char *host, int port);
+Tcp *tcp_open(const char *host, int port); Tcp *tcp_open_home(const char *host, int port);
 int  tcp_send(Tcp *t, const void *data, int len);
 int  tcp_recv(Tcp *t, void *data, int max, int wait_ms);     /* 0 = closed by the other side, -1 = error or timeout */
 void tcp_close(Tcp *t);

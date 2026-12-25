@@ -367,6 +367,7 @@ class Probe {
   ms { _r[1] }                                       // how long it took
   from { _r[2] }                                     // who answered
   mac { _r[3] is String ? _r[3] : null }             // for arp
+  ttl { _r[3] is Num ? _r[3] : null }                // for ping: what was left of 64, 128 or 255 when the answer came
   answers { _r[3] is List ? _r[3] : [] }             // for udp: a list of [address, bytes]
   ip { _ip }
   port { _port }
@@ -427,6 +428,7 @@ class Net {
   static get(url) { Fetch.new_(url, null, null) }
   static get(url, head) { Fetch.new_(url, null, head) }
   static post(url, data) { Fetch.new_(url, data, null) }
+  static post(url, data, head) { Fetch.new_(url, data, head) }   // head: "Name: value\r\n" lines
   static measure(url) { Fetch.new_(url, null, "") }  // for speed tests: what comes is thrown away, body is empty
   static wake(mac) { wake_(magic_(mac)) }            // Wake-on-LAN
   static wifi { wifi_.map {|w| WifiNet.new_(w) }.toList }   // those heard, the strongest first

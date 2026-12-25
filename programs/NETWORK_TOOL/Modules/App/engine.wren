@@ -1,8 +1,11 @@
 // Everything that goes on by itself: which network this is, who is on it, whether it works. The pages only look at it.
 import "silden" for Net, Sys
+import "Modules/Core/bytes" for Ip
 import "Modules/Core/store" for Store, Events
 import "Modules/Network/discovery" for Discovery
+import "Modules/Network/inquirer" for Inquirer
 import "Modules/Network/monitor" for Monitor
+import "Modules/Network/presence" for Presence
 import "Modules/Network/path" for Path
 import "Modules/Network/speed" for Speed
 import "Modules/Security/checks" for Checks
@@ -17,6 +20,8 @@ class Engine {
   }
   fresh_() {
     _discovery = Discovery.new()
+    _inquirer = Inquirer.new(_discovery)
+    _presence = Presence.new(_discovery)
     _monitor = Monitor.new()
     _path = Path.new()
     _speed = Speed.new()
@@ -24,6 +29,8 @@ class Engine {
     _rounds = 0
   }
   discovery { _discovery }
+  inquirer { _inquirer }
+  presence { _presence }
   monitor { _monitor }
   path { _path }
   speed { _speed }
@@ -71,12 +78,24 @@ class Engine {
           if (l.startsWith("ip=")) ip = l[3..-1]
           if (l.startsWith("loc=")) land = l[4..-1]
         }
-        if (ip != null) _public = [ip, land]
+        if (ip != null && Ip.valid(ip)) {
+          _public = [ip, land]
+          var before = Store.read("public.txt")
+          if (before.count > 0 && before[-1][1] != ip) Events.add("internet", "The public address was %(before[-1][1]) and is %(ip) now")
+          if (before.count == 0 || before[-1][1] != ip) {
+            before.add([Sys.time.toString, ip, land])
+            Store.write("public.txt", before.skip((before.count - 50).max(0)).toList)
+          }
+        }
       }
       _where = null
     }
-    _monitor.tick()
-    if (_speed.phase == "") _discovery.tick()          // not both at once: the test wants the line for itself
+    _monitor.tick(_speed.phase != "", _signal.count == 0 ? null : _signal[-1])
+    if (_speed.phase == "") {                          // not both at once: the test wants the line for itself
+      _discovery.tick()
+      _inquirer.tick()
+    }
+    _presence.tick()
     _path.tick()
     _speed.tick()
     _checks.tick()
@@ -101,7 +120,9 @@ class Engine {
     }
   }
   save() {
+    if (Store.network == null || Store.network == "") return
     _discovery.save()
+    _presence.save()
     _monitor.save()
   }
 }

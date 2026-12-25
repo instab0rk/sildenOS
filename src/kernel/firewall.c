@@ -1,6 +1,7 @@
 /* The firewall. Everything is closed except what is opened here, in both directions:
  *   out  web (tcp 80 and 443), ping, name lookups to the network's own name server, and asking for an address (DHCP)
  *   in   answers to what we asked for ourselves, and ping. Nobody can open a connection to this machine.
+ * A Wren program may also ask devices on the own network, at any port (fw_probe, fw_home). Web pages may not.
  * net.c shows it every packet: fw_out() before one is sent, fw_in() before one is read. The list of open ports is kept in
  * /silden/firewall.cfg; without that file the list below counts. Tested by tests/host/firewall_test.c and tests/vm/firewall.py. */
 #include "net.h"
@@ -29,6 +30,8 @@ static int shut(int in, int proto, u32 ip, int port, const char *why) {       /*
     memmove(hits + 1, hits, i * sizeof h); h.t = ticks_ms(); if (h.n < 65535) h.n++; hits[0] = h; return 0;
 }
 static int P16(const u8 *p) { return p[0] << 8 | p[1]; }
+static struct { u32 ip; u16 port, ours; u64 until; } home[32]; static int nhome;       /* connections of programs to devices at home; until 0: still open */
+static int is_home(u32 ip, int port, int ours) { int i; for (i = 0; i < 32; i++) if (home[i].ip == ip && ip && home[i].port == port && home[i].ours == ours && (!home[i].until || ticks_ms() < home[i].until)) return 1; return 0; }
 
 /* may this be sent? p: the TCP, UDP or ICMP part */
 int fw_out(int proto, u32 dst, const u8 *p, int len) {
@@ -39,7 +42,7 @@ int fw_out(int proto, u32 dst, const u8 *p, int len) {
     if ((proto != TCP && proto != UDP) || len < 8) return shut(0, proto, dst, 0, "unknown kind of packet");
     port = P16(p + 2);
     if (proto == UDP && port == 53 && dst == net.dns) return 1;
-    return is_open(proto, dst, port) ? 1 : shut(0, proto, dst, port, "the port is closed");
+    return is_open(proto, dst, port) || (proto == TCP && is_home(dst, port, P16(p))) ? 1 : shut(0, proto, dst, port, "the port is closed");
 }
 /* the same question before anything is sent, with the answer in words */
 int fw_ask(int proto, u32 ip, int port, char *why, int n) {
@@ -73,13 +76,20 @@ int fw_in(int proto, u32 src, const u8 *p, int len) {
     { int f = p[13] & 63;
       if (!f || (f & 3) == 3 || (f & 6) == 6) return shut(1, TCP, src, dp, "impossible packet (a scan?)");
       if ((f & 18) == 2) return shut(1, TCP, src, dp, "tried to connect to us"); }
-    return is_open(TCP, src, sp) ? 1 : shut(1, TCP, src, dp, "the port is closed");
+    return is_open(TCP, src, sp) || is_home(src, sp, dp) ? 1 : shut(1, TCP, src, dp, "the port is closed");
 }
 /* May a program's probe (netprobe.c) go there? To the own network yes, and to name and time servers; elsewhere where the port is open anyway */
 int fw_probe(int proto, u32 ip, int port) {
     if (off || is_open(proto, ip, proto == ICMP ? 0 : port)) return 1; if (net.state == 2 && ((ip ^ net.ip) & net.mask) == 0) return 1;
     if (proto == UDP && (port == 53 || port == 123 || (port == 5353 && ip == 0xFB0000E0) || (port == 1900 && ip == 0xFAFFFFEF))) return 1; return shut(0, proto, ip, port, "the port is closed");
 }
+/* A program opens a connection to a device on the own network: only that connection may pass, until a moment after fw_home_end() */
+int fw_home(u32 ip, int port, int ours) {
+    int i, k; if (net.state != 2 || ((ip ^ net.ip) & net.mask) || ip == net.ip) return 0;
+    for (k = 0; k < 32; k++) { i = nhome++ & 31; if (!home[i].ip || (home[i].until && ticks_ms() >= home[i].until)) { home[i].ip = ip; home[i].port = port; home[i].ours = ours; home[i].until = 0; return 1; } }
+    return 0;
+}
+void fw_home_end(u32 ip, int port, int ours) { int i; for (i = 0; i < 32; i++) if (home[i].ip == ip && home[i].port == port && home[i].ours == ours && !home[i].until) home[i].until = ticks_ms() + 5000; }
 void fw_stray(int proto, u32 src, int port) { if (!off) shut(1, proto, src, port, "belongs to no connection"); }
 void fw_arp(u32 ip) { if (!off) shut(1, 0, ip, 0, ip == net.gw ? "claims to be the router" : "an answer nobody asked for"); }
 void fw_other(void) { other++; }                                              /* talk between other machines, and kinds we do not speak (IPv6) */

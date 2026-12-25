@@ -8,7 +8,7 @@
 #include "../vendor/wren/wren.h"
 enum { ARP = 1, PING, TCP_, UDP_ }; enum { WAIT, SENT, OK_, CLOSED, TIMEOUT, UNREACH, EXPIRED, BLOCKED };
 typedef struct Ans { struct Ans *next; u32 from; int n; u8 d[1]; } Ans;
-typedef struct { int used, id, kind, port, lp, ttl, state, wait, tries, nans; u32 ip, from; u64 t0, made; int us; u8 mac[6]; u8 *d; int n; Ans *a; void *owner; } Probe;
+typedef struct { int used, id, kind, port, lp, ttl, state, wait, tries, nans; u32 ip, from; u64 t0, made; int us, far; u8 mac[6]; u8 *d; int n; Ans *a; void *owner; } Probe;
 #define NP 512
 static Probe pr[NP]; static int serial, active; u64 ticks_us(void); u16 net_sum(const void *p, int n, u32 seed); u32 net_pseudo(u32 a, u32 b, int pr, int len); int net_raw(u32 dst, int proto, u8 *f, int len, int ttl); void net_arp(u32 ip); int fw_probe(int proto, u32 ip, int port);
 static int P16(const u8 *p) { return p[0] << 8 | p[1]; } static void W16(u8 *p, int v) { p[0] = v >> 8; p[1] = v; } static u32 P32(const u8 *p) { return (u32)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; } static void W32(u8 *p, u32 v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
@@ -30,11 +30,11 @@ void probe_tick(void) {
         if (net.state != 2) continue; if (p->state == WAIT && k < 12) k++, send(p); else if (p->state == SENT && (p->kind == ARP || p->kind == TCP_) && p->tries < 2 && (ticks_us() - p->t0) / 1000 > (u64)p->wait / 3) send(p); }
 }
 int probe_arp(u32 ip, const u8 *mac) { int i, k = 0; if (active) for (i = 0; i < NP; i++) if (pr[i].used && pr[i].kind == ARP && pr[i].state == SENT && pr[i].ip == ip) { memcpy(pr[i].mac, mac, 6); end(&pr[i], OK_, ip); k = 1; } return k; }
-/* 1: this packet is an answer to a probe */
-int probe_in(int proto, u32 src, const u8 *p, int len) {
+/* 1: this packet is an answer to a probe. ttl: what was left of it when it came, which tells something about the system that sent it */
+int probe_in(int proto, u32 src, const u8 *p, int len, int ttl) {
     int i; if (!active) return 0;
     if (proto == 1 && len >= 8) {
-        if (p[0] == 0 && P16(p + 4) == 0x5345) { for (i = 0; i < NP; i++) if (pr[i].used && pr[i].kind == PING && pr[i].state == SENT && pr[i].lp == P16(p + 6) && pr[i].ip == src) end(&pr[i], OK_, src); return 1; }
+        if (p[0] == 0 && P16(p + 4) == 0x5345) { for (i = 0; i < NP; i++) if (pr[i].used && pr[i].kind == PING && pr[i].state == SENT && pr[i].lp == P16(p + 6) && pr[i].ip == src) pr[i].far = ttl, end(&pr[i], OK_, src); return 1; }
         if ((p[0] == 11 || p[0] == 3) && len >= 36) { const u8 *o = p + 8; int h = (o[0] & 15) * 4, pn = o[9]; u32 dst; const u8 *q = o + h; if (h < 20 || 8 + h + 8 > len) return 0; memcpy(&dst, o + 16, 4);
             for (i = 0; i < NP; i++) { Probe *b = &pr[i]; if (!b->used || b->state != SENT || b->ip != dst) continue; if ((b->kind == PING && pn == 1 && P16(q + 4) == 0x5345 && P16(q + 6) == b->lp) || (b->kind == TCP_ && pn == 6 && P16(q) == b->lp) || (b->kind == UDP_ && pn == 17 && P16(q) == b->lp)) { end(b, p[0] == 11 ? EXPIRED : UNREACH, src); return 1; } } }
         return 0;
@@ -67,12 +67,13 @@ static void n_start(WrenVM *vm) {
     if (kind == ARP ? ((ip ^ net.ip) & net.mask) != 0 : !fw_probe(kind == PING ? 1 : kind == TCP_ ? 6 : 17, ip, port)) { p->t0 = ticks_us(); end(p, BLOCKED, ip); }
     wrenSetSlotDouble(vm, 0, p->id);
 }
-/* poll_(number): null while it is on its way, then [what, milliseconds, from, more]; more: the hardware address, or a list of [from, bytes] */
+/* poll_(number): null while it is on its way, then [what, milliseconds, from, more]; more: the hardware address, the ttl of a ping's answer, or a list of [from, bytes] */
 static void n_poll(WrenVM *vm) {
     static const char *const w[] = { "", "", "ok", "closed", "timeout", "unreachable", "expired", "blocked" }; int i, id = NUM(1); Probe *p = 0; char b[40]; Ans *a; for (i = 0; i < NP; i++) if (pr[i].used && pr[i].id == id) p = &pr[i];
     wrenEnsureSlots(vm, 5); if (p && p->state <= SENT) { wrenSetSlotNull(vm, 0); return; } wrenSetSlotNewList(vm, 0); if (!p) { str_(vm, "timeout"); num_(vm, 0); str_(vm, ""); wrenSetSlotNull(vm, 1); wrenInsertInList(vm, 0, -1, 1); return; }
     str_(vm, w[p->state]); num_(vm, p->us / 1000.0); ipstr(p->from, b); str_(vm, b);
     if (p->kind == ARP && p->state == OK_) { sprintf(b, "%02X:%02X:%02X:%02X:%02X:%02X", p->mac[0], p->mac[1], p->mac[2], p->mac[3], p->mac[4], p->mac[5]); str_(vm, b); }
+    else if (p->kind == PING && p->state == OK_) num_(vm, p->far);
     else { wrenSetSlotNewList(vm, 1); for (a = p->a; a; a = a->next) { wrenSetSlotNewList(vm, 2); ipstr(a->from, b); wrenSetSlotString(vm, 3, b); wrenInsertInList(vm, 2, -1, 3); wrenSetSlotBytes(vm, 3, (char *)a->d, a->n); wrenInsertInList(vm, 2, -1, 3); wrenInsertInList(vm, 1, -1, 2); } wrenInsertInList(vm, 0, -1, 1); }
     drop(p);
 }
@@ -81,7 +82,7 @@ static void n_cancel(WrenVM *vm) { int i, id = NUM(1); for (i = 0; i < NP; i++) 
 static struct { int id, thrown; HReq *q; void *owner; u64 t0; } web[24];
 static void n_get(WrenVM *vm) {
     int i; for (i = 0; i < 24 && web[i].id; i++); if (i == 24) { wrenSetSlotNull(vm, 0); return; }
-    web[i].q = http_start(STR(1), wrenGetSlotType(vm, 2) == WREN_TYPE_STRING ? STR(2) : 0, wrenGetSlotType(vm, 3) == WREN_TYPE_STRING ? STR(3) : 0, 0, H_NOCOOKIE | H_RELOAD | H_QUIET); web[i].thrown = wrenGetSlotType(vm, 3) == WREN_TYPE_STRING && !*STR(3); web[i].id = ++serial; web[i].owner = wrenGetUserData(vm); web[i].t0 = ticks_ms(); wrenSetSlotDouble(vm, 0, web[i].id);
+    web[i].q = http_start(STR(1), wrenGetSlotType(vm, 2) == WREN_TYPE_STRING ? STR(2) : 0, wrenGetSlotType(vm, 3) == WREN_TYPE_STRING ? STR(3) : 0, 0, H_NOCOOKIE | H_RELOAD | H_QUIET | H_HOME); web[i].thrown = wrenGetSlotType(vm, 3) == WREN_TYPE_STRING && !*STR(3); web[i].id = ++serial; web[i].owner = wrenGetUserData(vm); web[i].t0 = ticks_ms(); wrenSetSlotDouble(vm, 0, web[i].id);
 }
 static void n_got(WrenVM *vm) {                                                /* null: on its way; [status, type, error, contents, address, ms] */
     int i, id = NUM(1); HReq *q; for (i = 0; i < 24 && web[i].id != id; i++); wrenEnsureSlots(vm, 3); if (i < 24 && web[i].q->state != 2) { wrenSetSlotNull(vm, 0); return; } wrenSetSlotNewList(vm, 0); if (i == 24) { num_(vm, 0); str_(vm, ""); str_(vm, "stopped"); str_(vm, ""); str_(vm, ""); num_(vm, 0); return; }
