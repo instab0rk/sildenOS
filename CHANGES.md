@@ -1,5 +1,17 @@
 # What is new
 
+## 1.23
+- NETWORK_TOOL asks nobody anything before you press `R` (scan). One press is one scan; `V` scans again every minute until you press it again. It no longer starts with the PC: this update takes it off that list once.
+- Text in NETWORK_TOOL goes on below instead of being cut off, on every page and in narrow windows.
+- The chosen device is shown at the right, where LIVE_STATS is otherwise, on all pages of NETWORK_TOOL. The wheel over it scrolls it.
+- TOPOLOGY: the arrow keys go to the next device in all four directions, a click chooses, a double click opens. It scrolls smoothly like a web page; so do the other lists. `Tab` goes to the next page.
+- `pkill network_tool` stops a program (`kill` does the same). `pkill firefox` closes Firefox and its Linux.
+- `plist` shows what is running: ID, kind, processor use, memory and time.
+- `htop`, a new program, shows the same live: a meter for each thread, memory, disk, and a list to sort. `K` stops a program.
+- Tab completes more in the terminal: programs, themes, snapshots, Wi-Fi networks, what can follow a command, and names with a space. With several possibilities they are listed; before, that list disappeared at once.
+- PROGRAMS shows which programs start with the PC.
+- For your own programs: `Screen.scrollTo`, `Tabs.add(name, tab, width)` with `Screen.panel`, `Sys.processes` and `Sys.threads`.
+
 ## 1.22
 - NETWORK_TOOL says what each device is: "Sonos One S18 (speaker)", "iPhone", "Synology DS220+ (NAS)", and why it thinks so. It asks every device once a day: ports, UPnP, SNMP, and the title of its web page.
 - TOPOLOGY and DEVICES show everything known about the chosen device beside the list: model, maker, system, firmware, ports, answer times, how long it was here. Enter fills the page with it, `I` looks closer.

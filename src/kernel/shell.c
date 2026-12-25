@@ -171,23 +171,60 @@ void tab_key(Tab *t, Key k) { struct tk x; u32 o = term_out; if (!t->key) return
 int open_in_editor(const char *p) { int r = ed_open(p); go_tab("EDITOR"); return r; }
 
 /* ---- completion ---- */
+/* What can follow a command. %P programs, %R those that run, %T themes, %S snapshots, %C commands, %A aliases, %W Wi-Fi networks, %F files. A command that is not here takes files. */
+static const struct { const char *at, *words; } follow[] = {
+    { "programs", "open stop boot new" }, { "programs open", "%P" }, { "programs stop", "%R" }, { "programs boot", "%P" }, { "programs boot *", "on off" }, { "programs new", "" }, { "pkill", "%R firefox" }, { "kill", "%R firefox" }, { "pkill *", "%R" }, { "plist", "%R" }, { "help", "%C" }, { "unalias", "%A" }, { "alias", "%A" },
+    { "theme", "%T" }, { "rollback", "%S" }, { "snap", "delete" }, { "snap delete", "%S" }, { "js", "on off log" }, { "log", "last all" }, { "user", "new password name remove" }, { "lock", "after" }, { "lock after", "off 5 10 30" },
+    { "browser", "firefox silden boot share install report" }, { "browser boot", "on off" }, { "browser share", "home downloads off" }, { "linux", "start stop status about test" }, { "video", "fast safe" }, { "font", "auto 14 16 18 20 22 24 28 32 36 40 48" }, { "keymap", "us no" }, { "keyboard", "own firmware" }, { "res", "auto" },
+    { "wifi", "scan connect on off forget log country" }, { "wifi connect", "%W" }, { "mouse", "on off speed touchpad firmware gestures scroll log save" }, { "mouse touchpad", "on off" }, { "mouse firmware", "on off" }, { "mouse gestures", "on off" }, { "mouse scroll", "natural classic" }, { "mouse log", "all" }, { "cookies", "clear" },
+    { "net", "dns" }, { "net dns", "auto" }, { "firewall", "allow block on off" }, { "firewall allow", "tcp udp" }, { "firewall block", "tcp udp" }, { "cores", "all cores off test" }, { "lid", "sleep nothing on off" }, { "power", "auto quiet full" }, { "fan", "auto max firmware test" }, { "update", "check notify" }, { "update notify", "on off" },
+    { "clear", "" }, { "reboot", "" }, { "poweroff", "" }, { "sleep", "" }, { "date", "" }, { "disks", "" }, { "sysinfo", "" }, { "modules", "" }, { "pwd", "" }, { "battery", "" }, { "temp", "" }, { "ping", "" }, { "dns", "" }, { "diff", "" }, { "fix", "" }, { 0, 0 } };
+static struct { char s[300]; int dir; } *cand; static int ncand;
+static void cand_add(const char *s, int dir, const char *start) {
+    int i; if (strnicmp(s, start, strlen(start)) || strlen(s) > 290 || ncand == 2000) return; for (i = 0; i < ncand; i++) if (!strcmp(cand[i].s, s)) return;
+    if (!(ncand & 63)) { void *p = realloc(cand, (ncand + 64) * sizeof *cand); if (!p) return; cand = p; } strcpy(cand[ncand].s, s); cand[ncand++].dir = dir;
+}
+int program_names(char names[][64], int max, int running); int wifi_names(char names[][64], int max);
+static void cand_kind(int k, const char *st) {
+    static char nm[60][64]; int i, n;
+    if (k == 'P' || k == 'R') { n = program_names(nm, 60, k == 'R'); for (i = 0; i < n; i++) { char *p; for (p = nm[i]; *p; p++) *p = tolower((u8)*p); cand_add(nm[i], 0, st); } }
+    else if (k == 'T') for (i = 0; i < theme_count(); i++) cand_add(theme_name(i), 0, st);
+    else if (k == 'S') { Snap *l = 0; n = snap_list(&l); for (i = 0; i < n; i++) cand_add(l[i].name, 0, st); if (n >= 0) free(l); }
+    else if (k == 'C') { for (i = 0; i < ncmds; i++) if (find_cmd(cmds[i].name) == &cmds[i]) cand_add(cmds[i].name, 0, st); }
+    else if (k == 'A') for (i = 0; i < nal; i++) cand_add(al[i].name, 0, st);
+    else if (k == 'W') { n = wifi_names(nm, 60); for (i = 0; i < n; i++) cand_add(nm[i], 0, st); }
+}
+/* b: the line, pos: the cursor in it. 1: the possibilities were printed, so the prompt is needed again */
 int complete_line(char *b, int *len, int *pos, int cap) {
-    int s = *pos, i, n = 0, k, first; char w[400], dir[400], best[200], *sl; Entry *e = 0; int en = 0, cmdpos;
-    while (s && b[s - 1] != ' ') s--;
-    for (i = 0; i < s && b[i] == ' '; i++); cmdpos = i == s;
-    k = *pos - s; if (k > 390) return 0; memcpy(w, b + s, k); w[k] = 0; best[0] = 0; first = 1;
-    if (cmdpos) sl = w; else { strcpy(dir, w); sl = strrchr(w, '/'); if (sl) { sl++; dir[sl - w] = 0; } else sl = w, strcpy(dir, "."); en = list_dir(dir, &e); if (en < 0) en = 0; }
-#define EACH(NAME, ISDIR) { const char *nm = NAME; if (!strnicmp(nm, sl, strlen(sl))) { if (first) snprintf(best, sizeof best, "%s%s", nm, ISDIR ? "/" : ""), first = 0; else { int q = 0; while (best[q] && tolower((u8)best[q]) == tolower((u8)nm[q])) q++; best[q] = 0; } n++; } }
-    if (cmdpos) { for (i = 0; i < ncmds; i++) if (find_cmd(cmds[i].name) == &cmds[i]) EACH(cmds[i].name, 0) for (i = 0; i < nal; i++) EACH(al[i].name, 0) } else for (i = 0; i < en; i++) EACH(e[i].name, e[i].dir)
-    k = strlen(sl);
-    if (n && ((int)strlen(best) > k || n == 1)) {
-        char ins[210]; int m; strcpy(ins, best); if (n == 1 && (!*best || best[strlen(best) - 1] != '/')) strcat(ins, " ");
-        m = strlen(ins); if (*len + m < cap) { memmove(b + *pos - k + m, b + *pos, *len - *pos + 1); memcpy(b + *pos - k, ins, m); *len += m - k; *pos += m - k; }
-        free(e); return 0;
+    int s = 0, i, k, n, m, quoted, from = 0, best, space = 0; char w[400], dir[400] = "", at[600], ins[420], *sl = w; const char *words = 0; Entry *e; char q = 0;
+    for (i = 0; i < *pos; i++) {                                 /* where the word begins, and the command it belongs to */
+        if (q) { if (b[i] == q) q = 0; continue; }
+        if (b[i] == '"') { q = '"'; if (!i || b[i - 1] == ' ') s = i; } else if (b[i] == ';') s = from = i + 1; else if (b[i] == ' ') s = i + 1;
     }
-    if (n > 1) { printf("\n"); for (i = 0; i < (cmdpos ? ncmds : en); i++) { const char *nm = cmdpos ? cmds[i].name : e[i].name; if (!strnicmp(nm, sl, strlen(sl))) printf("%s%-20s", !cmdpos && e[i].dir ? T_PC : T_TEXT, nm); } printf("\n"); free(e);
-        /* the prompt is printed again with an empty line; keep it simple: show matches only */ return 0; }
-    free(e); return 0;
+    while (from < s && b[from] == ' ') from++; while (s < *pos && b[s] == ' ') s++;
+    quoted = b[s] == '"' && s < *pos; k = *pos - s - quoted; if (k < 0 || k > 390) return 0; memcpy(w, b + s + quoted, k); w[k] = 0; if (quoted && k && w[k - 1] == '"') return 0;
+    ncand = 0;
+    if (from >= s) { cand_kind('C', w); cand_kind('A', w); cand_kind('P', w); }
+    else {
+        for (n = 0, i = from; i < s && n < 590; i++) if (b[i] != ' ' || (n && at[n - 1] != ' ')) at[n++] = tolower((u8)b[i]); while (n && at[n - 1] == ' ') n--; at[n] = 0;
+        for (i = 0; follow[i].at && !words; i++) { const char *p = follow[i].at, *t = at; while (*p && (*p == *t || *p == '*')) if (*p == '*') { if (!*t || *t == ' ') break; while (*t && *t != ' ') t++; p++; } else p++, t++; if (!*p && !*t) words = follow[i].words; }
+        if (words) { while (*words) { char one[40]; for (n = 0; *words && *words != ' '; ) one[n++] = *words++; one[n] = 0; while (*words == ' ') words++; if (*one == '%') cand_kind(one[1], w); else cand_add(one, 0, w); } }
+        else { strcpy(dir, w); if ((sl = strrchr(w, '/'))) sl++, dir[sl - w] = 0; else sl = w, strcpy(dir, "."); n = list_dir(dir, &e); for (i = 0; i < n; i++) cand_add(e[i].name, e[i].dir, sl); if (n >= 0) free(e); }
+    }
+    if (!ncand) return 0;
+    for (best = strlen(cand[0].s), i = 1; i < ncand; i++) { for (n = 0; n < best && tolower((u8)cand[i].s[n]) == tolower((u8)cand[0].s[n]); n++); best = n; }
+    while (best && best < (int)strlen(cand[0].s) && (cand[0].s[best] & 0xC0) == 0x80) best--;      /* not in the middle of a letter */
+    k = strlen(sl);
+    if (best > k || ncand == 1) {                                /* the word is written anew, in quotes when there is a space in it */
+        n = sl - w; for (i = 0; i < n; i++) space |= w[i] == ' '; for (i = 0; i < best; i++) space |= cand[0].s[i] == ' ';
+        m = snprintf(ins, sizeof ins, "%s%.*s%.*s%s%s%s", quoted || space ? "\"" : "", n, w, best, cand[0].s, ncand == 1 && cand[0].dir ? "/" : "", ncand == 1 && !cand[0].dir && (quoted || space) ? "\"" : "", ncand == 1 && !cand[0].dir ? " " : "");
+        if (ncand == 1 && !cand[0].dir && b[*pos] == ' ') ins[--m] = 0; k = *pos - s;
+        if (m < (int)sizeof ins && *len + m - k < cap - 1) { memmove(b + s + m, b + *pos, *len - *pos + 1); memcpy(b + s, ins, m); *len += m - k; *pos += m - k; }
+        return 0;
+    }
+    { int wide = 12, per; for (i = 0; i < ncand; i++) if ((n = strlen(cand[i].s) + cand[i].dir) > wide) wide = n; per = (sys.view.w - 2) / (wide + 2); if (per < 1) per = 1;
+      printf("\n"); for (i = 0; i < ncand && i < 400; i++) { printf("%s%s%s", cand[i].dir ? T_PC : T_TEXT, cand[i].s, cand[i].dir ? "/" : ""); if ((i + 1) % per && i + 1 < ncand) printf("%*s", wide + 2 - (int)strlen(cand[i].s) - cand[i].dir, ""); else printf("\n"); } if (i < ncand) printf(T_SUB "and %d more\n", ncand - i); printf(T_TEXT); }
+    return 1;
 }
 
 /* ---- commands ---- */
@@ -196,7 +233,7 @@ static int ro(void) { if (sys.readonly) printf(T_BAD "Read-only disc: nothing ca
 static int fail(const char *p) { printf(T_BAD "%s: failed" T_TEXT "\n", p); return 1; }
 
 static int c_help(int c, char **v) {
-    static const char *grp[] = { "EDIT THE SYSTEM", "edit run fix diff build modules unload", "SNAPSHOTS", "snap rollback update install upgrade sleep lid reboot poweroff", "INTERNET", "net ping dns get", "LOOK", "theme res font keymap video clear", "FILES", "ls cd pwd cat cp mv rm mkdir find grep hexdump echo", "SYSTEM", "alias unalias help sysinfo disks date" , 0 };
+    static const char *grp[] = { "EDIT THE SYSTEM", "edit run fix diff build modules unload", "SNAPSHOTS", "snap rollback update install upgrade sleep lid reboot poweroff", "INTERNET", "net ping dns get", "LOOK", "theme res font keymap video clear", "FILES", "ls cd pwd cat cp mv rm mkdir find grep hexdump echo", "SYSTEM", "alias unalias programs plist pkill help sysinfo disks date" , 0 };
     int g, i;
     if (c > 1) { struct Cmd *k = find_cmd(v[1]); if (k) printf(T_HI "%s" T_TEXT "  %s\n", k->name, k->help); else printf("no such command\n"); return 0; }
     for (g = 0; grp[g]; g += 2) {
@@ -315,7 +352,7 @@ void shell_init(void) {
         { "edit", "open the editor, or a file in it", c_edit }, { "run", "run a .wren or .c file once", c_run }, { "fix", "open the editor at the last compile error", c_fix }, { "diff", "what changed in /src since this snapshot", c_diff },
         { "build", "save your changes in /src as the next snapshot (update1, update2, ...), rebuilding the kernel if needed", c_build }, { "update", "is there a new version of SildenOS on the internet? Then install it", c_update }, { "modules", "list loaded live files", c_modules }, { "unload", "remove a live file until next start", c_unload },
         { "snap", "list snapshots; snap delete <name>", c_snap }, { "rollback", "go back to a snapshot (default: the one before this)", c_rollback }, { "install", "install SildenOS on an internal disk (erases it)", cmd_install }, { "reboot", "restart", c_reboot }, { "poweroff", "turn the machine off", c_reboot },
-        { "js", "JavaScript on web pages: js on | off | log, or js <code>", c_js }, { "log", "what happened since the start; log last: the start before (after a freeze)", c_log }, { "programs", "what is in /home/programs: programs open | stop | boot | new <name>", c_programs }, { "user", "your name and password: user new | password | name | remove", c_user }, { "lock", "lock the PC (or Start+L); lock after 10: by itself after 10 minutes", c_lock }, { "browser", "Firefox or SildenWeb: browser firefox | silden | boot | share | install", c_browser }, { "web", "open the browser: web <address or search words>", c_web }, { "linux", "the Linux that Firefox runs in: linux status | stop | test", c_linux }, { "theme", "list themes or switch (also in the SYSTEM tab)", c_theme }, { "res", "list resolutions or switch", c_res }, { "video", "screen speed test; video fast | safe", c_video }, { "font", "text size: 16 20 24 32 auto", c_font }, { "keymap", "keyboard layout: us, no", c_keymap }, { "keyboard", "built-in keyboard driver: keyboard own | firmware", c_keyboard }, { "wifi", "Wi-Fi: wifi scan, wifi connect, wifi off, wifi log", c_wifi }, { "mouse", "pointer and touchpad: mouse speed 1-40, mouse off, mouse log", c_mouse }, { "cookies", "cookies kept for web sites; cookies clear [site]", c_cookies }, { "clear", "empty the terminal", c_clear },
+        { "js", "JavaScript on web pages: js on | off | log, or js <code>", c_js }, { "log", "what happened since the start; log last: the start before (after a freeze)", c_log }, { "programs", "what is in /home/programs: programs open | stop | boot | new <name>", c_programs }, { "pkill", "stop a program: pkill network_tool (kill does the same)", c_pkill }, { "kill", "the same as pkill", c_pkill }, { "plist", "what is running: ID, processor use, memory; plist <name>", c_plist }, { "user", "your name and password: user new | password | name | remove", c_user }, { "lock", "lock the PC (or Start+L); lock after 10: by itself after 10 minutes", c_lock }, { "browser", "Firefox or SildenWeb: browser firefox | silden | boot | share | install", c_browser }, { "web", "open the browser: web <address or search words>", c_web }, { "linux", "the Linux that Firefox runs in: linux status | stop | test", c_linux }, { "theme", "list themes or switch (also in the SYSTEM tab)", c_theme }, { "res", "list resolutions or switch", c_res }, { "video", "screen speed test; video fast | safe", c_video }, { "font", "text size: 16 20 24 32 auto", c_font }, { "keymap", "keyboard layout: us, no", c_keymap }, { "keyboard", "built-in keyboard driver: keyboard own | firmware", c_keyboard }, { "wifi", "Wi-Fi: wifi scan, wifi connect, wifi off, wifi log", c_wifi }, { "mouse", "pointer and touchpad: mouse speed 1-40, mouse off, mouse log", c_mouse }, { "cookies", "cookies kept for web sites; cookies clear [site]", c_cookies }, { "clear", "empty the terminal", c_clear },
         { "ls", "list a directory", c_ls }, { "cd", "change directory", c_cd }, { "pwd", "show current directory", c_pwd }, { "cat", "print a file", c_cat }, { "cp", "copy files or directories", c_cp }, { "mv", "move or rename", c_mv }, { "rm", "delete", c_rm }, { "mkdir", "make a directory", c_mkdir },
         { "find", "find files by name", c_find }, { "grep", "search for text in files", c_grep }, { "hexdump", "show bytes", c_hex }, { "echo", "print text", c_echo },
         { "alias", "make your own command: alias ll=\"ls /home\"; kept after restart", c_alias }, { "unalias", "remove an alias", c_unalias },

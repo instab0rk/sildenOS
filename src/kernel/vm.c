@@ -327,6 +327,8 @@ void linux_quit(void);
 void vm_goodbye(void) { int said = 0; u64 t = ticks_ms(); if (!M.on || M.stop || M.quiet || !vm_frames) return; set_status(C_TEXT, "Firefox is being closed ..."); redraw(); linux_quit(); while (M.on && !M.stop && ticks_ms() - t < 14000) { vm_poll(); vm_rest(2); if (!said && ticks_ms() - t > 9000) said = 1, vm_say("off\n"); }      /* first as if somebody pressed Ctrl+Q, so that Firefox remembers its pages */ set_status(C_TEXT, "Ready"); }
 static char ended_[300]; void linux_said(const char *s); void firefox_open(const char *what);
 const char *linux_ended(void) { return ended_; }
+int vm_task(int job) { int i; if (M.on) for (i = 0; i < M.n; i++) if (M.v[i].task == job) return 1; return 0; }
+int vm_load(u64 *ms) { int i, n = 0; u64 one; *ms = 0; if (M.on) for (i = 0; i < M.n; i++) n += task_load(M.v[i].task, &one) * 10, *ms += one; return n; }
 int linux_memory(void) { return M.on ? (int)M.given * 2 : 0; }
 int linux_begin(int w, int h, const char *extra, char *why, int n) {
     u64 mb = sys.mem_total >> 20; ended_[0] = 0; if (M.on) return 1; mb = mb > 4096 ? mb - 2048 : mb / 2; if (mb < 256) mb = 256; if (exists("/silden/linux/system.img") != 1) { snprintf(why, n, "/silden/linux/system.img is not on this disk: start from the USB stick and type upgrade"); return 0; }

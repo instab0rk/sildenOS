@@ -1,24 +1,26 @@
-// The map: the internet, the router, and everybody behind it, with what each one is. The chosen one is told about on the right.
-import "silden" for Screen, Color, Text
-import "Modules/Core/draw" for Draw
-import "Modules/Tabs/card" for Card
+// The map: the internet, the router, and everybody behind it, with what each one is. It scrolls like a web page; the arrow keys go
+// from one to the next in every direction. The chosen one is told about in the panel at the right.
+import "silden" for Screen, Color, Text, Rect, Sys
+import "Modules/Core/draw" for Draw, Scroll
+import "Modules/Core/text" for Order, Words
 
 class TopologyTab {
   construct new(window) {
     _w = window
-    _at = 0
-    _across = 1
+    _scroll = Scroll.new()
+    _boxes = []
   }
   name { "TOPOLOGY" }
-  keys { "↑↓ Tab choose   Enter all about it   G in groups by kind   I look closer   R look again" }
+  keys { "←↑↓→ choose   Enter all about it   wheel, PgUp PgDn scroll   G in groups by kind   I look closer" }
   tick() {}
-  // the router is the first, if it has been found
+  // the router is the first, if it has been found. Before the first scan: those that were here earlier
   list {
-    var r = _w.engine.discovery.router
-    var l = _w.engine.discovery.devices.where {|d| !d.router && (d.online || d.label != "") }.toList
-    if (_grouped) {
+    var e = _w.engine.discovery
+    var r = e.router
+    var l = e.devices.where {|d| !d.router && (d.online || d.label != "" || e.rounds == 0) }.toList
+    if (_grouped == true) {
       var order = ["this PC", "pc", "server", "nas", "phone", "tablet", "watch", "apple", "tv", "speaker", "game", "printer", "camera", "light", "home", "network", "router", "other", ""]
-      l.sort {|a, b| rank_(order, a.kind) == rank_(order, b.kind) ? list_(a) < list_(b) : rank_(order, a.kind) < rank_(order, b.kind) }
+      l = Order.by(l.map {|d| [rank_(order, d.kind) * 1000 + list_(d), d] }.toList) {|a, b| a[0] < b[0] }.map {|e| e[1] }.toList
     }
     if (r != null) l.insert(0, r)
     return l
@@ -26,80 +28,162 @@ class TopologyTab {
   rank_(order, k) { order.indexOf(k) < 0 ? 99 : order.indexOf(k) }
   list_(d) { Num.fromString(d.ip.split(".")[-1]) || 0 }
 
-  box_(x, y, w, color, title, lines, on) {
-    Screen.box(x, y, w, lines.count + 2, on ? Color.hi : color, Color.back, Text.cut(on ? "► " + title : title, w - 6))
-    for (i in 0...lines.count) Screen.text(x + 2, y + 1 + i, i == 0 ? color : (i == 1 ? Color.text : Color.sub), Text.cut(lines[i], w - 4))
+  // what is in a box, wrapped: [[line, colour] ...]
+  text_(lines, color, w) {
+    var o = []
+    for (i in 0...lines.count) if (lines[i] != "") for (s in Words.wrap(lines[i], w - 4)) o.add([s, i == 0 ? color : (i == 1 ? Color.text : Color.sub)])
+    return o
   }
+  // line by line, because the first and the last one may be half out of sight
+  box_(x, at, w, h, color, title, text, on) {
+    var c = on ? Color.hi : color
+    if (_scroll.shows(at)) {
+      title = Text.cut(on ? "► " + title : title, w - 6)
+      Screen.text(x, _scroll.y(at), c, "┌─ " + Color.ink(on ? Color.hi : color) + title + Color.ink(c) + " " + "─" * (w - title.count - 5) + "┐")
+    }
+    for (i in 0...h - 2) if (_scroll.shows(at + 1 + i)) {
+      var y = _scroll.y(at + 1 + i)
+      Screen.put(x, y, "│", c, Color.back)
+      Screen.put(x + w - 1, y, "│", c, Color.back)
+      if (i < text.count) Screen.text(x + 2, y, text[i][1], text[i][0])
+    }
+    if (_scroll.shows(at + h - 1)) Screen.text(x, _scroll.y(at + h - 1), c, "└" + "─" * (w - 2) + "┘")
+  }
+  put_(x, at, s, color) {
+    if (_scroll.shows(at)) Screen.text(x, _scroll.y(at), color, s)
+  }
+
   draw(r) {
     var e = _w.engine
-    var side = r.w > 118 ? 48 : 0
-    var rw = r.w - side
-    var bw = 46.min(rw)
-    var mid = r.x + (rw / 2).floor
-    var bx = mid - (bw / 2).floor
-    var state = e.monitor.state
-    var net = state == "ok" ? Color.inet : (state == "checking" ? Color.sub : Color.bad)
-    var out = e.monitor.targets.count > 1 ? e.monitor.targets[1].last : null
-    box_(bx, r.y, bw, net, "INTERNET", [e.public == null ? "public address not known" : "%(e.public[0])  %(e.public[1])", state == "ok" ? "answers in %(Draw.ms(out))" : "no answer"], false)
-    Screen.put(mid, r.y + 4, "│", state == "router" || state == "internet" ? Color.bad : Color.line, Color.back)
     var l = list
     var g = e.discovery.router
     var first = g == null ? 0 : 1                    // the first that is not the router
-    _at = _at.min(l.count - 1).max(0)
-    if (!_moved && l.count > 1) _at = 1
-    box_(bx, r.y + 5, bw, Color.gw, "router", g == null ? [e.info.gateway, "", ""] : [g.title, g.what[1], "%(g.ip)  %(Draw.ms(g.ms))"], g != null && _at == 0)
-    Screen.put(mid, r.y + 10, "│", Color.line, Color.back)
-
-    var n = l.count - first
+    var chosen = _w.device
+    _at = chosen == null ? -1 : l.indexOf(chosen)
+    if (_at < 0 && l.count > 0) {
+      _at = first.min(l.count - 1)
+      _w.device = l[_at]
+    }
+    var rw = r.w - 1                                 // the last column says how far down this is
+    var bw = 46.min(rw)
+    var mid = r.x + (rw / 2).floor
+    var bx = mid - (bw / 2).floor
+    // where everything goes
+    var state = e.awake ? e.monitor.state : "off"
+    var net = state == "ok" ? Color.inet : (state == "checking" || state == "off" ? Color.sub : Color.bad)
+    var out = e.monitor.targets.count > 1 ? e.monitor.targets[1].last : null
+    var top = text_([e.public == null ? "public address not known" : "%(e.public[0])  %(e.public[1])", state == "ok" ? "answers in %(Draw.ms(out))" : (state == "off" ? "not asked yet" : "no answer")], net, bw)
+    var own = text_(g == null ? [e.info.gateway] : [g.title, g.what[1], "%(g.ip)  %(g.ms == null ? "" : Draw.ms(g.ms))"], Color.gw, bw)
+    var rat = top.count + 3
+    var line = rat + own.count + 3                   // the line that the devices hang from
     var w = ((rw + 1) / ((rw + 1) / 34).floor.max(1)).floor - 1
-    _across = ((rw + 1) / (w + 1)).floor.max(1)
-    var y = r.y + 11
-    var rows = ((r.bottom - y - 1) / 5).floor.max(1)
-    var at = _at - first
-    var from = ((at.max(0) / _across).floor - rows + 1).max(0) * _across
-    if (n == 0) {
-      Screen.text(bx, y + 1, Color.sub, e.discovery.state)
-      return
-    }
-    var width = n.min(_across) * (w + 1) - 1
+    var across = ((rw + 1) / (w + 1)).floor.max(1)
+    var n = l.count - first
+    var width = n.min(across) * (w + 1) - 1
     var x0 = r.x + ((rw - width) / 2).floor.max(0)
-    Screen.fill(x0, y, width, 1, "─", Color.line, Color.back)
-    Screen.put(mid, y, "┴", Color.line, Color.back)
-    for (i in from...n.min(from + rows * _across)) {
-      var d = l[i + first]
-      var x = x0 + (i % _across) * (w + 1)
-      var ry = y + 1 + ((i - from) / _across).floor * 5
-      var color = !d.online ? Color.sub : (d.own ? Color.pc : (d.named ? Color.ok : Color.text))
-      var what = d.what[1] == "not known" ? (d.vendor == "" ? "not known what it is" : "from %(d.vendor)") : d.brief(w - 4)
-      box_(x, ry, w, color, d.online ? (d.kind == "" ? "device" : d.kind) : "gone", [d.title, what, "%(d.ip)  %(d.online && !d.own ? Draw.ms(d.ms) : "")%(d.room == "" ? "" : "  " + d.room)"], i == at)
+    _boxes = []                                      // [x, line, width, height, text] of every one in the list
+    if (first == 1) _boxes.add([bx, rat, bw, own.count + 2, own])
+    var y = line + 1
+    var i = 0
+    while (i < n) {
+      var row = l[i + first...(i + first + across).min(l.count)].map {|d| text_(told_(d), color_(d), w) }.toList
+      var h = row.reduce(3) {|a, t| a.max(t.count) } + 2
+      for (j in 0...row.count) _boxes.add([x0 + j * (w + 1), y, w, h, row[j]])
+      i = i + across
+      y = y + h
     }
-    if (from + rows * _across < n) Screen.text(r.x + rw - 12, r.bottom - 1, Color.sub, "%(n - from - rows * _across) more ↓")
-    if (side > 0) Card.draw(l[_at], e, r.x + rw + 2, r.y, side - 2, r.h)
+    var asked = []
+    if (e.discovery.rounds == 0) {
+      asked = Words.wrap(e.scanning ? "Scanning: every address of this network is asked ..." : (n > 0 ? "These were here before. R looks who is here now." : "Nothing has been scanned yet. Press R, or click on \" R scan \", to see who is on this network."), rw)
+    }
+    _scroll.begin(Rect.new(r.x, r.y, rw, r.h), y + (asked.count == 0 ? 0 : asked.count + 1))
+    box_(bx, 0, bw, top.count + 2, net, "INTERNET", top, false)
+    put_(mid, rat - 1, "│", state == "router" || state == "internet" ? Color.bad : Color.line)
+    box_(bx, rat, bw, own.count + 2, Color.gw, "router", own, g != null && _at == 0)
+    if (n > 0) {
+      put_(mid, line - 1, "│", Color.line)
+      put_(x0, line, "─" * width, Color.line)
+      put_(mid, line, "┴", Color.line)
+    }
+    for (i in first...l.count) {
+      var d = l[i]
+      var b = _boxes[i]
+      if (b[1] + b[3] >= _scroll.top && b[1] <= _scroll.top + r.h) box_(b[0], b[1], b[2], b[3], color_(d), d.online ? (d.kind == "" ? "device" : d.kind) : (e.discovery.rounds == 0 ? "seen before" : "gone"), b[4], i == _at)
+    }
+    for (i in 0...asked.count) put_(r.x + ((rw - asked[i].count) / 2).floor, y + 1 + i, asked[i], Color.hi)
+    _scroll.end()
+    _scroll.more_(Rect.new(r.x, r.y, rw, r.h))
+  }
+  color_(d) { !d.online ? Color.sub : (d.own ? Color.pc : (d.named ? Color.ok : Color.text)) }
+  told_(d) {
+    var what = d.what[1] == "not known" ? (d.vendor == "" ? "not known what it is" : "from %(d.vendor)") : d.what[1]
+    return [d.title, what == d.title ? "" : what, "%(d.ip)  %(d.online && !d.own && d.ms != null ? Draw.ms(d.ms) : "")".trimEnd() + (d.room == "" ? "" : "  " + d.room)]
+  }
+
+  // the next one in a direction: the nearest row that way, and in it the box that is closest to where we came from
+  move_(way) {
+    if (_boxes.count == 0) return
+    var b = _boxes[_at]
+    var to = _at
+    if (way == "left" || way == "right") {
+      to = (_at + (way == "left" ? -1 : 1)).max(0).min(_boxes.count - 1)
+      _middle = null
+    } else {
+      if (_middle == null) _middle = b[0] + b[2] / 2
+      var best = null
+      for (i in 0..._boxes.count) {
+        var c = _boxes[i]
+        var far = way == "up" ? b[1] - c[1] : c[1] - b[1]
+        if (far > 0) {
+          var score = far * 1000 + (c[0] + c[2] / 2 - _middle).abs
+          if (best == null || score < best) {
+            best = score
+            to = i
+          }
+        }
+      }
+      if (to == _at) _scroll.to(way == "up" ? 0 : 100000)
+    }
+    choose_(to)
+    b = _boxes[to]
+    // the top of the map comes along with the router; below it, the next row can be seen a little
+    _scroll.show(b[1] < 12 ? 0 : b[1] - 1, b[1] + b[3])
+  }
+  choose_(i) {
+    var l = list
+    if (i >= l.count) return
+    _at = i
+    _w.device = l[i]
   }
   key(k) {
-    var l = list
-    var n = l.count
-    var first = _w.engine.discovery.router == null ? 0 : 1
-    var was = _at
-    if (k.name == "tab") {
-      _at = n == 0 ? 0 : (_at + (k.shift ? n - 1 : 1)) % n
-    } else if (k.name == "down" || k.name == "wheeldown") {
-      _at = (_at < first ? first : _at + _across).min(n - 1).max(0)
-    } else if (k.name == "up" || k.name == "wheelup") {
-      _at = _at - _across < first ? 0 : _at - _across
-    } else if (k.name == "enter" && n > 0) {
-      _w.page("DEVICES").show(l[_at])
-      _w.go("DEVICES")
+    if (["left", "right", "up", "down"].contains(k.name)) {
+      move_(k.name)
+    } else if (k.name == "click" || k.name == "doubleclick") {
+      var line = _scroll.hit
+      if (line == null) return false
+      for (i in 0..._boxes.count) {
+        var b = _boxes[i]
+        if (line >= b[1] && line < b[1] + b[3] && Sys.mouseX >= b[0] && Sys.mouseX < b[0] + b[2]) {
+          choose_(i)
+          _middle = null
+          if (k.name == "doubleclick") open_()
+        }
+      }
+    } else if (k.name == "enter") {
+      open_()
     } else if (k.char == "g") {
-      _grouped = !_grouped
-    } else if (k.char == "i" && n > 0) {
-      if (l[_at].online && !l[_at].own) _w.engine.inquirer.ask(l[_at])
-    } else if (k.char == "r") {
-      _w.engine.discovery.now()
+      _grouped = !(_grouped == true)
+    } else if (k.char == "i") {
+      var d = _w.device
+      if (d != null && d.online && !d.own) _w.engine.inquirer.ask(d)
     } else {
-      return false
+      return _scroll.key(k)
     }
-    if (_at != was) _moved = true
     return true
+  }
+  open_() {
+    if (_w.device == null) return
+    _w.page("DEVICES").show(_w.device)
+    _w.go("DEVICES")
   }
 }

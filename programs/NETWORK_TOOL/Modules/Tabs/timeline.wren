@@ -1,6 +1,6 @@
 // Who was here when: a row for each device, a day from left to right.
-import "silden" for Screen, Color, Text, Sys
-import "Modules/Core/draw" for Rows
+import "silden" for Screen, Color, Text, Sys, Rect
+import "Modules/Core/draw" for Draw, Rows
 import "Modules/Network/presence" for Presence
 
 class TimelineTab {
@@ -23,41 +23,41 @@ class TimelineTab {
     var date = _days[_back.min(_days.count - 1)]
     var m = p.day(date)
     var l = list_(m)
-    Screen.text(r.x, r.y, Color.hi, (_back == 0 ? "Today, " : "") + date + Color.ink(Color.sub) + "   █ here   ░ away   empty: NETWORK_TOOL was not running")
+    var top = r.y + Draw.flow(r.x, r.y, r.w, [[Color.hi, (_back == 0 ? "Today, " : "") + date + "   "], [Color.sub, "█ here   "], [Color.sub, "░ away   "], [Color.sub, "empty: nobody looked"]]) + 1
     if (l.count == 0) {
-      Screen.text(r.x, r.y + 2, Color.sub, "Nothing yet. Leave the tool running; it also starts with the PC after  programs boot network_tool  in the terminal.")
+      Draw.flow(r.x, top, r.w, [[Color.sub, "Nothing yet. Every scan (R) leaves a mark. V scans again every minute, for as long as the tool runs in the background. "], [Color.sub, "programs boot network_tool  in the terminal starts it with the PC."]])
       return
     }
     // as wide as fits: 4, 2 or 1 mark in a column
     var names = 26.min((r.w / 4).floor)
-    var free = r.w - names - 18
-    var step = free >= 288 ? 1 : (free >= 144 ? 2 : (free >= 96 ? 3 : (free >= 72 ? 4 : 6)))
+    var free = r.w - 1 - names - 18
+    var step = free >= 288 ? 1 : (free >= 144 ? 2 : (free >= 96 ? 3 : (free >= 72 ? 4 : (free >= 48 ? 6 : 9))))
     var w = Presence.slots / step
     var x = r.x + names + 1
-    for (h in 0...8) Screen.text(x + (h * w / 8).floor, r.y + 2, Color.sub, "%(Text.two(h * 3))")
-    Screen.text(x + w + 2, r.y + 2, Color.sub, "HERE    GONE")
-    _rows.fit(l.count, r.h - 4)
-    for (i in _rows.top...l.count.min(_rows.top + r.h - 4)) {
-      var d = l[i]
-      var y = r.y + 3 + i - _rows.top
+    for (h in 0...8) Screen.text(x + (h * w / 8).floor, top, Color.sub, "%(Text.two(h * 3))")
+    Screen.text(x + w + 2, top, Color.sub, "HERE    GONE")
+    var rows = []
+    for (d in l) {
       var row = m[d.mac]
-      var on = i == _rows.at
-      Screen.text(r.x, y, on ? Color.hi : (d.online ? Color.text : Color.sub), (on ? "► " : "  ") + Text.left(d.title, names - 3))
-      // pieces that are alike are drawn in one go
-      var from = 0
+      var s = ""
+      // pieces that are alike get one colour
       var last = null
-      for (c in 0..w) {
-        var s = c == w ? null : 0
-        if (s != null) for (j in 0...step) s = s.max(row[c * step + j] == "#" ? 2 : (row[c * step + j] == "." ? 1 : 0))
-        if (s != last) {
-          if (last != null && last > 0) Screen.fill(x + from, y, c - from, 1, last == 2 ? "█" : "░", last == 2 ? (d.router ? Color.gw : Color.ok) : Color.line, Color.back)
-          from = c
-          last = s
-        }
+      for (c in 0...w) {
+        var v = 0
+        for (j in 0...step) v = v.max(row[c * step + j] == "#" ? 2 : (row[c * step + j] == "." ? 1 : 0))
+        if (v != last) s = s + Color.ink(v == 2 ? (d.router ? Color.gw : Color.ok) : Color.line)
+        last = v
+        s = s + (v == 2 ? "█" : (v == 1 ? "░" : " "))
       }
       var t = Presence.sum(row)
-      if (t[0] + t[1] > 0) Screen.text(x + w + 2, y, t[2] > 5 ? Color.gw : Color.text, Text.left("%((t[0] * 100 / (t[0] + t[1])).round)\%", 8) + "%(t[2])")
+      var some = t[0] + t[1] > 0
+      var lines = Draw.row([[d.online ? Color.text : Color.sub, d.title]], [names])
+      lines[0] = lines[0] + " " + s + "  " + Color.ink(t[2] > 5 ? Color.gw : Color.text) + (some ? Text.left("%((t[0] * 100 / (t[0] + t[1])).round)\%", 8) + "%(t[2])" : "")
+      rows.add(lines)
     }
+    _list = l
+    if (l.contains(_w.device)) _rows.at = l.indexOf(_w.device)
+    _rows.draw(Rect.new(r.x, top + 1, r.w - 1, r.bottom - top - 1), rows)
   }
   key(k) {
     if (k.char == "b" || k.char == "n") {
@@ -73,6 +73,8 @@ class TimelineTab {
       _w.go("DEVICES")
       return true
     }
-    return _rows.key(k)
+    if (!_rows.key(k)) return false
+    if (_list != null && _rows.at < _list.count) _w.device = _list[_rows.at]
+    return true
   }
 }

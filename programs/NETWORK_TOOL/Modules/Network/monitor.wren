@@ -92,10 +92,14 @@ class Monitor {
     for (t in Store.get("targets").split(" ")) if (t != "" && t != info.gateway) _targets.add(Target.new({"1.1.1.1": "Cloudflare", "8.8.8.8": "Google", "9.9.9.9": "Quad9"}[t] || t, t))
     _down = null
     _minute = Sys.ticks + 60000
+    load()
+    _saved = Sys.ticks
+  }
+  on { _targets.count > 0 }
+  load() {
     _history = Store.read("history.txt").where {|r| r.count == 4 }.map {|r| [r[0], Num.fromString(r[1]), Num.fromString(r[2]), r[3]] }.toList
     _outages = Store.read("outages.txt").where {|r| r.count == 3 }.map {|r| [r[0], Num.fromString(r[1]), r[2]] }.toList
     _slow = Store.read("slow.txt").where {|r| r.count == 5 }.map {|r| [r[0], Num.fromString(r[1]), Num.fromString(r[2]), Num.fromString(r[3]), r[4]] }.toList
-    _saved = Sys.ticks
   }
   stop() {
     _peak = null

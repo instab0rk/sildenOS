@@ -9,10 +9,14 @@ void html_api(WrenVM *vm, const char *sig, WrenForeignMethodFn *out);
 void session_set(const char *k, const char *v); const char *session_get(const char *k); void session_on_sleep(void *owner, void (*fn)(void *), void *arg);
 void theme_clear(void); void theme_add(const char *name, int scan, const u32 *c);
 
-typedef struct WMod { char path[256]; WrenVM *vm; WrenHandle *host, *h_draw, *h_key, *h_call, *h_chrome; struct WMod *next; int dead, busy; } WMod;
+typedef struct WMod { char path[256]; WrenVM *vm; WrenHandle *host, *h_draw, *h_key, *h_call, *h_chrome; struct WMod *next; int dead, busy, id, load, quit; u64 used, seen; } WMod;
 typedef struct { WMod *m; WrenHandle *obj; } Ref;              /* a tab, command or interface object living in a module */
 static WMod *wmods; static Ref *chrome_ref; static char **run_args; static int run_argc;
 void *cmd_ctx;                                                 /* set by the shell before it calls a command */
+
+/* whose time it is on the main core, without what is spent waiting; the one that was called last pays */
+static WMod *payer; static u64 paid_at, paid_idle; static int wserial = 2;
+static WMod *pay(WMod *m) { WMod *was = payer; u64 t, i; if (thread_id()) return 0; t = rdtsc_(); i = idle_cycles(); if (was && t - paid_at > i - paid_idle) was->used += t - paid_at - (i - paid_idle); payer = m; paid_at = t; paid_idle = i; return was; }
 
 /* The Wren side of the API is kernel/silden.wren, read from the snapshot that is running. */
 
@@ -49,6 +53,11 @@ static void s_pixels(WrenVM *vm) {
     for (i = 0; i < w * h; i++) { if (i < n) { wrenGetListElement(vm, 5, i, 6); p[i] = (u32)wrenGetSlotDouble(vm, 6); } else p[i] = 0; }
     blit(NUM(1), NUM(2), w, h, p); free(p);
 }
+int pointer_glide(int line); static void s_sto(WrenVM *vm) { ret_bool(vm, pointer_glide(NUM(1))); }
+static void s_panel(WrenVM *vm) {                                 /* right of the view, for a tab that asked for it */
+    int x = sys.view.x + sys.view.w + 1, w = sys.cols - x, v[4], i; Tab *t = &sys.tabs[sys.tab]; if (!t->panel || t->owner != me(vm) || w < 20) { wrenSetSlotNull(vm, 0); return; }
+    v[0] = x; v[1] = sys.view.y - 1; v[2] = w; v[3] = sys.view.h + 2; wrenEnsureSlots(vm, 2); wrenSetSlotNewList(vm, 0); for (i = 0; i < 4; i++) { wrenSetSlotDouble(vm, 1, v[i]); wrenInsertInList(vm, 0, -1, 1); }
+}
 static void s_view(WrenVM *vm) { int v[4], i; v[0] = sys.view.x; v[1] = sys.view.y; v[2] = sys.view.w; v[3] = sys.view.h; wrenEnsureSlots(vm, 2); wrenSetSlotNewList(vm, 0); for (i = 0; i < 4; i++) { wrenSetSlotDouble(vm, 1, v[i]); wrenInsertInList(vm, 0, -1, 1); } }
 static void s_setview(WrenVM *vm) { sys.view = rect(NUM(1), NUM(2), NUM(3), NUM(4)); }
 static void y_bat(WrenVM *vm) {                                  /* [percent, charging, on mains, low, minutes] or null */
@@ -79,6 +88,7 @@ static void y_clock(WrenVM *vm) { Clock c = now(); int v[6], i; v[0] = c.year; v
 static void y_status(WrenVM *vm) { set_status(NUM(1), "%s", STR(2)); }
 static void y_stext(WrenVM *vm) { ret_str(vm, sys.status); } static void y_scol(WrenVM *vm) { ret_num(vm, sys.status_col); }
 static void y_run(WrenVM *vm) { ret_num(vm, run_command(STR(1))); }
+static void y_procs(WrenVM *vm); static void y_threads(WrenVM *vm);
 static const char *kn[] = { "", "up", "down", "right", "left", "home", "end", "insert", "delete", "pageup", "pagedown", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "escape",
     "click", "rightclick", "wheelup", "wheeldown", "doubleclick", "zoomin", "zoomout", "drag", "drop", "hold", "copy", "paste" };
 static const char *kname(Key k) {
@@ -166,7 +176,9 @@ static Ref *ref(WrenVM *vm, int slot) { Ref *r = calloc(1, sizeof *r); r->m = me
 static int call_cmd(int argc, char **argv);
 static void c_add(WrenVM *vm) { void *o = cur_owner; cur_owner = me(vm); add_command(strdup(STR(1)), strdup(STR(2)), call_cmd); cmds[ncmds - 1].ctx = ref(vm, 3); cur_owner = o; }
 static void tab_draw(Rect v); static int tab_keyfn(Key k); static void ui_draw(void);
-static void tb_add(WrenVM *vm) { void *o = cur_owner; int i; cur_owner = me(vm); add_tab(STR(1), tab_draw, tab_keyfn); for (i = 0; i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, STR(1)) && sys.tabs[i].owner == me(vm)) sys.tabs[i].ctx = ref(vm, 2); cur_owner = o; }
+static void tb_add(WrenVM *vm) { void *o = cur_owner; int i; cur_owner = me(vm); add_tab(STR(1), tab_draw, tab_keyfn); for (i = 0; i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, STR(1)) && sys.tabs[i].owner == me(vm)) sys.tabs[i].ctx = ref(vm, 2), sys.tabs[i].panel = 0; cur_owner = o; }
+static void tb_add3(WrenVM *vm) { int i; tb_add(vm); for (i = 0; i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, STR(1)) && sys.tabs[i].owner == me(vm)) sys.tabs[i].panel = NUM(3); }
+static void tb_panel(WrenVM *vm) { ret_num(vm, sys.tabs[sys.tab].panel); }
 static void ui_set(WrenVM *vm) { chrome_ref = ref(vm, 1); sys.chrome = ui_draw; }
 static void se_get(WrenVM *vm) { const char *v = session_get(STR(1)); if (v) ret_str(vm, v); else wrenSetSlotNull(vm, 0); }
 static void se_set(WrenVM *vm) { session_set(STR(1), STR(2)); }
@@ -185,7 +197,7 @@ static void th_add(WrenVM *vm) { u32 c[C_COUNT]; int i; wrenEnsureSlots(vm, 5); 
 static void k_cores(WrenVM *vm); static void k_start(WrenVM *vm); static void k_done(WrenVM *vm); static void k_result(WrenVM *vm); static void k_stop(WrenVM *vm);
 static const struct { const char *cls, *sig; WrenForeignMethodFn fn; } binds[] = {
     { "Screen", "cols", s_cols }, { "Screen", "rows", s_rows }, { "Screen", "width", s_width }, { "Screen", "height", s_height },
-    { "Screen", "put(_,_,_,_,_)", s_put }, { "Screen", "scrollBegin(_,_,_,_,_,_)", s_sbegin }, { "Screen", "scrollEnd()", s_send }, { "Screen", "text(_,_,_,_,_)", s_text }, { "Screen", "fill(_,_,_,_,_,_,_)", s_fill }, { "Screen", "box(_,_,_,_,_,_,_)", s_box },
+    { "Screen", "put(_,_,_,_,_)", s_put }, { "Screen", "scrollBegin(_,_,_,_,_,_)", s_sbegin }, { "Screen", "scrollEnd()", s_send }, { "Screen", "scrollTo(_)", s_sto }, { "Screen", "panel_", s_panel }, { "Screen", "text(_,_,_,_,_)", s_text }, { "Screen", "fill(_,_,_,_,_,_,_)", s_fill }, { "Screen", "box(_,_,_,_,_,_,_)", s_box },
     { "Screen", "flush()", s_flush }, { "Screen", "redraw()", s_redraw }, { "Screen", "pixels(_,_,_,_,_)", s_pixels }, { "Screen", "view_", s_view }, { "Screen", "setView_(_,_,_,_)", s_setview }, { "Screen", "hotspot(_,_,_,_,_)", s_hotspot },
     { "Sys", "firefoxTab", y_firefox }, { "Sys", "version", y_version }, { "Sys", "snapshot", y_snap }, { "Sys", "user", y_user }, { "Sys", "theme", y_theme }, { "Sys", "keymap", y_keymap }, { "Sys", "cpu", y_cpu }, { "Sys", "cpus", y_cpus }, { "Sys", "cpusBusy", y_busy }, { "Sys", "scrollLines", y_lines }, { "Sys", "touch", y_touch }, { "Sys", "clipboard", y_clip }, { "Sys", "copy(_)", y_copy }, { "Sys", "cores", k_cores },
     { "Task", "start_(_,_)", k_start }, { "Task", "done_(_)", k_done }, { "Task", "result_(_)", k_result }, { "Task", "stop_(_)", k_stop },
@@ -198,7 +210,7 @@ static const struct { const char *cls, *sig; WrenForeignMethodFn fn; } binds[] =
     { "Web", "fetch_(_,_)", w_fetch }, { "Web", "fetch_(_,_,_)", w_fetch }, { "Web", "join(_,_)", w_join }, { "Web", "network", y_net },
     { "Page", "open(_)", p_open }, { "Page", "show(_,_,_,_)", p_show }, { "Page", "move(_)", p_move }, { "Page", "past(_)", p_past }, { "Page", "stop()", p_stop }, { "Page", "view(_,_,_,_)", p_view }, { "Page", "click()", p_click }, { "Page", "key()", p_key }, { "Page", "next(_)", p_next }, { "Page", "enter()", p_enter },
     { "Page", "glide(_)", p_glide }, { "Page", "side(_)", p_side }, { "Page", "find(_,_)", p_find }, { "Page", "info_(_)", p_info }, { "Page", "state_(_)", p_state }, { "Page", "reader_(_)", p_reader }, { "Page", "scripts_(_)", p_scripts }, { "Page", "save(_)", p_save },
-    { "Commands", "add(_,_,_)", c_add }, { "Tabs", "add(_,_)", tb_add }, { "Interface", "set(_)", ui_set },
+    { "Commands", "add(_,_,_)", c_add }, { "Tabs", "add(_,_)", tb_add }, { "Tabs", "add(_,_,_)", tb_add3 }, { "Tabs", "panel", tb_panel }, { "Sys", "processes_", y_procs }, { "Sys", "threads", y_threads }, { "Interface", "set(_)", ui_set },
     { "Timer", "every(_,_)", tm_add0 }, { "Programs", "folder", pg_folder }, { "Programs", "running", pg_running },
     { "Session", "get(_)", se_get }, { "Session", "set(_,_)", se_set }, { "Session", "onSleep(_)", se_sleep },
     { "Themes", "clear()", th_clear }, { "Themes", "add_(_,_,_)", th_add }, { 0, 0, 0 } };
@@ -257,7 +269,7 @@ static WMod *new_vm(const char *path) {
     return m;
 }
 static void free_vm(WMod *m) {
-    net_forget(m); timers_drop(m);
+    net_forget(m); timers_drop(m); if (payer == m) pay(0);
     WrenHandle **h[] = { &m->host, &m->h_draw, &m->h_key, &m->h_call, &m->h_chrome }; int i;
     if (!m->dead) { for (i = 0; i < 5; i++) if (*h[i]) wrenReleaseHandle(m->vm, *h[i]); wrenFreeVM(m->vm); }   /* a VM stopped half-way is left alone */
     free(m);
@@ -280,7 +292,7 @@ void wren_reload(WMod *m);
 /* runs a prepared call; 1 = fine, 0 = error (already reported) */
 static int wcall(WMod *m, WrenHandle *h, const char *what) {
     WMod *pc = calling; int r;
-    calling = m; m->busy++; r = guarded(do_wcall, h, what); m->busy--; calling = pc;
+    { WMod *was = pay(m); calling = m; m->busy++; r = guarded(do_wcall, h, what); m->busy--; calling = pc; pay(was); }
     if (!pc && want_redraw) { want_redraw = 0; redraw(); }   /* draw what had to wait */
     if (r == -1000) { m->dead = 1; if (last_was_break) wren_reload(m); return 0; }   /* stopped half-way: the VM is not safe to use again */
     return r == WREN_RESULT_SUCCESS;
@@ -322,7 +334,8 @@ static void tm_add(WrenVM *vm) { Tm *t = calloc(1, sizeof *t); t->r = ref(vm, 2)
 static void timers_drop(void *m) { Tm **p = &tms, *t; while ((t = *p)) if (t->r->m == m) { *p = t->next; free(t->r); free(t); } else p = &t->next; }
 /* from the main loop; how long until the next one wants to run */
 int wren_tick(void) {
-    Tm *t; u64 n = ticks_ms(); int least = 500, d; WMod *bad = 0; if (calling) return least;
+    Tm *t; u64 n = ticks_ms(); int least = 500, d; WMod *bad = 0, *m; if (calling) return least;
+    for (m = wmods; m; m = m->next) if (m->quit && !m->busy) { wren_quit(m); redraw(); break; }
     for (t = tms; t; t = t->next) { if (t->due <= n && !t->r->m->busy && host(t->r->m)) { WMod *m = t->r->m; t->due = n + t->ms; wrenSetSlotHandle(m->vm, 1, t->r->obj); { WrenHandle *h = wrenMakeCallHandle(m->vm, "sleep(_)"); if (!wcall(m, h, "timer")) { bad = m; break; } wrenReleaseHandle(m->vm, h); } } d = (int)(t->due > ticks_ms() ? t->due - ticks_ms() : 0); if (d < least) least = d; }
     if (bad) { WMod *m; for (m = wmods; m && m != bad; m = m->next); if (m) { timers_drop(m); set_status(C_BAD, "A timer of %s stopped after an error", short_name(m)); } return 500; }
     return least < 10 ? 10 : least;
@@ -341,18 +354,18 @@ struct interp { WMod *m; const char *src; };
 static int do_interp(void *a) { struct interp *i = a; return wrenInterpret(i->m->vm, i->m->path, i->src); }
 /* load or replace a .wren file; the old version keeps running if the new one has an error */
 int wren_load(const char *path, const char *src) {
-    WMod *m, *old; char *b = (char *)src; int r; struct interp in; void *o = cur_owner; Tab save[12]; int ns = sys.ntabs, st = sys.tab;
+    WMod *m, *old; char *b = (char *)src; int r; struct interp in; void *o = cur_owner; Tab save[12]; int ns = sys.ntabs, st = sys.tab, keep_id;
     if (!b && !(b = read_file(path, 0))) { printf(T_BAD "cannot read %s" T_TEXT "\n", path); return 0; }
     cc_errline = 0; cc_errfile[0] = cc_errmsg[0] = 0;
     for (old = wmods; old && stricmp(old->path, path); old = old->next);
-    m = new_vm(path); in.m = m; in.src = b;
+    keep_id = old ? old->id : 0; m = new_vm(path); in.m = m; in.src = b;
     { WMod *t = new_vm(path); int bad; (*nobreak)++;              /* check that it compiles before the old version is removed */
       bad = !wrenCompileSource(t->vm, path, b, false, true); (*nobreak)--; free_vm(t);
       if (bad) { if (b != src) free(b); free_vm(m); return 0; } }
     memcpy(save, sys.tabs, sizeof save);
     if (old) wren_unload(path);
     m->next = wmods; wmods = m; sys.nmodules++;
-    cur_owner = m; calling = m; m->busy++; r = guarded(do_interp, &in, short_name(m)); m->busy--; calling = 0; cur_owner = o;
+    cur_owner = m; calling = m; m->id = keep_id ? keep_id : ++wserial; { WMod *was = pay(m); m->busy++; r = guarded(do_interp, &in, short_name(m)); m->busy--; pay(was); } calling = 0; cur_owner = o;
     if (b != src) free(b);
     if (r != WREN_RESULT_SUCCESS) { if (r == -1000) m->dead = 1; wren_unload(path); return 0; }
     if (strstr(path, "themes.wren")) { void themes_done(void); themes_done(); }
@@ -413,6 +426,25 @@ static void k_result(WrenVM *vm) {                                /* [worked, va
     if (t) { if (r == -1000) t->m->dead = 1; wt_free(t); }
 }
 static void k_stop(WrenVM *vm) { WTask *t = wt_find(vm, 1); if (t) { if (!task_done(t->id)) t->m->dead = 1; task_stop(t->id); wt_free(t); } }
+/* ---- for proc.c ---- */
+size_t wren_bytes(WrenVM *vm);
+void wren_sample(u64 d) { WMod *m; if (payer) pay(payer); for (m = wmods; m; m = m->next) { m->load = (int)((m->used - m->seen) * 1000 / d); if (m->load > 1000) m->load = 1000; m->seen = m->used; } }
+static void wname(WMod *m, char *o, int n) { const char *s = m->path, *e; if (in_program(s) && (e = strchr(s + strlen(PROGS), '/'))) snprintf(o, n, "%.*s", (int)(e - s - strlen(PROGS)), s + strlen(PROGS)); else snprintf(o, n, "%s", short_name(m)); }
+int wren_procs(Proc *p, int max) {
+    WMod *m; int n = 0; for (m = wmods; m && n < max; m = m->next) { Proc *q = &p[n++]; memset(q, 0, sizeof *q); q->id = m->id; wname(m, q->name, 64); strcpy(q->kind, in_program(m->path) ? "program" : is_builtin(m->path) ? "built-in" : "interface"); q->cpu = m->load; q->ms = m->used / tsc_ms(); q->mem = wren_bytes(m->vm); q->busy = m->busy > 0 || m->load > 0; } return n;
+}
+int wren_task(int job, char *who) { int i; for (i = 0; i < 64; i++) if (wt[i].used && wt[i].id == job) { WMod *o; for (o = wmods; o; o = o->next) if (o == wt[i].owner) { wname(o, who, 24); return 1; } } return 0; }
+/* ends a program; one that asks for it itself (or waits in a call of its own) is ended when it is back. 1: done, 2: soon */
+static int wren_quit(WMod *m) { int tab = sys.tab; if (m->busy) { m->quit = 1; return 2; } wren_unload(m->path); if (sys.tab != tab && tab) go_tab("PROGRAMS"); return 1; }
+static void y_procs(WrenVM *vm) {
+    Proc *p = calloc(200, sizeof *p); int i, n = p ? proc_list(p, 200) : 0; wrenEnsureSlots(vm, 3); wrenSetSlotNewList(vm, 0);
+    for (i = 0; i < n; i++) {
+        wrenSetSlotNewList(vm, 1); wrenSetSlotDouble(vm, 2, p[i].id); wrenInsertInList(vm, 1, -1, 2); wrenSetSlotString(vm, 2, p[i].name); wrenInsertInList(vm, 1, -1, 2); wrenSetSlotString(vm, 2, p[i].kind); wrenInsertInList(vm, 1, -1, 2);
+        wrenSetSlotDouble(vm, 2, p[i].cpu / 10.0); wrenInsertInList(vm, 1, -1, 2); wrenSetSlotDouble(vm, 2, (double)p[i].mem); wrenInsertInList(vm, 1, -1, 2); wrenSetSlotDouble(vm, 2, (double)p[i].ms); wrenInsertInList(vm, 1, -1, 2); wrenSetSlotBool(vm, 2, p[i].busy); wrenInsertInList(vm, 1, -1, 2); wrenInsertInList(vm, 0, -1, 1);
+    }
+    free(p);
+}
+static void y_threads(WrenVM *vm) { int i, k; cpu_usage(); wrenEnsureSlots(vm, 3); wrenSetSlotNewList(vm, 0); for (i = 0; i <= smp_count(); i++) { wrenSetSlotNewList(vm, 1); for (k = 0; k < 2; k++) { wrenSetSlotDouble(vm, 2, k ? smp_load(i) : smp_core(i)); wrenInsertInList(vm, 1, -1, 2); } wrenInsertInList(vm, 0, -1, 1); } }
 void wren_reload(WMod *m) { char p[256]; strcpy(p, m->path); printf(T_SUB "  restarting %s" T_TEXT "\n", short_name(m)); wren_load(p, 0); }
 /* run a .wren file once, like a program: the arguments are in Sys.args */
 int wren_run(const char *path, const char *src, int argc, char **argv) {
@@ -420,7 +452,7 @@ int wren_run(const char *path, const char *src, int argc, char **argv) {
     if (!b && !(b = read_file(path, 0))) { printf(T_BAD "cannot read %s" T_TEXT "\n", path); free_vm(m); return -1; }
     cc_errline = 0; run_args = argv + 1; run_argc = argc - 1; in.m = m; in.src = b;
     m->next = wmods; wmods = m;                                      /* registered while it runs, so its own commands work */
-    calling = m; m->busy++; r = guarded(do_interp, &in, short_name(m)); m->busy--; calling = 0;
+    m->id = ++wserial; { WMod *was = pay(m); calling = m; m->busy++; r = guarded(do_interp, &in, short_name(m)); m->busy--; calling = 0; pay(was); }
     if (r == -1000) m->dead = 1;
     { WMod **pp; for (pp = &wmods; *pp; pp = &(*pp)->next) if (*pp == m) { *pp = m->next; break; } }
     unregister(m); if (chrome_ref && chrome_ref->m == m) chrome_ref = 0, sys.chrome = safe_chrome;
@@ -445,20 +477,41 @@ int program_saved(const char *path) {
     char p[400]; const char *e; WMod *m; int tab = sys.tab; if (strnicmp(path, PROGS, strlen(PROGS)) || !(is_wren(path) || ends(path, "/Data/settings.txt")) || !(e = strchr(path + strlen(PROGS), '/'))) return 0;
     snprintf(p, sizeof p, "%.*s/main.wren", (int)(e - path), path); for (m = wmods; m && stricmp(m->path, p); m = m->next); if (!m) return 0; tab = wren_load(p, 0) ? 1 : -1; return tab;
 }
-void programs_boot(void) { char *t = read_file("/silden/programs.cfg", 0), *p, *e; int tab = sys.tab; if (!t) return; for (p = t; p && *p; p = e) { char *a[2]; if ((e = strchr(p, '\n'))) *e++ = 0; a[0] = p; a[1] = 0; if (*p) program_open(p, 1, a); } free(t); sys.tab = tab < sys.ntabs ? tab : 0; }
+int program_names(char names[][64], int max, int running) {
+    Entry *e; int i, k, n = 0; char real[200], p[400]; WMod *m; if ((k = list_dir("/home/programs", &e)) < 0) return 0;
+    for (i = 0; i < k && n < max; i++) if (e[i].dir && strlen(e[i].name) < 64 && find_program(e[i].name, real, sizeof real)) { snprintf(p, sizeof p, PROGS "%s/main.wren", real); for (m = wmods; m && stricmp(m->path, p); m = m->next); if (m || !running) strcpy(names[n++], real); } free(e); return n;
+}
+/* pkill network_tool, or the number that plist shows: ends a program. Firefox and its Linux count as one too */
+int c_pkill(int c, char **v) {
+    static char names[60][64]; char one[64]; int i, k, n = program_names(names, 60, 1), bad = 0; WMod *m;
+    if (c < 2) { printf(T_SUB "usage: " T_TEXT "%s <program or ID>" T_SUB "   running now: " T_TEXT, v[0]); for (i = 0; i < n; i++) printf("%s%s", i ? ", " : "", names[i]); printf("%s\n", n ? "" : "none"); return 1; }
+    for (k = 1; k < c; k++) {
+        const char *w = v[k]; int id = *w >= '0' && *w <= '9' ? atoi(w) : 0;
+        if (id == 2 || !stricmp(w, "firefox") || !stricmp(w, "linux")) { run_command("linux stop"); continue; }
+        for (m = wmods; m; m = m->next) { wname(m, one, 64); if (id ? m->id == id : !stricmp(one, w)) break; }
+        if (m && in_program(m->path)) { if (wren_quit(m) == 1) printf("%s was stopped.\n", one); else printf("%s stops now.\n", one); continue; }
+        bad = 1; if (m || id == 1 || !stricmp(w, "sildenos")) printf(T_BAD "%s is a part of SildenOS and stays." T_TEXT "\n", m ? one : "That"); else printf(T_BAD "%s is not running." T_TEXT " " T_HI "plist" T_TEXT " shows what is.\n", w);
+    }
+    return bad;
+}
+/* the list of what starts with the PC. Its first line is #2: in lists from before 1.23 NETWORK_TOOL is taken out, once */
+void programs_boot(void) {
+    char *t = read_file("/silden/programs.cfg", 0), *p, *e; int tab = sys.tab; if (!t) return;
+    if (strncmp(t, "#2", 2)) { char *v[] = { "programs", "boot", "NETWORK_TOOL", "off", 0 }; if (find_program(v[2], (char[200]){0}, 200)) { size_t n; capture(0, 0); c_programs(4, v); capture(&p, &n); free(p); free(t); if (!(t = read_file("/silden/programs.cfg", 0))) return; } }
+    for (p = t; p && *p; p = e) { char *a[2]; if ((e = strchr(p, '\n'))) *e++ = 0; a[0] = p; a[1] = 0; if (*p && *p != '#') program_open(p, 1, a); } free(t); sys.tab = tab < sys.ntabs ? tab : 0; }
 int c_programs(int c, char **v) {
     Entry *e; int i, k, n = 0; char p[400], real[200], *t; const char *x = c > 1 ? v[1] : "";
     if ((!strcmp(x, "open") || !strcmp(x, "stop") || !strcmp(x, "boot")) && c > 2) {
         if (!find_program(v[2], real, sizeof real)) { printf(T_BAD "There is no program called %s in /home/programs." T_TEXT "\n", v[2]); return 1; } snprintf(p, sizeof p, PROGS "%s/main.wren", real);
-        if (*x == 'o') return program_open(real, c - 2, v + 2); if (x[0] == 's') { int tab = sys.tab; wren_unload(p); if (sys.tab != tab) go_tab("PROGRAMS"); return 0; }
-        { char *old = read_file("/silden/programs.cfg", 0), *b = calloc(1, (old ? strlen(old) : 0) + 300), *q, *z; int on = c < 4 || strcmp(v[3], "off"); for (q = old; q && *q; q = z) { if ((z = strchr(q, '\n'))) *z++ = 0; if (*q && stricmp(q, real)) strcat(b, q), strcat(b, "\n"); } if (on) strcat(b, real), strcat(b, "\n"); write_file("/silden/programs.cfg", b, strlen(b)); free(b); free(old); printf("%s %s\n", real, on ? "starts with the PC." : "does not start with the PC."); return 0; }
+        if (*x == 'o') return program_open(real, c - 2, v + 2); if (x[0] == 's') { WMod *m; for (m = wmods; m && stricmp(m->path, p); m = m->next); if (m) wren_quit(m); return 0; }
+        { char *old = read_file("/silden/programs.cfg", 0), *b = calloc(1, (old ? strlen(old) : 0) + 300), *q, *z; strcpy(b, "#2\n"); int on = c < 4 || strcmp(v[3], "off"); for (q = old; q && *q; q = z) { if ((z = strchr(q, '\n'))) *z++ = 0; if (*q && *q != '#' && stricmp(q, real)) strcat(b, q), strcat(b, "\n"); } if (on) strcat(b, real), strcat(b, "\n"); write_file("/silden/programs.cfg", b, strlen(b)); free(b); free(old); printf("%s %s\n", real, on ? "starts with the PC." : "does not start with the PC."); return 0; }
     }
     if (!strcmp(x, "new") && c > 2) {
         if (strpbrk(v[2], "/\\:*?\"<>|") || strlen(v[2]) > 40) { printf("Not a good name for a folder.\n"); return 1; } snprintf(p, sizeof p, PROGS "%s", v[2]); if (exists(p)) { printf("%s is there already.\n", p); return 1; } make_dir("/home/programs"); make_dir(p); strcat(p, "/main.wren");
         t = malloc(1500); sprintf(t, "// %s: what it does, in one line (PROGRAMS shows this)\nimport \"silden\" for Screen, Sys, Color, Text, Tabs, Timer, Programs\n\nclass Main {\n  construct new() { _count = 0 }\n\n  tick() { _count = _count + 1 }\n\n  draw(view) {\n    Screen.clear(view)\n    Screen.text(view.x + 2, view.y + 1, Color.hi, \"%s\")\n    Screen.text(view.x + 2, view.y + 3, Color.text, \"Running for %%(_count) s. Edit %%(Programs.folder)/main.wren and save: it starts again.\")\n  }\n\n  key(k) { false }\n}\n\nvar main = Main.new()\nTabs.add(\"%.14s\", main)\nTimer.every(1000) { main.tick() }\n", v[2], v[2], v[2]);
         i = write_file(p, t, strlen(t)); free(t); if (i) printf("Made %s. " T_HI "edit %s" T_TEXT " changes it, " T_HI "%s" T_TEXT " starts it.\n", p, p, v[2]); else printf(T_BAD "Could not write %s" T_TEXT "\n", p); return !i;
     }
-    if (*x) { printf("usage: programs                      what there is\n       programs open | stop <name>   (just its name opens it as well)\n       programs boot <name> on | off  start it with the PC\n       programs new <name>           a new one, to begin with\n"); return 1; }
+    if (*x) { printf("usage: programs                      what there is\n       programs open | stop <name>   (just its name opens it as well; pkill <name> stops it too)\n       programs boot <name> on | off  start it with the PC\n       programs new <name>           a new one, to begin with\n"); return 1; }
     k = list_dir("/home/programs", &e); for (i = 0; i < k; i++) if (e[i].dir && find_program(e[i].name, real, sizeof real)) { char *q, *z; snprintf(p, sizeof p, PROGS "%s/main.wren", real); t = read_file(p, 0); q = t; if (q) { while (*q == '/' || *q == ' ') q++; if ((z = strchr(q, '\n'))) *z = 0; } printf(T_HI "  %-18s" T_TEXT "%.100s\n", real, q ? q : ""); free(t); n++; } if (k >= 0) free(e);
     if ((k = list_dir(PROGS "built-in", &e)) >= 0) { for (i = n = 0; i < k; i++) if (!e[i].dir) printf("%s" T_TEXT "%s", n++ ? "  " : T_SUB "  built-in          ", e[i].name); if (n) printf("\n"); free(e); n = 1; }
     if (!n) printf("No programs yet in /home/programs. " T_HI "programs new <name>" T_TEXT " makes one.\n"); return 0;

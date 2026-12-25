@@ -6,7 +6,7 @@ from vm import *
 def disk(): o = [l for l in subprocess.run(['sgdisk', '-p', str(B/'disk.img')], capture_output=True, text=True).stdout.split('\n') if ' EF00 ' in l][0].split(); return f"{B/'disk.img'}@@{int(o[1])*512}"
 def put(p, b): (B/'put').write_bytes(b); subprocess.run(['mcopy', '-o', '-i', disk(), str(B/'put'), '::' + p], check=True)
 subprocess.run(['mcopy', '-o', '-i', disk(), str(ROOT/'linux/kernel'), str(ROOT/'linux/system.img'), '::/silden/linux/'], check=True); [put('/silden/snap/fresh/' + n, subprocess.run(['mtype', '-i', str(B/'esp.img'), '::/silden/snap/fresh/' + n], capture_output=True, check=True).stdout) for n in ('kernel.efi', 'meta.txt')]
-subprocess.run(['mdeltree', '-i', disk(), '::/home/programs/built-in'], capture_output=True)      # filetest expects only NETWORK_TOOL there
+subprocess.run(['mdeltree', '-i', disk(), '::/home/programs/built-in', '::/home/programs/HTOP'], capture_output=True)      # filetest expects only NETWORK_TOOL there
 put('/silden/browser.cfg', b'web=firefox\nboot=off\nwait=0\nshare=home\n'); put('/silden/linux/linux.cfg', b'append=app=/silden/filetest\n')
 v = VM('disk', '--mem', '4500', '--kbd', 'ps2'); v.wait('READY', 250); v.wait('$ '); v.key('f5'); time.sleep(1); v.key('ret')
 try: v.wait('FILETEST END', 400)

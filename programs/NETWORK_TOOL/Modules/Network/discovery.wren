@@ -5,7 +5,7 @@ import "Modules/Core/store" for Store, Events
 import "Modules/Network/dns" for Namer, Services
 import "Modules/Network/vendors" for Vendors
 import "Modules/Network/identify" for Identify
-import "Modules/Core/text" for Words
+import "Modules/Core/text" for Order, Words
 
 class Device {
   construct new(mac) {
@@ -162,8 +162,10 @@ class Device {
 class Discovery {
   construct new() {
     _devices = []
-    _state = "waiting"
+    _state = "not scanned yet"
     _next = 0
+    _wanted = false
+    _again = false
     _found = 0
     _rounds = 0
   }
@@ -193,12 +195,16 @@ class Discovery {
     _known = _devices.count > 0
   }
   save() { Store.write("devices.txt", _devices.map {|d| d.row }) }
-  now() { _next = 0 }
+  // nobody is asked before now() was called; again: every minute from then on ("scan" in the settings)
+  now() { _wanted = true }
+  again { _again }
+  again=(v) { _again = v }
+  busy { _wanted || _probes != null }
   forget(d) {
     _devices.remove(d)
     save()
   }
-  sort() { _devices.sort {|a, b| (Ip.num(a.ip) || 0) < (Ip.num(b.ip) || 0) } }
+  sort() { _devices = Order.by(_devices.map {|d| [Ip.num(d.ip) || 0, d] }.toList) {|a, b| a[0] < b[0] }.map {|e| e[1] }.toList }
 
   // called a few times a second
   tick() {
@@ -210,7 +216,8 @@ class Discovery {
       return
     }
     if (_probes == null) {
-      if (Sys.ticks < _next) return
+      if (!_wanted && !(_again && _rounds > 0 && Sys.ticks >= _next)) return
+      _wanted = false
       _info = info
       _probes = Ip.hosts(info).where {|ip| ip != info.ip }.map {|ip| Net.arp(ip, 2500) }.toList
       _total = _probes.count

@@ -226,6 +226,7 @@ static int clicked(Key *k, int touch) {                             /* a click o
  * A click counts when the button is let go: until then it may still become a drag, which highlights text. */
 /* Two fingers, a finger on the screen, the wheel. In a part that scrolls smoothly (screen.c) the text moves by pixels at
  * once, and the tab hears of whole lines; elsewhere it goes by lines. */
+static int scroll_ended;
 static int scrolled(Key *k, volatile int *acc, int x, int y, int touch) {
     int n, d; u64 t = ticks_ms();
     if (canvas_at(x, y)) {                                          /* a web page goes by pixels anyway */
@@ -233,14 +234,18 @@ static int scrolled(Key *k, volatile int *acc, int x, int y, int touch) {
         if (linux_wheel(d)) return 0;
         if (!page_scroll(d)) { gesture_halt(); touch_stop(); wheel_go = 0; } flush(); return 0;
     }
+    scroll_ended = 0;
     if (scroll_in(x, y)) {
         if (t - framed < 7) return 0; if (!(d = *acc)) return 0;
         n = scroll_feed(d); if (n == -1000000) return 0; framed = t; *acc = 0; moved_at = t;
-        if (n == 1000000) { gesture_halt(); touch_stop(); wheel_go = 0; n = 0; }
+        if (n == 1000000) { gesture_halt(); touch_stop(); wheel_go = 0; scroll_ended = 1; n = 0; }
         if (!n) { flush(); return 0; }
     } else { if (!sys.fh || !(n = *acc / (sys.fh * 256))) return 0; *acc -= n * sys.fh * 256; }
     sys.touch = touch; sys.mx = x; sys.my = y; k->key = n > 0 ? K_WHEELDOWN : K_WHEELUP; sys.lines = n > 0 ? n : -n; if (sys.lines > sys.rows) sys.lines = sys.rows; return 1;
 }
+/* a tab wants to go to a line of its own accord (arrow keys, PgDn): on the way for a moment, like a turn of the wheel */
+static volatile int keyed; static int key_go;
+int scroll_way(int line, int *x, int *y); int pointer_glide(int line) { int x, y, d; if (!enabled || !started || !have_pos || (d = scroll_way(line, &x, &y)) == -2000000000) return 0; key_go = d; keyed = wheel_go = 0; return 1; }
 static u64 zframed;
 static void zoom_step(void) {
     int exact, lo, hi, n; double want; u64 t = ticks_ms(); if (!zstate) return; moved_at = t;
@@ -317,8 +322,13 @@ int pointer_poll(Key *k) {
     { int x = sys.mx, y = sys.my; if (visible || ascroll || wheel_left) pointer_cell(&x, &y);
       if (wheel_left && (scroll_in(x, y) || canvas_at(x, y))) { wheel_go -= wheel_left * 3 * sys.fh * 256; wheel_left = 0; }                     /* a notch is three lines, on the way for a moment */
       if (wheel_go && ticks_ms() - framed >= 7) { int d = wheel_go / 4; if (d < 256 && d > -256) d = wheel_go; wheel_go -= d; ascroll += d; }
-      if (ascroll && scrolled(k, &ascroll, x, y, 0)) return 1; }
-    if (!gesture_active() && !touch_active() && !ascroll && !tscroll && !wheel_go && ticks_ms() - framed >= 12 && scroll_settle()) { framed = ticks_ms(); flush(); }
+      if (ascroll || tscroll || wheel_go) key_go = keyed = 0;
+      if (ascroll && scrolled(k, &ascroll, x, y, 0)) return 1;
+      if (key_go || keyed) {
+          if (scroll_way(0, &x, &y) == -2000000000) key_go = keyed = 0;
+          else { if (key_go && ticks_ms() - framed >= 7) { int d = key_go / 4; if (d < 256 && d > -256) d = key_go; key_go -= d; keyed += d; } if (keyed && scrolled(k, &keyed, x, y, 0)) return 1; if (scroll_ended) key_go = keyed = 0; }
+      } }
+    if (!gesture_active() && !touch_active() && !ascroll && !tscroll && !wheel_go && !key_go && !keyed && ticks_ms() - framed >= 12 && scroll_settle()) { framed = ticks_ms(); flush(); }
     if (wheel_left) { k->key = wheel_left > 0 ? K_WHEELUP : K_WHEELDOWN; wheel_left += wheel_left > 0 ? -1 : 1; return 1; }
     return 0;
 }

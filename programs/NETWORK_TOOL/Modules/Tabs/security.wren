@@ -1,43 +1,48 @@
 // What the security checks found.
-import "silden" for Screen, Color, Text, Sys
-import "Modules/Core/draw" for Draw, Rows
+import "silden" for Color, Sys, Rect
+import "Modules/Core/draw" for Draw, Pages
 
 class SecurityTab {
   construct new(window) {
     _w = window
-    _rows = Rows.new()
+    _pages = Pages.new()
+    _soon = false
   }
   name { "SECURITY" }
-  keys { "Enter check now   ↑↓ scroll   A all devices here are mine   Y the router is new, that is right" }
-  tick() {}
+  keys { "Enter check now   ↑↓ PgUp PgDn wheel: scroll   A all devices here are mine   Y the router is new, that is right" }
+  tick() {
+    if (!_soon || _w.engine.scanning || _w.engine.discovery.rounds == 0) return
+    _soon = false
+    _w.engine.checks.start()
+  }
   draw(r) {
     var c = _w.engine.checks
-    if (c.running) {
-      Screen.text(r.x, r.y, Color.hi, "Checking the router, %(_w.engine.discovery.online - 1) devices and the way out ...")
-      Draw.meter(r.x, r.y + 2, 40, c.progress, Color.ok)
+    if (c.running || _soon) {
+      Draw.flow(r.x, r.y, r.w, [[Color.hi, _soon ? "First a scan, to know who is here ..." : "Checking the router, %(_w.engine.discovery.online - 1) devices and the way out ..."]])
+      Draw.meter(r.x, r.y + 2, 40.min(r.w), _soon ? 0 : c.progress, Color.ok)
       return
     }
     if (c.when == "") {
-      Screen.text(r.x, r.y, Color.text, "Enter looks at the router, the open ports of every device, the name server, the Wi-Fi and the way out.")
-      Screen.text(r.x, r.y + 1, Color.sub, "It greets 60 ports on each device and logs in nowhere. Only do this on your own network.")
+      Draw.flow(r.x, r.y, r.w, [[Color.text, "Enter looks at the router, the open ports of every device, the name server, the Wi-Fi and the way out. "], [Color.sub, "It greets 60 ports on each device and logs in nowhere. Only do this on your own network."]])
       return
     }
     var g = c.grade
-    Screen.text(r.x, r.y, Color.sub, "GRADE " + Color.ink(g == "A" || g == "B" ? Color.ok : (g == "C" ? Color.gw : Color.bad)) + g + Color.ink(Color.sub) + "   %(c.score) of 100, %(c.when)" + (c.gone.count == 0 ? "" : Color.ink(Color.ok) + Text.cut("   put right since the last time: " + c.gone.join("; "), (r.w - 45).max(0))))
-    var l = c.list
-    var h = ((r.h - 2) / 2).floor
-    _rows.fit(l.count, h)
-    for (i in _rows.top...l.count.min(_rows.top + h)) {
-      var f = l[i]
-      var y = r.y + 2 + (i - _rows.top) * 2
-      var color = [Color.ok, Color.pc, Color.gw, Color.bad][f.level]
-      Screen.text(r.x, y, color, Text.cut(["● ", "i ", "! ", "!!"][f.level] + (f.fresh ? "NEW: " : "") + f.title, r.w))
-      Screen.text(r.x + 2, y + 1, Color.sub, Text.cut(f.text, r.w - 2))
+    var h = Draw.flow(r.x, r.y, r.w, [[Color.sub, "GRADE "], [g == "A" || g == "B" ? Color.ok : (g == "C" ? Color.gw : Color.bad), g], [Color.sub, "   %(c.score) of 100, %(c.when)   "], [Color.ok, c.gone.count == 0 ? "" : "put right since the last time: " + c.gone.join("; ")]])
+    _pages.draw(Rect.new(r.x, r.y + h + 1, r.w - 1, r.h - h - 1), c.when + "%(c.list.count)") {
+      var l = []
+      for (f in c.list) {
+        l.add([[Color.ok, Color.pc, Color.gw, Color.bad][f.level], ["● ", "i ", "! ", "!!"][f.level] + (f.fresh ? "NEW: " : "") + f.title])
+        l.add([Color.sub, f.text == "" ? "" : "  " + f.text])
+      }
+      return l
     }
   }
   key(k) {
     if (k.name == "enter") {
-      if (!_w.engine.checks.running && _w.engine.discovery.rounds > 0) _w.engine.checks.start()
+      if (_w.engine.checks.running) return true
+      _soon = true
+      if (_w.engine.discovery.rounds == 0) _w.engine.scan()
+      tick()
       return true
     }
     if (k.char == "a") {
@@ -48,6 +53,6 @@ class SecurityTab {
       _w.engine.checks.accept(_w.engine.discovery.router)
       return true
     }
-    return _rows.key(k)
+    return _pages.key(k)
   }
 }

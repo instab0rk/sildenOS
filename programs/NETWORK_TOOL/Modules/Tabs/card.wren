@@ -6,7 +6,7 @@ import "Modules/Network/identify" for Identify
 import "Modules/Tools/ports" for Ports
 
 class Card {
-  // a list of [colour, text], [colour, text, value, its colour], [] (empty) and [null, times] (a graph, 4 lines)
+  // a list of [colour, text], [colour, text, value, its colour], [] (empty) and [null, times, 0 to 3] (a line of a graph)
   static lines(d, engine, w) {
     var l = []
     var head = Fn.new {|s|
@@ -44,7 +44,7 @@ class Card {
       if (d.online) {
         pair.call("answers in", d.times.count == 0 ? "" : Draw.ms(d.ms) + (d.average == null ? "" : ", usually " + Draw.ms(d.average)) + (d.lost > 0 ? ", %(d.lost.round)\% lost" : ""), d.lost > 10 ? Color.gw : Color.text)
       } else {
-        pair.call("answers in", "it is not here", Color.gw)
+        pair.call("answers in", engine.discovery.rounds == 0 ? "not known before a scan (R)" : "it is not here", Color.gw)
       }
     }
     var names = []
@@ -65,7 +65,7 @@ class Card {
 
     head.call("HISTORY")
     say.call("first seen", d.first)
-    say.call("last seen", d.online ? "now" : d.last)
+    say.call("last seen", d.here && engine.again ? "now" : d.last)
     var t = engine.presence.today(d)
     if (t != null && t[0] + t[1] > 1) say.call("today", "here %((t[0] * 100 / (t[0] + t[1])).round)\% of the time" + (t[2] == 0 ? "" : ", gone %(t[2]) times"))
 
@@ -77,42 +77,69 @@ class Card {
     if (d.watched) say.call("watched", "yes, you are told when it comes and goes")
     if (d.times.where {|v| v != null }.count > 1) {
       l.add([])
-      l.add([null, d.times])
-      for (i in 0..2) l.add([])
+      for (i in 0..3) l.add([null, d.times, i])
     }
     return l
   }
-  // draws them in columns side by side; how many lines there was no room for
-  static draw(d, engine, x, y, w, h) {
-    Screen.text(x, y, Color.hi, Text.cut(d.title, w))
-    var across = ((w + 3) / 60).floor.max(1)
-    var cw = ((w + 3) / across).floor - 3
-    var l = lines(d, engine, cw)
-    var top = y + 2
-    var room = h - 2
-    var i = 0
-    for (c in 0...across) {
-      var cx = x + c * (cw + 3)
-      var ry = top
-      while (i < l.count && l[i].count == 0 && ry == top) i = i + 1
-      while (i < l.count && ry < top + room) {
-        var e = l[i]
-        // a heading goes with what comes after it, and a graph is not cut in two
-        if (c + 1 < across && ry > top && ((e.count == 2 && e[0] != null && ry + 2 >= top + room) || (e.count == 2 && e[0] == null && ry + 4 > top + room))) break
-        if (e.count == 4) {
-          Screen.text(cx, ry, e[0], Text.left(e[1], 12))
-          Screen.text(cx + 13, ry, e[3], Text.cut(e[2], cw - 13))
-        } else if (e.count == 2 && e[0] != null) {
-          Screen.text(cx, ry, e[0], Text.cut(e[1], cw))
-        } else if (e.count == 2 && ry + 4 <= top + room) {
-          var most = Draw.nice(e[1].reduce(0) {|a, b| b == null ? a : a.max(b) })
-          Screen.text(cx, ry, Color.sub, "answer time, top is %(most) ms")
-          Draw.graph(cx, ry + 1, e[1].count.min(cw), 3, e[1], most, Color.ok)
-        }
-        i = i + 1
-        ry = ry + 1
+  static line_(e, x, y, w) {
+    if (e.count == 4) {
+      Screen.text(x, y, e[0], Text.left(e[1], 12))
+      Screen.text(x + 13, y, e[3], e[2])
+    } else if (e.count == 2) {
+      Screen.text(x, y, e[0], e[1])
+    } else if (e.count == 3) {
+      var most = Draw.nice(e[1].reduce(0) {|a, b| b == null ? a : a.max(b) })
+      if (e[2] == 0) {
+        Screen.text(x, y, Color.sub, "answer time, top is %(most) ms")
+      } else {
+        Draw.graphLine(x, y, e[1].count.min(w), 3, e[2] - 1, e[1], most, Color.ok)
       }
     }
-    return l.count - i
+  }
+  static all_(d, engine, w) {
+    var l = Words.wrap(d.title, w).map {|t| [Color.hi, t] }.toList
+    l.add([])
+    l.addAll(lines(d, engine, w))
+    return l
+  }
+  // one below the other, from line  top  on; gives the top that was possible
+  static column(d, engine, r, top) {
+    if (r.h < 1) return top
+    var l = all_(d, engine, r.w)
+    top = top.min(l.count - r.h).max(0)
+    for (i in top...l.count.min(top + r.h)) line_(l[i], r.x, r.y + i - top, r.w)
+    if (top + r.h < l.count) Screen.text(r.right - 6, r.bottom, Color.sub, " more ↓")
+    return top
+  }
+  // fills the page: in columns side by side when it all fits like that, otherwise below each other to scroll
+  static draw(d, engine, r, scroll) {
+    var across = ((r.w + 3) / 60).floor.max(1)
+    var cw = ((r.w + 3) / across).floor - 3
+    if (across == 1) cw = r.w
+    var l = all_(d, engine, cw)
+    if (across > 1) {
+      var at = []
+      var c = 0
+      var y = 0
+      for (i in 0...l.count) {
+        var e = l[i]
+        // a heading goes with what comes after it, and a graph is not cut in two
+        if (y >= r.h || (y > 0 && ((e.count == 2 && i > 1 && y + 2 >= r.h) || (e.count == 3 && e[2] == 0 && y + 4 > r.h)))) {
+          c = c + 1
+          y = 0
+        }
+        if (y > 0 || e.count > 0) {
+          at.add([e, c, y])
+          y = y + 1
+        }
+      }
+      if (c < across) {
+        for (a in at) line_(a[0], r.x + a[1] * (cw + 3), r.y + a[2], cw)
+        return
+      }
+      cw = r.w
+      l = all_(d, engine, cw)
+    }
+    scroll.each(r, l.count) {|i, y| line_(l[i], r.x, y, cw) }
   }
 }

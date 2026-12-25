@@ -16,6 +16,7 @@ import "Modules/Tools/tools" for Tool
 class Test {
   foreign static shown
   foreign static wait(ms)
+  foreign static area(x, y, w, h, px, py, pw, ph)    // where it may draw: the view and the panel
   static same(a, b, what) {
     if (a.toString != b.toString) Fiber.abort("%(what): %(a) and not %(b)")
   }
@@ -80,7 +81,8 @@ Test.same(Presence.sum("  ##..#...#".toList), [4, 5, 2, 3], "presence")
 var w = Window.new()
 var key = Fn.new {|c| w.key(c.count == 1 ? Key.new_(c, "", false, false, false) : Key.new_("", c, false, false, false)) }
 var show = Fn.new {|what|
-  w.draw(Rect.new(0, 0, 154, 46))
+  Test.area(0, 0, 105, 46, 106, 0, 48, 46)
+  w.draw(Rect.new(0, 0, 105, 46))
   System.print("\n==== %(what)")
   System.print(Test.shown)
   return Test.shown
@@ -91,6 +93,29 @@ for (i in 0..40) {
 }
 Test.same(w.engine.name, "Cable-unknown", "the network")
 var e = w.engine
+Test.same([e.discovery.rounds, e.scanning, e.monitor.on, e.path.target], [0, false, false, null], "nothing is asked before R")
+var s = show.call("topology, not scanned yet")
+for (x in ["Press R", "R scan", "DEVICE"]) if (!s.contains(x)) Fiber.abort("an empty map lacks %(x)")
+key.call("r")
+Test.same(e.scanning, true, "R scans")
+for (i in 0..90) {
+  w.tick()
+  Test.wait(200)
+}
+Test.same([e.discovery.rounds, e.scanning, e.monitor.on], [1, false, true], "once")
+for (i in 0..600) {
+  w.tick()
+  Test.wait(200)
+}
+Test.same(e.discovery.rounds, 1, "and not again by itself")
+key.call("v")
+for (i in 0..600) {
+  w.tick()
+  Test.wait(200)
+}
+if (e.discovery.rounds < 2) Fiber.abort("V does not scan again")
+key.call("v")
+Test.ok("scans when R is pressed and not before, V goes on")
 for (t in [["28:87:BA:11:22:33", "192.168.1.1", "router", [53, 80], {"model": "Archer AX55", "maker": "TP-Link", "firmware": "1.2.3"}], ["00:0E:58:AA:00:20", "192.168.1.20", "Stua", [1400], {"model": "Sonos One S18", "maker": "Sonos, Inc.", "room": "Stua"}], ["44:19:B6:AA:00:66", "192.168.1.66", "", [23, 80, 554], {"title": "Login", "page": "http://192.168.1.66/", "ttl": "64"}], ["DE:AD:BE:EF:00:40", "192.168.1.40", "iPhone-til-Kari", [62078], {}], ["30:05:5C:AA:00:21", "192.168.1.21", "Brother HL-L2350", [80, 631, 9100], {"description": "Brother NC-8300w, Firmware Ver.1.26 (17.08.09), MID 8CE-116, FID 2 and more of this very long text"}]]) {
   var x = Device.new(t[0])
   x.seen(t[1])
@@ -103,10 +128,21 @@ for (t in [["28:87:BA:11:22:33", "192.168.1.1", "router", [53, 80], {"model": "A
 }
 e.discovery.sort()
 e.discovery.save()
-var s = show.call("topology")
+s = show.call("topology")
 for (x in ["Archer AX55", "Sonos One S18", "iPhone", "camera", "ON THE NETWORK"]) if (!s.contains(x)) Fiber.abort("the map lacks %(x)")
-key.call("g")
+// the arrow keys go to the one that is there
+var at = Fn.new { w.device.ip.split(".")[-1] }
+key.call("up")
+Test.same(at.call(), "1", "up to the router")
 key.call("down")
+var from = at.call()
+key.call("right")
+Test.same(from == at.call(), false, "to the right")
+key.call("left")
+Test.same(at.call(), from, "and back")
+key.call("down")
+Test.same(["1", from].contains(at.call()), false, "down")
+key.call("g")
 show.call("topology, in groups")
 key.call("2")
 key.call("down")
@@ -135,7 +171,8 @@ for (i in 0..60) {
   w.tick()
   Test.wait(200)
 }
-show.call("security")
+s = show.call("security").replace("\n", " ")
+for (f in e.checks.list) if (e.checks.list.indexOf(f) < 8) for (word in f.text.split(" ")) if (!s.contains(word)) Fiber.abort("security does not show %(word) of %(f.text)")
 key.call("a")
 var names = {"3": "ping", "4": "path", "5": "wi-fi", "6": "speed", "7": "health", "9": "tools", "0": "events", "t": "timeline", "h": "help"}
 for (k in "3456790th") {
@@ -157,10 +194,17 @@ key.call("9")
 show.call("tools, used")
 if (File.read("/home/documents/network-Cable-unknown-%(Sys.time.date).txt") == null) Fiber.abort("no report")
 System.print(File.read("/home/documents/network-Cable-unknown-%(Sys.time.date).txt"))
+Test.area(0, 0, 80, 25, 0, 0, 0, 0)
 w.draw(Rect.new(0, 0, 80, 25))
 for (k in "1234567890t") {
   key.call(k)
   w.draw(Rect.new(0, 0, 80, 25))
+  System.print("\n==== small, %(k)")
+  System.print(Test.shown)
+  for (m in ["down", "pagedown", "wheeldown", "end", "up", "home"]) {
+    key.call(m)
+    w.draw(Rect.new(0, 0, 80, 25))
+  }
 }
 w.save()
 Test.ok("every tool, the report, and a small window")

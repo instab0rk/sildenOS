@@ -40,7 +40,7 @@ static void stats(Rect r) {
 }
 
 static void chrome(void) {
-    Sys *s = os(); int i, x, W = s->cols, H = s->rows, side = W >= 120 && strcmp(s->tabs[s->tab].name, "EDITOR") && strcmp(s->tabs[s->tab].name, "WEB") ? 36 : 0; Clock c = now(); Rect r;
+    Sys *s = os(); int i, x, W = s->cols, H = s->rows, side = W >= 120 && strcmp(s->tabs[s->tab].name, "EDITOR") && strcmp(s->tabs[s->tab].name, "WEB")  ? s->tabs[s->tab].panel ? s->tabs[s->tab].panel : 36 : 0; Clock c = now(); Rect r;
     fill(rect(0, 0, W, 1), ' ', C_TEXT, C_NODE);
     text(1, 0, C_HI, C_NODE, "SILDEN_OS " T_SUB "//" T_TEXT " %s@sildenOS", user_name);
     text(W - 21, 0, C_TEXT, C_NODE, "%04d-%02d-%02d  %02d:%02d:%02d", c.year, c.month, c.day, c.hour, c.min, c.sec);
@@ -55,7 +55,7 @@ static void chrome(void) {
     r = rect(0, 2, W - side, H - 3);
     box(r, C_LINE, C_BACK, s->tabs[s->tab].name);
     s->view = rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
-    if (side) stats(rect(W - side, 2, side, H - 3));
+    if (side && !s->tabs[s->tab].panel) stats(rect(W - side, 2, side, H - 3));
     fill(rect(0, H - 1, W, 1), ' ', C_TEXT, C_NODE);
     x = text(1, H - 1, s->status_col, C_NODE, "%.*s", W - 30, s->status);
     if (cursor_shown()) put(x + 1, H - 1, '_', C_TEXT, C_NODE);
