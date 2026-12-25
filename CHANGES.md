@@ -1,5 +1,12 @@
 # What is new
 
+## 1.24
+- No more lag after the start: starting the Wi-Fi card, listening for networks and joining one goes on in the background. Before, keys and the screen stood still for those seconds. The same when a lost connection comes back, and for `L` on the Wi-Fi page of NETWORK_TOOL.
+- Firefox loading its files no longer holds up keys and the screen: they get their turn every few milliseconds.
+- `htop`, `plist` and `cores` count a processor thread as busy only while Linux works on it. Before, every thread that Linux had counted as 100%, also when it slept, so Firefox always showed about 700%.
+- A message that comes while you type in the terminal gets a line of its own, and the prompt comes back below it. Before, it disappeared at once.
+- `log` has a line "slow: ..." for whatever kept the keys and the screen waiting for more than a tenth of a second.
+
 ## 1.23
 - NETWORK_TOOL asks nobody anything before you press `R` (scan). One press is one scan; `V` scans again every minute until you press it again. It no longer starts with the PC: this update takes it off that list once.
 - Text in NETWORK_TOOL goes on below instead of being cut off, on every page and in narrow windows.

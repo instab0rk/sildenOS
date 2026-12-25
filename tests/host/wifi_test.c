@@ -13,7 +13,17 @@ int printf(const char *, ...); char *getenv(const char *); char *strtok(char *, 
 Sys sys; EFI_BS *BS; EFI_ST *ST; EFI_HANDLE IH; static u64 us; static int fails;
 static EFI_STATUS stall(u64 n) { us += n; return 0; }
 u64 ticks_ms(void) { us += 5; return us / 1000; }
-void sleep_ms(int ms) { us += (u64)ms * 1000; }
+void sleep_ms(int ms) { us += (u64)ms * 1000; } u64 tsc_ms(void) { return 1000; } void check_break(void) {}
+/* fibers (fiber.c), with the C library's own way to change stacks. most: the longest that the main core was held */
+#include <ucontext.h>
+static ucontext_t cmain, cfib; static void (*ffn)(void *); static int fstate, fin; static u64 fwake, most; static char fstack[1 << 20];
+static void fentry(void) { ffn(0); fstate = 0; }
+Fib *fib_go(void (*fn)(void *), void *a) { ffn = fn; fstate = 1; fwake = 0; getcontext(&cfib); cfib.uc_stack.ss_sp = fstack; cfib.uc_stack.ss_size = sizeof fstack; cfib.uc_link = &cmain; makecontext(&cfib, fentry, 0); return (Fib *)&cfib; }
+int fib_on(void) { return fin; } void fib_dead(Fib *f, void (*fn)(void *)) {}
+void fib_yield(void) { fin = 0; swapcontext(&cfib, &cmain); fin = 1; }
+void fib_sleep(u64 t) { fwake = t; fib_yield(); }
+int fib_run(void) { u64 t = us; if (!fstate || fin || fwake * 1000 > us) return 0; fwake = 0; fin = 1; swapcontext(&cmain, &cfib); fin = 0; if (us - t > most) most = us - t; return 1; }
+static int turns; static void pump(void) { turns = 0; most = 0; while (fstate) { fib_run(); us += 1000; turns++; } }
 void klog(const char *f, ...) {} void con_write(const char *s, size_t n) {} void redraw(void) {} void set_status(int c, const char *f, ...) {}
 void *proto(EFI_HANDLE h, EFI_GUID g) { return 0; } u64 rdtsc_(void) { return us; }
 void random_bytes(void *p, int n) { static u32 x = 12345; u8 *b = p; while (n--) { x = x * 1103515245 + 12345; *b++ = x >> 16; } }
@@ -126,7 +136,10 @@ int main(void) {
     ok(strstr(cfg_, "hidden=1") && !strcmp(W.ssid, "Skjult Nett"), "saved as hidden, with its name");
     cmd(0, 0, "", "wifi"); ok(SAID("Skjult Nett  (hidden)"), "wifi shows it as the saved, hidden network");
     disconnect(); memset(&S, 0, sizeof S); cfg_load(); nbss = 0; tried_names = 0; a->joined = 0; ok(join_saved(1) && a->joined && tried_names == 1, "joined by itself at the next start");
-    disconnect(); a->joined = 0; nbss = 0; next_try = 0; wifi_tick(); ok(W.state == 3 && a->joined, "and again after the connection was lost");
+    disconnect(); a->joined = 0; nbss = 0; next_try = 0; wifi_tick(); ok(W.state == 0 && job, "after the connection was lost: joining begins, and nobody has to wait for it"); pump(); ok(W.state == 3 && a->joined && !job, "and again after the connection was lost");
+    printf("        %d turns for everything else, held at most %d us\n", turns, (int)most); ok(turns > 3 && most < 5000, "the keys and the screen get their turn all the time");
+    disconnect(); a->joined = 0; nbss = 0; next_try = 0; wifi_tick(); fib_run(); cmd(0, 0, "", "wifi on"); ok(W.state == 3 && a->joined && !job && SAID("One moment"), "a wifi command in the middle of that waits until it is done");
+    wifi_look(); ok(job && W.state == 3, "listening again, in the background, stays connected"); pump(); ok(!job && W.state == 3, "and ends");
 
     fresh(); a = add("Skjult Nett", ZEROS, 44, -60, "hemmelig123"); cmd(0, 0, "hemmelig123\n", "wifi connect Skjult Nett"); ok(W.state == 3 && a->joined, "hidden (name sent as zeros), 5 GHz: wifi connect <name>");
     fresh(); a = add("Kj\xc3\xb8kken \xc3\x85", ZEROS, 3, -60, "hemmelig123"); add("x", EMPTY, 4, -40, "abcdefgh1");

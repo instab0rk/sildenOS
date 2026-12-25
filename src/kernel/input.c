@@ -76,6 +76,13 @@ void page_tick(void); int probe_active(void); void http_go(void); int http_activ
 #ifndef BOOTMGR
 void lock_tick(void); void log_tick(void); void vm_poll(void); int vm_running(void); void vm_rest(int ms); void linux_tick(void);
 #endif
+#ifndef BOOTMGR
+/* into the log (the command log): what kept the main core from keys and the screen */
+void slow_step(const char *what, u64 since) { static int n; u64 t = ticks_ms(); if (t - since >= 100 && n < 60) { n++; klog("slow: %s took %d ms\n", what, (int)(t - since)); } }
+#define STEP(what, x) { u64 t0_ = ticks_ms(); x; slow_step(what, t0_); }
+#else
+#define STEP(what, x) { x; }
+#endif
 Key getkey(int ms) {
     Key k; u64 end = ms < 0 ? 0 : ticks_ms() + ms; EFI_EVENT ev[16]; u64 i; int nev = 2, most = 100;
     ev[0] = ex ? ex->WaitForKeyEx : ST->ConIn->WaitForKey; ev[1] = timer;
@@ -89,10 +96,10 @@ Key getkey(int ms) {
 #endif
     for (;;) {
         u64 t;
-        check_break(); net_tick();
+        check_break(); STEP("the network", net_tick());
 #ifndef BOOTMGR
-        lock_tick(); log_tick(); update_tick(); vm_poll(); linux_tick(); smp_serve(); thermal_tick();                            /* lid, battery and temperature: acpi.c */
-        { int f = 0; due = 1000; if (!sys.safemode) { page_tick(); http_go(); if (http_active() || probe_active()) net_poll(), f = fib_run() + probe_active(); else fib_run(); due = fib_due(); } loading = f > 0; }      /* web pages on their way, and their scripts */
+        STEP("the log", lock_tick(); log_tick(); update_tick()); STEP("Linux' disk and network", vm_poll()); STEP("Linux' picture", linux_tick()); STEP("battery and temperature", smp_serve(); thermal_tick());                            /* lid, battery and temperature: acpi.c */
+        { int f = 0; u64 t0 = ticks_ms(); due = 1000; if (!sys.safemode) { page_tick(); http_go(); if (http_active() || probe_active()) net_poll(), f = fib_run() + probe_active(); else fib_run(); due = fib_due(); } loading = f > 0; slow_step("pages and Wi-Fi", t0); }      /* web pages on their way, and their scripts */
 #endif
         if (try_key(&k)) { last_key_at = ticks_ms(); POINTER_TYPED(k); return k; }
 #ifndef BOOTMGR

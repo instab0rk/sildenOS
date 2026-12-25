@@ -61,7 +61,10 @@ static int data_rw(u64 p, u8 *b, u64 n, int write) {
     on: p += k; b += k; n -= k; } return 1;
 }
 static void disk(int i) {
-    static Seg s[300]; int n, head, j; u32 h[4]; while ((n = take(&dev[i].q[0], s, 300, &head)) >= 0) {
+    static Seg s[300]; int n, head, j; u32 h[4]; u64 t0 = ticks_ms();
+    for (;;) {
+        if (ticks_ms() - t0 >= 5) { or_(&dev[i].kick, 1); return; }                  /* the rest next time: keys and the screen get their turn, however much Linux reads */
+        if ((n = take(&dev[i].q[0], s, 300, &head)) < 0) return;
         u8 st = 0; u32 wrote = 0, last; u64 p; if (n < 2 || gather(s, n, 0, h, 0, 16) < 16) { done(i, 0, head, 0); continue; } p = *(u64 *)(h + 2) * 512; last = n - 1;
         if (h[0] == 0 || h[0] == 1) { u32 skip = h[0] ? 16 : 0; for (j = 0; j < n && !st; j++) { u8 *b = s[j].p; u32 l = s[j].n; if (s[j].w != !h[0]) continue; if (skip) { u32 k = skip > l ? l : skip; b += k; l -= k; skip -= k; } if (j == (int)last && !h[0]) l--; if (!l) continue; if (h[0] && i == ROOT) st = 1; else if (!(i == ROOT ? rw(0, p, b, l, 0) : data_rw(p, b, l, h[0]))) st = 1; p += l; if (!h[0]) wrote += l; } }
         else if (h[0] == 4) { if (i == DATA && EFI_ERR(file[1]->Flush(file[1]))) st = 1; } else if (h[0] == 8) gather(s, n, 1, i == ROOT ? "silden-root\0\0\0\0\0\0\0\0" : "silden-data\0\0\0\0\0\0\0\0", 0, 20); else st = 2;

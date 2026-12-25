@@ -273,7 +273,7 @@ Every folder in `/home/programs` with a `main.wren` is a program. The PROGRAMS t
 - An upgrade replaces the files of the programs that come with SildenOS and keeps their `Data`; your versions go to `/home/before-upgrade/programs`.
 
 **HTOP** (`htop`) shows live what `plist` prints: a meter for each thread, memory, disk, and a list that `C M T N I` sort by processor use, memory, time,
-name or ID. `K` stops the chosen program, Enter opens it. 100% is one thread. SildenOS has no processes like Linux: programs and live files take turns on
+name or ID. `K` stops the chosen program, Enter opens it. 100% is one thread. A thread that Linux has, but sleeps on, does not count. SildenOS has no processes like Linux: programs and live files take turns on
 the main core, "background" is work given to another thread, and Firefox is one line with all the threads of its Linux.
 
 **NETWORK_TOOL** is the PowerShell tool of the same name, written anew in Wren: a map of the network, every device with maker, name, services and
@@ -339,6 +339,7 @@ hidden; from then on the laptop sends its name out whenever it looks for it, as 
   enterprise (802.1X), WEP and WPA1 networks are refused with a message.
 - The driver is new and was written without the card at hand. Every step goes to `/silden/wifi.log` on the boot disk
   (`wifi log` shows it). If the card stops the start, the next start skips Wi-Fi; `wifi on` tries again.
+  Starting the card and joining go on in the background. `log` has a line "slow: ..." for whatever held up keys and the screen for a tenth of a second.
 - The card runs MediaTek's firmware from `/silden/firmware` (`assets/firmware/mediatek`, redistributable, see its licence).
 - Tests without the card: `tests/host/wifi_test.sh` (finding and joining, hidden networks too, with a pretend card and access
   points), `tests/host/wpa_test.sh` (crypto test vectors), `tests/host/wpa_handshake.py` (4-way handshake against

@@ -32,7 +32,7 @@ static int resume(void *a) { fib_switch(&main_sp, ((Fib *)a)->sp); return 0; }
 /* everyone gets a turn. Called where the system waits: for a key, or for the network */
 int fib_run(void) {
     Fib *f, **p; int n = 0; u64 t = ticks_ms(); if (inside || cur || !all || thread_id()) return 0; inside = 1;
-    for (f = all; f; f = f->next) if (f->state == 1 && f->wake <= t) { cur = f; f->wake = 0; if (guarded(resume, f, "loading a page") == -1000) { f->state = 2; if (f->dead) f->dead(f->arg); } cur = 0; n++; }      /* a crash or Ctrl+C ends only this one */
+    for (f = all; f; f = f->next) if (f->state == 1 && f->wake <= t) { cur = f; f->wake = 0; if (guarded(resume, f, "work in the background") == -1000) { f->state = 2; if (f->dead) f->dead(f->arg); } cur = 0; n++; }      /* a crash or Ctrl+C ends only this one */
     for (p = &all; (f = *p); ) if (f->state == 2) { *p = f->next; if (nspare < 16 && f->size == FSTACK) spare[nspare++] = f->stk; else page_free(f->stk, f->size); free(f); } else p = &f->next;
     inside = 0; return n;
 }

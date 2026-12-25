@@ -59,9 +59,7 @@ class WifiTab {
   }
   key(k) {
     if (k.char == "l") {
-      Sys.status(Color.text, "Listening ...")
-      Net.wifiLook()
-      Sys.status(Color.text, "%(Net.wifi.count) networks heard")
+      Sys.status(Color.text, Net.wifiLook() ? "Listening for networks: the list follows" : "There is no Wi-Fi card at work")
       return true
     }
     return _rows.key(k)
