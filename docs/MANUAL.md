@@ -510,7 +510,7 @@ The first tab is the desktop: one terminal, or several as tiles. Everything else
 | | |
 |---|---|
 | Start+Space | the search window: programs, places, files and folders (also Ctrl+Space, but not inside Firefox, or a click on the hint at the bottom right) |
-| Start+Enter | one more terminal, in the same folder (up to nine; each needs 30 x 6 characters) |
+| Start+Enter | from anywhere else: back to the terminals. There: one more terminal, in the same folder (up to nine; each needs 30 x 6 characters) |
 | Start+Q | closes the terminal. On another tab: ends the program there, or puts Firefox away, and goes back to the terminals |
 | Start+arrows, or a click | the next terminal gets the keys (its frame is bright) |
 | Start+D | back to the terminals, from everywhere; what was open goes on |

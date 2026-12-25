@@ -25,6 +25,7 @@ assert where() == '/src/kernel'
 ok('Start+arrows go from one to the next; a half-typed line is still there'); 
 v.key('meta_l', 'up'); assert where() == '/home'; ok('every terminal keeps its folder')
 v.key('f2'); time.sleep(.4); v.key('meta_l', 'd'); time.sleep(.3); assert where() == '/home'; ok('Start+D leads back from another tab')
+v.key('f2'); time.sleep(.4); v.key('meta_l', 'ret'); time.sleep(.4); assert frames('de_r') == 4; assert where() == '/home'; ok('Start+Enter on another tab only leads back')
 v.key('f3'); time.sleep(.4); v.key('meta_l', 'q'); time.sleep(.3); assert frames('de_q') == 4; ok('Start+Q on another tab leaves it, and closes no terminal')
 v.key('meta_l', 'b'); time.sleep(1.5); v.shot('de_web'); v.key('meta_l', 'd'); time.sleep(.3); assert where() == '/home'; ok('Start+B: the browser, Start+D back')
 v.run('network_tool'); time.sleep(3); v.key('meta_l', 'q'); time.sleep(1); m = len(v.text()); v.run('plist', 'shows all'); assert 'NETWORK_TOOL' not in clean(v.text()[m:]); ok('Start+Q ends the program in front')

@@ -1,5 +1,8 @@
 # What is new
 
+## 1.28
+- Start+Enter in Firefox or any other program leads back to the terminals. In the terminals it opens one more, as before.
+
 ## 1.27
 - Start+Q puts Firefox away instead of ending it, and Start+B brings it back at once, with everything as it was. Put away, it keeps its memory but uses no processor time.
 - A download that is going on when Firefox is put away comes to its end first (up to half an hour).
