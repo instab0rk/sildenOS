@@ -484,7 +484,7 @@ so use AltGr+, and AltGr+. for `<` and `>`.
 ## Making a release
 
 1. Write what is new in `CHANGES.md` (a new first part, `## 1.19`) and put the same number in `src/kernel/kernel.h` and `src/boot/loader.c`.
-2. Commit, then `git tag v1.19 && git push origin main v1.19`.
+2. Commit and push. Then on GitHub: Actions, *release*, **Run workflow** (or `git tag v1.19 && git push origin v1.19`).
 
 GitHub does the rest (`.github/workflows/release.yml`): it builds the ISO, starts and installs it in a virtual PC, publishes it with the files for `update`
 (`tools/release.py`), and lets the virtual PC look for updates there. The Linux image is made anew only when `linux/base.sh` or `linux/system` has changed
