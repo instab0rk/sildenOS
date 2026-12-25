@@ -14,7 +14,7 @@ It runs directly on the hardware (64-bit, UEFI), looks like a terminal, and has 
 >
 > **`install` erases the whole disk you choose, with every system and file on it.** Do not use it on a PC you depend on, and keep backups.
 
-It is made on and for a Lenovo Yoga 6 13ABR8 (Ryzen 5 7530U). Other PCs may work less well, or not at all. Firefox needs an AMD processor with virtualization.
+It is made on and for a Lenovo Yoga 6 13ABR8 (Ryzen 5 7530U). Other PCs may work less well, or not at all; support for the ThinkPad T14 Gen 1 (AMD) has begun. Firefox needs an AMD processor with virtualization.
 
 ## Install
 

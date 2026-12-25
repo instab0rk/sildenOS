@@ -126,6 +126,11 @@ chooses Lenovo's performance profile, which cools the most; `fan firmware` leave
 and shows temperature and watts. From 90 °C the status line warns; if 100 °C lasts, SildenOS saves and switches off. A program that never calls the system is
 stopped after 20 seconds at 95 °C (Ryzen only).
 
+**ThinkPads** have a fan register in their controller instead (0x2F, as Linux thinkpad_acpi uses it): "by itself" normally, "full speed" for extra cooling.
+It is only touched when the laptop's own ACPI tables name exactly that register `HFSP`. A restart gives it back.
+
+`hardware` shows on one page what the PC is made of, for a photo; there are no serial numbers or addresses in it.
+
 Tests: `tests/vm/power.py` (a laptop made of numbers, then a pretend Ryzen), `tests/vm/fan.py`.
 
 ## Internet

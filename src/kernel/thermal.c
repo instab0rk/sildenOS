@@ -7,7 +7,7 @@
  * The laptop's embedded controller runs the fan by itself, also without an operating system, and the processor slows
  * itself down at its limit. SildenOS adds a second pair of eyes: when it is hot, or warm with the fan standing still,
  * it asks for more cooling: Lenovo's fan mode "efficient thermal dissipation" (device VPC2004, as Linux
- * ideapad-laptop does) and ACPI fan devices. When it has cooled down the mode from before is put back.
+ * ideapad-laptop does), on ThinkPads the fan register of their controller (as Linux thinkpad_acpi does), and ACPI fan devices. When it has cooled down the mode from before is put back.
  */
 #include "kernel.h"
 #include <lai/core.h>
@@ -69,6 +69,14 @@ static int profile_set(void *a) {
 }
 static const char *mode_name(int m) { return m == 0 ? "super silent" : m == 1 ? "standard" : m == 2 ? "dust cleaning" : m == 4 ? "efficient cooling" : "unknown"; }
 
+/* ThinkPads: the controller's register 0x2F, HFSP in their tables, says how the fan runs (0x80 by itself, 0x40 as fast as it can, 0 to 7 a fixed
+ * level), and 0x84 and 0x85 how fast it turns. Only used when the tables call exactly that place HFSP; 0x84 is read through the same region */
+static lai_nsnode_t *tp; static int tp0 = -1, tpnow = -1;
+void lai_write_opregion(lai_nsnode_t *field, lai_variable_t *v);
+static int tp_byte(int at) { lai_nsnode_t n = *tp; u64 v; n.fld_offset = at * 8; n.fld_size = 8; return value(&n, &v) ? (int)(v & 255) : -1; }
+static int tp_set(int x) { lai_variable_t v = LAI_VAR_INITIALIZER; v.type = LAI_INTEGER; v.integer = x; lai_write_opregion(tp, &v); return (tpnow = tp_byte(0x2F)) == x; }
+static const char *tp_name(int m) { static char b[20]; if (m & 0x40) return "full speed"; if (m & 0x80) return "by itself"; sprintf(b, "fixed level %d", m & 7); return b; }
+
 static int init_acpi(void *a) {
     struct lai_ns_iterator it = LAI_NS_ITERATOR_INITIALIZER; lai_nsnode_t *n; LAI_CLEANUP_STATE lai_state_t s; lai_variable_t fid = LAI_VAR_INITIALIZER, vid = LAI_VAR_INITIALIZER, vs = LAI_VAR_INITIALIZER;
     lai_init_state(&s); lai_eisaid(&fid, "PNP0C0B"); lai_eisaid(&vid, "VPC2004"); lai_create_string(&vs, 7); strcpy(lai_exec_string_access(&vs), "VPC2004");
@@ -77,6 +85,7 @@ static int init_acpi(void *a) {
         if (ty == LAI_NODETYPE_THERMALZONE && nzone < 6 && lai_resolve_path(n, "_TMP")) { char *p = lai_stringify_node_path(n); zone[nzone] = n; snprintf(zpath[nzone++], 48, "%s", p ? p : "?"); }
         else if (n->type == LAI_NAMESPACE_FIELD && nspd < 2 && (!memcmp(n->name, "FANS", 4) || !memcmp(n->name, "FAN0", 4) || !memcmp(n->name, "FA2S", 4))) {
             char *p = lai_stringify_node_path(n); if (p && strstr(p, "EC") && value(n, &v)) { spd[nspd] = n; snprintf(spath[nspd++], 48, "%s", p); } }
+        else if (n->type == LAI_NAMESPACE_FIELD && !tp && !memcmp(n->name, "HFSP", 4) && n->fld_offset == 0x2F * 8 && n->fld_size == 8) { char *p = lai_stringify_node_path(n); if (p && strstr(p, "EC")) { tp = n; tp0 = tpnow = tp_byte(0x2F); if (tp0 < 0 || tp0 == 255) tp = 0; } }
         else if (ty == LAI_NODETYPE_DEVICE) {
             lai_deadline = laihost_timer() + 1000 * 10000;
             if (nfan < 4 && !lai_check_device_pnp_id(n, &fid, &s)) fandev[nfan++] = n;
@@ -93,11 +102,13 @@ static int read_acpi(void *a) {
     for (i = 0; i < nzone; i++) { ztemp[i] = -1; if (num(zone[i], "_TMP", &v) && v > 2732 && v < 2732 + 1500) { ztemp[i] = (int)(v - 2732 + 5) / 10; if (ztemp[i] > best) best = ztemp[i]; } }
     for (i = 0; i < nspd; i++) if (value(spd[i], &v)) { int x = v < 256 ? (int)v * 100 : (int)v; if (x > r && x < 15000) r = x; }       /* 8 bits: hundreds */
     for (i = 0; r < 0 && i < nfan; i++) { lai_variable_t p = LAI_VAR_INITIALIZER, e = LAI_VAR_INITIALIZER; if (acpi_call(fandev[i], "_FST", &p) && p.type == LAI_PACKAGE && lai_exec_pkg_size(&p) >= 3 && !lai_obj_get_pkg(&p, 2, &e) && !lai_obj_get_integer(&e, &v) && v < 15000) r = (int)v; lai_var_finalize(&e); lai_var_finalize(&p); }
+    if (tp) { int l = tp_byte(0x84), h = tp_byte(0x85); tpnow = tp_byte(0x2F); if (l >= 0 && h >= 0 && (l | h << 8) < 15000) r = l | h << 8; }
     rpm = r; return best + 1;
 }
 static int do_cool(void *a) {
     int on = a != 0, i, ok = 0; lai_variable_t v;
     if (known(mode0)) { int m = on ? 4 : mode0; if (fan_mode_set(m)) { mode = fan_mode_get(); ok = mode == m; } klog("fan: mode %s: %s\n", mode_name(m), ok ? "set" : "refused"); }
+    if (tp) { int m = on ? 0x40 : 0x80; ok |= tp_set(m); klog("fan: ThinkPad, %s: %s\n", tp_name(m), tpnow == m ? "set" : "refused"); }
     for (i = 0; i < nfan; i++) { memset(&v, 0, sizeof v); if (acpi_call(fandev[i], on ? "_PS0" : "_PS3", &v)) ok = 1; lai_var_finalize(&v); }
     return ok;
 }
@@ -118,9 +129,9 @@ void thermal_read(void) {
     int z = 0;
     if (use_acpi && !acpi_found) {
         guarded(init_acpi, 0, "temperature"); lai_deadline = 0; acpi_found = 1;
-        klog("temperature: %s, %d ACPI zones, %d fan speeds, %d ACPI fans, Lenovo fan mode %d, profiles %s\n", amd > 0 ? "Ryzen sensor" : "no Ryzen sensor", nzone, nspd, nfan, mode0, dytc > 0 ? "yes" : "no");
+        klog("temperature: %s, %d ACPI zones, %d fan speeds, %d ACPI fans, Lenovo fan mode %d, profiles %s, ThinkPad fan %d\n", amd > 0 ? "Ryzen sensor" : "no Ryzen sensor", nzone, nspd, nfan, mode0, dytc > 0 ? "yes" : "no", tp0);
     }
-    if (nzone || nspd || nfan) { z = guarded(read_acpi, 0, "temperature"); lai_deadline = 0; if (z == -1000) { nzone = nspd = nfan = 0; rpm = -1; z = 0; } }
+    if (nzone || nspd || nfan || tp) { z = guarded(read_acpi, 0, "temperature"); lai_deadline = 0; if (z == -1000) { nzone = nspd = nfan = 0; tp = 0; rpm = -1; z = 0; } }
     zmax = z - 1;
     if (dytc > 0) { int m = policy == 2 ? 2 : power_mode() == 0 ? 3 : 0; if (m != prof) { int r = guarded(profile_set, (void *)(u64)m, "fan"); lai_deadline = 0; prof = m; klog("fan: Lenovo profile %s: %s\n", m == 2 ? "performance" : m == 3 ? "quiet" : "usual", r == 1 ? "set" : "refused"); } }
 }
@@ -154,6 +165,7 @@ void thermal_watch(void) {
     if (n >= 20) { n = 0; key_break(); set_status(C_BAD, "Stopped the program: the processor was at %d\xc2\xb0""C for 20 seconds", c); }
 }
 /* degrees C, or -1 when there is no sensor; *fan: turns per minute, -1 when not known */
+const char *fan_kind(void) { return tp ? "ThinkPad controller" : vpc ? "Lenovo VPC2004" : nspd ? "speed only" : nfan ? "ACPI fan" : "nothing known"; }
 int temperature(int *fan) { if (fan) *fan = rpm; return temp; }
 
 /* ---- commands ---- */
@@ -200,7 +212,8 @@ int c_fan(int c, char **v) {
     if (temp >= 0) printf(T_SUB "%-12s" T_TEXT "%d\xc2\xb0""C\n", "processor", temp);
     printf(T_SUB "%-12s" T_TEXT "%s%s\n", "control", policy == 2 ? "max: extra cooling all the time" : policy ? "auto: the laptop runs the fan; extra cooling when hot" : "firmware: only the laptop itself", cooling ? T_GW "  (extra cooling is on)" T_TEXT : "");
     if (known(mode0)) printf(T_SUB "%-12s" T_TEXT "%s\n", "Lenovo mode", mode_name(mode)); else if (vpc) printf(T_SUB "%-12s" T_TEXT "%d, not one that is documented: left alone\n", "Lenovo mode", mode0);
-    if (!known(mode0) && !nfan) printf(T_SUB "%-12s" T_TEXT "no way to ask this laptop for more cooling: it decides alone\n", "extra");
+    if (tp) printf(T_SUB "%-12s" T_TEXT "%s\n", "ThinkPad", tp_name(tpnow));
+    if (!known(mode0) && !nfan && !tp) printf(T_SUB "%-12s" T_TEXT "no way to ask this laptop for more cooling: it decides alone\n", "extra");
     if (dytc > 0) printf(T_SUB "%-12s" T_TEXT "%s\n", "profile", prof == 2 ? "performance, with the most cooling" : prof == 3 ? "quiet" : "the usual one (also Fn+Q)");
     if (nspd) printf(T_SUB "%-12s" T_TEXT "%s\n", "read from", spath[0]);
     printf(T_SUB "%-12s" T_TEXT "power quiet makes less heat in the first place\n", "see also");
