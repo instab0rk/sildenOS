@@ -1,5 +1,9 @@
 # What is new
 
+## 1.29
+- The slide to and from Firefox is smooth: most lines of Firefox's picture were mixed up while it moved. Linux also stands still for that moment, so it takes nothing away from the drawing.
+- The slide starts less abruptly and takes 0.2 seconds, and the screen is not drawn once more at its end. `video` also shows the slowest picture of the last one.
+
 ## 1.28
 - Start+Enter in Firefox or any other program leads back to the terminals. In the terminals it opens one more, as before.
 

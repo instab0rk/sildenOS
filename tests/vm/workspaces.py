@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Workspaces: Start+Shift+arrows go through the terminals, the browser and what was opened, in that order; Start+Q takes one out; the pictures slide."""
 import re, sys
+from PIL import Image, ImageChops
 from vm import *
 subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL)
 def ok(s): print('  ok  ', s, flush=True)
@@ -18,4 +19,6 @@ assert walk('down', 1) + walk('up', 1) == ['WEB', 'TERMINAL']; ok('up and down d
 walk('left', 1); v.key('meta_l', 'q'); time.sleep(1); assert walk('right', 4) == r[:3] + ['TERMINAL']; ok('Start+Q takes a program out')
 walk('left', 1); v.key('meta_l', 'q'); time.sleep(.6); assert walk('right', 3) == r[:2] + ['TERMINAL']; ok('and a part of the system')
 m = len(v.text()); v.run('video', 'video fast'); t = clean(v.text()[m:]); n = re.search(r'workspaces +(\d+) pictures, ([\d.]+) ms', t); assert n and int(n[1]) >= 2, t; print(n[0]); ok('the pictures slide')
+def pic(n): v.shot(n); return Image.open(B/f'{n}.png').convert('RGB').crop((0, 20, 1920, 1060))
+v.key('meta_l', 'd'); time.sleep(.6); a = pic('ws_a'); v.key('f2'); time.sleep(.7); b = pic('ws_b'); v.key('meta_l', 'd'); time.sleep(.7); c = pic('ws_c'); assert ImageChops.difference(a, b).getbbox() and not ImageChops.difference(a, c).getbbox(); ok('afterwards the screen is exactly as before')
 v.run('echo fine', 'fine'); v.quit(); print('ALL PASSED')
