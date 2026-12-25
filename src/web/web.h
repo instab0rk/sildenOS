@@ -1,6 +1,6 @@
 /* SildenWeb's page engine: HTML (dom.c), CSS (css.c), layout (layout.c), drawing (paint.c), letters (font.c), pictures (image.c).
  * It knows nothing about the network, the keyboard or the screen: page.c in the kernel gives it text and takes pixels.
- * It also runs on Arch, in tests/web_host.c, which draws a page into a PNG file. */
+ * It also runs on Arch, in tests/host/web_host.c, which draws a page into a PNG file. */
 #ifndef WEB_H
 #define WEB_H
 #ifdef WEB_HOST

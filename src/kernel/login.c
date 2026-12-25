@@ -3,7 +3,7 @@
  * The form is a loop of its own that everything else waits behind: redraw() draws only the form while it is there, and Firefox gets
  * neither keys nor the screen. What it is not: the disk is not encrypted, so whoever starts the PC from a stick can read it. */
 #include "kernel.h"
-#include "../bearssl/inner.h"
+#include "../vendor/bearssl/inner.h"
 #define CFG "/silden/user.cfg"
 void random_bytes(void *p, int n); void hotspot_clear(void); void scroll_off(void); int linux_on(void); int wren_tick(void); extern int *nobreak, brk_flag, screen_hold, kbd_caps; extern u64 last_key_at;
 char user_name[40] = "root"; int locked;                                       /* locked: the form is on the screen */

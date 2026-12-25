@@ -344,6 +344,7 @@ class Timer {
 }
 
 // Programs live in /home/programs, a folder for each, and start with main.wren. import "Modules/x" is a file in that folder.
+// Small ones that only add a command are single files in /home/programs/built-in (hello.wren, matrix.wren ...).
 class Programs {
   foreign static folder                              // the folder this program is in
   foreign static running                             // the names of those that run

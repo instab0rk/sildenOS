@@ -1,5 +1,5 @@
 /* HTTPS: TLS 1.3 (tls13.c) when the site speaks it, otherwise BearSSL's TLS 1.2. Certificates are always checked. */
-#include "../bearssl/bearssl.h"
+#include "../vendor/bearssl/bearssl.h"
 #include "silden.h"
 void random_bytes(void *p, int n); extern int *nobreak; void klog(const char *f, ...);
 typedef struct T13 T13;

@@ -133,6 +133,25 @@ static int run_one(char *b, int depth, const char *skip) {
         if (!write_file(redir, t, k)) printf(T_BAD "cannot write %s" T_TEXT "\n", redir); else touched(redir); free(t); } }
     return r;
 }
+/* Built-in programs: /home/programs/built-in/<name>.wren or .c adds the command <name>. The names are known from the start, but a file is
+ * read only when its command is first used: they are not in the snapshots, so a bad one must not be able to stop the PC from starting. */
+#define BUILTIN "/home/programs/built-in/"
+static char builtin;                                            /* the owner of the names */
+static int c_builtin(int c, char **v) {
+    char p[300]; struct Cmd *k; snprintf(p, sizeof p, BUILTIN "%.200s.wren", v[0]); if (exists(p) != 1) snprintf(p, sizeof p, BUILTIN "%.200s.c", v[0]);
+    if (exists(p) != 1) { printf(T_BAD "%s is no longer in " BUILTIN T_TEXT "\n", v[0]); return 1; }
+    if (!cc_load(p, 0)) return 1;
+    if (!(k = find_cmd(v[0])) || k->fn == c_builtin) { printf(T_BAD "%s has no command called %s" T_TEXT "\n", p, v[0]); return 1; }
+    cmd_ctx = k->ctx; return k->fn(c, v);
+}
+void builtin_init(void) {
+    Entry *e; int i, n = list_dir("/home/programs/built-in", &e); void *o = cur_owner; cur_owner = &builtin;
+    for (i = 0; i < n; i++) {                                   /* the first line of the file says what it does */
+        char p[300], name[64], *d, *t, *q, *z; if (e[i].dir || strlen(e[i].name) > 60) continue; strcpy(name, e[i].name); if (!(d = strrchr(name, '.')) || (stricmp(d, ".wren") && stricmp(d, ".c"))) continue; *d = 0; if (find_cmd(name)) continue;
+        snprintf(p, sizeof p, BUILTIN "%s", e[i].name); if (!(t = read_file(p, 0))) continue; for (q = t; *q == '/' || *q == '*' || *q == ' '; q++); if ((z = strpbrk(q, "\r\n"))) *z = 0; if (strlen(q) > 120) q[120] = 0; add_command(name, strdup(q), c_builtin); free(t);
+    }
+    if (n >= 0) free(e); cur_owner = o;
+}
 /* several commands on one line are separated by ; */
 static int run_line(const char *line, int depth, const char *skip) {
     char *b = strdup(line), *p = b, *q; int r = 0, quote = 0, last; scroll_off();
@@ -184,7 +203,7 @@ static int c_help(int c, char **v) {
         printf(T_PC "%s" T_TEXT "\n", grp[g]);
         for (i = 0; i < ncmds; i++) { char t[40], l[300]; snprintf(t, 40, " %s ", cmds[i].name); snprintf(l, 300, " %s ", grp[g + 1]); if (find_cmd(cmds[i].name) == &cmds[i] && strstr(l, t)) printf(T_HI "  %-10s" T_TEXT "%s\n", cmds[i].name, cmds[i].help); }
     }
-    printf(T_PC "LIVE PROGRAMS" T_TEXT "  (from /src/live, Wren and C)\n ");
+    printf(T_PC "LIVE PROGRAMS" T_TEXT "  (from /src/live and /home/programs/built-in, Wren and C)\n ");
     for (i = 0; i < ncmds; i++) if (cmds[i].owner && find_cmd(cmds[i].name) == &cmds[i]) printf(T_HI " %s" T_TEXT, cmds[i].name);
     printf("\n\n" T_SUB "Tab completes, arrows recall, PgUp/PgDn scroll, Ctrl+C stops, ; separates commands, command > file saves output, >> adds it." T_TEXT "\n");
     return 0;
@@ -204,7 +223,7 @@ static int c_cp(int c, char **v) { char t[600], a[512], b[512]; int n; if (!need
 static int c_mv(int c, char **v) { if (!need(c, 3, "mv <from> <to>")) return 1; if (c_cp(c, v)) return 1; if (!remove_path(v[1])) return fail(v[1]); touched(v[1]); return 0; }
 static int c_rm(int c, char **v) {
     char a[512]; int i; if (!need(c, 2, "rm <file or directory> ...") || ro()) return 1;
-    for (i = 1; i < c; i++) { abs_path(a, v[i]); if (!strcmp(a, "/") || !stricmp(a, "/silden") || !stricmp(a, "/silden/snap") || !strnicmp(a, "/efi", 4)) { printf(T_BAD "%s is needed to start the machine" T_TEXT "\n", a); continue; } if (!strncmp(a, "/src/live/", 10)) cc_unload(a); if (!remove_path(a)) fail(v[i]); }
+    for (i = 1; i < c; i++) { abs_path(a, v[i]); if (!strcmp(a, "/") || !stricmp(a, "/silden") || !stricmp(a, "/silden/snap") || !strnicmp(a, "/efi", 4)) { printf(T_BAD "%s is needed to start the machine" T_TEXT "\n", a); continue; } if (!strncmp(a, "/src/live/", 10) || is_builtin(a)) cc_unload(a); if (!remove_path(a)) fail(v[i]); }
     if (!sys.readonly) src_diff(0); return 0;
 }
 static int c_mkdir(int c, char **v) { if (!need(c, 2, "mkdir <dir>") || ro()) return 1; return make_dir(v[1]) ? 0 : fail(v[1]); }
@@ -253,7 +272,7 @@ static int c_sysinfo(int c, char **v) {
     printf(T_SUB "%-10s" T_TEXT "%s\n" T_SUB "%-10s" T_TEXT "%s\n" T_SUB "%-10s" T_TEXT "%d MB, %d MB in use by SildenOS\n", "cpu", sys.cpu, "firmware", sys.firmware, "memory", (int)(sys.mem_total >> 20), (int)(mem_used() >> 20));
     fs_stat(); printf(T_SUB "%-10s" T_TEXT "%d MB, %d MB free%s\n" T_SUB "%-10s" T_TEXT "%dx%d, %dx%d characters\n", "disk", (int)(sys.disk_total >> 20), (int)(sys.disk_free >> 20), sys.readonly ? " (read-only)" : "", "screen", sys.xres, sys.yres, sys.cols, sys.rows); return 0;
 }
-static int c_modules(int c, char **v) { char n[64][64]; int i, k = cc_modules(n, 64); for (i = 0; i < k; i++) printf("  %s\n", n[i]); printf(T_SUB "%d live files loaded from /src/live" T_TEXT "\n", k); return 0; }
+static int c_modules(int c, char **v) { char n[64][64]; int i, k = cc_modules(n, 64); for (i = 0; i < k; i++) printf("  %s\n", n[i]); printf(T_SUB "%d live files loaded" T_TEXT "\n", k); return 0; }
 static int c_unload(int c, char **v) { char a[512], p[600]; if (!need(c, 2, "unload <file in /src/live>")) return 1; snprintf(p, sizeof p, "/src/live/%s%s", v[1], strchr(v[1], '.') ? "" : ".wren"); abs_path(a, p); if (!exists(a) && !strchr(v[1], '.')) { snprintf(p, sizeof p, "/src/live/%s.c", v[1]); abs_path(a, p); } cc_unload(a); return 0; }
 static int c_reboot(int c, char **v) { if (ed_modified() && (c < 2 || strcmp(v[1], "now"))) { printf(T_GW "The editor has unsaved changes. Save with F3, Ctrl+S or type: %s now" T_TEXT "\n", v[0]); return 1; } reboot(!strcmp(v[0], "poweroff") ? 2 : 0); return 0; }
 static int c_disks(int c, char **v) { cmd_disks(); return 0; }

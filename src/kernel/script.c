@@ -1,7 +1,7 @@
 /* Wren in SildenOS. Every .wren file in /src/live (and /src/config/themes.wren) runs in its own small virtual
  * machine, so saving one file replaces just that part. The API that Wren code sees is the "silden" module below. */
 #include "kernel.h"
-#include "../wren/wren.h"
+#include "../vendor/wren/wren.h"
 struct ObjClosure *wrenCompileSource(WrenVM *vm, const char *module, const char *source, bool isExpression, bool printErrors);
 extern int *nobreak, last_was_break; int utf8_next(const char **s);
 void net_api(WrenVM *vm, const char *sig, WrenForeignMethodFn *out); void net_forget(void *owner); static void timers_drop(void *m);
@@ -174,7 +174,11 @@ static void run_sleep(void *a);
 static void se_sleep(WrenVM *vm) { session_on_sleep(me(vm), run_sleep, ref(vm, 1)); }
 static void tm_add(WrenVM *vm); static void tm_add0(WrenVM *vm) { tm_add(vm); }
 static void pg_folder(WrenVM *vm) { char p[256], *e; strcpy(p, me(vm)->path); if ((e = strrchr(p, '/'))) *e = 0; ret_str(vm, p); }
-static void pg_running(WrenVM *vm) { WMod *m; const char *n[40]; static char b[40][64]; int k = 0; for (m = wmods; m && k < 40; m = m->next) if (!strnicmp(m->path, "/home/programs/", 15)) { char *e; snprintf(b[k], 64, "%s", m->path + 15); if ((e = strchr(b[k], '/'))) *e = 0; n[k] = b[k]; k++; } ret_list_str(vm, n, k); }
+#define PROGS "/home/programs/"
+/* the files in built-in are no programs with a folder of their own: each adds a command, like a live file (shell.c) */
+int is_builtin(const char *p) { return !strnicmp(p, PROGS "built-in/", strlen(PROGS "built-in/")); }
+static int in_program(const char *p) { return !strnicmp(p, PROGS, strlen(PROGS)) && !is_builtin(p); }
+static void pg_running(WrenVM *vm) { WMod *m; const char *n[40]; static char b[40][64]; int k = 0; for (m = wmods; m && k < 40; m = m->next) if (in_program(m->path)) { char *e; snprintf(b[k], 64, "%s", m->path + 15); if ((e = strchr(b[k], '/'))) *e = 0; n[k] = b[k]; k++; } ret_list_str(vm, n, k); }
 static void th_clear(WrenVM *vm) { theme_clear(); }
 static void th_add(WrenVM *vm) { u32 c[C_COUNT]; int i; wrenEnsureSlots(vm, 5); for (i = 0; i < C_COUNT; i++) { wrenGetListElement(vm, 3, i, 4); c[i] = wrenGetSlotType(vm, 4) == WREN_TYPE_NUM ? (u32)wrenGetSlotDouble(vm, 4) : 0; } theme_add(STR(1), NUM(2), c); }
 
@@ -237,7 +241,6 @@ static WrenLoadModuleResult load_mod(WrenVM *vm, const char *name) {
     return r;
 }
 /* what a program imports lies in its own folder: import "Modules/Core/text" */
-#define PROGS "/home/programs/"
 static const char *resolve(WrenVM *vm, const char *importer, const char *name) {
     const char *p = me(vm) ? me(vm)->path : "", *e; char *r; if (!strcmp(name, "silden") || name[0] == '/' || strnicmp(p, PROGS, strlen(PROGS)) || !(e = strchr(p + strlen(PROGS), '/'))) return name;
     r = malloc((e - p) + strlen(name) + 8); sprintf(r, "%.*s/%s%s", (int)(e - p), p, name, strstr(name, ".wren") ? "" : ".wren"); return r;
@@ -327,7 +330,7 @@ int wren_tick(void) {
 /* ---- loading ---- */
 static int ends(const char *s, const char *e) { int a = strlen(s), b = strlen(e); return a >= b && !stricmp(s + a - b, e); }
 int is_wren(const char *p) { return ends(p, ".wren"); }
-int is_program(void *o) { WMod *m; for (m = wmods; m; m = m->next) if (m == o) return !strnicmp(m->path, "/home/programs/", 15); return 0; }
+int is_program(void *o) { WMod *m; for (m = wmods; m; m = m->next) if (m == o) return in_program(m->path); return 0; }
 int is_wren_module(void *o) { WMod *m; for (m = wmods; m; m = m->next) if (m == o) return 1; return 0; }
 int wren_owns_chrome(void *o) { return chrome_ref && chrome_ref->m == o; }
 void wren_unload(const char *path) {
@@ -457,5 +460,6 @@ int c_programs(int c, char **v) {
     }
     if (*x) { printf("usage: programs                      what there is\n       programs open | stop <name>   (just its name opens it as well)\n       programs boot <name> on | off  start it with the PC\n       programs new <name>           a new one, to begin with\n"); return 1; }
     k = list_dir("/home/programs", &e); for (i = 0; i < k; i++) if (e[i].dir && find_program(e[i].name, real, sizeof real)) { char *q, *z; snprintf(p, sizeof p, PROGS "%s/main.wren", real); t = read_file(p, 0); q = t; if (q) { while (*q == '/' || *q == ' ') q++; if ((z = strchr(q, '\n'))) *z = 0; } printf(T_HI "  %-18s" T_TEXT "%.100s\n", real, q ? q : ""); free(t); n++; } if (k >= 0) free(e);
+    if ((k = list_dir(PROGS "built-in", &e)) >= 0) { for (i = n = 0; i < k; i++) if (!e[i].dir) printf("%s" T_TEXT "%s", n++ ? "  " : T_SUB "  built-in          ", e[i].name); if (n) printf("\n"); free(e); n = 1; }
     if (!n) printf("No programs yet in /home/programs. " T_HI "programs new <name>" T_TEXT " makes one.\n"); return 0;
 }

@@ -4,7 +4,7 @@
 #   ./run.sh disk         start from the virtual disk (after "install")
 #   ./run.sh cd           start from the ISO as a CD (read-only)
 #   ./run.sh reset        forget the virtual disk, USB stick and firmware settings
-# Options:  --res 2560x1440   --sata   --mem 1024   --size 8G   --build   --serial   --net card|usb|off   --lid (pretend lid, see tests/sleep.py)
+# Options:  --res 2560x1440   --sata   --mem 1024   --size 8G   --build   --serial   --net card|usb|off   --lid (pretend lid, see tests/vm/sleep.py)
 #           --kbd usb|ps2   --mouse ps2|usb|usb-only|tablet   --acpi file.aml   --full (the USB stick starts everything,
 #           not just the installer)   --smp 8,cores=4,threads=2 (processor; default 2 cores with 2 threads each)   --cpu max,-svm   -- <extra qemu arguments>
 set -euo pipefail
@@ -14,7 +14,7 @@ while (($#)); do case $1 in
   usb|disk|cd|reset) mode=$1;; --res) res=$2; shift;; --sata) bus=sata;; --mem) mem=$2; shift;; --smp) smp=$2; shift;; --size) size=$2; shift;; --net) net=$2; shift;; --lid) lid=1;; --kbd) kbd=$2; shift;; --mouse) mouse=$2; shift;; --acpi) acpi+=(-acpitable file=$2); shift;; --full) full=1;; --cpu) cpu=$2; shift;;
   --build) ./build.sh;; --serial) serial=(-serial stdio);; --) shift; extra=("$@"); break;; *) sed -n '2,9p' "$0"; exit 1;; esac; shift; done
 [[ $mode == reset ]] && { rm -f $B/disk.img $B/usb.img $B/vars.fd; echo "virtual machine reset"; exit; }
-command -v qemu-system-x86_64 >/dev/null || { echo "Missing QEMU. Run ./deps.sh"; exit 1; }
+command -v qemu-system-x86_64 >/dev/null || { echo "Missing QEMU. Run tools/deps.sh"; exit 1; }
 [[ -s $B/sildenos.iso ]] || ./build.sh
 
 CODE= VARS=
@@ -49,7 +49,7 @@ case $net in
   usb)  q+=(-netdev user,id=n0 -device usb-net,netdev=n0);; # like a phone with USB tethering
   *)    q+=(-nic none);;
 esac
-((lid)) && q+=(-acpitable file=tests/acpi/lid.aml)
+((lid)) && q+=(-acpitable file=tests/data/acpi/lid.aml)
 q+=("${acpi[@]}")                                 # --acpi file.aml: extra firmware tables, for tests
 di=1; [[ $mode == disk ]] && di=0
 q+=(-drive if=none,id=hd,format=raw,file=$B/disk.img)

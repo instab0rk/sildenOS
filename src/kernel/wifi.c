@@ -180,7 +180,7 @@ static Bss bss[64]; static int nbss;
 /* ================================================================ MCU (firmware) messages */
 enum { K_MCU, K_EXT, K_CE, K_UNI };
 static void rx_poll(void);
-#ifndef WIFI_TEST                           /* tests/wifi_test.c puts a pretend card and access points here */
+#ifndef WIFI_TEST                           /* tests/host/wifi_test.c puts a pretend card and access points here */
 static int mcu_send(int kind, int id, int ext, int query, const void *data, int len, int wait) {
     Ring *r = (kind == K_MCU && id == 0xee) ? &t16 : &t17;
     u8 *m = tx_slot(r); int hl = 0, tot, seq; u64 end;

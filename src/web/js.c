@@ -6,7 +6,7 @@
 #include "quickjs.h"
 #include <setjmp.h>
 #else
-#include "../js/port.h"
+#include "../vendor/js/port.h"
 #undef floor
 #undef ceil
 #undef sqrt
@@ -20,7 +20,7 @@
 #undef pow
 #undef abort
 #include "web.h"
-#include "../js/quickjs.h"
+#include "../vendor/js/quickjs.h"
 #define JS_STACK (1600 << 10)                                          /* of the 2 MB that page.c gives to a page's fiber */
 #endif
 #include "js.h"

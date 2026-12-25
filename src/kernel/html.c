@@ -124,7 +124,7 @@ static void render(int width) {
 
 
 /* ---- the part Wren sees (class Html in the silden module) ---- */
-#include "../wren/wren.h"
+#include "../vendor/wren/wren.h"
 #define NUM(i) ((int)wrenGetSlotDouble(vm, i))
 static void h_load(WrenVM *vm) {
     int n; const char *src = wrenGetSlotType(vm, 1) == WREN_TYPE_STRING ? wrenGetSlotBytes(vm, 1, &n) : (n = 0, "");

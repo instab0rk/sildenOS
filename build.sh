@@ -10,15 +10,15 @@ say() { printf '\e[33m==>\e[0m %s\n' "$*"; }
 
 need=(gcc:gcc mformat:mtools mcopy:mtools xorriso:libisoburn)
 miss=(); for t in "${need[@]}"; do command -v "${t%%:*}" >/dev/null || miss+=("${t##*:}"); done
-((${#miss[@]})) && { echo "Missing. Run: sudo pacman -S --needed ${miss[*]}   (or ./deps.sh)"; exit 1; }
+((${#miss[@]})) && { echo "Missing. Run: sudo pacman -S --needed ${miss[*]}   (or tools/deps.sh)"; exit 1; }
 mkdir -p $B
 
-if [[ ! -x $B/tcc-host || -n $(find src/tcc -newer $B/tcc-host -print -quit) ]]; then
+if [[ ! -x $B/tcc-host || -n $(find src/vendor/tcc -newer $B/tcc-host -print -quit) ]]; then
   say "building the cross compiler (TinyCC -> UEFI)"
-  gcc -std=gnu11 -O2 -w -DONE_SOURCE=1 -Isrc/tcc src/tcc/tcc.c -o $B/tcc-host -lm -ldl
+  gcc -std=gnu11 -O2 -w -DONE_SOURCE=1 -Isrc/vendor/tcc src/vendor/tcc/tcc.c -o $B/tcc-host -lm -ldl
 fi
 
-INC=(-Isrc/kernel -Isrc/lib/include -Isrc/tcc/include -Isrc/tcc)
+INC=(-Isrc/kernel -Isrc/lib/include -Isrc/vendor/tcc/include -Isrc/vendor/tcc)
 while read -r d; do INC+=("-Isrc/$d"); done < <(sed -n 's/^+I //p' src/build.lst | tr -d '\r')
 mapfile -t FLAGS < <(grep '^-' src/build.lst | tr ' ' '\n')
 mapfile -t KSRC < <(grep -Ev '^[-#+]|^\s*$' src/build.lst | sed 's,^,src/,')
@@ -26,14 +26,14 @@ say "compiling the kernel (${#KSRC[@]} files)"
 $B/tcc-host -w "${FLAGS[@]}" "${INC[@]}" -o $B/kernel.efi "${KSRC[@]}"
 say "compiling the boot manager"
 $B/tcc-host -w -DBOOTMGR "${FLAGS[@]}" "${INC[@]}" -o $B/bootx64.efi src/boot/loader.c src/kernel/{screen,wc,input,fs,snapmeta}.c \
-  src/lib/lib.c src/tcc/lib/{libtcc1.c,chkstk.S,alloca.S}
+  src/lib/lib.c src/vendor/tcc/lib/{libtcc1.c,chkstk.S,alloca.S}
 
 say "assembling the system tree"
 S=$B/stage; rm -rf $S; mkdir -p $S/efi/boot $S/silden/snap/fresh $S/home/documents $S/home/downloads
 cp $B/bootx64.efi $S/efi/boot/bootx64.efi
 cp $B/kernel.efi $S/silden/snap/fresh/kernel.efi
-mkdir -p $S/silden/firmware && cp firmware/mediatek/* $S/silden/firmware/    # Wi-Fi card firmware (MediaTek, redistributable)
-mkdir -p $S/silden/fonts && cp fonts/* $S/silden/fonts/    # letters for web pages (Liberation, DejaVu) and Brotli's word list
+mkdir -p $S/silden/firmware && cp assets/firmware/mediatek/* $S/silden/firmware/    # Wi-Fi card firmware (MediaTek, redistributable)
+mkdir -p $S/silden/fonts && cp assets/fonts/* $S/silden/fonts/    # letters for web pages (Liberation, DejaVu) and Brotli's word list
 mkdir -p $S/silden/linux && cp linux/{kernel,test.img,README,silden.config,silden.patch,packages.txt,cage.patch,cage.LICENSE} $S/silden/linux/    # a small Linux that runs beside SildenOS (GPL 2, see linux/README)
 if [[ -s linux/system.img ]]; then cp linux/system.img $S/silden/linux/; sha256sum linux/system.img | cut -c1-64 | tr -d "\n" > $S/silden/linux/id; ESP_MB=$((ESP_MB + $(stat -c %s linux/system.img) / 1000000 + 64)); fi    # the programs for Firefox, made by linux/base.sh
 printf 'Starting from this image is the installer: only the screen, disks and keyboard run.\ninstall does not copy this file.\n' > $S/silden/installer
@@ -59,4 +59,4 @@ xorriso -as mkisofs -quiet -V SILDENOS -J -R -o $ISO \
 rm -f $B/usb.img
 say "done: $ISO ($(du -h $ISO | cut -f1))"
 echo "    try it:        ./run.sh"
-echo "    to USB stick:  sudo ./write-usb.sh /dev/sdX"
+echo "    to USB stick:  sudo tools/write-usb.sh /dev/sdX"

@@ -1,6 +1,6 @@
 /* TinyCC inside the kernel: live programs, live modules and rebuilding the OS itself. */
 #define ONE_SOURCE 1
-#include "../tcc/libtcc.c"
+#include "../vendor/tcc/libtcc.c"
 #undef free
 #undef malloc
 #undef realloc
@@ -43,7 +43,7 @@ static TCCState *build_live(const char *path, const char *src) {
     (*nobreak)++;
     tcc_set_options(s, "-nostdlib -nostdinc");
     tcc_set_output_type(s, TCC_OUTPUT_MEMORY);
-    tcc_add_include_path(s, "/src/kernel"); tcc_add_include_path(s, "/src/lib/include"); tcc_add_include_path(s, "/src/tcc/include");
+    tcc_add_include_path(s, "/src/kernel"); tcc_add_include_path(s, "/src/lib/include"); tcc_add_include_path(s, "/src/vendor/tcc/include");
     tcc_define_symbol(s, "SILDEN_LIVE", "1");
     for (i = 0; exports[i].name; i++) tcc_add_symbol(s, exports[i].name, exports[i].fn);
     if (!b) b = read_file(path, 0);
@@ -125,8 +125,8 @@ int cc_kernel(const char *dir, const char *out) {
     tcc_set_output_type(s, TCC_OUTPUT_EXE);
     snprintf(p, sizeof p, "%s/kernel", dir); tcc_add_include_path(s, p);
     snprintf(p, sizeof p, "%s/lib/include", dir); tcc_add_include_path(s, p);
-    snprintf(p, sizeof p, "%s/tcc/include", dir); tcc_add_include_path(s, p);
-    snprintf(p, sizeof p, "%s/tcc", dir); tcc_add_include_path(s, p);
+    snprintf(p, sizeof p, "%s/vendor/tcc/include", dir); tcc_add_include_path(s, p);
+    snprintf(p, sizeof p, "%s/vendor/tcc", dir); tcc_add_include_path(s, p);
     for (q = l; *q; q = e + (*e != 0)) { if (!(e = strchr(q, '\n'))) e = q + strlen(q); if (q[0] == '+' && q[1] == 'I' && q[2] == ' ') { int k = (int)(e - q - 3); while (k && (q[3 + k - 1] == '\r' || q[3 + k - 1] == ' ')) k--; snprintf(p, sizeof p, "%s/%.*s", dir, k, q + 3); tcc_add_include_path(s, p); } }
     for (q = l; *q && !bad; q = e) {
         while (isspace((u8)*q)) q++;

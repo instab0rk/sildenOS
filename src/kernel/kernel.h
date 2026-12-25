@@ -4,7 +4,7 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "SildenOS"
-#define OS_VERSION "1.20"
+#define OS_VERSION "1.21"
 
 extern Sys sys;
 void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
@@ -59,7 +59,7 @@ void settings_save(void); void settings_load(void);
 int cc_load(const char *path, const char *src);                 /* (re)load a live file */
 int cc_run(const char *path, const char *src, int argc, char **argv);
 int cc_kernel(const char *srcdir, const char *out);
-int cc_load_all(const char *dir, int stop); void unregister(void *owner); void cc_unload(const char *path);
+int cc_load_all(const char *dir, int stop); int is_builtin(const char *path); void unregister(void *owner); void cc_unload(const char *path);
 int cc_modules(char names[][64], int max);
 extern char cc_errfile[256]; extern int cc_errline; extern char cc_errmsg[256];
 extern void *cur_owner;

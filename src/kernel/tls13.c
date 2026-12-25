@@ -6,7 +6,7 @@
  * certificates (an empty one is sent if asked). tls.c uses this first and falls back to BearSSL's TLS 1.2 when the
  * server does not speak TLS 1.3.
  */
-#include "../bearssl/bearssl.h"
+#include "../vendor/bearssl/bearssl.h"
 #ifdef T13_TEST
 #include <strings.h>
 #define stricmp strcasecmp

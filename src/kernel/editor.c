@@ -31,7 +31,7 @@ int ed_open(const char *p) {
     return 1;
 }
 static int ends_(const char *s, const char *e) { int a = strlen(s), b = strlen(e); return a >= b && !stricmp(s + a - b, e); }
-static int is_live(void) { return (!strncmp(path, "/src/live/", 10) && (ends_(path, ".c") || ends_(path, ".wren"))) || (!strncmp(path, "/src/config/", 12) && ends_(path, ".wren")); }
+static int is_live(void) { return ((!strncmp(path, "/src/live/", 10) || is_builtin(path)) && (ends_(path, ".c") || ends_(path, ".wren"))) || (!strncmp(path, "/src/config/", 12) && ends_(path, ".wren")); }
 static void goto_error(void) { if (cc_errline && !stricmp(cc_errfile, path)) { cl = cc_errline - 1; if (cl >= nl) cl = nl - 1; cc = 0; errline = cc_errline; } }
 static void do_save(void) {
     size_t n; char *t; int saved;
@@ -40,7 +40,7 @@ static void do_save(void) {
     if (saved) mod = 0;
     if (is_live()) {
         int ok; char *o; size_t on; capture(0, 0); ok = cc_load(path, t); capture(&o, &on); free(o);
-        if (ok) set_status(C_OK, saved ? "Saved and applied live. Type 'build' to keep it as the next snapshot." : "Applied live (read-only disc: not saved).");
+        if (ok) set_status(C_OK, !saved ? "Applied live (read-only disc: not saved)." : is_builtin(path) ? "Saved and applied live." : "Saved and applied live. Type 'build' to keep it as the next snapshot.");
         else { goto_error(); set_status(C_BAD, "%s line %d: %s  (the old version keeps running)", saved ? "Saved, but" : "Error,", cc_errline, cc_errline ? cc_errmsg : "it crashed or has no main()/init()"); }
     } else if (!saved) set_status(C_BAD, sys.readonly ? "Read-only disc: cannot save. Install to a disk or use a USB stick." : "Could not save %s", path);
     else if (!strnicmp(path, "/home/programs/", 15)) { int program_saved(const char *), k; char *o; size_t on; capture(0, 0); k = program_saved(path); capture(&o, &on); free(o); if (k > 0) set_status(C_OK, "Saved, and the program was started again."); else if (k < 0) { goto_error(); set_status(C_BAD, "Saved, but %s line %d: %s  (the program has stopped)", cc_errfile, cc_errline, cc_errmsg); } else set_status(C_OK, "Saved %s", path); }

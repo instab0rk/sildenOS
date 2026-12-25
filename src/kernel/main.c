@@ -48,7 +48,7 @@ static void kernel_main(void) {
     if (sys.installer) printf(T_HI "SildenOS installer" T_TEXT ". " T_HI "disks" T_TEXT " lists the disks, " T_HI "install" T_TEXT " puts SildenOS on one (it erases that disk).\n"
                               T_SUB "Only what installing needs runs here; the touchpad, Wi-Fi, network, battery and live programs start on the installed system." T_TEXT "\n");
     else if (sys.safemode) printf(T_GW "Safe mode: live files and settings were not loaded." T_TEXT "\n");
-    else { void linux_init(void); update_boot(); linux_init(); snprintf(p, sizeof p, "/silden/snap/%s/src/live", sys.snapshot); load_step = loading; cc_load_all(p, 0); load_step = 0; { void programs_boot(void); programs_boot(); } }
+    else { void linux_init(void); update_boot(); linux_init(); snprintf(p, sizeof p, "/silden/snap/%s/src/live", sys.snapshot); { void builtin_init(void); builtin_init(); } load_step = loading; cc_load_all(p, 0); load_step = 0; { void programs_boot(void); programs_boot(); } }
     back = session_resumed(); if (back) { ed_session(0); printf(T_OK "Welcome back." T_TEXT " Everything is as you left it.\n"); session_done(); }
     BS->SetWatchdogTimer(0, 0, 0, 0);                        /* we got this far; the boot manager armed it */
     if (!sys.safemode) { void linux_boot(int wait); linux_boot(!back); }

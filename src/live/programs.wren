@@ -1,16 +1,20 @@
 // PROGRAMS tab: what is in /home/programs. A program is a folder with a main.wren; its first line says what it does.
+// The small ones in built-in are single files, started by their name in the terminal; they are listed in one line.
 import "silden" for Screen, Sys, Color, Text, File, Tabs, Programs
 
 class ProgramsTab {
   construct new() {
     _at = 0
     _list = []
+    _builtin = []
     _checked = null
   }
   load() {
     _checked = Sys.ticks
     var l = File.list("/home/programs")
     _list = []
+    var b = File.list("/home/programs/built-in")
+    _builtin = b == null ? [] : b.where {|e| !e.isDir }.map {|e| e.name.split(".")[0] }.toList
     if (l == null) return
     for (e in l) {
       var main = "/home/programs/%(e.name)/main.wren"
@@ -36,6 +40,7 @@ class ProgramsTab {
       Screen.text(v.x + 2, y, runs ? Color.ok : Color.hi, on ? Color.node : Color.back, (runs ? "● " : "  ") + Text.left(_list[i][0], 20) + Color.ink(Color.text) + Text.cut(_list[i][1], v.w - 28))
     }
     if (_list.count == 0) Screen.text(v.x + 2, v.y + 3, Color.text, "No programs yet.  programs new <name>  in the terminal makes one.")
+    if (_builtin.count > 0) Screen.text(v.x + 2, v.bottom - 3, Color.sub, "Built-in, by name in the terminal:  " + Color.ink(Color.hi) + _builtin.join("  "))
     var k = [["Enter", "open"], ["X", "stop"], ["B", "start with the PC"], ["E", "edit"]]
     Screen.text(v.x + 2, v.bottom - 1, Color.sub, k.map {|p| Color.ink(Color.hi) + p[0] + Color.ink(Color.sub) + " " + p[1] }.join("   "))
   }

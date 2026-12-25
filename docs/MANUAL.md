@@ -4,11 +4,11 @@ Everything in detail. The short version is the [README](../README.md).
 
 ## Start from the source
 
-    ./deps.sh              # install packages (Arch)
+    tools/deps.sh          # install packages (Arch)
     ./build.sh             # -> build/sildenos.iso
     ./run.sh               # QEMU: virtual USB stick + empty NVMe disk. Type "install", then "poweroff"
     ./run.sh disk          # QEMU: start what you installed
-    sudo ./write-usb.sh /dev/sdX
+    sudo tools/write-usb.sh /dev/sdX
 
 `run.sh` options: `cd`, `reset`, `--res 2560x1440`, `--sata`, `--mem 2048`, `--serial`, `--build`,
 `--net card|usb|off` (usb imitates a phone), `--lid` (adds a pretend laptop lid for testing sleep), `--kbd ps2` (keyboard like a laptop's built-in one),
@@ -20,25 +20,26 @@ such as a pretend battery), `--full` (the virtual USB stick starts everything in
 1. Firmware setup: UEFI mode, **Secure Boot off**.
 2. Start from the USB stick (F8, F11, F12 or Esc on most boards). It runs from the stick without touching your disks.
    Ventoy works too (normal mode), but there the system is read-only until you install it; a stick made with
-   `write-usb.sh` can save edits and snapshots. Ventoy shows the ISO as a disc, which starts a small copy of SildenOS without
+   `tools/write-usb.sh` can save edits and snapshots. Ventoy shows the ISO as a disc, which starts a small copy of SildenOS without
    Linux; `install` and `upgrade` fetch Linux and Firefox's programs from the complete copy in the same ISO (`src/kernel/medium.c`,
-   `tests/disc.py`).
+   `tests/vm/disc.py`).
 3. `disks` shows what is in the machine. `install` erases the disk you pick; you must type `ERASE <number>`.
 
 A start from the USB stick or disc image (also through Ventoy) is **the installer**: only the screen, the disks and
 the keyboard (through the firmware's own driver) run. No live programs, no network, no touchpad, mouse, Wi-Fi, lid,
 battery or other firmware (ACPI) code, so nothing in the laptop's own hardware can get in the way of installing.
 Everything starts on the installed system. The image is recognised by `/silden/installer`, which `install` does not
-copy. `installer off` (on a stick made with `write-usb.sh`) makes that stick start everything instead.
+copy. `installer off` (on a stick made with `tools/write-usb.sh`) makes that stick start everything instead.
 
 ## Editing the system from inside
 
 | Where | What happens when you press Ctrl+S |
 |---|---|
-| `/src/live/*.wren` | run at once: commands, tabs, the whole interface (`ui.wren`), files, browser, clock |
-| `/src/live/*.c` | compiled and applied at once (C still works; `plasma.c` is the example) |
+| `/src/live/*.wren` | run at once: commands, tabs, the whole interface (`ui.wren`), files, browser |
+| `/src/live/*.c` | compiled and applied at once (C still works) |
+| `/home/programs/built-in/*` | the same, for the small programs: `hello.wren`, `matrix.wren`, `clock.wren`, `plasma.c` (the example in C). They are not part of the snapshots |
 | `/src/config/themes.wren` | themes reload at once (also: `E` in the SYSTEM tab, which is always the last one) |
-| `/src/kernel`, `/src/lib`, `/src/tcc` | saved; `build` rebuilds the kernel, `reboot` starts it |
+| `/src/kernel`, `/src/lib`, `/src/vendor/tcc` | saved; `build` rebuilds the kernel, `reboot` starts it |
 
 `build [note]` saves everything as the next snapshot: `update1`, `update2`, ...
 A live file that does not compile or crashes never replaces the version that works.
@@ -47,7 +48,7 @@ A live file that does not compile or crashes never replaces the version that wor
 
 Programs, the interface and the themes are written in [Wren](https://wren.io), a small class-based language.
 Everything the system offers is in `/src/kernel/silden.wren` (Screen, Term, File, Web, Page, Html, Commands, Tabs,
-Interface, Session, Themes). The smallest program is `/src/live/hello.wren`; `run file.wren` runs one once,
+Interface, Session, Themes). The smallest program is `/home/programs/built-in/hello.wren`; `run file.wren` runs one once,
 `modules` lists what is loaded. Every file runs in its own Wren VM: an error or Ctrl+C stops that file only.
 Wren wants one definition per line inside a class and a line break after `{` when a block has several statements.
 
@@ -78,7 +79,7 @@ Task.map([1, 2, 3], "return arg * arg")  // once for each item, spread over all 
 Helpers may compute, use `malloc` and `printf`. Everything else goes through `on_main()` in C; Wren tasks do that by
 themselves. A crash or Ctrl+C on a helper ends the program, not the system. A program that is not written for it still
 runs on one thread. The browser, the compiler and drawing do too, for now. If a start ever stops while waking the
-threads, the next one uses only the main core (`cores all` tries again). Tests: `tests/cores.py`, `tests/lag.py`.
+threads, the next one uses only the main core (`cores all` tries again). Tests: `tests/vm/cores.py`, `tests/vm/lag.py`.
 
 ## Sleep and the laptop lid
 
@@ -125,7 +126,7 @@ chooses Lenovo's performance profile, which cools the most; `fan firmware` leave
 and shows temperature and watts. From 90 °C the status line warns; if 100 °C lasts, SildenOS saves and switches off. A program that never calls the system is
 stopped after 20 seconds at 95 °C (Ryzen only).
 
-Tests: `tests/power.py` (a laptop made of numbers, then a pretend Ryzen), `tests/fan.py`.
+Tests: `tests/vm/power.py` (a laptop made of numbers, then a pretend Ryzen), `tests/vm/fan.py`.
 
 ## Internet
 
@@ -159,7 +160,7 @@ and an address after it), `firewall block tcp 8080` closes it, `firewall allow |
 brings the standard list back. The list is kept in `/silden/firewall.cfg` through restarts, upgrades and rollbacks.
 `firewall off` lasts until the next start; the status panel then shows OFF in red. Programs: `Sys.firewall` (Wren),
 `fw_status()` (C). It guards against the network, not against programs you run yourself: those have the whole machine.
-Tests: `tests/firewall_test.sh` (the rules) and `tests/firewall.py` (scans and tricks from a neighbour machine).
+Tests: `tests/host/firewall_test.sh` (the rules) and `tests/vm/firewall.py` (scans and tricks from a neighbour machine).
 
 **HTTPS** uses TLS 1.3 (`src/kernel/tls13.c`, built from BearSSL's parts) and falls back to TLS 1.2 by itself for
 sites that only speak that. Certificates are checked against the Mozilla roots (`src/certs/roots.der`, refresh with
@@ -226,7 +227,7 @@ not your cookies. Sites that need you to log in cannot be read this way.
 How it is made: `src/web/` is the page engine, which knows nothing about the rest of the system (`dom.c` HTML, `css.c`,
 `js.c` and `dom/` JavaScript, `layout.c`, `paint.c`, `font.c`, `woff.c`, `brotli.c`, `image.c`). `src/kernel/page.c` loads pages and handles clicks and keys, `pagejs.c` runs their scripts,
 `http.c` and `fiber.c` fetch many things at once, and `src/live/web.wren` is everything around the page (class `Page`),
-so that part can be changed while it runs. `tests/web.sh` builds the engine for Arch: `build/web_host page.html out.png 1200 900`
+so that part can be changed while it runs. `tests/host/web.sh` builds the engine for Arch: `build/web_host page.html out.png 1200 900`
 draws a page into a picture, to compare with another browser.
 
 ## User, password and lock
@@ -262,13 +263,15 @@ Every folder in `/home/programs` with a `main.wren` is a program. The PROGRAMS t
 - `Net` asks the network without waiting: `Net.ping(ip, ms)`, `Net.arp`, `Net.tcp(ip, port, ms)`, `Net.udp(ip, port, bytes, ms)`, `Net.get(url)`; look
   at `done` in a timer. The firewall lets such questions go to your own network and to name and time servers, nowhere else.
 - `programs stop <name>`, `programs boot <name> on` (start with the PC). Firefox can read `/home/programs` but not change it.
+- `/home/programs/built-in` has the small ones: a single file for each, `.wren` or `.c`, whose name is a command (`matrix`, `clock`, `plasma`, `hello`).
+  Put a file there and it is one too, at once when you save it in the editor, otherwise from the next start. A file is read when its command is first used.
 - An upgrade replaces the files of the programs that come with SildenOS and keeps their `Data`; your versions go to `/home/before-upgrade/programs`.
 
 **NETWORK_TOOL** is the PowerShell tool of the same name, written anew in Wren: a map of the network, every device with maker, name, services and
 open ports, answer times, the path to a server, Wi-Fi signal and channels, a speed test, outages minute by minute, security checks with a grade
 (false router, open Telnet, name servers that lie ...), and tools (port scan, DNS, time server, wake a device ...). Keys 1 to 0 choose the page.
 Its folder is laid out like the original: `Modules/App`, `Core`, `Network`, `Security`, `Tools`, `Tabs`. What it sends where is in its `README.txt`.
-Tests: `tests/login.py`, `tests/programs.py` (a pretended home network, `tests/lan.py`).
+Tests: `tests/vm/login.py`, `tests/vm/programs.py` (a pretended home network, `tests/vm/lan.py`), `tests/vm/builtin.py` (the small ones).
 
 ## Firefox (F5)
 
@@ -302,8 +305,8 @@ processor's virtualization (AMD-V, so AMD processors only for now).
 - How it is made: `src/kernel/vm.c` (processors, memory), `vmdev.c` (disks, network, screen, keys), `share.c` (shared folder, clipboard), `linux.c`
   (the tab), and `linux/`: the
   kernel, `base.sh` for the image with the programs, `system/` with the start program and the installer. See `linux/README`.
-- `linux test` measures how well Linux runs on this PC, `linux status` says what it uses. Tests: `tests/linux.py`, `tests/firefox.py`, and
-  after that one `tests/share.py` (files, clipboard) and `tests/files.py` (the shared folder compared with a normal one).
+- `linux test` measures how well Linux runs on this PC, `linux status` says what it uses. Tests: `tests/vm/linux.py`, `tests/vm/firefox.py`, and
+  after that one `tests/vm/share.py` (files, clipboard) and `tests/vm/files.py` (the shared folder compared with a normal one).
 
 ## Wi-Fi
 
@@ -322,10 +325,10 @@ hidden; from then on the laptop sends its name out whenever it looks for it, as 
   enterprise (802.1X), WEP and WPA1 networks are refused with a message.
 - The driver is new and was written without the card at hand. Every step goes to `/silden/wifi.log` on the boot disk
   (`wifi log` shows it). If the card stops the start, the next start skips Wi-Fi; `wifi on` tries again.
-- The card runs MediaTek's firmware from `/silden/firmware` (`firmware/mediatek`, redistributable, see its licence).
-- Tests without the card: `tests/wifi_test.sh` (finding and joining, hidden networks too, with a pretend card and access
-  points), `tests/wpa_test.sh` (crypto test vectors), `tests/wpa_handshake.py` (4-way handshake against
-  an access point written in Python, needs python-cryptography), `tests/mt7921_layout.c` (message layouts against mt76).
+- The card runs MediaTek's firmware from `/silden/firmware` (`assets/firmware/mediatek`, redistributable, see its licence).
+- Tests without the card: `tests/host/wifi_test.sh` (finding and joining, hidden networks too, with a pretend card and access
+  points), `tests/host/wpa_test.sh` (crypto test vectors), `tests/host/wpa_handshake.py` (4-way handshake against
+  an access point written in Python, needs python-cryptography), `tests/host/mt7921_layout.c` (message layouts against mt76).
 
 ## Mouse and touchpad
 
@@ -431,12 +434,12 @@ Programs get clicks as keys: `click`, `doubleclick` (after a `click`), `rightcli
 
 Text cursors stay solid while keys are pressed, so they can be followed while moving, and blink once you stop.
 
-Tests: `tests/mouse.py` (PS/2 and USB mice in the emulator), `tests/hang.py` (firmware code that never finishes, in
-the emulator; `--acpi file.aml` adds such tables to `run.sh`), `tests/touchpad_test.sh` (the touchpad driver against
+Tests: `tests/vm/mouse.py` (PS/2 and USB mice in the emulator), `tests/vm/hang.py` (firmware code that never finishes, in
+the emulator; `--acpi file.aml` adds such tables to `run.sh`), `tests/host/touchpad_test.sh` (the touchpad driver against
 pretend ACPI tables, I2C controller, touchpad and firmware driver, since the emulator has no I2C touchpad; needs iasl from
-`acpica`), `tests/takeover.py` (with `tests/fakefw.c`, pretend laptop firmware that keeps using the I2C buses),
-`tests/live.py` (a kernel with pretend I2C hardware, fingers on it, and five kinds of firmware that is in the way),
-`tests/gesture_test.c` (pretend fingers), `tests/gesture_feel.c` (how scrolling feels, in numbers), `tests/zoom.py` (text sizes), `tests/scroll.py` (smooth scrolling, measured in pictures), `tests/splash.py` (the start and the zoom, in pictures), `tests/select.py` (copy and paste), `tests/touch.py`
+`acpica`), `tests/vm/takeover.py` (with `tests/vm/fakefw.c`, pretend laptop firmware that keeps using the I2C buses),
+`tests/vm/live.py` (a kernel with pretend I2C hardware, fingers on it, and five kinds of firmware that is in the way),
+`tests/host/gesture_test.c` (pretend fingers), `tests/host/gesture_feel.c` (how scrolling feels, in numbers), `tests/vm/zoom.py` (text sizes), `tests/vm/scroll.py` (smooth scrolling, measured in pictures), `tests/vm/splash.py` (the start and the zoom, in pictures), `tests/vm/select.py` (copy and paste), `tests/vm/touch.py`
 (fingers in the running system: `mouse play <file>` plays them back).
 
 ## Files and aliases
@@ -457,7 +460,7 @@ with its SHA-256 sum before anything changes. Linux for Firefox (about 75 MB) is
 | `update check` | only look |
 | `update notify off` / `on` | once a day SildenOS asks GitHub by itself and says so in the last line when there is something new; it never installs by itself |
 
-Another place than GitHub: a line `from=https://...` in `/silden/update.cfg` (a folder with `latest/download/update.txt`, see `tests/update.py`).
+Another place than GitHub: a line `from=https://...` in `/silden/update.cfg` (a folder with `latest/download/update.txt`, see `tests/vm/update.py`).
 
 Without internet, from a USB stick:
 
@@ -500,15 +503,16 @@ GitHub does the rest (`.github/workflows/release.yml`): it builds the ISO, start
 ## How it is built
 
 - `src/boot/loader.c`: boot manager. `src/kernel/`: the kernel. `src/lib/`: small C library. `src/live/`: live files.
+  `src/vendor/`: what comes from others (TinyCC, BearSSL, Wren, LAI, QuickJS-ng).
 - `src/kernel/silden.h`: the interface for your own programs. `src/kernel/exports.c`: the functions they may call.
 - `src/build.lst`: the file list used both by `build.sh` and by `build`; both give a byte-identical kernel.
 - The kernel stays in UEFI boot services and uses the firmware's drivers for keyboard, disks and screen. That is what
   makes it work on ordinary PCs. The price: one program on the screen at a time (its helpers run beside it, `src/kernel/smp.c`), no memory protection between programs,
   and no sound yet. The Wi-Fi driver (`src/kernel/wifi.c`) is ported from Linux mt76.
 
-Tests: `tests/web.py` (the browser), `tests/js.py` (JavaScript; `tests/js/*.txt` are Chrome's answers), `tests/linux.py`, `tests/e2e.py`, `tests/extra.py`, `tests/net.py` (needs root and openssl), `tests/firewall.py` (needs root), `tests/new11.py`, `tests/sleep.py`, `tests/kbd.py`, `tests/mouse.py`, `tests/hang.py`, `tests/battery.py`, `tests/fan.py`, `tests/cores.py`, `tests/lag.py`, `tests/zoom.py`, `tests/select.py`, `tests/touch.py`, `tests/takeover.py`. They reset the virtual machine.
-Without the emulator: `tests/web_fuzz.py` (damaged pages for the page engine), `tests/js_fuzz.sh` (random changes by scripts), `tests/brotli_test.py`, `tests/touchpad_test.sh`, `tests/tls13_test.sh` (against OpenSSL's and, if installed, GnuTLS's
-servers), `tests/inflate_test.py`, `tests/cookie_test.c`, `tests/pointer_test.c`, `tests/gesture_test.c`, `tests/wifi_test.sh`, `tests/wpa_test.sh`, `tests/wpa_handshake.py`, `tests/mt7921_layout.c`.
+Tests: `tests/vm/web.py` (the browser), `tests/vm/js.py` (JavaScript; `tests/data/js/*.txt` are Chrome's answers), `tests/vm/linux.py`, `tests/vm/e2e.py`, `tests/vm/extra.py`, `tests/vm/net.py` (needs root and openssl), `tests/vm/firewall.py` (needs root), `tests/vm/new11.py`, `tests/vm/sleep.py`, `tests/vm/kbd.py`, `tests/vm/mouse.py`, `tests/vm/hang.py`, `tests/vm/battery.py`, `tests/vm/fan.py`, `tests/vm/cores.py`, `tests/vm/lag.py`, `tests/vm/zoom.py`, `tests/vm/select.py`, `tests/vm/touch.py`, `tests/vm/takeover.py`. They reset the virtual machine.
+Without the emulator: `tests/host/web_fuzz.py` (damaged pages for the page engine), `tests/host/js_fuzz.sh` (random changes by scripts), `tests/host/brotli_test.py`, `tests/host/touchpad_test.sh`, `tests/host/tls13_test.sh` (against OpenSSL's and, if installed, GnuTLS's
+servers), `tests/host/inflate_test.py`, `tests/host/cookie_test.c`, `tests/host/pointer_test.c`, `tests/host/gesture_test.c`, `tests/host/wifi_test.sh`, `tests/host/wpa_test.sh`, `tests/host/wpa_handshake.py`, `tests/host/mt7921_layout.c`.
 
-Included: the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/js/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/js/libm/LICENSE.md`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `fonts/`, stb_image and stb_truetype (public domain), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/tcc/COPYING`), BearSSL (MIT, `src/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/wren/LICENSE.txt`), LAI (MIT, `src/lai/LICENSE.txt`), code ported from Linux mt76
-(BSD-3-Clause-Clear, MediaTek Inc.) and the MediaTek MT7961 firmware (`firmware/mediatek/LICENSE-mediatek.txt`).
+Included: the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/vendor/js/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/vendor/js/libm/LICENSE.md`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `assets/fonts/`, stb_image and stb_truetype (public domain), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `assets/fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/vendor/tcc/COPYING`), BearSSL (MIT, `src/vendor/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/vendor/wren/LICENSE.txt`), LAI (MIT, `src/vendor/lai/LICENSE.txt`), code ported from Linux mt76
+(BSD-3-Clause-Clear, MediaTek Inc.) and the MediaTek MT7961 firmware (`assets/firmware/mediatek/LICENSE-mediatek.txt`).

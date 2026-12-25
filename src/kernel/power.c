@@ -23,8 +23,8 @@ int power_step(int limit, int top, int t, int rise, int raw, int target) {
 }
 int power_target(int mode, int battery_) { return mode == FULL ? 85 : (mode == QUIET ? 58 : 68) - (battery_ ? 4 : 0); }
 #ifndef POWER_TEST
-#ifdef POWER_LIVE                                                               /* tests/power.py: a pretend Ryzen that gets warm */
-#include "../../tests/power_live.h"
+#ifdef POWER_LIVE                                                               /* tests/vm/power.py: a pretend Ryzen that gets warm */
+#include "../../tests/vm/power_live.h"
 #endif
 static int past[8], pasti; static int kind, mode = AUTO, inited, limit = 100, lowest, sweet, nominal, highest, pmax, unit, have_e, have_f, soft = -1, ncap; static u64 next_, e_at, f_a, f_m; static u32 e_was; static int mw = -1, mhz = -1, blocked;
 static volatile u64 word; static volatile u32 gen;                              /* what every thread writes into its registers, and the number of this change */

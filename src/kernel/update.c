@@ -9,7 +9,7 @@
 #include "kernel.h"
 #include "net.h"
 #include "http.h"
-#include "../bearssl/inner.h"
+#include "../vendor/bearssl/inner.h"
 #define FROM "https://github.com/instab0rk/sildenOS/releases"
 #define IMG "/silden/linux/system.img"
 #define ID "/silden/linux/id"
@@ -63,7 +63,7 @@ static int unpack(Pack *p, const char *pre, const char *to) {
     return 1;
 }
 /* the programs that came along with SildenOS: own changes to them are kept aside, what they have saved (Data) stays */
-static void keep_programs(void) { Entry *e; int n = list_dir("/home/programs", &e), z, y; char p[300], q[300]; static const char *const part[] = { "main.wren", "Modules" }; if (n < 0) return; for (z = 0; z < n; z++) if (e[z].dir) for (y = 0; y < 2; y++) { snprintf(p, 300, "/home/programs/%s/%s", e[z].name, part[y]); if (!exists(p)) continue; snprintf(q, 300, "/home/before-upgrade/programs/%s", e[z].name); make_dir(q); snprintf(q, 300, "/home/before-upgrade/programs/%s/%s", e[z].name, part[y]); copy_path(p, q); } free(e); }
+static void keep_programs(void) { Entry *e; int n = list_dir("/home/programs", &e), z, y; char p[300], q[300]; static const char *const part[] = { "main.wren", "Modules" }; if (exists("/home/programs/built-in") == 2) { make_dir("/home/before-upgrade/programs"); copy_path("/home/programs/built-in", "/home/before-upgrade/programs/built-in"); } if (n < 0) return; for (z = 0; z < n; z++) if (e[z].dir) for (y = 0; y < 2; y++) { snprintf(p, 300, "/home/programs/%s/%s", e[z].name, part[y]); if (!exists(p)) continue; snprintf(q, 300, "/home/before-upgrade/programs/%s", e[z].name); make_dir(q); snprintf(q, 300, "/home/before-upgrade/programs/%s/%s", e[z].name, part[y]); copy_path(p, q); } free(e); }
 static void boot_manager(Pack *p) {                                             /* the old one is kept beside it, and comes back if the new one cannot be read back */
     size_t on, m; char *o = read_file("/efi/boot/bootx64.efi", &on), *q; Item *i = find(p, "efi/boot/bootx64.efi"); if (o && i && (i->n != on || memcmp(i->d, o, on)) && write_file("/efi/boot/bootx64.old", o, on)) { int good = write_file("/efi/boot/bootx64.efi", i->d, i->n); q = read_file("/efi/boot/bootx64.efi", &m); if (!good || !q || m != i->n || memcmp(q, i->d, m)) write_file("/efi/boot/bootx64.efi", o, on); free(q); } free(o);
 }
