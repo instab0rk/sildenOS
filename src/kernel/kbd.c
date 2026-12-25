@@ -188,6 +188,18 @@ static void aux_off(int cfg0, const char *why) {                  /* back to how
     if (cfg0 >= 0) ctl_write_cfg(cfg0 | 0x20);
     drain(); snprintf(aux_why, sizeof aux_why, "%s", why);
 }
+/* who is it? Synaptics and Elan touchpads and TrackPoints pretend to be a simple mouse until they are asked in their own way */
+static char aux_who[90];
+static int aux_ask(int c, int *a, int n) { int i; if (!aux_cmd(c)) return 0; for (i = 0; i < n; i++) if (!read_aux(&a[i])) return 0; return 1; }
+static int syn_ask(int q, int *a) { int i; for (i = 6; i >= 0; i -= 2) if (!aux_cmd(0xE8) || !aux_cmd(q >> i & 3)) return 0; return aux_ask(0xE9, a, 3); }
+static void aux_name(void) {
+    int a[3], c[3]; strcpy(aux_who, "an ordinary mouse, or something that does not say more");
+    if (syn_ask(0, a) && a[1] == 0x47) { snprintf(aux_who, sizeof aux_who, "Synaptics touchpad %d.%d", a[2] & 15, a[0]); if (syn_ask(2, c)) snprintf(aux_who + strlen(aux_who), 40, ", abilities %02x%02x%02x", c[0], c[1], c[2]); if (syn_ask(0x0C, c)) snprintf(aux_who + strlen(aux_who), 20, " %02x%02x%02x", c[0], c[1], c[2]); }
+    else if (aux_cmd(0xF6) && aux_cmd(0xE6) && aux_cmd(0xE6) && aux_cmd(0xE6) && aux_ask(0xE9, a, 3) && a[0] == 0x3C && a[1] == 3) snprintf(aux_who, sizeof aux_who, "Elan touchpad (%02x)", a[2]);
+    else if (aux_ask(0xE1, a, 2) && a[0] >= 1 && a[0] <= 4) snprintf(aux_who, sizeof aux_who, "TrackPoint, maker %d, version %02x", a[0], a[1]);
+    drain();
+}
+const char *kbd_aux_name(void) { return aux_who; }
 static void aux_start(void) {
     int v = -1, cfg0 = -1, cfg;
     aux_on = aux_n = aux_id = 0;
@@ -198,6 +210,7 @@ static void aux_start(void) {
     cfg = cfg0 & ~0x22;                                          /* its clock on, no interrupts; everything else as it was */
     if (cfg != cfg0) ctl_write_cfg(cfg);
     if (!aux_cmd(0xF6)) { aux_off(cfg0, "no PS/2 mouse or touchpad"); return; }
+    aux_name(); aux_cmd(0xF6);
     if (aux_cmd(0xF3) && aux_cmd(200) && aux_cmd(0xF3) && aux_cmd(100) && aux_cmd(0xF3) && aux_cmd(80) && aux_cmd(0xF2) && read_aux(&v)) aux_id = v;   /* the wheel "knock" */
     if (aux_cmd(0xF3)) aux_cmd(100);
     if (!aux_cmd(0xF4)) { aux_off(cfg0, "the mouse did not start"); return; }
@@ -235,7 +248,7 @@ static int start(void) {
       BS->RestoreTPL(t);
     }
     if (v && sys.installer) strcpy(aux_why, "off when started from a USB stick (installer mode)");
-    else if (v) { u64 t; take_mouse(); t = BS->RaiseTPL(31); aux_start(); BS->RestoreTPL(t); klog("keyboard: PS/2 mouse: %s\n", aux_why); }
+    else if (v) { u64 t; take_mouse(); t = BS->RaiseTPL(31); aux_start(); BS->RestoreTPL(t); klog("keyboard: PS/2 mouse: %s; %s\n", aux_why, aux_who); }
     if (!v) { give_back(); strcpy(why, "the keyboard did not answer; using the firmware's driver"); return 0; }
     qh = qt = 0; e0 = e1 = lsh = rsh = lct = rct = lal = ral = lwin = rwin = 0;
     if (EFI_ERR(BS->CreateEvent(0, 0, 0, 0, &ready)) || EFI_ERR(BS->CreateEvent(0x80000200, 16, kpoll, 0, &tick))) { give_back(); strcpy(why, "no timer"); return 0; }

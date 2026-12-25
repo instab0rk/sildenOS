@@ -1,0 +1,50 @@
+/* "hardware": what this PC is made of and what SildenOS does with it, short enough for one photo. For PCs that it does not know yet.
+ * Nothing in here is a secret: no serial numbers, no network addresses. */
+#include "kernel.h"
+#include <lai/core.h>
+#include <lai/host.h>
+int acpi_ready(void); int acpi_call(lai_nsnode_t *dev, const char *name, lai_variable_t *out); extern uint64_t lai_deadline;
+int vm_able(char *why, int n); const char *touchpad_status(void); const char *touchscreen_status(void); const char *kbd_mouse_status(void); const char *kbd_aux_name(void); const char *fan_kind(void);
+
+/* the maker's name for the PC: SMBIOS, table 1 (strings 1 maker, 2 product, 3 version, 6 family; string numbers are in the table) */
+static const char *smb_str(const u8 *s, int n) { s += s[1]; if (!n) return ""; while (--n && *s) s += strlen((char *)s) + 1; return (char *)s; }
+static void model(char *o, int max) {
+    static const EFI_GUID g3 = {0xF2FD1544,0x9794,0x4A2C,{0x99,0x2E,0xE5,0xBB,0xCF,0x20,0xE3,0x94}}, g2 = {0xEB9D2D31,0x2D88,0x11D3,{0x9A,0x16,0x00,0x90,0x27,0x3F,0xC1,0x4D}};
+    struct { EFI_GUID g; u8 *p; } *t = (void *)ST->Tables; u64 i; u8 *s = 0, *e; u32 len = 0; strcpy(o, "not known");
+    for (i = 0; i < ST->nTables; i++) if (!memcmp(&t[i].g, &g3, 16)) s = (u8 *)*(u64 *)(t[i].p + 16), len = *(u32 *)(t[i].p + 12); else if (!s && !memcmp(&t[i].g, &g2, 16)) s = (u8 *)(u64)*(u32 *)(t[i].p + 24), len = *(u16 *)(t[i].p + 22);
+    if (!s) return;
+    for (e = s + len; s + 4 < e && s[0] != 127; ) { if (s[0] == 1 && s[1] >= 8) { snprintf(o, max, "%.40s %.40s, %.60s", smb_str(s, s[4]), smb_str(s, s[5]), smb_str(s, s[6])); return; } s += s[1]; while (s + 1 < e && (s[0] || s[1])) s++; s += 2; }
+}
+static const struct { u32 id; const char *name; int ok; } cards[] = {                         /* device << 16 | maker */
+    { 0x796114C3, "MediaTek MT7921", 1 }, { 0x060814C3, "MediaTek MT7921", 1 }, { 0x061614C3, "MediaTek MT7922", 0 }, { 0x27238086, "Intel AX200", 0 }, { 0x25268086, "Intel 9260", 0 }, { 0x24FD8086, "Intel 8265", 0 }, { 0x02F08086, "Intel AX201", 0 }, { 0x06F08086, "Intel AX201", 0 },
+    { 0x27258086, "Intel AX210", 0 }, { 0xC82210EC, "Realtek RTL8822CE", 0 }, { 0xC85210EC, "Realtek RTL8852AE", 0 }, { 0xB85210EC, "Realtek RTL8852BE", 0 }, { 0x816810EC, "Realtek RTL8111/8168", 0 }, { 0x10001AF4, "virtio (an emulator)", 0 }, { 0x100E8086, "Intel 82540", 0 }, { 0x10D38086, "Intel 82574", 0 } };
+static int listed(void *a) {                                          /* the devices in the ACPI tables that are not one of the standard ones */
+    struct lai_ns_iterator it = LAI_NS_ITERATOR_INITIALIZER; lai_nsnode_t *n; static char seen[60][12]; int k = 0, i, x = 12;
+    printf(T_SUB "%-12s" T_TEXT, "ACPI");
+    while ((n = lai_ns_iterate(&it)) && k < 60) {
+        lai_variable_t v = LAI_VAR_INITIALIZER; char id[12] = ""; if (lai_ns_get_node_type(n) != LAI_NODETYPE_DEVICE || !acpi_call(n, "_HID", &v)) continue;
+        if (v.type == LAI_STRING) snprintf(id, 12, "%.11s", lai_exec_string_access(&v)); else if (v.type == LAI_INTEGER) { u32 e = (u32)v.integer, b = e >> 24 | (e >> 8 & 0xff00) | (e << 8 & 0xff0000) | e << 24; snprintf(id, 12, "%c%c%c%04X", '@' + (b >> 26 & 31), '@' + (b >> 21 & 31), '@' + (b >> 16 & 31), b & 0xffff); }
+        lai_var_finalize(&v); if (!id[0] || (!memcmp(id, "PNP", 3) && strcmp(id, "PNP0C50") && memcmp(id, "PNP0F", 5)) || !memcmp(id, "ACPI", 4)) continue;
+        for (i = 0; i < k && strcmp(seen[i], id); i++); if (i < k) continue; strcpy(seen[k++], id);
+        if (x + (int)strlen(id) + 1 > 78) printf("\n%12s", ""), x = 12; printf("%s ", id); x += (int)strlen(id) + 1;
+    }
+    printf(k ? "\n" : "nothing special\n"); return 1;
+}
+#define L(name) printf(T_SUB "%-12s" T_TEXT, name)
+int c_hardware(int c, char **v) {
+    char b[200]; int bus, d, f, i; u32 r[4]; void cpuid_(u32 leaf, u32 *out);
+    model(b, sizeof b); L("PC"); printf("%s\n", b); cpuid_(1, r); L("processor"); printf("%s (%x), %d MB\n", sys.cpu, r[0], (int)(sys.mem_total >> 20)); L("firmware"); printf("%s, SildenOS %s\n", sys.firmware, OS_VERSION);
+    L("Firefox"); if (vm_able(b, sizeof b)) printf(T_OK "can run" T_TEXT "\n"); else printf(T_GW "%s" T_TEXT "\n", b);
+    for (bus = 0; bus < 32; bus++) for (d = 0; d < 32; d++) for (f = 0; f < 8; f++) {
+        u32 id = laihost_pci_readd(0, bus, d, f, 0), cl; if (id == 0xffffffff || !id) { if (!f) break; continue; }
+        cl = laihost_pci_readd(0, bus, d, f, 8) >> 16;
+        if (cl >> 8 == 2 || cl >> 8 == 0x0D) { u32 s = laihost_pci_readd(0, bus, d, f, 0x2C); const char *n = "unknown card"; int ok = 0; for (i = 0; i < (int)(sizeof cards / sizeof *cards); i++) if (cards[i].id == id) n = cards[i].name, ok = cards[i].ok;
+            L(cl == 0x0280 || cl >> 8 == 0x0D ? "Wi-Fi" : "network"); printf("%s  %04x:%04x, %04x:%04x, revision %02x%s\n", n, id & 0xffff, id >> 16, s & 0xffff, s >> 16, laihost_pci_readd(0, bus, d, f, 8) & 255, cl != 0x0280 && cl >> 8 != 0x0D ? "" : ok ? T_OK "  works" T_TEXT : T_GW "  no driver yet" T_TEXT); }
+        if (!f && !(laihost_pci_readd(0, bus, d, 0, 0x0C) >> 16 & 0x80)) break;
+    }
+    if (sys.installer || sys.safemode) { printf(T_GW "This start only runs the basics. For the rest type installer off, then reboot, and hardware again." T_TEXT "\n"); return 0; }
+    L("touchpad"); printf("%s\n", touchpad_status()); L("screen"); printf("%s\n", touchscreen_status() ? touchscreen_status() : "no touch screen on I2C");
+    L("PS/2"); printf("%s\n", kbd_mouse_status()); if (kbd_aux_name()[0]) { L(""); printf("%s\n", kbd_aux_name()); }
+    { int fan, t = temperature(&fan); L("heat"); if (t >= 0) printf("%d\xc2\xb0""C, ", t); else printf("no sensor, "); if (fan >= 0) printf("fan %d, ", fan); printf("%s\n", fan_kind()); }
+    if (acpi_ready()) { guarded(listed, 0, "hardware"); lai_deadline = 0; } return 0;
+}

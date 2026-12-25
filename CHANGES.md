@@ -1,5 +1,10 @@
 # What is new
 
+## 1.30
+- First part of the support for the ThinkPad T14 Gen 1 (AMD): the fan. Its speed is shown, and when the processor gets hot it runs at full speed until it is cool again; `fan max` keeps it there.
+- `hardware` shows on one page what a PC is made of and what SildenOS can use: model, processor, network and Wi-Fi card, touchpad, TrackPoint, fan. A photo of it is what is needed to add support for another laptop.
+- Synaptics and Elan touchpads and TrackPoints on the keyboard controller are recognized by name. They work as a simple mouse for now.
+
 ## 1.29
 - The slide to and from Firefox is smooth: most lines of Firefox's picture were mixed up while it moved. Linux also stands still for that moment, so it takes nothing away from the drawing.
 - The slide starts less abruptly and takes 0.2 seconds, and the screen is not drawn once more at its end. `video` also shows the slowest picture of the last one.
