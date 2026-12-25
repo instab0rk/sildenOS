@@ -50,20 +50,14 @@ static void chrome(void) {
       if (W >= 110) { int m = s->mem_total ? (int)(mem_used() * 100 / s->mem_total) : 0, u = cpu_usage(); text(e -= 9, 0, C_SUB, C_NODE, "MEM %s%3d%%", m > 85 ? T_BAD : T_TEXT, m); text(e -= 10, 0, C_SUB, C_NODE, "CPU %s%3d%%", u > 85 ? T_BAD : T_TEXT, u); }
       if (pc >= 0) for (i = 0, e -= 5; i < 4; i++) put(e + i, 0, 0x2582 + i * 2 - (i == 3), pc > i * 25 ? C_OK : C_LINE, C_NODE);
       l[W < 110 ? 14 : 30] = 0; text(e - 2 - (int)strlen(l), 0, st == 2 ? C_OK : st ? C_GW : C_SUB, C_NODE, "%s", l); }
-    fill(rect(0, 1, W, 1), ' ', C_TEXT, C_BACK);
-    for (i = 0, x = 1; i < s->ntabs; i++) {
-        int on = i == s->tab, x0 = x;
-        x = text(x, 1, on ? C_BACK : C_SUB, on ? C_TEXT : C_BACK, "[ F%d %s ]", i + 1, s->tabs[i].name) + 1;
-        if (i < 12) hotspot(rect(x0, 1, x - x0, 1), K_F1 + i);   /* clicking a tab name switches to it */
-    }
-    r = rect(0, 2, W - side, H - 3);
+    r = rect(0, 1, W - side, H - 2);
     if (s->tab) box(r, C_LINE, C_BACK, s->tabs[s->tab].name), s->view = rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
     else s->view = r;                                              /* the desktop: every terminal draws its own frame (term.c) */
-    if (side && !s->tabs[s->tab].panel) stats(rect(W - side, 2, side, H - 3));
+    if (side && !s->tabs[s->tab].panel) stats(rect(W - side, 1, side, H - 2));
     fill(rect(0, H - 1, W, 1), ' ', C_TEXT, C_NODE);
     x = text(1, H - 1, s->status_col, C_NODE, "%.*s", W - 62, s->status);
     if (cursor_shown()) put(x + 1, H - 1, '_', C_TEXT, C_NODE);
-    text(W - 60, H - 1, C_SUB, C_NODE, s->tab ? "%*sCtrl+D terminals  F1-F%d tabs  F12 theme" : "%*sStart+Enter new terminal  Start+Q close  Start+B Firefox", s->tab ? 20 : 3, "", s->ntabs);
+    { const char *h = s->tab ? "Start+Space search  Ctrl+D terminals  F12 theme" : "Start+Space search  Start+Enter new terminal  Start+Q close"; x = W - 1 - (int)strlen(h); text(x, H - 1, C_SUB, C_NODE, "%s", h); hotspot(rect(x, H - 1, 18, 1), K_SEARCH); }
 }
 
 void ui_init(void) { os()->chrome = chrome; }

@@ -50,20 +50,14 @@ for i in range(4): rel(v, 4, 0)
 press(v, 'left'); v.wait('got click at 41,20'); ok('moving one cell to the right')
 v.key('esc'); v.wait('keys done'); v.wait('$ ')
 
-# clicking tab names: where each label is, from the tab order
-tabs, x, at = ['TERMINAL', 'FILES', 'EDITOR', 'SNAPSHOTS', 'WEB', 'PROGRAMS', 'SYSTEM'], 1, {}
-for i, t in enumerate(tabs): w = len(f'[ F{i + 1} {t} ]'); at[t] = (x, w); x += w + 1
-def lit(name, t): return bright(name, at[t][0], 1, at[t][1], 1, fw, fh)
-v.run('clear', '$ ')
-fw, fh = go(v, at['FILES'][0] + 4, 1)
-t0, f0, e0 = lit('m_tabs0', 'TERMINAL'), lit('m_tabs0', 'FILES'), lit('m_tabs0', 'EDITOR')
+# the hint at the bottom right opens the search window; a click on a line opens that, a click beside it closes the window
+v.run('clear', '$ '); fw, fh = go(v, 140, 53); press(v, 'left'); time.sleep(1.5); v.shot('m_search0'); m = len(v.text())
+for i in range(247): rel(v, -4, -4)                                        # 740 pixels left and up: the line FILES. (go() types a command, which the window would take)
 press(v, 'left'); time.sleep(1)
-t1, f1, e1 = lit('m_tabs1', 'TERMINAL'), lit('m_tabs1', 'FILES'), lit('m_tabs1', 'EDITOR')
-assert t0 > f0 and f1 > t1 and f1 > e1, (t0, f0, t1, f1, e1); ok('clicking "F2 FILES" opens the FILES tab')
-for i in range(30): rel(v, -4, 0)
-press(v, 'left'); time.sleep(1)
-t2, f2 = lit('m_tabs2', 'TERMINAL'), lit('m_tabs2', 'FILES')
-assert t2 > f2, (t2, f2); v.run('echo back in the terminal', 'back in the terminal'); v.wait('$ '); ok('clicking "F1 TERMINAL" goes back')
+assert 'search: opens FILES' in v.text()[m:], v.text()[m:]; ok('the search window by mouse: a click opens FILES'); v.key('ctrl', 'd')
+go(v, 140, 53); press(v, 'left'); time.sleep(1)
+for i in range(40): rel(v, 0, -4)
+press(v, 'left'); time.sleep(.5); v.run('echo back in the terminal', 'back in the terminal'); v.wait('$ '); ok('a click beside it closes it')
 
 # the wheel scrolls the terminal
 v.run('help', '$ '); time.sleep(.5)
@@ -99,7 +93,7 @@ assert c[0] > 90 and c[1] == 20, c; ok(f'a quick swipe (12 cm) goes {c[0] - 20} 
 
 # the text cursor: solid while keys are being pressed, blinking when idle
 def cursor_seen(name):
-    v.shot(name); im = Image.open(B/f'{name}.png').convert('L'); row = 3 * fh
+    v.shot(name); im = Image.open(B/f'{name}.png').convert('L'); row = 2 * fh
     return max(sum(im.crop((c * fw, row, (c + 1) * fw, row + fh)).getdata()) / (fw * fh) for c in range(0, 150))
 v.run('clear', '$ '); v.type('abcdefghijklmnop'); seen = []
 for i in range(12): v.key('left'); time.sleep(.1); seen.append(cursor_seen('m_c'))

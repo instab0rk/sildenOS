@@ -348,7 +348,7 @@ hidden; from then on the laptop sends its name out whenever it looks for it, as 
 ## Mouse and touchpad
 
 The pointer is an arrow in one solid colour, the accent colour of the theme (the picture is in `src/kernel/screen.c`). It
-is hidden until the touchpad or a mouse moves it, and any key hides it again. Click a tab name to switch tabs. In FILES and
+is hidden until the touchpad or a mouse moves it, and any key hides it again. Click "Start+Space search" at the bottom right to find something to open. In FILES and
 in the editor's file list a click selects and a double click opens; in the editor a click puts the cursor there; in WEB a
 click follows a link, presses a button or starts typing in a field, and a click on the address bar types an address.
 
@@ -503,12 +503,17 @@ The first tab is the desktop: one terminal, or several as tiles. Everything else
 
 | | |
 |---|---|
+| Start+Space | the search window: programs, places, files and folders (also Ctrl+Space, but not inside Firefox, or a click on the hint at the bottom right) |
 | Start+Enter | one more terminal, in the same folder (up to nine; each needs 30 x 6 characters) |
 | Start+Q | closes the terminal. On another tab: ends the program or Firefox there, and goes back to the terminals |
 | Start+arrows, or a click | the next terminal gets the keys (its frame is bright) |
 | Ctrl+D | back to the terminals, from everywhere |
 | Start+B | Firefox (or SildenWeb) |
 | Ctrl+Q | closes Firefox |
+
+**Search** (`src/kernel/spot.c`): type parts of a name, in any order; words may also be in the path (`holiday list`). Arrow keys choose, Enter opens, Esc closes.
+Programs and places come first, then `/home`, then `/src`. The list of files is made anew in the background each time the window opens. Text opens
+in the editor, a folder in FILES, web pages, pictures, PDF, music and film in Firefox, and anything else shows its folder in FILES.
 
 Every terminal has its own text, folder and line; the commands typed before (arrow up) are shared. One command runs at a time: while it
 does, the other terminals wait. The top bar shows the network, processor, memory, temperature, battery and time. It is drawn by `/src/live/ui.wren`,
@@ -517,7 +522,7 @@ In Firefox, Ctrl+D (bookmark) is taken by the desktop: use the star in the addre
 
 ## Keys
 
-F1-F7 or Start+Shift+Left/Right (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) switch tabs, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
+Start+Space searches. F1-F7 or Start+Shift+Left/Right (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) switch tabs, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
 Norwegian layout is the default (`keymap us` for US). A laptop's built-in keyboard is read by SildenOS itself, so
 every key works, including `<` `>` `|` next to left Shift. `keyboard` shows the driver; `keyboard firmware` goes back
 to the PC's own driver (US keys only), `keyboard own` returns. Safe mode and a start that stopped while switching use

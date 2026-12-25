@@ -1,4 +1,5 @@
-// The SildenOS interface: top bar, tabs, LIVE_STATS and the status line. The first tab is the desktop: only terminals, as tiles.
+// The SildenOS interface: top bar, LIVE_STATS and the status line. The first tab is the desktop: only terminals, as tiles.
+// The search window (Start+Space) comes on top of it: src/kernel/spot.c.
 // Save this file and the screen changes at once. If it stops with an error, the built-in one takes over.
 import "silden" for Screen, Sys, Color, Rect, Text, Tabs, Interface
 
@@ -8,7 +9,6 @@ class UI {
   draw() {
     var cols = Screen.cols
     var rows = Screen.rows
-    var tabs = Sys.tabs
     var active = Sys.tab
     var desktop = active == "TERMINAL"
     var side = (cols >= 120 && !desktop && active != "EDITOR" && active != "WEB") ? (Tabs.panel > 0 ? Tabs.panel : 36) : 0
@@ -41,28 +41,19 @@ class UI {
     var name = Text.cut(link[1], cols < 110 ? 14 : 30)
     Screen.text(end - 2 - name.count, 0, [Color.sub, Color.gw, Color.ok][link[0]], Color.node, name)
 
-    // tabs
-    Screen.fill(0, 1, cols, 1, " ", Color.text, Color.back)
-    var x = 1
-    for (i in 0...tabs.count) {
-      var on = tabs[i] == active
-      var start = x
-      x = Screen.text(x, 1, on ? Color.back : Color.sub, on ? Color.text : Color.back, "[ F%(i + 1) %(tabs[i]) ]") + 1
-      if (i < 12) Screen.hotspot(start, 1, x - start, 1, "f%(i + 1)")   // clicking a tab name switches to it
-    }
-
     // the frame the active tab draws in
-    var main = Rect.new(0, 2, cols - side, rows - 3)
+    var main = Rect.new(0, 1, cols - side, rows - 2)
     if (!desktop) Screen.box(main, Color.line, active)
     Screen.view = desktop ? main : main.inner            // on the desktop every terminal has a frame of its own
-    if (side > 0 && Tabs.panel == 0) stats(Rect.new(cols - side, 2, side, rows - 3))   // a program may have something of its own there
+    if (side > 0 && Tabs.panel == 0) stats(Rect.new(cols - side, 1, side, rows - 2))   // a program may have something of its own there
 
     // status line with a blinking cursor
     Screen.fill(0, rows - 1, cols, 1, " ", Color.text, Color.node)
     var last = Screen.text(1, rows - 1, Sys.statusColor, Color.node, Text.cut(Sys.statusText, cols - 62))
     if (Sys.cursorShown) Screen.put(last + 1, rows - 1, "_", Color.text, Color.node)
-    var keys = desktop ? "Start+Enter new terminal  Start+Q close  Start+B Firefox" : "Ctrl+D terminals  F1-F%(tabs.count) tabs  F12 theme"
+    var keys = desktop ? "Start+Space search  Start+Enter new terminal  Start+Q close" : "Start+Space search  Ctrl+D terminals  F12 theme"
     Screen.text(cols - 1 - keys.count, rows - 1, Color.sub, Color.node, keys)
+    Screen.hotspot(cols - 1 - keys.count, rows - 1, 18, 1, "search")    // a click does the same as the keys
   }
 
   row(x, y, label, color, value) {

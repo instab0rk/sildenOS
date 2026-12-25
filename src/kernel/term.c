@@ -93,7 +93,7 @@ static void putch(int c) {
 }
 static u64 lastfull, drawn; static int at_prompt;                /* read_line() is waiting for a key */
 static void draw(Rect v, int mine);
-static void refresh(void) { if (ticks_ms() - lastfull > 500) { lastfull = ticks_ms(); redraw(); } else if (sys.tab == 0) { draw(tm[cur].r, 1); flush(); } last = ticks_ms(); }
+static void refresh(void) { if (ticks_ms() - lastfull > 500) { lastfull = ticks_ms(); redraw(); } else if (sys.tab == 0) { draw(tm[cur].r, 1); spot_draw(); flush(); } last = ticks_ms(); }
 void con_write(const char *s, size_t n) {
     char t[256]; const char *p, *e;
     if (smp_write(s, n)) return;                      /* printed on another processor thread */
@@ -188,7 +188,7 @@ static void draw(Rect v, int mine) {
             TC *l = L(i);
             for (x = 0; x < LEN(i); x++, o++) if (y + o / w >= -mine && y + o / w < v.h + mine) { int h = s_on && s_in(i, x); put(v.x + o % w, v.y + y + o / w, l[x].ch, h ? C_BACK : l[x].fg, h ? C_HI : C_BACK); }
         }
-        if (cur_on && !top_off && cuy >= a && cuy <= e && cursor_shown()) {
+        if (cur_on && !spot_on && !top_off && cuy >= a && cuy <= e && cursor_shown()) {
             o = size(a, cuy - 1) + cux;
             if (y + o / w >= 0 && y + o / w < v.h) put(v.x + o % w, v.y + y + o / w, cux < LEN(cuy) ? L(cuy)[cux].ch : ' ', C_BACK, C_TEXT);
         }

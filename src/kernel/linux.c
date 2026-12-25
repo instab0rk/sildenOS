@@ -10,7 +10,7 @@ static const char CFG[] = "/silden/browser.cfg", HAVE[] = "/silden/linux/firefox
 static u8 down[256]; static char shares[20] = "home"; static int firefox_, at_boot = 1, patience = 30, buttons, wheel_rest, percent, installing, seen_it; static char note[300], version[40], doing[120], address[400];
 static void ldraw(Rect v); static void lkey(Key k);
 extern int locked; int linux_tab(void) { return !locked && firefox_ && sys.tabs[sys.tab].draw == ldraw; }
-int linux_focus(void) { return linux_tab() && vm_running() && seen_it; }
+int linux_focus(void) { return !spot_on && linux_tab() && vm_running() && seen_it; }
 int firefox_tab(void) { return firefox_; }
 /* ---- keys ---- */
 static void key(int code, int on) { if (code <= 0 || code > 255 || down[code] == on) return; down[code] = on; vm_input(0, 1, code, on); vm_input(0, 0, 0, 0); }
@@ -49,11 +49,18 @@ static void begin(int install) {
     snprintf(x, sizeof x, "tz=%s share=%s%s", kbd_layout_no() ? "Europe/Oslo" : "UTC", shares, install ? " install=1" : ""); if (!linux_begin(v.w * sys.fw, v.h * sys.fh, x, w, sizeof w)) snprintf(note, sizeof note, "%s", w); if (sys.tabs[sys.tab].draw == ldraw) redraw();
 }
 static void safe_address(const char *s, char *o, int n) { int k = 0; static const char hex[] = "0123456789ABCDEF"; if (!strstr(s, "://") && strncmp(s, "about:", 6)) k = snprintf(o, n, strchr(s, ' ') || !strchr(s, '.') ? "https://duckduckgo.com/?q=" : "https://"); for (; *s && k < n - 4; s++) if ((u8)*s <= 32 || (u8)*s > 126 || strchr("\"'\\`$;&|<>(){}*", *s) && *s != '&') o[k++] = '%', o[k++] = hex[(u8)*s >> 4], o[k++] = hex[*s & 15]; else o[k++] = *s; o[k] = 0; }
+/* a file of SildenOS, as Firefox sees it through the shared folder; 0 when it is not in there or the name is too long */
+static int own_file(const char *p, char *o, int n) {
+    static const char hex[] = "0123456789ABCDEF"; int k; const char *from = !strcmp(shares, "home") ? "/home/" : !strcmp(shares, "downloads") ? "/home/downloads/" : 0; if (!from || strncmp(p, from, strlen(from))) return 0;
+    k = snprintf(o, n, "file:///home/silden/SildenOS/"); for (p += 6; *p && k < n - 4; p++) if (isalnum((u8)*p) || strchr("/._-", *p)) o[k++] = *p; else o[k++] = '%', o[k++] = hex[(u8)*p >> 4], o[k++] = hex[*p & 15]; o[k] = 0; if (*p) o[0] = 0; return !*p;
+}
+void firefox_open(const char *what);
+int firefox_file(const char *p) { char a[400]; if (!own_file(p, a, sizeof a)) { set_status(C_GW, "Firefox may not see that file (browser share home changes it)"); return 0; } firefox_open(p); return 1; }
 /* closing goes on while everything else does: first as if somebody pressed Ctrl+Q, so that Firefox keeps its things in order; after 14 s Linux is switched off */
 static u64 bye; static int again;
 void firefox_close(void) { again = 0; if (!vm_running() || bye) return; bye = ticks_ms(); linux_quit(); set_status(C_TEXT, "Firefox is being closed"); }
 void firefox_open(const char *what) {                                          /* an address or words to search for, or nothing */
-    char m[420]; go_tab("WEB"); if (!firefox_) { redraw(); return; } if (bye) { again = 1; set_status(C_TEXT, "Firefox is just being closed, and opens again then"); redraw(); return; } address[0] = 0; if (what && *what) safe_address(what, address, 230); if (!version[0]) { redraw(); return; }
+    char m[420]; go_tab("WEB"); if (!firefox_) { redraw(); return; } if (bye) { again = 1; set_status(C_TEXT, "Firefox is just being closed, and opens again then"); redraw(); return; } address[0] = 0; if (what && *what && !own_file(what, address, sizeof address)) safe_address(what, address, 230); if (!version[0]) { redraw(); return; }
     if (!vm_running()) begin(0); else if (address[0] && seen_it) { snprintf(m, sizeof m, "open %s\n", address); vm_say(m); address[0] = 0; } redraw();
 }
 static int reporting; static u64 seen_at;
