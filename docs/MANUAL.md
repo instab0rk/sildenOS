@@ -264,19 +264,28 @@ Every folder in `/home/programs` with a `main.wren` is a program. The PROGRAMS t
   `Timer.every(1000) { ... }` goes on in the background, `Programs.folder` is where it can keep things.
 - `Net` asks the network without waiting: `Net.ping(ip, ms)`, `Net.arp`, `Net.tcp(ip, port, ms)`, `Net.udp(ip, port, bytes, ms)`, `Net.get(url)`; look
   at `done` in a timer. The firewall lets such questions go to your own network and to name and time servers, nowhere else.
-- `programs stop <name>`, `programs boot <name> on` (start with the PC). Firefox can read `/home/programs` but not change it.
+- `pkill <name>` (also `kill`, or `programs stop <name>`) ends a program, `programs boot <name> on` starts it with the PC.
+  `plist` lists what is running with ID, processor use, memory and time; `pkill 12` takes an ID as well. Parts of SildenOS itself cannot be ended.
+- `Tabs.add("NAME", object, 48)` gives the tab the part at the right, 48 columns, instead of LIVE_STATS: draw in `Screen.panel`. `Screen.scrollBegin`
+  and `Screen.scrollTo(line)` make a list scroll by pixels. `Sys.processes` and `Sys.threads` are what HTOP shows. Firefox can read `/home/programs` but not change it.
 - `/home/programs/built-in` has the small ones: a single file for each, `.wren` or `.c`, whose name is a command (`matrix`, `clock`, `plasma`, `hello`).
   Put a file there and it is one too, at once when you save it in the editor, otherwise from the next start. A file is read when its command is first used.
 - An upgrade replaces the files of the programs that come with SildenOS and keeps their `Data`; your versions go to `/home/before-upgrade/programs`.
+
+**HTOP** (`htop`) shows live what `plist` prints: a meter for each thread, memory, disk, and a list that `C M T N I` sort by processor use, memory, time,
+name or ID. `K` stops the chosen program, Enter opens it. 100% is one thread. SildenOS has no processes like Linux: programs and live files take turns on
+the main core, "background" is work given to another thread, and Firefox is one line with all the threads of its Linux.
 
 **NETWORK_TOOL** is the PowerShell tool of the same name, written anew in Wren: a map of the network, every device with maker, name, services and
 open ports, answer times, the path to a server, Wi-Fi signal and channels, a speed test, outages minute by minute, security checks with a grade
 (false router, open Telnet, name servers that lie, ports the router has opened ...), and tools (port scan, router, SNMP, health check, who owns an address,
 a report ...). Keys 1 to 0 and T choose the page, H lists all keys, S opens the settings.
+Nothing is asked before `R` is pressed, except which router this is. One press is one scan, and from then on the connection is watched; `V` scans again and again
+(`scan=60` in the settings: seconds between). The chosen device is told about at the right on every page. In TOPOLOGY the arrow keys go from device to device.
 Once a day it asks each device what it is (greetings to 28 ports, UPnP, SNMP with the password "public", the title of its web page); `look=off` in the settings stops that.
 What you type yourself (name, room, kind, note) always counts more than what it finds out. It logs in nowhere.
 Its folder is laid out like the original: `Modules/App`, `Core`, `Network`, `Security`, `Tools`, `Tabs`. What it sends where is in its `README.txt`.
-Tests: `tests/host/network_tool.sh` (every page and tool without the emulator, in seconds), `tests/vm/login.py`, `tests/vm/programs.py` (a pretended home network, `tests/vm/lan.py`), `tests/vm/builtin.py` (the small ones).
+Tests: `tests/host/network_tool.sh` (every page and tool without the emulator, in seconds), `tests/vm/login.py`, `tests/vm/programs.py` (also Tab, `plist` and HTOP; a pretended home network, `tests/vm/lan.py`), `tests/vm/topology.py` (scrolling with 60 devices), `tests/vm/builtin.py` (the small ones).
 
 ## Firefox (F5)
 
@@ -489,7 +498,7 @@ manager (`upgrade` replaces that too, and keeps the old one as `/efi/boot/bootx6
 
 ## Keys
 
-F1-F7 or Start+Shift+Left/Right (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) switch tabs, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes, Ctrl+C stops a program.
+F1-F7 or Start+Shift+Left/Right (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) switch tabs, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
 Norwegian layout is the default (`keymap us` for US). A laptop's built-in keyboard is read by SildenOS itself, so
 every key works, including `<` `>` `|` next to left Shift. `keyboard` shows the driver; `keyboard firmware` goes back
 to the PC's own driver (US keys only), `keyboard own` returns. Safe mode and a start that stopped while switching use

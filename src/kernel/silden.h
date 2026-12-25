@@ -43,7 +43,7 @@ typedef struct { int ch; int key; int ctrl, alt, shift, logo; } Key;   /* logo =
 typedef void (*DrawFn)(Rect view);
 typedef int (*KeyFn)(Key k);                                 /* return 1 if the key was used */
 typedef int (*CmdFn)(int argc, char **argv);
-typedef struct { char name[16]; DrawFn draw; KeyFn key; void *owner; void *ctx; } Tab;
+typedef struct { char name[16]; DrawFn draw; KeyFn key; void *owner; void *ctx; int panel; } Tab;   /* panel: it draws the part at the right itself, this many columns, where LIVE_STATS is otherwise */
 
 typedef struct Sys {
     int cols, rows;              /* screen size in characters */

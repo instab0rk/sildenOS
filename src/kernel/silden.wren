@@ -120,10 +120,16 @@ class Screen {
   foreign static redraw()
   foreign static scrollBegin(x, y, w, h, top, lines)  // what follows scrolls smoothly under fingers: line "top" of "lines" is the first one shown.
   foreign static scrollEnd()                          // Draw from the line above the area to the line below it, both included
+  foreign static scrollTo(line)                       // glides there, by way of "wheelup" and "wheeldown"; false when it cannot: then go there at once
   foreign static pixels(x, y, w, h, list)           // raw pixels, 0xRRGGBB numbers
   foreign static view_
   static view { Rect.new(view_[0], view_[1], view_[2], view_[3]) }   // where the active tab draws
   foreign static setView_(x, y, w, h)
+  foreign static panel_
+  static panel {                                     // the part at the right, for a tab added with a width for it; null when the screen is too narrow
+    var p = panel_
+    return p == null ? null : Rect.new(p[0], p[1], p[2], p[3])
+  }
   static view=(r) { setView_(r.x, r.y, r.w, r.h) }
   foreign static hotspot(x, y, w, h, key)           // a click inside gives this key instead ("f2", "enter", "x"); until the next redraw
 }
@@ -161,6 +167,9 @@ class Sys {
   static battery { battery_ == null ? null : Battery.new_(battery_) }   // null on a PC without a battery
   foreign static temperature                         // processor, degrees C; null without a sensor
   foreign static fanSpeed                            // turns per minute; null when not known
+  foreign static processes_
+  static processes { processes_.map {|p| Process.new_(p) }.toList }   // all that runs, see Process
+  foreign static threads                              // a list of [core, percent] for each thread of the processor in use; the first is the main one
   foreign static installer                           // started from a USB stick or disc: only what installing needs runs
   foreign static network
   foreign static firewall                            // "on", "on, 3 blocked" or "OFF"
@@ -186,6 +195,18 @@ class Sys {
   foreign static themes
   foreign static setTheme(name)
   foreign static themeColor(c)
+}
+
+// Something that runs. kind: "system", "program", "interface", "built-in", "background" or "linux". Sys.run("pkill %(p.id)") ends a program
+class Process {
+  construct new_(p) { _p = p }
+  id { _p[0] }
+  name { _p[1] }
+  kind { _p[2] }
+  cpu { _p[3] }                                      // percent of one thread
+  memory { _p[4] }                                   // bytes
+  time { _p[5] }                                     // milliseconds of work so far
+  busy { _p[6] }
 }
 
 class Term {
@@ -467,6 +488,8 @@ class Commands {
 // Tabs.add("NAME", object): the object needs draw(view) and key(key); key returns true when it used the key.
 class Tabs {
   foreign static add(name, tab)
+  foreign static add(name, tab, panel)               // it draws in Screen.panel as well, that many columns, instead of LIVE_STATS
+  foreign static panel                               // of the tab that is shown; 0: none
 }
 
 // Interface.set(object): object.draw() paints the frame around the tabs and sets Screen.view.

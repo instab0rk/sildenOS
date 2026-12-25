@@ -13,7 +13,8 @@ Modules/Tabs       the pages, one file each
 Lists              who makes what: from the IEEE's public list, by way of the package oui-data (vendors-LICENSE.txt)
 Data               what it has saved: settings.txt, and a folder for each network. It stays when SildenOS is upgraded.
 
-What it sends: ARP, ping and greetings to ports in your own network; pings to 1.1.1.1 and 8.8.8.8; name questions; the
+Before R is pressed it only asks for the router's hardware address, to know which network this is.
+What it sends after that: ARP, ping and greetings to ports in your own network; pings to 1.1.1.1 and 8.8.8.8; name questions; the
 speed test and the question for your public address go to speed.cloudflare.com. Change that in Data/settings.txt.
 Once a day each device at home is asked what it is: greetings to 28 ports, its UPnP description, SNMP with the usual
 password "public", and the front page of its web server. look=off stops that. It never logs in anywhere.

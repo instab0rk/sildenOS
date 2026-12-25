@@ -39,8 +39,8 @@ class Presence {
     return m
   }
   tick() {
-    if (_discovery.rounds == 0 || Sys.ticks < _next) return
-    _next = Sys.ticks + 20000
+    if (_discovery.rounds == _next) return             // only what a scan has just found counts
+    _next = _discovery.rounds
     var date = Sys.time.date
     var at = slot
     var m = day(date)
@@ -57,11 +57,9 @@ class Presence {
         r[at] = "."
       }
     }
-    if (_saved != at) {
-      if (_saved == null) tidy_()
-      _saved = at
-      save()
-    }
+    if (_tidy == null) tidy_()
+    _tidy = true
+    save()
   }
   save() {
     if (_discovery.rounds == 0 || Sys.readonly) return

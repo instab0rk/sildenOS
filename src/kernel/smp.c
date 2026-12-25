@@ -43,7 +43,7 @@ typedef struct Task { int (*fn)(void *); void *arg; volatile int state, kill, pa
 typedef struct Thr {
     Task *volatile job; volatile int leave; char pad[52];                    /* a cache line of its own: this is what an idle thread watches */
     volatile int state, nokill; u32 pw; int num; u32 apic, core; int second;         /* second: the other thread of a core that is already listed */
-    volatile u64 busy, since; u64 seen; int load, runs;
+    volatile u64 busy, since; u64 seen, before; int load, runs;
     jmp_buf jb; volatile int req; int (*rfn)(void *); void *rarg; int rret; void *rptr; size_t rsize;
     int nout; char out[1024]; EFI_EVENT ev; u64 idt[64]; struct { u16 lim; u16 b[4]; } r, old;
     u64 vec, rip, addr;
@@ -176,7 +176,7 @@ int smp_exception(u64 vec, u64 *rip, u64 *rsp) {                             /* 
 const char *exc_name(int v);
 static void run_job(Thr *t, Task *k) {
     cr3_set(main_cr[3]);                                                     /* the main core may have changed page tables */
-    t->since = rdtsc_(); t->nokill = 0; t->nout = 0; t->vec = 0;
+    t->before = t->busy; t->since = rdtsc_(); t->nokill = 0; t->nout = 0; t->vec = 0;
     if (!setjmp(t->jb)) { t->runs = 1; kill_point(t); k->result = k->fn(k->arg); t->runs = 0; out_flush(t); k->state = k->state == RUNNING ? DONE : k->state; }
     else {
         t->runs = 0; t->nokill = 1; heap_drop(); fpu_();
@@ -357,6 +357,10 @@ void smp_sample(u64 d, int load) {                                          /* e
     for (i = 0; i < nt; i++) { Thr *t = &thr[i]; u64 s = t->since, b = t->busy + (s ? rdtsc_() - s : 0); t->load = b > t->seen ? (int)((b - t->seen) * 100 / d) : 0; if (t->load > 100) t->load = 100; t->seen = b; n += t->load > 0; }
     sys.busy = n;
 }
+/* for proc.c. Thread 0 is the main core */
+int smp_count(void) { return nt; } int smp_load(int i) { return i < 1 ? main_load : i <= nt ? thr[i - 1].load : 0; } int smp_core(int i) { return i < 1 ? (int)main_core : i <= nt ? (int)thr[i - 1].core : 0; }
+int smp_job(int i) { Task *k = i < nt ? thr[i].job : 0; return k && k->state == RUNNING ? k->gen << 8 | (int)(k - task) : -1; }
+int task_load(int id, u64 *ms) { Task *k = task_of(id); int i; *ms = 0; if (k) for (i = 0; i < nt; i++) if (thr[i].job == k) { u64 s = thr[i].since; *ms = (thr[i].busy - thr[i].before + (s ? rdtsc_() - s : 0)) / tsc_ms(); return thr[i].load; } return 0; }
 static u32 mandel_row(int y) { int x, n; u32 s = 0; for (x = 0; x < 160; x++) { double cr = x / 80.0 - 1.5, ci = y / 100.0 - 1, a = 0, b = 0, t; for (n = 0; n < 400 && a * a + b * b < 4; n++) t = a * a - b * b + cr, b = 2 * a * b + ci, a = t; s = s * 31 + n; } return s; }
 typedef struct { u32 sum[1600]; } Bench;
 static void bench_row(void *a, int i) { ((Bench *)a)->sum[i] = mandel_row(i % 200); }

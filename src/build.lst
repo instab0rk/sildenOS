@@ -11,6 +11,7 @@
 kernel/main.c
 kernel/cpu.c
 kernel/smp.c
+kernel/proc.c
 kernel/vm.c
 kernel/vmdev.c
 kernel/share.c

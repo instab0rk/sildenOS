@@ -245,6 +245,11 @@ int scroll_feed(int d) {
     if (!n) { sa.s = (int)ns; return end ? 1000000 : 0; }
     sa.pend = 1; sa.pos = (int)ns; sa.at = t; return n;
 }
+/* how far it is to a line, in 1/256 pixel, and the middle of the part that scrolls */
+int scroll_way(int line, int *x, int *y) {
+    i64 d; if (!sa.on || sa.tab != sys.tab) return -2000000000; *x = sa.r.x + sa.r.w / 2; *y = sa.r.y + sa.r.h / 2; if (line < sa.lo) line = sa.lo; if (line > sa.hi) line = sa.hi;
+    d = (i64)(line - sa.top) * unit_() - (sa.pend ? sa.pos : sa.s); return d > 1000000000 ? 1000000000 : d < -1000000000 ? -1000000000 : (int)d;
+}
 /* the fingers are gone: on to the nearest whole line. 1: still on the way */
 int scroll_settle(void) { if (!sa.on || sa.pend || !sa.s) return 0; sa.moved = ticks_ms(); sa.s = sa.s * 3 / 4; if (sa.s < 256 && sa.s > -256) sa.s = 0; return 1; }
 /* the line that is shown at a place on the screen (in pixels) */

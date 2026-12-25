@@ -147,8 +147,9 @@ static void cpu_sample(void) {
     u64 t = rdtsc_(), d = t - win_t;
     if (d < tsc_per_ms * 500) return;
     load = 100 - (int)((idle_sum - win_idle) * 100 / d); if (load < 0) load = 0; if (load > 100) load = 100;
-    memmove(hist, hist + 1, sizeof hist - 1); hist[sizeof hist - 1] = (u8)load; win_t = t; win_idle = idle_sum; smp_sample(d, load);
+    memmove(hist, hist + 1, sizeof hist - 1); hist[sizeof hist - 1] = (u8)load; win_t = t; win_idle = idle_sum; smp_sample(d, load); wren_sample(d);
 }
+u64 idle_cycles(void) { return idle_sum; } u64 main_busy_ms(void) { u64 t = rdtsc_() - tsc0; return t > idle_sum ? (t - idle_sum) / tsc_per_ms : 0; }
 int cpu_usage(void) { cpu_sample(); return load; }
 int cpu_history(u8 *o, int n) { cpu_sample(); if (n > (int)sizeof hist) n = sizeof hist; memcpy(o, hist + sizeof hist - n, n); return n; }
 u64 ticks_us(void) { u64 d = rdtsc_() - tsc0; return d / tsc_per_ms * 1000 + d % tsc_per_ms * 1000 / tsc_per_ms; }

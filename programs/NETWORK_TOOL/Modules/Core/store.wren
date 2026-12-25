@@ -27,7 +27,7 @@ class Store {
   static settingsFile { folder + "/settings.txt" }
   static saveSettings() {
     File.makeDir(folder)
-    var s = "# scan: seconds between looking for devices. targets: what is pinged to see whether the internet works.\n# speed: the speed test server. publicip: ask Cloudflare for the public address (on or off). trace: where Path goes.\n# look: ask every device once a day what it is (on or off). alerts: tell about new and watched devices, slow and lost internet on the bottom line (on or off).\n"
+    var s = "# scan: seconds between scans after V was pressed; otherwise only R scans. targets: what is pinged to see whether the internet works.\n# speed: the speed test server. publicip: ask Cloudflare for the public address (on or off). trace: where Path goes.\n# look: ask every device once a day what it is (on or off). alerts: tell about new and watched devices, slow and lost internet on the bottom line (on or off).\n"
     for (k in ["scan", "targets", "speed", "publicip", "trace", "look", "alerts"]) s = s + "%(k)=%(__set[k])\n"
     File.write(settingsFile, s)
   }
@@ -68,6 +68,10 @@ class Store {
 class Events {
   static load() { __list = Store.read("events.txt") }
   static list { __list == null ? [] : __list }
+  static save() {                                    // once for all that happened at the same time
+    if (__new == true) Store.write("events.txt", __list)
+    __new = false
+  }
   static alert(kind, text) {                         // also on the bottom line of the screen
     add(kind, text)
     if (Store.get("alerts") != "off") Sys.status(6, "NETWORK_TOOL: " + text)
@@ -77,6 +81,6 @@ class Events {
     if (__list == null) __list = []
     __list.add([Sys.time.toString, kind, text])
     while (__list.count > 500) __list.removeAt(0)
-    Store.write("events.txt", __list)
+    __new = true
   }
 }

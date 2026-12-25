@@ -18,7 +18,7 @@ class SpeedTab {
       Screen.text(r.x + i * third, r.y + 1, cells[i][1] == null ? Color.line : cells[i][2], Draw.speed(cells[i][1]))
     }
     Screen.text(r.x + 2 * third, r.y, Color.sub, "ANSWER TIME")
-    Screen.text(r.x + 2 * third, r.y + 1, Color.text, Draw.ms(s.idle) + Color.ink(Color.sub) + "   while busy " + Color.ink(s.loaded != null && s.idle != null && s.loaded - s.idle > 100 ? Color.bad : Color.text) + Draw.ms(s.loaded))
+    Screen.text(r.x + 2 * third, r.y + 1, Color.text, Draw.ms(s.idle) + Color.ink(Color.sub) + (third < 26 ? "  busy " : "   while busy ") + Color.ink(s.loaded != null && s.idle != null && s.loaded - s.idle > 100 ? Color.bad : Color.text) + Draw.ms(s.loaded))
     var h = (r.h / 3).floor.max(3)
     if (s.graph.count > 0) {
       var top = s.graph.reduce {|a, b| a.max(b) }.max(1)
@@ -26,8 +26,8 @@ class SpeedTab {
       Draw.graph(r.x, r.y + 4, r.w.min(s.graph.count), h, s.graph, top, s.phase == "upload" ? Color.pc : Color.ok)
     }
     var y = r.y + 5 + h
-    if (s.error != "") Screen.text(r.x, y, Color.bad, Text.cut(s.error, r.w))
-    Screen.text(r.x, y + 1, on ? Color.hi : Color.text, on ? "Measuring: %(s.phase) ..." : "Enter measures against %(Store.get("speed")). It takes 20 s and uses what the line can carry in that time.")
+    if (s.error != "") y = y - 1 + Draw.flow(r.x, y, r.w, [[Color.bad, s.error]])
+    y = y - 1 + Draw.flow(r.x, y + 1, r.w, [[on ? Color.hi : Color.text, on ? "Measuring: %(s.phase) ..." : "Enter measures against %(Store.get("speed")). It takes 20 s and uses what the line can carry in that time."]])
     Draw.head(r.x, y + 3, r.w, Text.left("EARLIER", 22) + Text.right("DOWN", 14) + Text.right("UP", 14) + Text.right("ANSWER", 10) + Text.right("BUSY", 10))
     y = y + 4
     var l = s.results

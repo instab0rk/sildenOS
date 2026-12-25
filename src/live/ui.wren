@@ -1,6 +1,6 @@
 // The SildenOS interface: title bar, tabs, LIVE_STATS and the status line.
 // Save this file and the screen changes at once. If it stops with an error, the built-in one takes over.
-import "silden" for Screen, Sys, Color, Rect, Text, Interface
+import "silden" for Screen, Sys, Color, Rect, Text, Tabs, Interface
 
 class UI {
   construct new() {}
@@ -10,7 +10,7 @@ class UI {
     var rows = Screen.rows
     var tabs = Sys.tabs
     var active = Sys.tab
-    var side = (cols >= 120 && active != "EDITOR" && active != "WEB") ? 36 : 0
+    var side = (cols >= 120 && active != "EDITOR" && active != "WEB") ? (Tabs.panel > 0 ? Tabs.panel : 36) : 0
 
     // title bar
     Screen.fill(0, 0, cols, 1, " ", Color.text, Color.node)
@@ -38,7 +38,7 @@ class UI {
     var main = Rect.new(0, 2, cols - side, rows - 3)
     Screen.box(main, Color.line, active)
     Screen.view = main.inner
-    if (side > 0) stats(Rect.new(cols - side, 2, side, rows - 3))
+    if (side > 0 && Tabs.panel == 0) stats(Rect.new(cols - side, 2, side, rows - 3))   // a program may have something of its own there
 
     // status line with a blinking cursor
     Screen.fill(0, rows - 1, cols, 1, " ", Color.text, Color.node)

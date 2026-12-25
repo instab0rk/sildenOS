@@ -11,6 +11,8 @@ class ProgramsTab {
   }
   load() {
     _checked = Sys.ticks
+    var t = File.read("/silden/programs.cfg")
+    _boot = t == null ? [] : t.split("\n")
     var l = File.list("/home/programs")
     _list = []
     var b = File.list("/home/programs/built-in")
@@ -37,7 +39,7 @@ class ProgramsTab {
       var on = i == _at
       if (on) Screen.fill(v.x + 1, y, v.w - 2, 1, " ", Color.text, Color.node)
       var runs = running.contains(_list[i][0])
-      Screen.text(v.x + 2, y, runs ? Color.ok : Color.hi, on ? Color.node : Color.back, (runs ? "● " : "  ") + Text.left(_list[i][0], 20) + Color.ink(Color.text) + Text.cut(_list[i][1], v.w - 28))
+      Screen.text(v.x + 2, y, runs ? Color.ok : Color.hi, on ? Color.node : Color.back, (runs ? "● " : "  ") + Text.left(_list[i][0], 20) + Color.ink(Color.text) + (_boot.contains(_list[i][0]) ? Color.ink(Color.gw) + "[starts with the PC] " + Color.ink(Color.text) : "") + Text.cut(_list[i][1], v.w - (_boot.contains(_list[i][0]) ? 49 : 28)))
     }
     if (_list.count == 0) Screen.text(v.x + 2, v.y + 3, Color.text, "No programs yet.  programs new <name>  in the terminal makes one.")
     if (_builtin.count > 0) Screen.text(v.x + 2, v.bottom - 3, Color.sub, "Built-in, by name in the terminal:  " + Color.ink(Color.hi) + _builtin.join("  "))
@@ -65,6 +67,7 @@ class ProgramsTab {
       var t = File.read("/silden/programs.cfg")
       var on = t != null && t.split("\n").contains(name)
       Sys.run("programs boot \"%(name)\" %(on ? "off" : "on")")
+      _checked = null
       Sys.status(Color.text, name + (on ? " does not start with the PC any more" : " starts with the PC from now on"))
     } else if (k.char == "e") {
       Sys.edit("/home/programs/%(name)/main.wren")

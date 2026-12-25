@@ -17,7 +17,7 @@ class Lan:
              (GW, 5000): b'<root><device><deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType><friendlyName>Archer</friendlyName><manufacturer>TP-Link</manufacturer><modelName>Archer AX55</modelName><presentationURL>http://192.168.1.1/</presentationURL><serviceList><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl/IPConn</controlURL></service></serviceList></device></root>'}
     ASKED = {b'GetExternalIPAddress': b'<NewExternalIPAddress>81.166.1.2</NewExternalIPAddress>', b'GetStatusInfo': b'<NewConnectionStatus>Connected</NewConnectionStatus><NewUptime>93600</NewUptime>', b'<NewPortMappingIndex>0<': b'<NewExternalPort>25565</NewExternalPort><NewProtocol>TCP</NewProtocol><NewInternalPort>25565</NewInternalPort><NewInternalClient>192.168.1.30</NewInternalClient><NewPortMappingDescription>Minecraft</NewPortMappingDescription>'}
     HOPS = [GW, '10.20.0.1', '100.72.3.1', '193.156.90.1', '1.1.1.1']
-    def __init__(s, port): s.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.s.bind(('127.0.0.1', port)); s.to = ('127.0.0.1', port + 1); s.args = ['-netdev', f'dgram,id=lan0,local.type=inet,local.host=127.0.0.1,local.port={port+1},remote.type=inet,remote.host=127.0.0.1,remote.port={port}', '-device', 'virtio-net-pci,netdev=lan0,mac=3C:9C:0F:12:34:56']; s.gone = set(); s.internet = True; s.log = []; s.half = {}; s.spoof = None; s.pc = b'\xff' * 6; threading.Thread(target=s.run, daemon=True).start()
+    def __init__(s, port): s.asked = set(); s.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.s.bind(('127.0.0.1', port)); s.to = ('127.0.0.1', port + 1); s.args = ['-netdev', f'dgram,id=lan0,local.type=inet,local.host=127.0.0.1,local.port={port+1},remote.type=inet,remote.host=127.0.0.1,remote.port={port}', '-device', 'virtio-net-pci,netdev=lan0,mac=3C:9C:0F:12:34:56']; s.gone = set(); s.internet = True; s.log = []; s.half = {}; s.spoof = None; s.pc = b'\xff' * 6; threading.Thread(target=s.run, daemon=True).start()
     def mac_of(s, ip): return mac(s.spoof) if ip == s.GW and s.spoof else mac(s.HOSTS[ip]['mac'])
     def out(s, srcmac, src, proto, p, dst=None): d = ip4(dst or s.PC); h = struct.pack('>BBHHHBBH4s4s', 0x45, 0, 20 + len(p), 7, 0, 64, proto, 0, ip4(src), d); h = h[:10] + struct.pack('>H', csum(h)) + h[12:]; s.s.sendto((s.pc if dst is None else b'\xff' * 6) + srcmac + b'\x08\0' + h + p, s.to)
     def udp(s, sm, src, sp, dp, d, dst=None): u = struct.pack('>HHHH', sp, dp, 8 + len(d), 0) + d; c = csum(ip4(src) + ip4(dst or s.PC) + struct.pack('>HH', 17, len(u)) + u); s.out(sm, src, 17, u[:6] + struct.pack('>H', c or 0xffff) + u[8:], dst)
@@ -56,7 +56,7 @@ class Lan:
         while True:
             f = s.s.recv(4000); typ = f[12:14]
             if typ == b'\x08\x06' and f[21] == 1:
-                want = ips(f[38:42]); s.pc = f[6:12]
+                want = ips(f[38:42]); s.pc = f[6:12]; s.asked.add(want)
                 if want in s.HOSTS and want not in s.gone: m = s.mac_of(want); s.s.sendto(f[6:12] + m + b'\x08\x06' + b'\0\1\x08\0\6\4\0\2' + m + ip4(want) + f[22:28] + f[28:32], s.to)
                 continue
             if typ != b'\x08\0': s.log.append(('frame', typ.hex(), len(f))); continue

@@ -1,4 +1,5 @@
-// Everything that goes on by itself: which network this is, who is on it, whether it works. The pages only look at it.
+// What goes on behind the pages: which network this is, who is on it, whether it works. Before scan() it only asks for the router's
+// hardware address, to know which network this is; nobody else is asked anything.
 import "silden" for Net, Sys
 import "Modules/Core/bytes" for Ip
 import "Modules/Core/store" for Store, Events
@@ -16,6 +17,7 @@ class Engine {
     _name = ""
     _public = null
     _signal = []
+    _awake = false
     fresh_()
   }
   fresh_() {
@@ -41,12 +43,39 @@ class Engine {
   public { _public }                                 // [address, country] or null
   signal { _signal }                                 // of the Wi-Fi, dBm, one a second
 
+  // looks for devices once, and from then on watches the connection
+  scan() {
+    _wish = true
+    if (_name != "") begin_()
+  }
+  begin_() {
+    _wish = false
+    watch()
+    _discovery.now()
+  }
+  watch() {                                          // the router and the internet, second by second
+    if (_name == "") return
+    _awake = true
+    if (_monitor.on) return
+    _monitor.start(_info)
+    if (_public == null && Store.get("publicip") == "on") _where = Net.get(Store.get("speed") + "/cdn-cgi/trace")
+  }
+  scanning { _wish == true || _discovery.busy }
+  awake { _awake }                                   // a scan was asked for on this network
+  again { _discovery.again }
+  again=(v) {
+    _discovery.again = v
+    if (v && _discovery.rounds == 0) scan()
+  }
+
   tick() {
+    Events.save()
     _info = Net.info
     // another network, or none: start afresh. The router's hardware address tells one network from another
     var here = _info.online ? _info.ip + _info.gateway : ""
     if (here != _here) {
       _here = here
+      if (_name != "") _before = [_name, _discovery.again]
       _name = ""
       Store.network = ""
       if (_monitor != null) _monitor.stop()
@@ -67,8 +96,15 @@ class Engine {
       Events.load()
       _discovery.load()
       _speed.load()
-      _monitor.start(_info)
-      if (Store.get("publicip") == "on") _where = Net.get(Store.get("speed") + "/cdn-cgi/trace")
+      _monitor.load()
+      // the same network again, after a moment without: go on as before. Another one waits until it is asked for
+      _awake = _awake && _before != null && _before[0] == _name
+      if (_awake) {
+        _discovery.again = _before[1]
+        watch()
+        if (_before[1]) _discovery.now()
+      }
+      if (_wish == true) begin_()
     }
     if (_where != null && _where.done) {
       if (_where.ok) {
@@ -104,11 +140,11 @@ class Engine {
       _checks.watch()
     }
     // how far away every device is, one after the other
-    if (_far == null || Sys.ticks > _farNext) {
+    if (_awake && (_far == null || Sys.ticks > _farNext)) {
       _farNext = Sys.ticks + 5000
       _far = _discovery.devices.where {|d| d.online && !d.own }.map {|d| [d, Net.ping(d.ip, 1000)] }.toList
     }
-    if (_far.count > 0) _far = _far.where {|f|
+    if (_far != null && _far.count > 0) _far = _far.where {|f|
       if (!f[1].done) return true
       f[0].time(f[1].ok ? f[1].ms : null)
       return false

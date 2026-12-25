@@ -57,6 +57,51 @@ class Words {
     if (line != "" || l.count == 0) l.add(line)
     return l
   }
+  // a line with columns made of spaces: what does not fit goes on below, where its last column begins
+  static fold(s, w) {
+    if (s.count <= w) return [s]
+    var c = s.toList
+    var at = 0
+    while (at < c.count && c[at] == " ") at = at + 1
+    var i = at + 2
+    while (i < c.count.min(w * 0.6)) {
+      if (c[i] != " " && c[i - 1] == " " && c[i - 2] == " ") at = i
+      i = i + 1
+    }
+    at = at.min((w / 2).floor)
+    var l = []
+    var pad = c.take(at).join()
+    for (part in wrap(c.skip(at).join(), (w - at).max(1))) {
+      l.add(pad + part)
+      pad = " " * at
+    }
+    return l
+  }
+}
+
+// List.sort needs seconds for a long list that is in order already (it halves it at its first line). This one never does, and leaves
+// what is equal as it was: Order.by(list) {|a, b| a.ip < b.ip }
+class Order {
+  static by(l, less) {
+    if (l.count < 2) return l
+    var half = (l.count / 2).floor
+    var a = by(l[0...half], less)
+    var b = by(l[half..-1], less)
+    var o = []
+    var i = 0
+    for (x in a) {
+      while (i < b.count && less.call(b[i], x)) {
+        o.add(b[i])
+        i = i + 1
+      }
+      o.add(x)
+    }
+    while (i < b.count) {
+      o.add(b[i])
+      i = i + 1
+    }
+    return o
+  }
 }
 
 class Xml {
