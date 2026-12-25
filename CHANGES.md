@@ -1,5 +1,16 @@
 # What is new
 
+## 1.27
+- Start+Q puts Firefox away instead of ending it, and Start+B brings it back at once, with everything as it was. Put away, it keeps its memory but uses no processor time.
+- A download that is going on when Firefox is put away comes to its end first (up to half an hour).
+- When the PC runs short of memory, a Firefox that was put away is closed properly. `browser close`, or Ctrl+Q in Firefox, closes it at once.
+- What Firefox and its Linux read from the disk is kept in memory, so a start needs far fewer reads, and starting again after closing hardly any.
+- The splash screen no longer waits for Firefox: the desktop comes at once, and Firefox gets ready in the background.
+- Start+Shift+arrows go from one workspace to the next: 1 the terminals, 2 Firefox, then everything else in the order you opened it. Start+Q takes it out of the row.
+- The screen slides when the workspace changes, in 0.17 seconds. `video` shows how smooth it was.
+- Ctrl+A in the terminal highlights the line you are typing: type to replace it, Backspace deletes it, Ctrl+C copies it, Ctrl+X cuts it. In the editor it highlights everything.
+- Start+D leads back to the terminals, in place of Ctrl+D. Ctrl+D and Ctrl+Q belong to Firefox again.
+
 ## 1.26
 - Start+Space (outside Firefox also Ctrl+Space) opens a search window in the middle of the screen. Type a part of a name, Enter opens it: programs, places like FILES, EDITOR or Firefox, and the files and folders in `/home` and `/src`.
 - Text opens in the editor, folders in FILES, and web pages, pictures, PDF, music and film in Firefox. Several words can come in any order.

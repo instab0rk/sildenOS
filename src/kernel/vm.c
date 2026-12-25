@@ -40,7 +40,7 @@ typedef struct {
 } Vcpu;
 typedef struct { u8 irr, imr, isr, base, init, read_isr, level, auto_eoi; } Pic;
 static struct {
-    int on, n, threads; volatile int stop; Vcpu *v; u64 low, high; u64 *unit; u32 nunit; volatile u32 given; volatile int mlock; u64 pool[POOL]; volatile int npool; int quiet; volatile u32 tlb, wants; u64 *npt; u8 *iopm, *msrpm, *pages; u64 npages, used, tsc_khz, start;
+    int on, n, threads; volatile int stop, frozen; Vcpu *v; u64 low, high; u64 *unit; u32 nunit; volatile u32 given; volatile int mlock; u64 pool[POOL]; volatile int npool; int quiet; volatile u32 tlb, wants; u64 *npt; u8 *iopm, *msrpm, *pages; u64 npages, used, tsc_khz, start;
     volatile int plock, why; char msg[300]; Pic pic[2]; u32 intr; u8 ier, lcr, mcr, scr, dll, dlm, fcr, cmos, port61; int thri; u8 rx[1024]; volatile int rxh, rxt;
     long long wall; u64 ended; char *ring; volatile u32 head, tail; int status; char state[80];
 } M;
@@ -233,6 +233,7 @@ static int vcpu_main(void *arg) {
     while (!M.stop) {
         if (v->init) { v->init = 0; if (v->id) v->state = WAIT_SIPI; } if (v->state == WAIT_SIPI && v->sipi) { i = v->sipi & 255; start_ap(v, i); if (x0) xsetbv_(1); fpu_(); } v->sipi = 0;
         xchg_(&v->inside, 1);
+        if (M.frozen && !M.stop) { la_w(0x380, 0); v->armed = 0; smp_asleep(1); vm_hlt(); smp_asleep(0); v->inside = 0; continue; }      /* Linux is held: until a kick */
         if (v->state != RUNS) { if (!v->init && !v->sipi && !M.stop) smp_asleep(1), vm_hlt(), smp_asleep(0); v->inside = 0; continue; }
         power_here(&v->pw); deliver(v); if (v->init || M.stop) { v->inside = 0; continue; }
         xchg_(&v->within, 1); { u32 g = M.tlb; VB(0x05C) = g != v->tlb; v->tlb = g; } vm_enter(v->cbp, v->r, v->host + 4096); v->exits++; v->within = 0; v->inside = 0; code = VQ(0x070);
@@ -243,7 +244,7 @@ static int vcpu_main(void *arg) {
         case 0x72: v->count[1]++; do_cpuid(v); skip(v, 2); break;
         case 0x7C: v->count[2]++; if (do_msr(v, (int)VQ(0x078) & 1)) skip(v, 2); else inject_fault(v, 13, 0); break;
         case 0x7B: { u32 q = (u32)VQ(0x078); int p = q >> 16; u64 m = q >> 4 & 1 ? 0xff : q >> 5 & 1 ? 0xffff : 0xffffffff; v->count[3]++; if (q & 4) { quit(W_ERROR, "Linux used a port in a way that is not provided (%x)", q); break; } if (q & 1) { u32 x = port_in(p) & (u32)m; RAX_ = m == 0xffffffff ? x : (RAX_ & ~m) | x; } else port_out(v, p, (u32)(RAX_ & m)); VQ(0x578) = VQ(0x080); VD(0x068) = 0; break; }
-        case 0x78: v->count[4]++; skip(v, 1); { u64 t = rdtsc_(); for (;;) { int w; xchg_(&v->inside, 1); deliver(v); w = VQ(0x0A8) >> 31 & 1 || VD(0x00C) & 1 << 4; if (w || M.stop || v->init) break; smp_asleep(1); vm_hlt(); smp_asleep(0); timer_early(v); } v->inside = 0; v->halted += rdtsc_() - t; } break;
+        case 0x78: v->count[4]++; skip(v, 1); { u64 t = rdtsc_(); for (;;) { int w; xchg_(&v->inside, 1); deliver(v); w = VQ(0x0A8) >> 31 & 1 || VD(0x00C) & 1 << 4; if (w || M.stop || M.frozen || v->init) break; smp_asleep(1); vm_hlt(); smp_asleep(0); timer_early(v); } v->inside = 0; v->halted += rdtsc_() - t; } break;
         case 0x8D: { u64 x = (u32)RAX_ | v->r[RDX] << 32; if ((u32)v->r[RCX] || !(x & 1) || x & ~(u64)7 || (x & 6) == 4) { inject_fault(v, 13, 0); break; } xsetbv_(x); v->xcr0 = x; skip(v, 3); break; }
         case 0x89: case 0x76: skip(v, 2); break; case 0x8A: case 0x8B: case 0x8C: case 0x81: case 0x7A: case 0x80: case 0x82: case 0x83: case 0x84: case 0x85: case 0x86: inject_fault(v, 6, -1); break;
         case 0x400: v->count[5]++; { u64 a = VQ(0x080); int u = unit_of(a); if (u >= 0) { if (!give(u) && !M.stop) quit(W_ERROR, "no memory left for Linux"); break; } if (a >= VM_MMIO && a < VM_MMIO + 8192 && mmio(v, a, (u32)VQ(0x078))) break; }
@@ -269,8 +270,9 @@ static void vm_forget(void) {
 #define BACK(a) { if (b) b[k++] = a; else page_free((void *)(a), UNIT); }
     if (M.unit) for (i = 0; i < M.nunit; i++) if (M.unit[i]) BACK(M.unit[i]) while (M.npool) { u64 a = M.pool[--M.npool]; BACK(a) } if (b) nold = (u32)k; free(M.unit); M.unit = 0;
 }
-int vm_spare_free(void) { if (!nold || thread_id()) return 0; page_free((void *)old_[--nold], UNIT); return 1; }                  /* page_alloc() found nothing: 1 when there is a little more now */
-u64 vm_spare(void) { return nold * UNIT; }
+int disk_cache_drop(void); u64 disk_cached(void);
+int vm_spare_free(void) { if (thread_id()) return 0; if (!nold) return disk_cache_drop(); page_free((void *)old_[--nold], UNIT); return 1; }                  /* page_alloc() found nothing: 1 when there is a little more now */
+u64 vm_spare(void) { return nold * UNIT + disk_cached(); }
 static void vm_free(void) { vm_forget(); if (M.pages) page_free(M.pages, M.npages * 4096); free(M.ring); memset(&M, 0, sizeof M); }
 static int vm_memory(u64 mb) {
     u64 total = (mb & ~1ULL) << 20; M.low = total > 3ull << 30 ? 3ull << 30 : total; M.high = total - M.low; M.nunit = (u32)(total / UNIT); if (!(M.unit = calloc(M.nunit, 8))) return 0;
@@ -310,6 +312,9 @@ static int vm_start(const char *kernel, const char *image, u64 mb, int cores, co
     M.on = 1; M.start = ticks_ms(); M.wall = js_wall_ms() - (long long)M.start; for (i = 0; i < M.n; i++) M.v[i].task = spawn(vcpu_main, &M.v[i]); return 1;
 }
 int vm_running(void) { return M.on && !M.stop; }
+/* Linux is held between two steps: no core works for it, and it keeps its memory. Its clock goes on, so afterwards it looks to Linux as if everything had been slow once */
+int vm_frozen(void) { return M.on && M.frozen; }
+void vm_freeze(int on) { int i; if (!M.on || M.frozen == on) return; xchg_(&M.frozen, on); for (i = 0; i < M.n; i++) kick(&M.v[i]); }
 void linux_watch(void);
 /* what the main core does for Linux, whenever it waits for something (input.c) */
 void vm_poll(void) { if (!M.on) return; if (M.npool < POOL) M.wants = 0, refill(16); vmdev_poll(); linux_watch(); }
@@ -332,7 +337,7 @@ void vm_halt(void) { if (M.on) { vm_stop(); vm_free(); } }
 /* asks Linux to close Firefox and write everything to its disk (linux/system/init listens on the serial port), and waits a while for that */
 void vm_say(const char *q) { if (!M.on || M.stop || M.quiet) return; lock(&M.plock); while (*q) { int n = (M.rxh + 1) & 1023; if (n == M.rxt) break; M.rx[M.rxh] = *q++; M.rxh = n; } unlock(&M.plock); uart_line(); }
 void linux_quit(void);
-void vm_goodbye(void) { int said = 0; u64 t = ticks_ms(); if (!M.on || M.stop || M.quiet || !vm_frames) return; set_status(C_TEXT, "Firefox is being closed ..."); redraw(); linux_quit(); while (M.on && !M.stop && ticks_ms() - t < 14000) { vm_poll(); vm_rest(2); if (!said && ticks_ms() - t > 9000) said = 1, vm_say("off\n"); }      /* first as if somebody pressed Ctrl+Q, so that Firefox remembers its pages */ set_status(C_TEXT, "Ready"); }
+void vm_goodbye(void) { int said = 0; u64 t = ticks_ms(); if (!M.on || M.stop || M.quiet || !vm_frames) return; vm_freeze(0); set_status(C_TEXT, "Firefox is being closed ..."); redraw(); linux_quit(); while (M.on && !M.stop && ticks_ms() - t < 14000) { vm_poll(); vm_rest(2); if (!said && ticks_ms() - t > 9000) said = 1, vm_say("off\n"); }      /* first as if somebody pressed Ctrl+Q, so that Firefox remembers its pages */ set_status(C_TEXT, "Ready"); }
 static char ended_[300]; void linux_said(const char *s); void firefox_open(const char *what);
 const char *linux_ended(void) { return ended_; }
 int vm_task(int job) { int i; if (M.on) for (i = 0; i < M.n; i++) if (M.v[i].task == job) return 1; return 0; }

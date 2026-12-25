@@ -3,6 +3,7 @@
 #include "wren_vm.h"
 #include "silden.h"
 #include "kernel.h"
+int vm_frozen(void);
 
 size_t wren_bytes(WrenVM *vm) { return vm->bytesAllocated; }                  /* in use, as far as known since it last cleaned up */
 
@@ -10,7 +11,7 @@ size_t wren_bytes(WrenVM *vm) { return vm->bytesAllocated; }                  /*
 int proc_list(Proc *p, int max) {
     int i, n = 0, mods, used = 0, mb, job; u64 mem = 0, ms = 0, vms = 0; char who[24];
     cpu_usage(); if (max < 3) return 0; n = 1;
-    if ((mb = linux_memory())) { Proc *q = &p[n++]; memset(q, 0, sizeof *q); q->id = 2; strcpy(q->name, "Firefox"); strcpy(q->kind, "linux"); q->cpu = vm_load(&vms); q->ms = vms; q->mem = (u64)mb << 20; mem += q->mem; }
+    if ((mb = linux_memory())) { Proc *q = &p[n++]; memset(q, 0, sizeof *q); q->id = 2; strcpy(q->name, vm_frozen() ? "Firefox (rests)" : "Firefox"); strcpy(q->kind, "linux"); q->cpu = vm_load(&vms); q->ms = vms; q->mem = (u64)mb << 20; mem += q->mem; }
     mods = wren_procs(p + n, max - n); for (i = n; i < n + mods; i++) used += p[i].cpu, ms += p[i].ms, mem += p[i].mem; n += mods;
     for (i = 0; i < smp_count() && n < max; i++) if ((job = smp_job(i)) >= 0 && !vm_task(job)) {
         Proc *q = &p[n++]; memset(q, 0, sizeof *q); q->id = 100 + i; if (!wren_task(job, who)) strcpy(who, "SildenOS"); snprintf(q->name, sizeof q->name, "%s", who); strcpy(q->kind, "background"); q->cpu = task_load(job, &q->ms) * 10; q->busy = 1;

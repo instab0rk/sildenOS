@@ -1,4 +1,4 @@
-"""The desktop: terminals as tiles (Start+Enter, Start+Q, Start+arrows, clicks), each with its own folder and line; Ctrl+D, Start+B; what is left after sleep."""
+"""The desktop: terminals as tiles (Start+Enter, Start+Q, Start+arrows, clicks), each with its own folder and line; Start+D, Start+B; what is left after sleep."""
 import re, sys
 from PIL import Image
 from vm import *
@@ -24,9 +24,9 @@ v.key('meta_l', 'up'); assert where() == '/silden'; v.key('meta_l', 'left'); v.k
 assert where() == '/src/kernel'
 ok('Start+arrows go from one to the next; a half-typed line is still there'); 
 v.key('meta_l', 'up'); assert where() == '/home'; ok('every terminal keeps its folder')
-v.key('f2'); time.sleep(.4); v.key('ctrl', 'd'); time.sleep(.3); assert where() == '/home'; ok('Ctrl+D leads back from another tab')
+v.key('f2'); time.sleep(.4); v.key('meta_l', 'd'); time.sleep(.3); assert where() == '/home'; ok('Start+D leads back from another tab')
 v.key('f3'); time.sleep(.4); v.key('meta_l', 'q'); time.sleep(.3); assert frames('de_q') == 4; ok('Start+Q on another tab leaves it, and closes no terminal')
-v.key('meta_l', 'b'); time.sleep(1.5); v.shot('de_web'); v.key('ctrl', 'd'); time.sleep(.3); assert where() == '/home'; ok('Start+B: the browser, Ctrl+D back')
+v.key('meta_l', 'b'); time.sleep(1.5); v.shot('de_web'); v.key('meta_l', 'd'); time.sleep(.3); assert where() == '/home'; ok('Start+B: the browser, Start+D back')
 v.run('network_tool'); time.sleep(3); v.key('meta_l', 'q'); time.sleep(1); m = len(v.text()); v.run('plist', 'shows all'); assert 'NETWORK_TOOL' not in clean(v.text()[m:]); ok('Start+Q ends the program in front')
 m = len(v.text()); v.type('user password\n'); time.sleep(1); v.key('ctrl', 'c'); time.sleep(.5)
 for _ in range(9): new()

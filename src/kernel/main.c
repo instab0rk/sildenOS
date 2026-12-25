@@ -55,7 +55,7 @@ static void kernel_main(void) {
     { void user_boot(void); user_boot(); }
     splash_step(100, "ready");
     if (!sys.installer && src_diff(0)) printf(T_GW "/src has changes that are not in a snapshot." T_TEXT " " T_HI "diff" T_TEXT " shows them, " T_HI "build" T_TEXT " keeps them.\n");
-    printf("Type " T_HI "help" T_TEXT " for commands, " T_HI "Start+Space" T_TEXT " to find programs and files, " T_HI "F12" T_TEXT " for the next theme.\n" T_HI "Start+Enter" T_TEXT " opens one more terminal, " T_HI "Start+Q" T_TEXT " closes it, " T_HI "Start+B" T_TEXT " is the browser, " T_HI "Ctrl+D" T_TEXT " leads back here.\n");
+    printf("Type " T_HI "help" T_TEXT " for commands, " T_HI "Start+Space" T_TEXT " to find programs and files, " T_HI "F12" T_TEXT " for the next theme.\n" T_HI "Start+Enter" T_TEXT " opens one more terminal, " T_HI "Start+Q" T_TEXT " closes it, " T_HI "Start+B" T_TEXT " is the browser, " T_HI "Start+D" T_TEXT " leads back here.\n");
     set_status(C_TEXT, "Ready"); { void linux_hint(void); linux_hint(); } splash_end(); redraw();
     klog("READY %s %dx%d ro=%d live=%d\n", sys.snapshot, sys.xres, sys.yres, sys.readonly, sys.nmodules);
     for (;;) {
