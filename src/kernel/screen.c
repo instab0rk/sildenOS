@@ -574,6 +574,10 @@ static void sl_mix(void *a, int row) {
 }
 /* the grid as a picture. Firefox's rows come one after the other through a single buffer (vm_row), so they are for one thread only */
 static void sl_draw(u32 *to) { int y; if (canvas_shown() && linux_tab()) for (y = 0; y < sys.rows; y++) sl_row(to, y); else parallel(sl_row, to, sys.rows); }
+/* for shot.c: the whole grid as a picture, sys.cols * sys.fw wide; and one line of it */
+int screen_picture(u32 *to) { int w = slw; if (screen_hold || zp || !scr) return 0; slw = sys.cols * sys.fw; sl_draw(to); slw = w; return 1; }
+void screen_line(u32 *to, int y) { int w = sys.cols * sys.fw; cells(to, w, scr + y * sys.cols, 0, sys.cols, y, y * sys.fh); }
+void screen_part(int y, int h, u32 *p) { blt(p, 2, ox, oy + y, sys.cols * sys.fw, h); }
 /* what is in the grid now is the old picture */
 int slide_from(void) {
     int i, w = sys.cols * sys.fw, h = sys.rows * sys.fh; if (screen_hold || zp || !scr || !shown || sys.rows < 4) return 0;

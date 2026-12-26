@@ -87,12 +87,14 @@ static void y_wall(WrenVM *vm) { char b[40]; fw_status(b, 40); ret_str(vm, b); }
 static void y_args(WrenVM *vm) { ret_list_str(vm, (const char **)run_args, run_argc); }
 static void y_clock(WrenVM *vm) { Clock c = now(); int v[6], i; v[0] = c.year; v[1] = c.month; v[2] = c.day; v[3] = c.hour; v[4] = c.min; v[5] = c.sec; wrenEnsureSlots(vm, 2); wrenSetSlotNewList(vm, 0); for (i = 0; i < 6; i++) { wrenSetSlotDouble(vm, 1, v[i]); wrenInsertInList(vm, 0, -1, 1); } }
 static void y_status(WrenVM *vm) { set_status(NUM(1), "%s", STR(2)); }
+static void y_notify(WrenVM *vm) { notify(C_TEXT, "", STR(1), "%s", STR(2)); }
+static void y_unread(WrenVM *vm) { ret_num(vm, notify_new); }
 static void y_stext(WrenVM *vm) { ret_str(vm, sys.status); } static void y_scol(WrenVM *vm) { ret_num(vm, sys.status_col); }
 static void y_run(WrenVM *vm) { ret_num(vm, run_command(STR(1))); }
 static void y_procs(WrenVM *vm); static void y_threads(WrenVM *vm);
 static const char *kn[] = { "", "up", "down", "right", "left", "home", "end", "insert", "delete", "pageup", "pagedown", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "escape",
     "click", "rightclick", "wheelup", "wheeldown", "doubleclick", "zoomin", "zoomout", "drag", "drop", "hold", "copy", "paste", "search",
-    "power", "network", "load", "heat", "battery", "clock", "bar" };
+    "power", "network", "load", "heat", "battery", "clock", "bar", "print", "toast" };
 static const char *kname(Key k) {
     if (k.key) return k.key < (int)(sizeof kn / sizeof *kn) ? kn[k.key] : ""; if (k.ch == '\n') return "enter"; if (k.ch == 8) return "backspace"; if (k.ch == 9) return "tab"; return "";
 }
@@ -205,7 +207,7 @@ static const struct { const char *cls, *sig; WrenForeignMethodFn fn; } binds[] =
     { "Task", "start_(_,_)", k_start }, { "Task", "done_(_)", k_done }, { "Task", "result_(_)", k_result }, { "Task", "stop_(_)", k_stop },
     { "Sys", "cpuUsage", y_usage }, { "Sys", "cpuHistory(_)", y_hist }, { "Sys", "memUsed", y_memused }, { "Sys", "memTotal", y_memtotal }, { "Sys", "diskTotal", y_disktotal }, { "Sys", "diskFree", y_diskfree },
     { "Sys", "link", y_link }, { "Sys", "readonly", y_ro }, { "Sys", "dirty", y_dirty }, { "Sys", "modules", y_mods }, { "Sys", "ticks", y_ticks }, { "Sys", "cursorShown", y_curs }, { "Sys", "mouseX", y_mx }, { "Sys", "mouseY", y_my }, { "Sys", "mouse", y_mouse }, { "Sys", "battery_", y_bat }, { "Sys", "installer", y_inst }, { "Sys", "temperature", y_temp }, { "Sys", "fanSpeed", y_fan }, { "Sys", "network", y_net }, { "Sys", "firewall", y_wall }, { "Sys", "args", y_args },
-    { "Sys", "clock_", y_clock }, { "Sys", "status(_,_)", y_status }, { "Sys", "statusText", y_stext }, { "Sys", "statusColor", y_scol }, { "Sys", "run(_)", y_run }, { "Sys", "key_(_)", y_key }, { "Sys", "sleep(_)", y_sleep }, { "Sys", "interrupted", y_intr },
+    { "Sys", "clock_", y_clock }, { "Sys", "status(_,_)", y_status }, { "Sys", "notify(_,_)", y_notify }, { "Sys", "unread", y_unread }, { "Sys", "statusText", y_stext }, { "Sys", "statusColor", y_scol }, { "Sys", "run(_)", y_run }, { "Sys", "key_(_)", y_key }, { "Sys", "sleep(_)", y_sleep }, { "Sys", "interrupted", y_intr },
     { "Sys", "tab", y_tab }, { "Sys", "tabs", y_tabs }, { "Sys", "goTab(_)", y_gotab }, { "Sys", "edit(_)", y_edit }, { "Sys", "themes", y_themes }, { "Sys", "setTheme(_)", y_settheme }, { "Sys", "themeColor(_)", y_themecolor },
     { "Term", "write(_)", t_write }, { "Term", "clear()", t_clear },
     { "File", "read(_)", f_read }, { "File", "read(_,_)", f_read }, { "File", "write(_,_)", f_write }, { "File", "remove(_)", f_remove }, { "File", "makeDir(_)", f_mkdir }, { "File", "exists(_)", f_exists }, { "File", "copy(_,_)", f_copy }, { "File", "list_(_)", f_list },

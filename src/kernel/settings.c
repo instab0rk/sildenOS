@@ -8,7 +8,7 @@ extern char user_name[]; int update_notify(void); const char *browser_get(int wh
 enum { LOOK, MOUSE, KEYS, POWER, NET, BROWSER, LOCK, START, NCAT };
 static const char *const cat[] = { "Appearance", "Mouse and touchpad", "Keyboard", "Power and cooling", "Network and updates", "Browser", "User and lock", "Start with the PC" };
 static const char *const word[] = { "appearance", "mouse", "keyboard", "power", "network", "browser", "lock", "start" };
-enum { THEME, SIZE, RES, VIDEO, PTR, SPEED, PAD, GEST, SCROLL, SCRSPEED, FWMOUSE, LAYOUT, KDRIVER, PMODE, FAN, LID, CORES, WIFI, WCONN, LAND, FIREW, NOTIFY, WEBTAB, FFBOOT, SHARE, JS, AFTER, PASSW, NAME, LOCKNOW, PROG };
+enum { THEME, SIZE, RES, VIDEO, TOASTS, PTR, SPEED, PAD, GEST, SCROLL, SCRSPEED, FWMOUSE, LAYOUT, KDRIVER, PMODE, FAN, LID, CORES, WIFI, WCONN, LAND, FIREW, NOTIFY, WEBTAB, FFBOOT, SHARE, JS, AFTER, PASSW, NAME, LOCKNOW, PROG };
 /* opts: the words for the command, and shown: how they are called here (if that is something else). lo and hi: a number instead. ask: Enter does it, in the terminal */
 typedef struct { int cat, id; const char *name, *cmd, *opts, *shown, *help; int lo, hi; } Set;
 static const Set set[] = {
@@ -16,6 +16,7 @@ static const Set set[] = {
     { LOOK, SIZE, "Text size", "font %s", "auto|14|16|18|20|22|24|28|32|36|40|48", 0, "In pixels; auto fits it to the screen. Also Ctrl with + - and 0, or two fingers" },
     { LOOK, RES, "Resolution", 0, 0, 0, "Choose with the arrows, then press Enter. It goes back by itself if the screen stays dark" },
     { LOOK, VIDEO, "Drawing", "video %s", "fast|safe", "fast|safe, through the firmware", "Safe is slower. Only for a screen that shows rubbish" },
+    { LOOK, TOASTS, "Notifications", "notify %s", "on|off", "come up in the corner|only go into the list", "The list is in the menu of the clock. Warnings always come up" },
     { MOUSE, PTR, "Pointer", "mouse %s", "on|off", 0, "Off: no mouse, touchpad or touch at all. The keyboard brings it back" },
     { MOUSE, SPEED, "Pointer speed", "mouse speed %s", 0, 0, "How far the pointer goes, for the mouse and the touchpad", 1, 40 },
     { MOUSE, SCROLL, "Scroll direction", "mouse scroll %s", "natural|classic", "natural: the text follows the fingers|classic: the fingers move the window", "For two fingers on the touchpad" },
@@ -66,6 +67,7 @@ static int value(const Set *s, char *o) {
     static const char *const onoff[] = { "off", "on" }; char land[8], name[40]; int m; const char *p; strcpy(o, "");
     switch (s->id) {
         case THEME: strcpy(o, sys.theme); return 1; case SIZE: if (font_choice) sprintf(o, "%d", font_choice); else strcpy(o, "auto"); return 1; case RES: sprintf(o, "%dx%d", sys.xres, sys.yres); return 1; case VIDEO: strcpy(o, video_direct ? "fast" : "safe"); return 1;
+        case TOASTS: strcpy(o, onoff[notify_wanted]); return 1;
         case PTR: strcpy(o, onoff[mouse_get(0)]); return 1; case SPEED: sprintf(o, "%d", mouse_get(1)); return 1; case SCROLL: strcpy(o, mouse_get(2) ? "natural" : "classic"); return 1; case SCRSPEED: sprintf(o, "%d", mouse_get(3)); return 1;
         case GEST: strcpy(o, onoff[mouse_get(4)]); return 1; case FWMOUSE: strcpy(o, onoff[mouse_get(5)]); return 1; case PAD: if (sys.safemode || sys.installer) break; strcpy(o, onoff[touchpad_wanted()]); return 1;
         case LAYOUT: strcpy(o, sys.keymap); return 1; case KDRIVER: strcpy(o, kbd_own() ? "own" : "firmware"); return 1;

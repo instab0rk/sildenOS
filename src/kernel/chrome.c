@@ -1,6 +1,6 @@
 /* The built-in interface: used in safe mode, and whenever /src/live/ui.wren is missing or stops with an error. */
 #include "silden.h"
-extern char user_name[];
+extern char user_name[]; extern int notify_new;
 
 static void bar(int x, int y, int w, int pct) {
     int i, n = w * pct / 100;
@@ -44,7 +44,7 @@ static void chrome(void) {
     fill(rect(0, 0, W, 1), ' ', C_TEXT, C_NODE);
     hotspot(rect(0, 0, W, 1), K_BAR);                              /* right-click, click or tap: menu.c; what comes later lies on top */
     text(R + 1, 0, C_HI, C_NODE, "\xe2\x8f\xbb"); hotspot(rect(R - 1, 0, W - R + 1, 1), K_POWER);
-    text(R - 21, 0, C_TEXT, C_NODE, "%04d-%02d-%02d  %02d:%02d:%02d", c.year, c.month, c.day, c.hour, c.min, c.sec); hotspot(rect(R - 21, 0, 20, 1), K_BARCLOCK);
+    text(R - 22, 0, C_TEXT, C_NODE, "%04d-%02d-%02d  %02d:%02d:%02d", c.year, c.month, c.day, c.hour, c.min, c.sec); hotspot(rect(R - 22, 0, 21, 1), K_BARCLOCK); if (notify_new) put(R - 1, 0, 0x2022, C_GW, C_NODE);
     { int t = temperature(0); if (t >= 0) text(R - 40, 0, t >= 90 ? C_BAD : t >= 70 ? C_GW : C_TEXT, C_NODE, "%3d\xc2\xb0""C", t), hotspot(rect(R - 40, 0, 6, 1), K_BARHEAT); }
     { int f, m, p = battery(&f, &m); if (p >= 0) text(R - 33, 0, f & 8 ? C_BAD : f & 1 ? C_OK : p <= 25 ? C_GW : C_TEXT, C_NODE, "BAT %3d%% %s", p, f & 1 ? "\xe2\x86\x91" : f & 4 ? "\xe2\x86\x93" : " "), hotspot(rect(R - 33, 0, 11, 1), K_BARBAT); }
     { char l[80]; int pc, st = net_link(l, sizeof l, &pc), e = R - 42, x0;

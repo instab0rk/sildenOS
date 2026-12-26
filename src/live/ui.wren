@@ -19,8 +19,9 @@ class UI {
     Screen.hotspot(0, 0, cols, 1, "bar")                 // what comes later lies on top
     Screen.text(right + 1, 0, Color.hi, Color.node, "⏻")
     Screen.hotspot(right - 1, 0, 4, 1, "power")
-    Screen.text(right - 20, 0, Color.text, Color.node, Sys.time.toString)
-    Screen.hotspot(right - 20, 0, 19, 1, "clock")
+    Screen.text(right - 22, 0, Color.text, Color.node, Sys.time.toString)
+    if (Sys.unread > 0) Screen.put(right - 2, 0, "•", Color.gw, Color.node)   // there are notifications: the clock's menu has them
+    Screen.hotspot(right - 22, 0, 21, 1, "clock")
     var heat = Sys.temperature                           // null without a sensor
     if (heat != null) {
       Screen.text(right - 40, 0, heat >= 90 ? Color.bad : (heat >= 70 ? Color.gw : Color.text), Color.node, Text.right("%(heat)", 3) + "°C")

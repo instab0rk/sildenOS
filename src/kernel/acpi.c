@@ -176,7 +176,7 @@ static void apply(int w) {
         if (bat_r == -1000 && ++fails >= 3) nbat = 0, acad = 0, bat_pct = -1;
         if (bat_pct >= 0 && (bat_flags & 4) && bat_pct <= 10 && warned != (bat_pct <= 5 ? 2 : 1)) {
             warned = bat_pct <= 5 ? 2 : 1;
-            set_status(C_BAD, "Battery low (%d%%): plug in the charger, or type sleep to save everything and switch off", bat_pct);
+            notify(C_BAD, "", "Battery low", "%d%% left. Plug in the charger, or type sleep to save everything and switch off", bat_pct);
         }
         if (!(bat_flags & 4)) warned = 0;
     }

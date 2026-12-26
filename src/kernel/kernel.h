@@ -4,7 +4,7 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "SildenOS"
-#define OS_VERSION "1.32"
+#define OS_VERSION "1.33"
 
 extern Sys sys;
 void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
@@ -37,6 +37,9 @@ void udelay(u64 us); int tick_fine(int on); int mapped(u64 a); extern int screen
 extern int spot_on; int spot_key(Key k); void spot_draw(void); void spot_command(const char *c, int show);
 /* menu.c: the menus of the top bar and the power window */
 extern int tray_on; int tray_key(Key k); void tray_draw(void); void power_window(void);
+/* notify.c: messages in the corner. shot.c: pictures of the screen */
+extern int notify_new, notify_wanted; extern char user_name[]; void notify_draw(void); int notify_key(Key k); void notify_tick(void); int notify_get(int i, char *o, int n); void notify_open(int i); int c_notify(int c, char **v);
+int shot_key(Key k); int c_screenshot(int c, char **v); void flush_keys(void);
 /* select.c */
 void tab_key(Tab *t, Key k);
 int select_key(Key k); int select_row(int y, int *x0, int *x1); void select_clear(void); void popup_draw(void); int cell_at(int x, int y);

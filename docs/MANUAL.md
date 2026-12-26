@@ -484,7 +484,7 @@ with its SHA-256 sum before anything changes. Linux for Firefox (about 75 MB) is
 |---|---|
 | `update` | look, and install if you say yes |
 | `update check` | only look |
-| `update notify off` / `on` | once a day SildenOS asks GitHub by itself and says so in the last line when there is something new; it never installs by itself |
+| `update notify off` / `on` | once a day SildenOS asks GitHub by itself and tells you when there is something new; it never installs by itself |
 
 Another place than GitHub: a line `from=https://...` in `/silden/update.cfg` (a folder with `latest/download/update.txt`, see `tests/vm/update.py`).
 
@@ -541,6 +541,28 @@ first letters (L, S, R, P) or a click. With unsaved changes in the editor, resta
 
 The menus are in `src/kernel/menu.c`. `ui.wren` says where the parts of the bar are, with `Screen.hotspot(x, y, w, h, "network")`. Test: `tests/vm/topbar.py`.
 
+## Notifications
+
+A message lies in the upper right corner for some seconds (warnings longer), over anything. A click opens what it is about, the cross closes it. The last 30
+are in the list of `notify`, the newest six also in the menu of the clock; an orange dot beside the clock says that there is something new. They are kept until
+the PC is switched off, and none is shown while the PC is locked. `notify off` keeps them out of the corner, except warnings; `notify <text>` sends one.
+
+Downloads: Firefox calls a file `something.part` until it is complete, and `src/kernel/share.c` sees the new name. Nothing comes up while Firefox is in front,
+since it says so itself. The network counts as gone after 15 seconds. In C: `notify(C_OK, "htop", "Title", "text %d", n)`, where the second one is what a click
+does (a command, `open:/home/file`, or nothing); in Wren: `Sys.notify("Title", "text")`. The code is in `src/kernel/notify.c`, the test is `tests/vm/notify.py`.
+
+## Pictures of the screen
+
+Print Screen or **Start+S** saves the whole screen, **Start+Shift+S** or Shift+Print Screen a part: draw a frame with the pointer (Enter takes everything, Esc
+stops). They are PNG files in `/home/pictures`, without the pointer in them; Firefox finds them in the shared folder. `screenshot`, `screenshot area` and
+`screenshot <file.png>` do the same. A USB keyboard goes through the PC's firmware, which keeps Print Screen to itself: use Start+S there.
+The code is in `src/kernel/shot.c`, the test is `tests/vm/screenshot.py`.
+
+## Sound
+
+There is none yet. `hardware` asks the sound controller (HD Audio) which chip is behind it, what the maker of the PC has connected to its pins, and whether the
+ACPI tables name an amplifier for the speakers. The code is in `src/kernel/sound.c`.
+
 ## Settings
 
 The SYSTEM tab has two pages: OVERVIEW and SETTINGS. Enter or Tab goes to SETTINGS, Esc goes back; `settings` in a terminal opens it from anywhere,
@@ -554,7 +576,7 @@ Test: `tests/vm/settings.py`.
 
 ## Keys
 
-Start+Space searches. F1-F7 open a tab, Start+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the open ones, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
+Start+Space searches. Start+S takes a picture of the screen. F1-F7 open a tab, Start+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the open ones, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
 Norwegian layout is the default (`keymap us` for US). A laptop's built-in keyboard is read by SildenOS itself, so
 every key works, including `<` `>` `|` next to left Shift. `keyboard` shows the driver; `keyboard firmware` goes back
 to the PC's own driver (US keys only), `keyboard own` returns. Safe mode and a start that stopped while switching use

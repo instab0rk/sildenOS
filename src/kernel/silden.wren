@@ -178,6 +178,8 @@ class Sys {
   foreign static clock_
   static time { Time.new_(clock_) }
   foreign static status(color, text)
+  foreign static notify(title, text)                 // a message in the corner for some seconds, for what somebody should know wherever they are
+  foreign static unread                              // how many of those nobody has looked at
   foreign static statusText
   foreign static statusColor
   foreign static run(line)                           // run a terminal command

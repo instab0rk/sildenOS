@@ -18,10 +18,10 @@ extern int *nobreak; long long js_wall_ms(void); int net_online(void); int vm_ru
 int inflate_any(const u8 *in, size_t n, u8 **out, size_t *outn, size_t limit, char *why, int wn); EFI_FILE *file_open(const char *path, int write);
 typedef struct { char name[100], sum[65]; int size; } Part;
 static struct { char version[24], date[24], linux_[65], notes[12][260]; int nnotes, nparts; Part pack, part[16]; } R;
-static char from[300]; static int notify = 1; static u64 last; static char told[24];
+static char from[300]; static int daily = 1; static u64 last; static char told[24];
 
-static void cfg(void) { char *t = read_file(CFG, 0), v[24]; strcpy(from, FROM); if (!t) return; cfg_get(t, "from", from, sizeof from); if (!from[0]) strcpy(from, FROM); if (cfg_get(t, "notify", v, 24)) notify = strcmp(v, "off") != 0; if (cfg_get(t, "last", v, 24)) last = strtoull(v, 0, 10); cfg_get(t, "told", told, sizeof told); free(t); }
-static void cfg_save(void) { char b[500], f[320] = ""; if (strcmp(from, FROM)) snprintf(f, sizeof f, "from=%s\n", from); snprintf(b, sizeof b, "%snotify=%s\nlast=%llu\ntold=%s\n", f, notify ? "on" : "off", (unsigned long long)last, told); if (!sys.readonly) write_file(CFG, b, strlen(b)); }
+static void cfg(void) { char *t = read_file(CFG, 0), v[24]; strcpy(from, FROM); if (!t) return; cfg_get(t, "from", from, sizeof from); if (!from[0]) strcpy(from, FROM); if (cfg_get(t, "notify", v, 24)) daily = strcmp(v, "off") != 0; if (cfg_get(t, "last", v, 24)) last = strtoull(v, 0, 10); cfg_get(t, "told", told, sizeof told); free(t); }
+static void cfg_save(void) { char b[500], f[320] = ""; if (strcmp(from, FROM)) snprintf(f, sizeof f, "from=%s\n", from); snprintf(b, sizeof b, "%snotify=%s\nlast=%llu\ntold=%s\n", f, daily ? "on" : "off", (unsigned long long)last, told); if (!sys.readonly) write_file(CFG, b, strlen(b)); }
 /* 1.9 is older than 1.10. > 0: a is newer */
 static int newer(const char *a, const char *b) { for (;;) { int x = (int)strtoul(a, (char **)&a, 10), y = (int)strtoul(b, (char **)&b, 10); if (x != y) return x - y; if (*a != '.' && *b != '.') return 0; if (*a == '.') a++; if (*b == '.') b++; } }
 static void hex(const u8 *h, char *o) { int i; for (i = 0; i < 32; i++) sprintf(o + i * 2, "%02x", h[i]); }
@@ -99,10 +99,10 @@ static int install(void) {
     printf(T_OK "Version %s is ready as snapshot %s." T_TEXT " Your files and settings stay; the old source is in %s.\nType " T_HI "reboot" T_TEXT " to start it. If it does not start, the PC goes back to %s by itself; " T_HI "rollback %s" T_TEXT " does it by hand.\n", R.version, name, dir, sys.snapshot, sys.snapshot); return 0;
 no: free(o); remove_path("/silden/linux/system.new"); set_status(C_TEXT, "Ready"); printf(T_BAD "The update stopped: %s." T_TEXT " Nothing was changed.\n", why); return 1;
 }
-int update_notify(void) { static int once; if (!once) once = 1, cfg(); return notify; }
+int update_notify(void) { static int once; if (!once) once = 1, cfg(); return daily; }
 int c_update(int c, char **v) {
     char why[200] = "", *a; int i, look = c > 1 && !strcmp(v[1], "check");
-    if (c > 2 && !strcmp(v[1], "notify")) { cfg(); notify = strcmp(v[2], "off") != 0; cfg_save(); printf(notify ? "SildenOS asks once a day whether there is a new version, and says so in the last line.\n" : "SildenOS does not look for new versions by itself any more.\n"); return 0; }
+    if (c > 2 && !strcmp(v[1], "notify")) { cfg(); daily = strcmp(v[2], "off") != 0; cfg_save(); printf(daily ? "SildenOS asks once a day whether there is a new version, and tells you when there is one.\n" : "SildenOS does not look for new versions by itself any more.\n"); return 0; }
     if (c > 1 && !look) { printf("usage: update          is there a new version? Then it can be installed\n       update check    only look\n       update notify on | off    look once a day\nTo keep your own changes in /src as a snapshot: " T_HI "build [note]" T_TEXT "\n"); return 1; }
     if (sys.installer) { printf("This is the USB stick. " T_HI "upgrade" T_TEXT " gives its version to an installed SildenOS; there, update gets newer ones from the internet.\n"); return 1; }
     printf("This is version %s. Looking for a newer one ...\n", OS_VERSION); flush(); if (!ask(why, "Looking for a new version")) { set_status(C_TEXT, "Ready"); printf(T_BAD "That did not work: %s." T_TEXT "\n", why); return 1; } set_status(C_TEXT, "Ready");
@@ -115,7 +115,7 @@ int c_update(int c, char **v) {
 /* once a day, quietly: only says that there is something */
 void update_tick(void) {
     static u64 at; static HReq *q; static int ready; char u[400]; u64 t = ticks_ms(), w;
-    if (q) { if (q->state != 2) return; if (q->ok && q->r.status == 200 && !q->r.error[0] && q->r.data && understand(q->r.data) && newer(R.version, OS_VERSION) > 0) { klog("update: version %s is out\n", R.version); set_status(C_OK, "SildenOS %s is out: type update in the terminal", R.version); snprintf(told, sizeof told, "%s", R.version); cfg_save(); } http_drop(q); q = 0; return; }
-    if (t < 60000 || t < at || sys.safemode || sys.installer || sys.readonly || locked || screen_hold) return; at = t + 60000; if (!ready) cfg(), ready = 1; w = (u64)js_wall_ms() / 1000; if (!notify || !net_online() || (w > last && w - last < 86400)) return;
+    if (q) { if (q->state != 2) return; if (q->ok && q->r.status == 200 && !q->r.error[0] && q->r.data && understand(q->r.data) && newer(R.version, OS_VERSION) > 0) { klog("update: version %s is out\n", R.version); notify(C_OK, "update", "New version", "SildenOS %s is out. Click here, or type update in the terminal", R.version); snprintf(told, sizeof told, "%s", R.version); cfg_save(); } http_drop(q); q = 0; return; }
+    if (t < 60000 || t < at || sys.safemode || sys.installer || sys.readonly || locked || screen_hold) return; at = t + 60000; if (!ready) cfg(), ready = 1; w = (u64)js_wall_ms() / 1000; if (!daily || !net_online() || (w > last && w - last < 86400)) return;
     last = w; cfg_save(); snprintf(u, sizeof u, "%s/latest/download/update.txt", from); q = http_start(u, 0, 0, "*/*", H_NOCOOKIE | H_QUIET | H_LATER);
 }

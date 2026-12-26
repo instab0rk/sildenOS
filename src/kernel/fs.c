@@ -158,10 +158,13 @@ char *cfg_get(const char *t, const char *key, char *out, int n) {
     while (p && *p) { if (!strncmp(p, key, k) && p[k] == '=') { for (p += k + 1; *p && *p != '\n' && *p != '\r' && i < n - 1; ) out[i++] = *p++; out[i] = 0; return out; } p = strchr(p, '\n'); if (p) p++; }
     return 0;
 }
+#ifdef BOOTMGR
+static int notify_wanted = 1;                                      /* the boot manager has no notifications */
+#endif
 void settings_save(void) {
     char b[300]; int n;
     if (sys.readonly || sys.safemode) return;
-    n = snprintf(b, sizeof b, "theme=%s\nresolution=%dx%d\nfont=%d\nkeymap=%s\n", sys.theme, sys.xres, sys.yres, font_choice, sys.keymap);
+    n = snprintf(b, sizeof b, "theme=%s\nresolution=%dx%d\nfont=%d\nkeymap=%s\nnotify=%s\n", sys.theme, sys.xres, sys.yres, font_choice, sys.keymap, notify_wanted ? "on" : "off");
     write_file("/silden/settings.cfg", b, n);
 }
 void settings_load(void) {
@@ -172,6 +175,7 @@ void settings_load(void) {
     if (cfg_get(t, "resolution", v, 40) && (x = strchr(v, 'x'))) { if (!set_resolution(atoi(v), atoi(x + 1))) set_font(font_choice); } else set_font(font_choice);
     if (cfg_get(t, "theme", v, 40) && !set_theme(v)) strncpy(sys.theme, v, 15);       /* themes.wren may not have run yet */
     if (cfg_get(t, "keymap", v, 40)) set_keymap(v);
+    if (cfg_get(t, "notify", v, 40)) notify_wanted = strcmp(v, "off") != 0;
     free(t);
 }
 int copy_path(const char *a, const char *b) { char x[512], y[512]; int n; abs_path(x, a); abs_path(y, b); n = strlen(x); if (sys.readonly || (!strnicmp(x, y, n) && (!y[n] || y[n] == 47))) return 0; return copy_between(root, x, root, y, 0); }
