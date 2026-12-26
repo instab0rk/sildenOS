@@ -5,9 +5,13 @@ import re, sys
 import numpy as np
 from ffdisk import *
 W = B/'ffheard.wav'; prepare('/silden/soundtest')
+put('/home/stall.c', b'#include <libc.h>\nstatic unsigned long long now(void) { unsigned a, d; __asm__ volatile("rdtsc" : "=a"(a), "=d"(d)); return (unsigned long long)d << 32 | a; }\nint main(void) { unsigned long long t0 = ticks_ms(), a = now(), k; while (ticks_ms() - t0 < 100); k = now() - a; a = now(); while (now() - a < k * 7); printf("stalled\\n"); return 0; }\n')
 VM.more = ['-audiodev', f'wav,id=a,path={W},out.frequency=48000', '-device', 'intel-hda', '-device', 'hda-output,audiodev=a']
 v = VM('disk', '--mem', '4500', '--kbd', 'ps2'); v.wait('READY', 250); v.wait('$ '); v.run('volume 100', 'Volume'); v.key('f5'); time.sleep(1); v.key('ret')
-try: v.wait('soundtest: end', 240); time.sleep(4)
+try:
+    if 'stall' in sys.argv:                                         # the main core stands still for .8 s, again and again, while the tones play: nobody may hear that
+        v.wait('soundtest: plays 1000', 240); v.key('f1'); time.sleep(.5); [(v.run('run /home/stall.c', 'stalled', 60), time.sleep(.5)) for i in range(3)]
+    v.wait('soundtest: end', 240); time.sleep(4)
 finally: t = clean(v.text()); print('\n'.join('       ' + l[:200] for l in t.split('\n') if 'soundtest' in l or 'pulse' in l or 'ALSA' in l or 'DBG' in l or 'sildenOS' in l and 'LINUX' in l or 'sound:' in l or 'snd' in l.lower())); v.shot('ffsound'); v.quit()
 assert 'server sildenOS' in t, 'no PulseAudio with our card'; ok('PulseAudio plays to the card')
 ms = int(re.search(r'played (\d+) ms, 0', t)[1]); assert 5200 < ms < 9000, ms; ok(f'6 seconds took {ms/1000:.1f} s: the clock is right'); assert 'SUSPENDED' in t; ok('nothing runs while nothing plays')

@@ -58,7 +58,10 @@ fi
 udevadm settle -t 5; SEATD_VTBOUND=0 seatd -u silden -g silden -l error & sleep .1
 # sound: the card is sildenOS (src/kernel/vmdev.c), which has the volume. Only there when the PC has sound
 [ -e /dev/snd/pcmC0D0p ] && ( . /run/env; user pulseaudio -n --daemonize=no --use-pid-file=no --exit-idle-time=-1 --realtime=no --high-priority=no --log-level=error \
-  -L module-native-protocol-unix -L "module-alsa-sink device=hw:0 sink_name=sildenOS rate=48000 channels=2 tsched=0 fragments=5 fragment_size=4800" -L "module-suspend-on-idle timeout=3" & )
+  -L module-native-protocol-unix -L "module-alsa-sink device=hw:0 sink_name=sildenOS rate=48000 channels=2 tsched=0 fragments=10 fragment_size=4800" -L "module-suspend-on-idle timeout=3" & )
+# what makes sound goes before everything else, also when a film keeps all cores busy: Firefox would ask another service for that, which is not here
+[ -e /dev/snd/pcmC0D0p ] && ( declare -A had; while sleep 2; do for c in /proc/[0-9]*/task/[0-9]*/comm; do [ -n "${had[$c]}" ] && continue; read -r n < $c || continue; had[$c]=1; t=${c%/comm}
+  case $n in pulseaudio|alsa-sink*|threaded-ml|AudioIPC*|NativeAudio*|cubeb*) chrt -r -p 5 ${t##*/};; esac; done; done ) 2>/dev/null &
 echo "ready after $(cut -d' ' -f1 /proc/uptime) s"
 user /silden/clip watch &
 user /bin/bash /silden/session ${app:-/home/firefox/firefox $(cat /run/address 2>/dev/null)}; r=$?

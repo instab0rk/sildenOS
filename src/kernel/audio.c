@@ -1,6 +1,7 @@
 /* Sound: the driver for HD Audio (Intel's specification 1.0a; the numbers in brackets are its sections), what is played at the moment, and the volume.
  * The controller plays a ring of memory by itself, 1.3 seconds long. tick() keeps the next part of it filled; everything that is on is added up there. What
  * lies ahead can be written again at any time, because a sound knows at which moment of the ring's time it began: so the volume works at once.
+ * While Linux runs, its cores do that too (audio_pump): then sound goes on also when the main core has to wait for a disk.
  * sound.c is the look at the hardware, without playing. */
 #include "kernel.h"
 #define MINIMP3_IMPLEMENTATION
@@ -114,8 +115,12 @@ int audio_on(void) { return state == 1; }
 /* ---- what is played ---- */
 typedef struct { i16 *pcm; volatile int n, done; int rate, ch, own, job, quit; i64 from; char name[80]; } Src; enum { MOST = 8 };      /* n: frames that are there; done: no more will come; from: when it began */
 static Src *src[MOST]; static i64 now_, till; static int last_pos, running, volume = 25, muted; static u64 quiet, jack_at; static Src *song; static i64 paused;      /* now_: what is heard, till: written up to here; in frames */
+/* one thread at a time; the one that has it may take it again */
+int xchg_(volatile int *p, int v); void pause_(void); static volatile int lk, lk_by = -1; static int lk_n;
+static int hold(int wait) { int me = thread_id(); if (lk_by == me) { lk_n++; return 1; } while (xchg_(&lk, 1)) { if (!wait) return 0; pause_(); } lk_by = me; lk_n = 1; return 1; }
+static void let(void) { if (!--lk_n) lk_by = -1, xchg_(&lk, 0); }
 static int gain(void) { return muted ? 0 : volume * volume * 65536 / 10000; }
-static void drop(Src *s) { int i; if (s->job >= 0) { s->quit = 1; task_join(s->job); } for (i = 0; i < MOST; i++) if (src[i] == s) src[i] = 0; if (s == song) song = 0, paused = 0; if (s->own) free(s->pcm); free(s); }
+static void drop(Src *s) { int i; if (s->job >= 0) { s->quit = 1; task_join(s->job); } hold(1); for (i = 0; i < MOST; i++) if (src[i] == s) src[i] = 0; if (s == song) song = 0, paused = 0; let(); if (s->own) free(s->pcm); free(s); }
 /* what comes in little by little: Firefox, through vmdev.c. 48 kHz, two channels. w: frames that came, h: frames that were heard, from: when the first one is heard */
 enum { LIVE = 65536 }; static struct { i16 *r; i64 w, h, from, cut, join, end; int on; u64 t; } L;      /* a hole: it fades out before frame cut and in from frame join on. end: after a stop, until when the last bit fades out */
 enum { SOFT = 240 }; static u32 holes, odd, slowest; static u64 last_at;
@@ -135,38 +140,46 @@ static void again(void) { if (running) { i64 a = now_ + SOON; if (a < till) till
 static i64 length(const Src *s) { return (i64)s->n * RATE / s->rate; }
 static void silent(int at, int n) { while (n > 0) { int k = n > RING - at ? RING - at : n; memset(buf + at * 2, 0, k * 4); flushed(buf + at * 2, k * 4); at = 0; n -= k; } }
 static i64 until_(void) { i64 e = now_ + AHEAD, h; if (song && !song->done && !paused && (h = song->from + length(song) - 2) < e) e = h; if (L.on && L.from + L.w < e) e = L.from + L.w; if (!L.on && L.end > e) e = L.end; return e < now_ + SOON ? now_ + SOON : e; }      /* not further than the song is decoded */
-static void tick(void) {
-    int i, any = L.on; if (state != 1) return; if (song && !song->done && song->job >= 0 && task_done(song->job)) song->done = 1;
-    if (running) {
+/* where the chip is now. Only while it runs */
+static void follow(void) {
         static int again_; int p = (int)(R32(sd + 4) / 4) % RING, d = (p - last_pos + RING) % RING; u64 t = rdtsc_(), ms = (t - last_at) / tsc_ms(); if (ms > slowest) slowest = (u32)ms;
         if (ms < 1300 && d > (int)ms * 48 + 2400 && again_ < 20) { odd++; again_++; d = 0; p = last_pos; } else again_ = 0, last_at = t;      /* further than time has gone, such as one step back: a wrong number, and believing it would wipe what is to come */
-        silent(last_pos, d); now_ += d; last_pos = p;      /* what was heard is wiped: if nobody comes here for too long it is quiet, not the same second again and again */ if (till < now_) till = now_ + SOON / 2; }
+        if (ms >= 1300) { int more = (int)(((i64)ms * 48 - d + RING / 2) / RING); if (more > 0) silent(0, RING), now_ += (i64)more * RING, till = 0; }      /* it went round without anybody here */
+        silent(last_pos, d); now_ += d; last_pos = p;      /* what was heard is wiped: if nobody comes here for too long it is quiet, not the same second again and again */ if (till < now_) till = now_ + SOON / 2;
+}
+/* what comes next is written. Only while it runs */
+static void ahead(void) {
+    i64 e; if (L.on && L.w && L.cut != L.w && L.from + L.w < now_ + SOON) { i64 a = L.from + L.w - SOFT; L.cut = L.w; holes++; if (a < now_ + 200) a = now_ + 200; if (a < till) till = a; }      /* Linux is late: softly down to silence, no crack */
+    e = until_(); if (till < e) mix(till, e), till = e;
+}
+static void tick(void) {
+    int i, any = L.on; if (state != 1) return; if (song && !song->done && song->job >= 0 && task_done(song->job)) song->done = 1; if (running) follow();
     for (i = 0; i < MOST; i++) if (src[i]) { Src *s = src[i]; if (running && !(s == song && paused) && s->done && now_ > s->from + length(s)) { klog("sound: %s has ended\n", s->name); drop(s); } else if (!(s == song && paused)) any = 1; }
     if (any && !running) { memset(buf, 0, RING * 4); flushed(buf, RING * 4); if (!stream_set()) { state = 2; strcpy(why, "the controller does not start the stream"); return; } jacks(0); now_ = now_ / RING * RING + RING; for (i = 0; i < MOST; i++) if (src[i] && src[i] != song) src[i]->from = now_ + SOON; else if (src[i]) src[i]->from = now_ + SOON - (src[i]->from < 0 ? -src[i]->from : 0); if (L.on) L.from = now_ + SOON - L.h; last_pos = 0; till = until_(); mix(now_, till); R8(sd) = 2; last_at = rdtsc_(); running = 1; quiet = 0; }
     if (!running) return;
-    if (L.on && L.w && L.cut != L.w && L.from + L.w < now_ + SOON) { i64 a = L.from + L.w - SOFT; L.cut = L.w; holes++; if (a < now_ + 200) a = now_ + 200; if (a < till) till = a; }      /* Linux is late: softly down to silence, no crack */
-    if (!any) { if (!quiet) quiet = ticks_ms(); if (till < until_()) { i64 e = until_(); mix(till, e); till = e; } if (ticks_ms() - quiet > 1500) { stream_stop(); running = 0; } return; } quiet = 0;
-    { i64 e = until_(); if (till < e) mix(till, e), till = e; } if (ticks_ms() - jack_at > 700) { jack_at = ticks_ms(); jacks(0); }
+    ahead(); if (!any) { if (!quiet) quiet = ticks_ms(); if (ticks_ms() - quiet > 1500) { stream_stop(); running = 0; } return; } quiet = 0;
+    if (ticks_ms() - jack_at > 700) { jack_at = ticks_ms(); jacks(0); }
 }
 static void live_now(void) { i64 h; if (L.on && running) { h = now_ - L.from; if (h > L.w) h = L.w; if (h > L.h) L.h = h; } }
 static int in_tick; static u64 ticked; static void jingle_tick(void);
-void audio_tick(void) { if (in_tick || state != 1 || thread_id()) return; if (!in_tick) jingle_tick(); in_tick = 1; ticked = ticks_ms(); tick(); live_now(); in_tick = 0; }
+void audio_tick(void) { if (in_tick || state != 1 || thread_id()) return; jingle_tick(); in_tick = 1; ticked = ticks_ms(); hold(1); tick(); live_now(); let(); in_tick = 0; }
+void audio_pump(void) { if (!running || state != 1 || !hold(0)) return; if (running) follow(), ahead(), live_now(); let(); }      /* on any thread: nothing in it needs the firmware */
 void audio_wait(void) { if (running && !in_tick && ticks_ms() - ticked > 150) audio_tick(); }      /* from check_break(): something else takes long */
 int audio_busy(void) { return running; }
-void audio_off(void) { int i; if (state != 1 || thread_id()) return; stream_stop(); running = 0; for (i = 0; i < MOST; i++) if (src[i]) drop(src[i]); let_go(); state = 0; }      /* before a restart, and when sound.c wants to look */
-void live_reset(void) { L.w = L.h = L.cut = L.join = 0; L.from = now_ + SOON; }
-void live_play(int on) { if (on && !L.r && !(L.r = malloc(LIVE * 4))) return; if (on == L.on) return; if (on) { ready(); L.from = now_ + SOON - L.h; L.join = L.h; L.cut = L.end = 0; } else if (running) { L.cut = now_ + SOON + SOFT - L.from; if (L.cut > L.w) L.cut = L.w; L.end = L.from + L.cut; } L.on = on; L.t = ticks_ms(); klog("sound: Firefox %s\n", on ? "plays" : "is quiet"); again(); audio_tick(); }
+void audio_off(void) { int i; if (state != 1 || thread_id()) return; hold(1); stream_stop(); running = 0; let(); for (i = 0; i < MOST; i++) if (src[i]) drop(src[i]); let_go(); state = 0; }      /* before a restart, and when sound.c wants to look */
+void live_reset(void) { hold(1); L.w = L.h = L.cut = L.join = 0; L.from = now_ + SOON; let(); }
+void live_play(int on) { if (on && !L.r && !(L.r = malloc(LIVE * 4))) return; if (on == L.on) return; if (on) ready(); hold(1); if (on) { L.from = now_ + SOON - L.h; L.join = L.h; L.cut = L.end = 0; } else if (running) { L.cut = now_ + SOON + SOFT - L.from; if (L.cut > L.w) L.cut = L.w; L.end = L.from + L.cut; } L.on = on; L.t = ticks_ms(); let(); klog("sound: Firefox %s\n", on ? "plays" : "is quiet"); again(); audio_tick(); }
 int live_on(void) { return L.on; }                                              /* Firefox plays something */
 int live_room(void) { return (int)(LIVE - (L.w - L.h)); }
 i64 live_written(void) { return L.w; }
 void live_put(const i16 *p, int n) {
-    int i; if (!L.r && !(L.r = malloc(LIVE * 4))) return; if (!state) ready(); if (L.on && running && L.from + L.w < till) L.from = till - L.w, L.join = L.w;      /* too late: it goes on where the silence ends */
-    for (i = 0; i < n; i++) { i16 *q = L.r + ((L.w + i) & (LIVE - 1)) * 2; q[0] = p[i * 2]; q[1] = p[i * 2 + 1]; } L.w += n;
+    int i; if (!L.r && !(L.r = malloc(LIVE * 4))) return; if (!state && !thread_id()) ready(); hold(1); if (L.on && running && L.from + L.w < till) L.from = till - L.w, L.join = L.w;      /* too late: it goes on where the silence ends */
+    for (i = 0; i < n; i++) { i16 *q = L.r + ((L.w + i) & (LIVE - 1)) * 2; q[0] = p[i * 2]; q[1] = p[i * 2 + 1]; } L.w += n; let();
 }
-i64 live_heard(void) { if (L.on && state != 1) { u64 t = ticks_ms(); L.h += (i64)(t - L.t) * 48; if (L.h > L.w) L.h = L.w; L.t = t; } else L.t = ticks_ms(), audio_tick(); return L.h; }      /* no sound any more: the clock goes on, or the video would stop */
+i64 live_heard(void) { if (L.on && state != 1) { u64 t = ticks_ms(); L.h += (i64)(t - L.t) * 48; if (L.h > L.w) L.h = L.w; L.t = t; } else { L.t = ticks_ms(); if (thread_id()) audio_pump(); else audio_tick(); } return L.h; }      /* no sound any more: the clock goes on, or the video would stop */
 static Src *add(i16 *pcm, int n, int rate, int ch, int own, const char *name) {
     int i; Src *s; if (!ready()) return 0; for (i = 0; i < MOST && src[i]; i++); if (i == MOST || !(s = calloc(1, sizeof *s))) return 0;
-    s->pcm = pcm; s->n = n; s->done = 1; s->rate = rate; s->ch = ch; s->own = own; s->job = -1; snprintf(s->name, sizeof s->name, "%s", name); audio_tick(); s->from = now_ + SOON; src[i] = s; again(); return s;
+    s->pcm = pcm; s->n = n; s->done = 1; s->rate = rate; s->ch = ch; s->own = own; s->job = -1; snprintf(s->name, sizeof s->name, "%s", name); audio_tick(); hold(1); s->from = now_ + SOON; src[i] = s; again(); let(); return s;
 }
 /* a short tone; made here, so there is always one. Two of them, one after the other: a notification */
 static void tone(int hz, int hz2, int ms, int side, int loud) {
@@ -205,12 +218,12 @@ int audio_file(const char *f) {
         mp3dec_t *m = malloc(sizeof *m); i16 *t = malloc(MINIMP3_MAX_SAMPLES_PER_FRAME * 2), *p; mp3dec_frame_info_t fi; size_t x = at; int k; mp3dec_init(m); k = mp3_next(m, d, &x, n, t, &fi); free(t); if (!k || !fi.bitrate_kbps) { free(m); free(d); return 0; }
         { mp3dec_frame_info_t g; size_t y = at; int j; mp3dec_init(m); mj.room = 0; while ((j = mp3_next(m, d, &y, n, 0, &g))) if (g.hz == fi.hz) mj.room += j; mj.room += 4096; free(m); }      /* only the heads of the pieces: how long it is */
         memmove(d, d + at, n - at); n -= at; mj.d = d; mj.n = n; if (!(p = malloc((size_t)mj.room * 2 * fi.channels))) { free(d); mj.d = 0; strcpy(bad, "there is not enough memory for it"); return 0; }
-        if (!(song = add(p, 0, fi.hz, fi.channels, 1, name))) { free(p); free(d); mj.d = 0; return 0; } song->done = 0; mj.s = song; song->job = spawn(mp3_job, 0); if (song->job < 0) mp3_job(0); { u64 t = ticks_ms(); while (!song->done && song->n < fi.hz * 2 && ticks_ms() - t < 1500 && !task_done(song->job)) sleep_ms(3); } tick(); song->from = now_ + SOON; again(); return 1;
+        if (!(song = add(p, 0, fi.hz, fi.channels, 1, name))) { free(p); free(d); mj.d = 0; return 0; } song->done = 0; mj.s = song; song->job = spawn(mp3_job, 0); if (song->job < 0) mp3_job(0); { u64 t = ticks_ms(); while (!song->done && song->n < fi.hz * 2 && ticks_ms() - t < 1500 && !task_done(song->job)) sleep_ms(3); } hold(1); tick(); song->from = now_ + SOON; again(); let(); return 1;
     }
     free(d); return 0;
 }
 const char *audio_song(int *at, int *all, int *stopped) { if (!song) return 0; *at = (int)((paused ? paused : now_ - song->from) / RATE); if (*at < 0) *at = 0; *all = song->done ? (int)(length(song) / RATE) : 0; *stopped = paused != 0; return song->name; }
-void audio_pause(void) { if (!song) return; audio_tick(); if (paused) { song->from = running ? now_ + SOON - paused : -paused; paused = 0; } else { paused = now_ - song->from; if (paused < 1) paused = 1; } again(); audio_tick(); }
+void audio_pause(void) { if (!song) return; audio_tick(); hold(1); if (paused) { song->from = running ? now_ + SOON - paused : -paused; paused = 0; } else { paused = now_ - song->from; if (paused < 1) paused = 1; } again(); let(); audio_tick(); }
 void audio_stop(void) { if (song) drop(song); again(); }
 
 /* ---- the volume ---- */
@@ -219,7 +232,7 @@ static void look_up(void) { static int done; char *t, v[16]; if (done || sys.saf
 int audio_volume(int *mute) { look_up(); if (state == 2 || (!state && !ready())) return -1; if (mute) *mute = muted; return volume; }
 const char *audio_why(void) { return why; }
 int audio_blips(void) { look_up(); return blips; }
-static void set(int v, int m) { volume = v < 0 ? 0 : v > 100 ? 100 : v; muted = m; keep(); again(); audio_tick(); }
+static void set(int v, int m) { volume = v < 0 ? 0 : v > 100 ? 100 : v; muted = m; keep(); hold(1); again(); let(); audio_tick(); }
 int audio_key(Key k) {                                               /* the keys for the volume work everywhere */
     if (k.key != K_VOLUP && k.key != K_VOLDOWN && k.key != K_MUTE) return 0; if (audio_volume(0) < 0) { set_status(C_GW, "No sound: %s", why); return 1; } if (k.key == K_MUTE) set(volume, !muted); else set((volume + (k.key == K_VOLUP ? 5 : -5)) / 5 * 5, 0); shown = ticks_ms(); if (!song && k.key != K_MUTE) tone(880, 0, 70, 0, 6000); return 1;
 }
@@ -237,6 +250,7 @@ int c_play(int c, char **v) {
     int at, all, stop; const char *s = audio_song(&at, &all, &stop); if (c < 2) { if (s) printf("%s  %d:%02d%s\n" T_SUB "play pause | stop" T_TEXT "\n", s, at / 60, at % 60, stop ? "  paused" : ""); else printf("usage: play <file.mp3 or .wav> | pause | stop\n"); return 0; }
     if (!strcmp(v[1], "stop")) { audio_stop(); return 0; } if (!strcmp(v[1], "pause")) { audio_pause(); return 0; } if (exists(v[1]) != 1) { printf("%s: there is no such file\n", v[1]); return 1; } if (!audio_file(v[1])) { printf(T_BAD "%s: %s" T_TEXT "\n", v[1], bad); return 1; } printf("Playing " T_HI "%s" T_TEXT ". " T_SUB "play pause, play stop" T_TEXT "\n", song->name); return 0;
 }
+void audio_line(char *o, int n) { snprintf(o, n, "%s, %u holes, %u odd positions, longest wait %u ms", state == 1 ? running ? "plays" : "quiet" : why, holes, odd, slowest); }
 static const char *kind(int i) { return out[i].kind == PHONES ? "headphones" : out[i].kind == SPEAKER ? "speakers" : "line out"; }
 int c_sound(int c, char **v) {
     int i; if (c > 1 && !strcmp(v[1], "blips")) { look_up(); if (c > 2) blips = strcmp(v[2], "off") != 0, keep(); printf("Notifications %s a sound.\n", blips ? "make" : "do not make"); return 0; }

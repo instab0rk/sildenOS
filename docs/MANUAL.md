@@ -146,7 +146,7 @@ and up again when it is cooler. Below it the processor chooses by itself. Linux 
 | Command | |
 |---|---|
 | `power` | mode, temperature, watts, speed and the limit at the moment |
-| `power auto` | the usual one: quick, up to half of the boost, and about 68 °C at most (4 less on battery, 6 more while Firefox plays something) |
+| `power auto` | the usual one: quick, up to half of the boost, and about 68 °C at most (4 less on battery, 12 more while Firefox plays something). The main core, which runs sildenOS itself, keeps its normal speed up to 92 °C |
 | `power quiet` | cool and silent: below the nominal speed, about 58 °C, Lenovo's quiet profile, half as many pictures from Firefox |
 | `power full` | everything, up to about 85 °C |
 
@@ -288,7 +288,7 @@ draws a page into a picture, to compare with another browser.
 - `log` shows what has happened since the start, with seconds, also what Linux said; `log last` the start before this one. It is saved every two
   seconds while the PC starts, so after a freeze it tells how far it came. `log last LINUX` shows only lines with that word.
 - When the PC stops while Firefox starts with it, the next start leaves Firefox out. F5 opens it; `browser boot off` leaves it out always.
-- `browser report` shows what Firefox and its Linux are doing at the moment, for when the WEB tab hangs, and how evenly the pictures came when you last looked at it; it is also written to the log 40 seconds
+- `browser report` shows what Firefox and its Linux are doing at the moment, for when the WEB tab hangs, how evenly the pictures came when you last looked at it, what kept sildenOS waiting in the last minute, gaps in the sound, and heat and speed; it is also written to the log 40 seconds
   after Firefox has appeared.
 - Any key at the splash screen goes to the desktop without waiting for Firefox. `S` at the very first screen is safe mode.
 - `mouse` says where the last click went, and how much of the pointer's messages Linux has taken.

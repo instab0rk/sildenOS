@@ -1,5 +1,15 @@
 # What is new
 
+## 1.40
+- **sildenOS stays quick while a video plays.** A warm laptop slows down its processor cores, and until now that included the one core that the keys, the pointer, the screen and the sound wait for. That one keeps its speed now.
+- **The sound of Firefox no longer depends on that core.** Linux' own cores keep the sound chip supplied too, there is twice as much in reserve, and what makes sound goes first when a film keeps everything busy. In a test that stops the main core for 0.7 seconds, again and again, 1.39 had gaps and 1.40 has none.
+- What Firefox writes to the disk is collected and written in order, a few milliseconds at a time. Before, the whole PC waited for each write.
+- While Firefox plays something, the processor may reach 80 °C before it slows down (74 before), and it is not slowed down as far.
+- YouTube sends its videos as VP9 instead of AV1 now, which is less work for a processor. `about:config`, `media.av1.enabled` changes it back.
+- `browser report` also shows what kept sildenOS waiting in the last minute, gaps in the sound, the temperature and the speed limit. If a video still stutters, a photo of it helps most.
+- These changes are tested in the emulator only, not on a laptop with its own sound chip. Is the sound harsh? Then try `sound test` without Firefox: that tells whether it is the chip or Firefox.
+- The Linux behind Firefox is new, so `update` fetches about 110 MB this once.
+
 ## 1.39
 - **A wallpaper is there from the start**: `sunset`. Start+Shift+W only changes it now, and yours stays after a restart. If you do not want one: `wallpaper off`, or SETTINGS, Appearance.
 - Eight new wallpapers in the same style: `highway`, `city`, `peaks`, `ocean`, `pyramid`, `planet`, `tunnel` and `circuit`. Like the four before, they are drawn in the colors of the theme, so F12 changes them too.
