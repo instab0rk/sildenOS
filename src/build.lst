@@ -77,6 +77,7 @@ kernel/menu.c
 kernel/notify.c
 kernel/shot.c
 kernel/sound.c
+kernel/audio.c
 kernel/wpa.c
 kernel/wifi.c
 lib/lib.c

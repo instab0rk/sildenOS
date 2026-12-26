@@ -44,6 +44,12 @@ class UI {
       Screen.text(end - 19, 0, Color.sub, Color.node, "CPU " + Color.ink(cpu > 85 ? Color.bad : Color.text) + Text.right("%(cpu)\%", 4))
       end = end - 19
       Screen.hotspot(end, 0, 18, 1, "load")
+      var vol = Sys.volume                               // null without sound, -1 muted
+      if (vol != null) {
+        end = end - 9
+        Screen.text(end, 0, Color.sub, Color.node, "VOL " + Color.ink(vol < 0 ? Color.gw : Color.text) + (vol < 0 ? "off" : Text.right("%(vol)", 3)))
+        Screen.hotspot(end, 0, 8, 1, "quick")
+      }
     }
     var from = end
     var link = Sys.link

@@ -301,6 +301,8 @@ class Files {
         open(p)
       } else if (p.endsWith(".html") || p.endsWith(".htm")) {
         Sys.run("web \"%(p)\"")
+      } else if (p.endsWith(".mp3") || p.endsWith(".wav")) {
+        _message = Sys.play(p)
       } else {
         Sys.edit(p)
       }

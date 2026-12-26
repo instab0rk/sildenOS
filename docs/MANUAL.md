@@ -346,7 +346,7 @@ processor's virtualization (AMD-V, so AMD processors only for now).
   Technology", "SVM Mode" or "Virtualization" to Enabled and save with F10.
 - `browser silden` gives the tab to SildenWeb, the small built-in browser; `browser firefox` changes back.
 - `/silden/linux/linux.cfg` may hold `mb=4000`, `cores=6` and `append=scale=2` (larger pages).
-- No sound, no graphics acceleration, no camera.
+- No sound yet, no graphics acceleration, no camera.
 - How it is made: `src/kernel/vm.c` (processors, memory), `vmdev.c` (disks, network, screen, keys), `share.c` (shared folder, clipboard), `linux.c`
   (the tab), and `linux/`: the
   kernel, `base.sh` for the image with the programs, `system/` with the start program and the installer. See `linux/README`.
@@ -615,8 +615,20 @@ The code is in `src/kernel/shot.c`, the test is `tests/vm/screenshot.py`.
 
 ## Sound
 
-There is none yet. `hardware` asks the sound controller (HD Audio) which chip is behind it, what the maker of the PC has connected to its pins, and whether the
-ACPI tables name an amplifier for the speakers. The code is in `src/kernel/sound.c`.
+SildenOS has its own driver for HD Audio, the kind of sound controller that nearly every PC has. Headphones that are plugged in make the speakers quiet.
+
+| | |
+|---|---|
+| `play <file>` | plays an MP3 or WAV file, also with Enter in FILES. `play` says how far it is, `play pause` stops it for a while and goes on, `play stop` ends it |
+| `volume 60`, `volume +10` | how loud, 0 to 100. Also the keys on the laptop, quick settings (Start+A, or VOL in the top bar) and SETTINGS |
+| `volume mute`, `volume on` | nothing is heard at all, and back |
+| `sound` | which chip there is and what is connected to it |
+| `sound test` | a tone on every connector, left and then right. `sound test 21` only on connector 21 |
+| `sound blips off` | notifications make no tone |
+
+Firefox has no sound yet. Some laptops have an amplifier for the speakers that needs a driver of its own; then the headphones work and the speakers stay
+quiet. `hardware` says whether the ACPI tables name one. The driver is `src/kernel/audio.c`, `src/kernel/sound.c` is the look at the chip for `hardware`, and MP3
+files are read by minimp3. Test: `tests/vm/sound.py`, which listens to what the emulator's sound chip gets.
 
 ## Settings
 
@@ -655,11 +667,11 @@ GitHub does the rest (`.github/workflows/release.yml`): it builds the ISO, start
 - `src/build.lst`: the file list used both by `build.sh` and by `build`; both give a byte-identical kernel.
 - The kernel stays in UEFI boot services and uses the firmware's drivers for keyboard, disks and screen. That is what
   makes it work on ordinary PCs. The price: one program on the screen at a time (its helpers run beside it, `src/kernel/smp.c`), no memory protection between programs,
-  and no sound yet. The Wi-Fi driver (`src/kernel/wifi.c`) is ported from Linux mt76.
+  and no sound in Firefox yet. The Wi-Fi driver (`src/kernel/wifi.c`) is ported from Linux mt76.
 
 Tests: `tests/vm/web.py` (the browser), `tests/vm/js.py` (JavaScript; `tests/data/js/*.txt` are Chrome's answers), `tests/vm/linux.py`, `tests/vm/e2e.py`, `tests/vm/extra.py`, `tests/vm/net.py` (needs root and openssl), `tests/vm/firewall.py` (needs root), `tests/vm/new11.py`, `tests/vm/sleep.py`, `tests/vm/kbd.py`, `tests/vm/mouse.py`, `tests/vm/hang.py`, `tests/vm/battery.py`, `tests/vm/fan.py`, `tests/vm/cores.py`, `tests/vm/lag.py`, `tests/vm/zoom.py`, `tests/vm/select.py`, `tests/vm/touch.py`, `tests/vm/takeover.py`. They reset the virtual machine.
 Without the emulator: `tests/host/web_fuzz.py` (damaged pages for the page engine), `tests/host/js_fuzz.sh` (random changes by scripts), `tests/host/brotli_test.py`, `tests/host/touchpad_test.sh`, `tests/host/tls13_test.sh` (against OpenSSL's and, if installed, GnuTLS's
 servers), `tests/host/inflate_test.py`, `tests/host/cookie_test.c`, `tests/host/pointer_test.c`, `tests/host/gesture_test.c`, `tests/host/wifi_test.sh`, `tests/host/wpa_test.sh`, `tests/host/wpa_handshake.py`, `tests/host/mt7921_layout.c`.
 
-Included: the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/vendor/js/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/vendor/js/libm/LICENSE.md`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `assets/fonts/`, stb_image and stb_truetype (public domain), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `assets/fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/vendor/tcc/COPYING`), BearSSL (MIT, `src/vendor/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/vendor/wren/LICENSE.txt`), LAI (MIT, `src/vendor/lai/LICENSE.txt`), code ported from Linux mt76
+Included: the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/vendor/js/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/vendor/js/libm/LICENSE.md`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `assets/fonts/`, stb_image and stb_truetype (public domain), minimp3 (CC0), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `assets/fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/vendor/tcc/COPYING`), BearSSL (MIT, `src/vendor/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/vendor/wren/LICENSE.txt`), LAI (MIT, `src/vendor/lai/LICENSE.txt`), code ported from Linux mt76
 (BSD-3-Clause-Clear, MediaTek Inc.) and the MediaTek MT7961 firmware (`assets/firmware/mediatek/LICENSE-mediatek.txt`).

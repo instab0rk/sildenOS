@@ -26,7 +26,7 @@ def click(col, row, *first):                                    # goes there on 
     time.sleep(.5); return re.findall(r'settings: (.+)', v.text()[m:])
 v.key('f7'); time.sleep(.6); v.shot('set_over'); is_(click(16, 3)); r = keys('tab', 'down'); is_(keys('right'), 'mouse speed 11: 0'); is_(keys('left'), 'mouse speed 10: 0')
 v.key('esc'); is_(click(81, 6, 'ret'), 'mouse speed 11: 0'); v.key('esc'); is_(click(55, 6, 'ret'), 'mouse speed 10: 0'); v.key('esc'); is_(click(8, 7, 'ret')); is_(keys('down', 'right'), 'keyboard firmware: 0'); is_(keys('right'), 'keyboard own: 0'); ok('clicks: the page, a group, the arrows beside a value')
-keys('tab', 'tab', 'tab', 'tab', 'tab', 'tab'); time.sleep(.3); v.key('esc'); v.key('ret'); time.sleep(.6); v.shot('set_look')
+keys('tab', 'tab', 'tab', 'tab', 'tab', 'tab', 'tab'); time.sleep(.3); v.key('esc'); v.key('ret'); time.sleep(.6); v.shot('set_look')
 r = keys('right'); assert re.fullmatch(r'theme \w+: 0', r[0]), r; theme = r[0].split()[1][:-1]; ok('another theme: ' + theme)
 is_(keys('down', 'down', 'right', 'right'), 'font 14: 0', 'font 16: 0'); is_(keys('left', 'left'), 'font 14: 0', 'font auto: 0')
 keys('down', 'right'); v.shot('set_res'); m = len(v.text()); v.key('ret'); time.sleep(2); v.shot('set_keep'); time.sleep(10); assert 'settings: resolution' not in v.text()[m:]; v.shot('set_back'); ok('a new resolution goes back by itself')

@@ -49,7 +49,7 @@ static int try_key(Key *k) {
     if (!e.Key.ScanCode && !e.Key.UnicodeChar) return 0;
     if (e.Shift & 0x80000000) { k->shift = (e.Shift & 3) != 0; k->ctrl = (e.Shift & 12) != 0; k->alt = (e.Shift & 0x30) != 0; k->logo = (e.Shift & 0xC0) != 0; }
     c = e.Key.UnicodeChar;
-    if (e.Key.ScanCode) { k->key = e.Key.ScanCode <= 0x16 ? e.Key.ScanCode : e.Key.ScanCode == 0x17 ? K_ESC : K_NONE; return k->key != 0; }
+    if (e.Key.ScanCode) { k->key = e.Key.ScanCode <= 0x16 ? e.Key.ScanCode : e.Key.ScanCode == 0x17 ? K_ESC : e.Key.ScanCode == 0x7F ? K_MUTE : e.Key.ScanCode == 0x80 ? K_VOLUP : e.Key.ScanCode == 0x81 ? K_VOLDOWN : K_NONE; return k->key != 0; }
     if (c == 13 || c == 10) c = '\n';
     else if (c == 27) { k->key = K_ESC; return 1; }
     else if (c < 32 && c != 8 && c != 9) { c += 96; k->ctrl = 1; }                    /* control code from a simple keyboard */
@@ -98,8 +98,8 @@ Key getkey(int ms) {
         u64 t;
         check_break(); STEP("the network", net_tick());
 #ifndef BOOTMGR
-        STEP("the log", lock_tick(); log_tick(); update_tick(); notify_tick(); cal_tick(); trash_tick(); wall_tick()); STEP("Linux' disk and network", vm_poll()); STEP("Linux' picture", linux_tick()); STEP("battery and temperature", smp_serve(); thermal_tick());                            /* lid, battery and temperature: acpi.c */
-        { int f = 0; u64 t0 = ticks_ms(); due = 1000; if (!sys.safemode) { page_tick(); http_go(); if (http_active() || probe_active()) net_poll(), f = fib_run() + probe_active(); else fib_run(); due = fib_due(); } loading = f > 0; slow_step("pages and Wi-Fi", t0); }      /* web pages on their way, and their scripts */
+        STEP("the log", lock_tick(); log_tick(); update_tick(); notify_tick(); audio_tick(); cal_tick(); trash_tick(); wall_tick()); STEP("Linux' disk and network", vm_poll()); STEP("Linux' picture", linux_tick()); STEP("battery and temperature", smp_serve(); thermal_tick());                            /* lid, battery and temperature: acpi.c */
+        { int f = 0; u64 t0 = ticks_ms(); due = 1000; if (!sys.safemode) { page_tick(); http_go(); if (http_active() || probe_active()) net_poll(), f = fib_run() + probe_active(); else fib_run(); due = fib_due(); } if (audio_busy() && due > 200) due = 200; loading = f > 0; slow_step("pages and Wi-Fi", t0); }      /* web pages on their way, and their scripts */
 #endif
         if (try_key(&k)) { last_key_at = ticks_ms(); POINTER_TYPED(k); return k; }
 #ifndef BOOTMGR

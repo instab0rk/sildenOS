@@ -63,6 +63,7 @@ static void scan(int b) {
     e0 = 0;
 #ifndef BOOTMGR
     if ((x && sc == 0x37) || (!x && sc == 0x54)) { if (!up) { memset(&k, 0, sizeof k); k.key = K_PRINT; k.shift = lsh || rsh; kput(k); } return; }      /* Print Screen; 54 with Alt */
+    if (x && (sc == 0x30 || sc == 0x2E || sc == 0x20)) { if (!up) { memset(&k, 0, sizeof k); k.key = sc == 0x30 ? K_VOLUP : sc == 0x2E ? K_VOLDOWN : K_MUTE; kput(k); } return; }      /* the keys for the volume */
     if (linux_scan(sc, x, up)) return;                      /* the LINUX tab: nearly every key goes there */
 #endif
     if (x && (sc == 0x2A || sc == 0x36)) return;            /* fake Shift around the arrow block */

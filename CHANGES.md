@@ -1,5 +1,14 @@
 # What is new
 
+## 1.36
+- Sound: SildenOS has its own driver for HD Audio. `sound test` plays a tone on every connector, left and then right. It has only been tried in an emulator so far.
+- `play <file>` plays MP3 and WAV files, also with Enter in FILES. The music goes on while you do something else.
+- The volume: the keys on the laptop, VOL in the top bar, quick settings (Start+A), SETTINGS, Sound, and `volume`.
+- Notifications make a short tone. `sound blips off` keeps them silent.
+- `hardware` also says which Bluetooth chip there is, for the driver that comes later.
+- Headphones that are plugged in make the speakers quiet.
+- Firefox has no sound yet, that comes next. If the speakers of your laptop stay quiet, headphones may work: some speakers have an amplifier that needs a driver of its own.
+
 ## 1.35
 - The editor (F3) keeps up to twelve files open, with their names in a row at the top. Ctrl+Tab goes to the next one, Ctrl+W closes one, and a click on a name does what you expect.
 - Ctrl+B puts two or three files side by side. Alt+Left and Alt+Right, or a click, go from one to the other.

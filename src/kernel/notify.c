@@ -10,7 +10,7 @@ void notify(int col, const char *cmd, const char *title, const char *f, ...) {
     va_list ap; Note *a = nt; char *q; memmove(nt + 1, nt, sizeof *nt * (KEEP - 1)); memset(a, 0, sizeof *a); if (nn < KEEP) nn++; notify_new++;
     a->col = col; a->at = now(); snprintf(a->title, sizeof a->title, "%s", title); snprintf(a->cmd, sizeof a->cmd, "%s", cmd ? cmd : ""); va_start(ap, f); vsnprintf(a->text, sizeof a->text, f, ap); va_end(ap);
     for (q = a->title; *q; q++) if ((u8)*q < 32) *q = ' '; for (q = a->text; *q; q++) if ((u8)*q < 32) *q = ' ';
-    klog("notify: %s: %s\n", a->title, a->text); if (!locked) late(a); else a->until = 1;                         /* 1: when the lock is gone */
+    klog("notify: %s: %s\n", a->title, a->text); audio_blip(col == C_BAD); if (!locked) late(a); else a->until = 1;                         /* 1: when the lock is gone */
 }
 /* one line of at most w characters, broken at a space; gives where the next one starts */
 static const char *a_line(const char *s, int w, char *o, int cap) {

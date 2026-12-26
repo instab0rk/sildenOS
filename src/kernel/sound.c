@@ -1,5 +1,5 @@
-/* Sound, the first part: what is there. "hardware" shows the sound controller, the chip behind it (the codec) and what is connected to its pins, because
- * every laptop is wired differently. Nothing is played yet. The controller is HD Audio: Intel's specification 1.0a, chapters 3, 4 and 7. */
+/* The look at the sound chip (audio.c plays). "hardware" shows the sound controller, the chip behind it (the codec) and what is connected to its pins, because
+ * every laptop is wired differently. The controller is HD Audio: Intel's specification 1.0a, chapters 3, 4 and 7. */
 #include "kernel.h"
 uint32_t laihost_pci_readd(uint16_t seg, uint8_t b, uint8_t s, uint8_t f, uint16_t o); void laihost_pci_writed(uint16_t seg, uint8_t b, uint8_t s, uint8_t f, uint16_t o, uint32_t v);
 enum { GCTL = 0x08, STATESTS = 0x0E, CORBBASE = 0x40, CORBWP = 0x48, CORBRP = 0x4A, CORBCTL = 0x4C, CORBSIZE = 0x4E, RIRBBASE = 0x50, RIRBWP = 0x58, RINTCNT = 0x5A, RIRBCTL = 0x5C, RIRBSIZE = 0x5E, ICOI = 0x60, ICII = 0x64, ICIS = 0x68 };
@@ -56,5 +56,5 @@ out: laihost_pci_writed(0, b, d, f, 4, cmd & 0xffff); if (page) BS->FreePages(pa
 }
 void sound_line(int b, int d, int f, int ask_it) {                    /* from hardware.c, for every device of the class "multimedia" */
     u32 id = laihost_pci_readd(0, b, d, f, 0), s = laihost_pci_readd(0, b, d, f, 0x2C), c = laihost_pci_readd(0, b, d, f, 8); int hda = c >> 16 == 0x0403; if (c >> 24 != 4) return;
-    printf(T_SUB "%-12s" T_TEXT "%s  %04x:%04x, %04x:%04x, revision %02x%s\n", "sound", hda ? "HD Audio" : id == 0x15E21022 ? "AMD audio processor" : "another kind", id & 0xffff, id >> 16, s & 0xffff, s >> 16, c & 255, hda ? T_GW ", no driver yet" T_TEXT : ""); if (hda && ask_it) controller(b, d, f);
+    printf(T_SUB "%-12s" T_TEXT "%s  %04x:%04x, %04x:%04x, revision %02x%s\n", "sound", hda ? "HD Audio" : id == 0x15E21022 ? "AMD audio processor" : "another kind", id & 0xffff, id >> 16, s & 0xffff, s >> 16, c & 255, ""); if (hda && ask_it) audio_off(), controller(b, d, f);
 }
