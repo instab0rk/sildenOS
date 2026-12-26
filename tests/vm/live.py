@@ -4,7 +4,6 @@
 import re, shutil, atexit
 from vm import *
 def ok(s): print('  ok  ', s, flush=True)
-atexit.register(lambda: subprocess.run(['pkill', '-9', '-f', 'qemu-system']))
 S = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 and sys.argv[1] != 'start' else ROOT
 L = [l for l in (S/'src/build.lst').read_text().replace('\r', '').split('\n') if l]; flags = ' '.join(l for l in L if l[0] == '-').split()
 inc = ['-I'+str(S/'src'/d) for d in ['kernel', 'lib/include', 'vendor/tcc/include', 'vendor/tcc'] + [l[3:] for l in L if l.startswith('+I ')]]

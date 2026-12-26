@@ -28,17 +28,22 @@ static Cell *scr, *shown; static u32 *line; static int ox, oy, scan;
 static u16 *gmap;                                               /* character -> glyph */
 static const u8 *font; static int bpr, mag = 1;                    /* mag 2: every dot of the font is drawn 2 x 2 */
 int font_choice;                                                /* 0 = pick by resolution */
-typedef struct { char name[16]; u32 c[C_COUNT]; int scan; } Theme;
+typedef struct { char name[16]; u32 c[C_ALL]; int scan; } Theme;
 static Theme themes[40] = {{ "amber", { 0x0c0700,0x1a1000,0xffb000,0xc27f00,0x7a4f00,0xffe2a6,0xff6a1a,0xfff0b8,0xffc23d,0x5e3d00,0xff3b30,0xfff4d8,0x3d2700 }, 46 }};
 static int nthemes = 1, cur;
-static u32 dark[C_COUNT];
+static u32 dark[C_ALL];
 
 int theme_count(void) { return nthemes; }
 const char *theme_name(int i) { return themes[i].name; }
 u32 theme_rgb(int c) { return themes[cur].c[c]; }
+/* colours for code: the same six for every theme, a little towards the colour of its text, and darker on a light background */
+static void code_colors(u32 *c) {
+    static const u32 on_dark[] = { 0xff7ac6, 0x66d9ef, 0x8ab4ff, 0xa8e070, 0xffb45e }, on_light[] = { 0xa0208c, 0x0a6e82, 0x1c4fc0, 0x2c7414, 0xa84a00 }; int i, k, light = (c[C_BACK] >> 8 & 255) > 128;
+    for (i = 0; i < 5; i++) { u32 a = light ? on_light[i] : on_dark[i], r = 0; for (k = 0; k < 24; k += 8) r |= (((a >> k & 255) * 4 + (c[C_TEXT] >> k & 255)) / 5) << k; c[C_KEYW + i] = r; } c[C_NOTE] = c[C_SUB]; c[C_OPS] = c[C_TEXT];
+}
 static void use_theme(int i) {
-    int k, a; cur = i; strcpy(sys.theme, themes[i].name); a = 255 - themes[i].scan;
-    for (k = 0; k < C_COUNT; k++) { u32 c = themes[i].c[k]; dark[k] = ((c >> 16 & 255) * a / 255) << 16 | ((c >> 8 & 255) * a / 255) << 8 | (c & 255) * a / 255; }
+    int k, a; cur = i; code_colors(themes[i].c); strcpy(sys.theme, themes[i].name); a = 255 - themes[i].scan;
+    for (k = 0; k < C_ALL; k++) { u32 c = themes[i].c[k]; dark[k] = ((c >> 16 & 255) * a / 255) << 16 | ((c >> 8 & 255) * a / 255) << 8 | (c & 255) * a / 255; }
     scan = themes[i].scan;
     invalidate();
 }
@@ -47,7 +52,7 @@ static int adding; static char keep_name[16];
 void theme_clear(void) { strcpy(keep_name, sys.theme); nthemes = 0; adding = 1; }
 void theme_add(const char *name, int scan, const u32 *c) {
     Theme *t; if (nthemes >= 40) return;
-    t = &themes[nthemes++]; memset(t, 0, sizeof *t); strncpy(t->name, name, 15); memcpy(t->c, c, sizeof t->c); t->scan = scan < 0 ? 0 : scan > 255 ? 255 : scan;
+    t = &themes[nthemes++]; memset(t, 0, sizeof *t); strncpy(t->name, name, 15); memcpy(t->c, c, C_COUNT * sizeof *c); t->scan = scan < 0 ? 0 : scan > 255 ? 255 : scan;
     if (!stricmp(t->name, keep_name) || nthemes == 1) use_theme(nthemes - 1);
 }
 void themes_done(void) {                                       /* after themes.wren ran */
@@ -264,11 +269,11 @@ void put(int x, int y, int ch, int fg, int bg) {
     Cell *c;
 #ifndef BOOTMGR
     if (sa.open && x >= sa.r.x && x < sa.r.x + sa.r.w && y >= sa.r.y - 1 && y <= sa.r.y + sa.r.h) {
-        c = sa.mv + (y - sa.r.y + 1) * sa.r.w + x - sa.r.x; c->ch = ch; c->fg = fg < C_COUNT ? fg : C_TEXT; c->bg = bg < C_COUNT ? bg : C_BACK; if (y < sa.r.y || y == sa.r.y + sa.r.h) return;
+        c = sa.mv + (y - sa.r.y + 1) * sa.r.w + x - sa.r.x; c->ch = ch; c->fg = fg < C_ALL ? fg : C_TEXT; c->bg = bg < C_ALL ? bg : C_BACK; if (y < sa.r.y || y == sa.r.y + sa.r.h) return;
     }
 #endif
     if (x < 0 || y < 0 || x >= sys.cols || y >= sys.rows) return;
-    c = scr + y * sys.cols + x; c->ch = ch; c->fg = fg < C_COUNT ? fg : C_TEXT; c->bg = bg < C_COUNT ? bg : C_BACK;
+    c = scr + y * sys.cols + x; c->ch = ch; c->fg = fg < C_ALL ? fg : C_TEXT; c->bg = bg < C_ALL ? bg : C_BACK;
 }
 void fill(Rect r, int ch, int fg, int bg) { int x, y; for (y = r.y; y < r.y + r.h; y++) for (x = r.x; x < r.x + r.w; x++) put(x, y, ch, fg, bg); }
 int utf8_next(const char **s) {

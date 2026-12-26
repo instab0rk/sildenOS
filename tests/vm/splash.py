@@ -5,7 +5,6 @@ import re, atexit, threading, numpy as np
 from vm import *
 from PIL import Image
 def ok(s): print('  ok  ', s, flush=True)
-atexit.register(lambda: subprocess.run(['pkill', '-9', '-f', 'qemu-system']))
 def put(l, name): (B/'fin').mkdir(exist_ok=True); (B/'fin'/name).write_text('\n'.join(l) + '\n')
 def pinch(name, a, b, hold=5000, end=True):
     l = []; t = 300

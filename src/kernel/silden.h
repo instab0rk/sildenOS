@@ -15,7 +15,8 @@
 #include "libc.h"
 
 /* theme colours: always use these names, never RGB, so themes can switch live */
-enum { C_BACK, C_NODE, C_TEXT, C_SUB, C_LINE, C_INET, C_GW, C_PC, C_OK, C_UNK, C_BAD, C_HI, C_INPUT, C_COUNT };
+enum { C_BACK, C_NODE, C_TEXT, C_SUB, C_LINE, C_INET, C_GW, C_PC, C_OK, C_UNK, C_BAD, C_HI, C_INPUT, C_COUNT,
+       C_KEYW = C_COUNT, C_TYPE, C_FUNC, C_STR, C_NUM, C_NOTE, C_OPS, C_ALL };      /* for code; made from the thirteen colours of the theme (screen.c) */
 /* the same colours inside printf strings: printf(T_OK "done" T_TEXT "\n"); */
 #define T_BACK  "\1a"
 #define T_NODE  "\1b"

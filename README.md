@@ -40,6 +40,7 @@ Later versions come with `update`.
 | Start+Shift+arrows | from one workspace to the next: terminals, Firefox, then what you opened |
 | F1 to F12 | F1, F2 ... terminals, files, editor and so on, F12 changes the theme |
 | Ctrl+S in the editor (F3) | saves; files in `/src/live` are applied at once |
+| Ctrl+F, Ctrl+H, Ctrl+B there | find, replace, two or three files side by side |
 | `build [note]` | keeps your changes as the next snapshot, and rebuilds the kernel if needed |
 | `snap`, `rollback <name>` | list the snapshots, go back to one |
 | `update` | is there a new version? Installs it as a snapshot if you say yes |

@@ -44,6 +44,27 @@ copy. `installer off` (on a stick made with `tools/write-usb.sh`) makes that sti
 `build [note]` saves everything as the next snapshot: `update1`, `update2`, ...
 A live file that does not compile or crashes never replaces the version that works.
 
+### The editor
+
+`F3`, or `edit <file>`. Esc goes to the list of files on the left, Enter opens one. Up to twelve files stay open; their names are at the top, with a star when there
+are changes that are not saved.
+
+| | |
+|---|---|
+| Ctrl+Tab, Ctrl+Shift+Tab | the next open file, the one before (also Alt+Right, Alt+Left) |
+| Ctrl+W, Ctrl+N, Ctrl+Q | closes the file, makes a new one, reads it again without your changes |
+| Ctrl+B | one more file beside this one, up to three; after that only this one again. Alt+Left and Alt+Right go from one to the other |
+| Ctrl+F | finds while you type; Up and Down go through the places, Enter goes there, Ctrl+F Enter to the next one |
+| Ctrl+H | replaces: Y this one, N the next one, A all the rest, Esc stops. One Ctrl+Z takes back all of it |
+| Ctrl+Z, Ctrl+Y | takes back the last change, does it again |
+| Ctrl+/ | makes the marked lines a comment, or the opposite (also Ctrl+7 and Ctrl+', which are easier on a Norwegian keyboard) |
+| Tab, Shift+Tab | moves marked lines to the right, to the left |
+| Alt+Up, Alt+Down, Ctrl+D | moves the line or the marked lines, writes them twice |
+| Ctrl+G, Ctrl+R, Ctrl+S | goes to a line, runs the program, saves and applies |
+
+Finding does not care about capital letters, unless there is one in what you look for. The colors for code are made from the theme in `code_colors()`
+(`src/kernel/screen.c`); what gets which color is in `paint()` in `src/kernel/editor.c`. Test: `tests/vm/editor.py`.
+
 ### Wren
 
 Programs, the interface and the themes are written in [Wren](https://wren.io), a small class-based language.

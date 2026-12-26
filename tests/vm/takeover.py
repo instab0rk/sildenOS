@@ -3,7 +3,6 @@
 the firmware, finds no I2C controller, gives them back, and the system goes on with keyboard and mouse."""
 import re, shutil
 from vm import *
-import atexit; atexit.register(lambda: subprocess.run(['pkill', '-9', '-f', 'qemu-system']))
 def ok(s): print('  ok  ', s, flush=True)
 a = (ROOT/'tests/data/acpi/touchpad_e.asl').read_text().replace('"DSDT"', '"SSDT"'); a = '\n'.join(l for l in a.split('\n') if 'Device (PCI0)' not in l)
 (B/'pad.asl').write_text(a); subprocess.run(['iasl', '-p', str(B/'pad'), str(B/'pad.asl')], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

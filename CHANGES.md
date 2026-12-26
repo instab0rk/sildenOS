@@ -1,5 +1,14 @@
 # What is new
 
+## 1.35
+- The editor (F3) keeps up to twelve files open, with their names in a row at the top. Ctrl+Tab goes to the next one, Ctrl+W closes one, and a click on a name does what you expect.
+- Ctrl+B puts two or three files side by side. Alt+Left and Alt+Right, or a click, go from one to the other.
+- Find (Ctrl+F) shows all places while you type and how many there are; the arrows go through them. Replace (Ctrl+H) asks for each one: yes, no, or all the rest.
+- More colors for code, and for more kinds of files: C, Wren, JavaScript, Python, shell, HTML, CSS, JSON, Markdown and settings files. They follow the theme.
+- Ctrl+Y does again what Ctrl+Z took back. Ctrl+/ makes lines a comment, Tab and Shift+Tab move marked lines in and out, Alt+Up and Alt+Down move them, Ctrl+D writes them twice.
+- The bracket that belongs to the one at the cursor is shown, and so is the line with the cursor.
+- All open files come back after sleep, also changes that were not saved.
+
 ## 1.34
 - Quick settings: Start+A, or the new button beside the power button, opens one window with Wi-Fi, brightness, theme, wallpaper, text size, speed, fan, notifications and firewall. Lock, power, calendar and all settings are one click further.
 - A calendar: Start+C, or the menu of the clock. A month with week numbers; N writes a reminder for the day that is chosen, D deletes one.
