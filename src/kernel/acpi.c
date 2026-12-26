@@ -245,6 +245,7 @@ int c_battery(int c, char **v) {
 }
 /* the tables are loaded and in use (not in the installer, not switched off) */
 int acpi_ready(void) { acpi_wait(); if (!state && !sys.safemode && !sys.installer) start(); return state == 1 && ns_ready; }
+int lid_action(void) { return action; }
 int c_lid(int c, char **v) {
     if (c > 1) {
         if (!strcmp(v[1], "sleep") || !strcmp(v[1], "nothing")) { action = v[1][0] == 's'; if (!write_file("/silden/lid.cfg", v[1], strlen(v[1]))) printf(T_GW "Read-only disc: this lasts until you restart." T_TEXT "\n"); }

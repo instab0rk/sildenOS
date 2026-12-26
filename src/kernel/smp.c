@@ -384,6 +384,7 @@ static int bench(void) {
     free(b); return 0;
 }
 static const char *use(char *b, Thr *t) { if (t->state != READY) return "does not answer"; sprintf(b, "%d%%", t->load); return b; }
+const char *cores_mode(void) { return off ? "off" : smt ? "all" : "cores"; }
 int c_cores(int c, char **v) {
     int i, j, n = 1; char a[24], b[24];
     if (c > 1 && !strcmp(v[1], "test")) { p_limit = 0; if (!start()) { printf("Only the main core is in use: %s.\n", why); return 1; } return bench(); }

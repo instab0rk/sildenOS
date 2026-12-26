@@ -38,7 +38,7 @@ copy. `installer off` (on a stick made with `tools/write-usb.sh`) makes that sti
 | `/src/live/*.wren` | run at once: commands, tabs, the whole interface (`ui.wren`), files, browser |
 | `/src/live/*.c` | compiled and applied at once (C still works) |
 | `/home/programs/built-in/*` | the same, for the small programs: `hello.wren`, `matrix.wren`, `clock.wren`, `plasma.c` (the example in C). They are not part of the snapshots |
-| `/src/config/themes.wren` | themes reload at once (also: `E` in the SYSTEM tab, which is always the last one) |
+| `/src/config/themes.wren` | themes reload at once (also: `E` in SETTINGS, in the SYSTEM tab, which is always the last one) |
 | `/src/kernel`, `/src/lib`, `/src/vendor/tcc` | saved; `build` rebuilds the kernel, `reboot` starts it |
 
 `build [note]` saves everything as the next snapshot: `update1`, `update2`, ...
@@ -529,6 +529,17 @@ in the editor, a folder in FILES, web pages, pictures, PDF, music and film in Fi
 Every terminal has its own text, folder and line; the commands typed before (arrow up) are shared. One command runs at a time: while it
 does, the other terminals wait. The top bar shows the network, processor, memory, temperature, battery and time. It is drawn by `/src/live/ui.wren`,
 the tiles by `src/kernel/term.c`.
+
+## Settings
+
+The SYSTEM tab has two pages: OVERVIEW and SETTINGS. Enter or Tab goes to SETTINGS, Esc goes back; `settings` in a terminal opens it from anywhere,
+`settings mouse` (or `appearance`, `keyboard`, `power`, `network`, `browser`, `lock`, `start`) at that group, and Start+Space finds it.
+Up and Down choose, Left and Right change, Tab goes to the next group, and Enter does things such as opening the password form. With the mouse: click a
+setting, then the arrows beside its value. Changes work at once and are saved; the firewall is the exception, it is on again after a restart.
+
+Every setting is changed with the command the terminal has for it (`mouse speed 12`, `fan max`), so both always agree. Those commands can do a little
+more, such as `net dns` and `firewall allow`. Another setting is one line in `set[]` and one in `value()` in `src/kernel/settings.c`.
+Test: `tests/vm/settings.py`.
 
 ## Keys
 

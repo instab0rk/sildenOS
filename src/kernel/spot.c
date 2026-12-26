@@ -52,6 +52,7 @@ static void search(void) {
     int i, r, ask = q[strspn(q, " ")] != 0; nhit = 0;
     for (i = 0; i < npn; i++) if ((r = fits(pn[i], strlen(pn[i]), 0)) >= 0) put_in(PROGRAM, r * 10, pn[i], i);
     for (i = 0; i < sys.ntabs; i++) { const char *n = place_name(i); if (sys.tabs[i].owner && is_program(sys.tabs[i].owner)) continue; { int o = fits(sys.tabs[i].name, strlen(sys.tabs[i].name), 0); r = fits(n, strlen(n), 0); if (r < 0 || (o >= 0 && o < r)) r = o; } if (r >= 0) put_in(PLACE, r * 10 + 1, n, i); }
+    if ((r = fits("SETTINGS", 8, 0)) >= 0) put_in(PLACE, r * 10 + 1, "SETTINGS", -1);
     for (i = 0; i < nbn; i++) if ((r = fits(bn[i], strlen(bn[i]), 0)) >= 0) put_in(BUILTIN, r * 10 + 2, bn[i], i);
     if (ask) for (i = 2; i < files.n; i++) {                       /* the first two are /home and /src themselves */
         const char *p = files.p[i]; int n = strlen(p), e = n - (p[n - 1] == '/'), s = e, deep = 0, k; while (s && p[s - 1] != '/') s--; if ((r = fits(p + s, e - s, p)) < 0) continue;
@@ -70,7 +71,7 @@ static int kind_of(const char *p) {                                /* 1 for the 
 static void folder(const char *p, int n) { char c[640]; snprintf(c, sizeof c, "%s \"%.*s\"", sys.safemode ? "cd" : "files", n > 1 ? n : 1, p); command(c, sys.safemode); }
 static void open_hit(int i) {
     char p[600], *a[2]; int at, n, k; if (i < 0 || i >= nhit) return; spot_on = 0; at = hit[i].at; snprintf(p, sizeof p, "%s", hit[i].name); klog("search: opens %s\n", p);
-    if (hit[i].kind == PLACE) { if (!strcmp(sys.tabs[at].name, "WEB")) firefox_open(0); else { void snap_refresh(void); sys.tab = at; snap_refresh(); } return; }
+    if (hit[i].kind == PLACE) { void settings_open(int); if (at < 0) settings_open(-1); else if (!strcmp(sys.tabs[at].name, "WEB")) firefox_open(0); else { void snap_refresh(void); sys.tab = at; snap_refresh(); } return; }
     if (hit[i].kind == PROGRAM) { u32 o = term_out; a[0] = p; a[1] = 0; program_open(p, 1, a); if (term_out != o) prompt_again = 1; return; }
     if (hit[i].kind == BUILTIN) { command(p, 1); return; }
     n = strlen(p); if (p[n - 1] == '/') { p[n - 1] = 0; if (exists(p) == 2) { folder(p, n - 1); return; } }
@@ -90,7 +91,7 @@ void spot_draw(void) {                                             /* at the end
     for (i = 0; i < rows0; i++) {
         int on = i == sel, bg = on ? C_INPUT : C_NODE, yy = y + 2 + i, k = hit[i].kind, n; const char *s = hit[i].name; char note[600];
         if (k == FILE_) { n = strlen(s); snprintf(t, sizeof t, "%s", s + hit[i].at); snprintf(note, sizeof note, "%.*s", hit[i].at > 1 ? hit[i].at - 1 : 1, s); }
-        else { snprintf(t, sizeof t, "%s", s); if (k == PLACE) snprintf(note, sizeof note, "F%d", hit[i].at + 1); else strcpy(note, k == BUILTIN ? "small program" : running >> hit[i].at & 1 ? "program, running" : "program"); }
+        else { snprintf(t, sizeof t, "%s", s); if (k == PLACE && hit[i].at < 0) strcpy(note, "in SYSTEM"); else if (k == PLACE) snprintf(note, sizeof note, "F%d", hit[i].at + 1); else strcpy(note, k == BUILTIN ? "small program" : running >> hit[i].at & 1 ? "program, running" : "program"); }
         fill(rect(win.x + 1, yy, w - 2, 1), ' ', C_TEXT, bg); n = width(note); if (n > wide / 2) { const char *c = note; while (n > wide / 2 - 3) utf8_next(&c), n--; snprintf(u, sizeof u, "...%s", c); strcpy(note, u); n = width(note); }
         text(x, yy, on ? C_HI : k == FILE_ && s[strlen(s) - 1] == '/' ? C_PC : k == FILE_ ? C_TEXT : C_GW, bg, "%s%s", on ? "> " : "  ", cut(t, wide - n - 4, u, sizeof u)); text(x + wide - n, yy, C_SUB, bg, "%s", note);
     }

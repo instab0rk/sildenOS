@@ -99,6 +99,7 @@ static int install(void) {
     printf(T_OK "Version %s is ready as snapshot %s." T_TEXT " Your files and settings stay; the old source is in %s.\nType " T_HI "reboot" T_TEXT " to start it. If it does not start, the PC goes back to %s by itself; " T_HI "rollback %s" T_TEXT " does it by hand.\n", R.version, name, dir, sys.snapshot, sys.snapshot); return 0;
 no: free(o); remove_path("/silden/linux/system.new"); set_status(C_TEXT, "Ready"); printf(T_BAD "The update stopped: %s." T_TEXT " Nothing was changed.\n", why); return 1;
 }
+int update_notify(void) { static int once; if (!once) once = 1, cfg(); return notify; }
 int c_update(int c, char **v) {
     char why[200] = "", *a; int i, look = c > 1 && !strcmp(v[1], "check");
     if (c > 2 && !strcmp(v[1], "notify")) { cfg(); notify = strcmp(v[2], "off") != 0; cfg_save(); printf(notify ? "SildenOS asks once a day whether there is a new version, and says so in the last line.\n" : "SildenOS does not look for new versions by itself any more.\n"); return 0; }

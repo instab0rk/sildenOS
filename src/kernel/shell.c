@@ -211,7 +211,7 @@ static const struct { const char *at, *words; } follow[] = {
     { "browser", "firefox silden boot share install report" }, { "browser boot", "on off" }, { "browser share", "home downloads off" }, { "linux", "start stop status about test" }, { "video", "fast safe" }, { "font", "auto 14 16 18 20 22 24 28 32 36 40 48" }, { "keymap", "us no" }, { "keyboard", "own firmware" }, { "res", "auto" },
     { "wifi", "scan connect on off forget log country" }, { "wifi connect", "%W" }, { "mouse", "on off speed touchpad firmware gestures scroll log save" }, { "mouse touchpad", "on off" }, { "mouse firmware", "on off" }, { "mouse gestures", "on off" }, { "mouse scroll", "natural classic" }, { "mouse log", "all" }, { "cookies", "clear" },
     { "net", "dns" }, { "net dns", "auto" }, { "firewall", "allow block on off" }, { "firewall allow", "tcp udp" }, { "firewall block", "tcp udp" }, { "cores", "all cores off test" }, { "lid", "sleep nothing on off" }, { "power", "auto quiet full" }, { "fan", "auto max firmware test" }, { "update", "check notify" }, { "update notify", "on off" },
-    { "clear", "" }, { "reboot", "" }, { "poweroff", "" }, { "sleep", "" }, { "date", "" }, { "disks", "" }, { "sysinfo", "" }, { "hardware", "" }, { "modules", "" }, { "pwd", "" }, { "battery", "" }, { "temp", "" }, { "ping", "" }, { "dns", "" }, { "diff", "" }, { "fix", "" }, { 0, 0 } };
+    { "clear", "" }, { "reboot", "" }, { "poweroff", "" }, { "sleep", "" }, { "date", "" }, { "disks", "" }, { "sysinfo", "" }, { "settings", "appearance mouse keyboard power network browser lock start" }, { "hardware", "" }, { "modules", "" }, { "pwd", "" }, { "battery", "" }, { "temp", "" }, { "ping", "" }, { "dns", "" }, { "diff", "" }, { "fix", "" }, { 0, 0 } };
 static struct { char s[300]; int dir; } *cand; static int ncand;
 static void cand_add(const char *s, int dir, const char *start) {
     int i; if (strnicmp(s, start, strlen(start)) || strlen(s) > 290 || ncand == 2000) return; for (i = 0; i < ncand; i++) if (!strcmp(cand[i].s, s)) return;
@@ -266,7 +266,7 @@ static int ro(void) { if (sys.readonly) printf(T_BAD "Read-only disc: nothing ca
 static int fail(const char *p) { printf(T_BAD "%s: failed" T_TEXT "\n", p); return 1; }
 
 static int c_help(int c, char **v) {
-    static const char *grp[] = { "EDIT THE SYSTEM", "edit run fix diff build modules unload", "SNAPSHOTS", "snap rollback update install upgrade sleep lid reboot poweroff", "INTERNET", "net ping dns get", "LOOK", "theme res font keymap video clear", "FILES", "ls cd pwd cat cp mv rm mkdir find grep hexdump echo", "SYSTEM", "alias unalias programs plist pkill help sysinfo disks date" , 0 };
+    static const char *grp[] = { "EDIT THE SYSTEM", "edit run fix diff build modules unload", "SNAPSHOTS", "snap rollback update install upgrade sleep lid reboot poweroff", "INTERNET", "net ping dns get", "LOOK", "settings theme res font keymap video clear", "FILES", "ls cd pwd cat cp mv rm mkdir find grep hexdump echo", "SYSTEM", "alias unalias programs plist pkill help sysinfo disks date" , 0 };
     int g, i;
     if (c > 1) { struct Cmd *k = find_cmd(v[1]); if (k) printf(T_HI "%s" T_TEXT "  %s\n", k->name, k->help); else printf("no such command\n"); return 0; }
     for (g = 0; grp[g]; g += 2) {
@@ -337,7 +337,7 @@ static int c_font(int c, char **v) { if (c < 2) { printf("font size is %d px. Us
 static int c_keymap(int c, char **v) { if (c < 2) { printf("keyboard is %s. Use: keymap us | no\n", sys.keymap); if (!strcmp(sys.keymap, "no")) printf(T_SUB "AltGr+, and AltGr+. type < and > if the key next to Z does not." T_TEXT "\n"); return 0; } if (!set_keymap(v[1])) { printf("us or no\n"); return 1; } settings_save(); return 0; }
 static int c_clear(int c, char **v) { term_clear(); return 0; }
 static int c_date(int c, char **v) { Clock t = now(); printf("%04d-%02d-%02d %02d:%02d:%02d\n", t.year, t.month, t.day, t.hour, t.min, t.sec); return 0; }
-int c_hardware(int c, char **v);
+int c_hardware(int c, char **v); int c_settings(int c, char **v);
 static int c_sysinfo(int c, char **v) {
     printf(T_SUB "%-10s" T_HI "%s %s" T_TEXT "  snapshot %s%s\n", "system", OS_NAME, OS_VERSION, sys.snapshot, sys.safemode ? "  SAFE MODE" : "");
     printf(T_SUB "%-10s" T_TEXT "%s\n" T_SUB "%-10s" T_TEXT "%s\n" T_SUB "%-10s" T_TEXT "%d MB, %d MB in use by SildenOS\n", "cpu", sys.cpu, "firmware", sys.firmware, "memory", (int)(sys.mem_total >> 20), (int)(mem_used() >> 20));
@@ -347,39 +347,6 @@ static int c_modules(int c, char **v) { char n[64][64]; int i, k = cc_modules(n,
 static int c_unload(int c, char **v) { char a[512], p[600]; if (!need(c, 2, "unload <file in /src/live>")) return 1; snprintf(p, sizeof p, "/src/live/%s%s", v[1], strchr(v[1], '.') ? "" : ".wren"); abs_path(a, p); if (!exists(a) && !strchr(v[1], '.')) { snprintf(p, sizeof p, "/src/live/%s.c", v[1]); abs_path(a, p); } cc_unload(a); return 0; }
 static int c_reboot(int c, char **v) { if (ed_modified() && (c < 2 || strcmp(v[1], "now"))) { printf(T_GW "The editor has unsaved changes. Save with F3, Ctrl+S or type: %s now" T_TEXT "\n", v[0]); return 1; } reboot(!strcmp(v[0], "poweroff") ? 2 : 0); return 0; }
 static int c_disks(int c, char **v) { cmd_disks(); return 0; }
-
-/* ---- SYSTEM and THEMES tabs ---- */
-/* ---- SYSTEM tab: machine, resolutions, themes ---- */
-static int tsel = -1;
-static int th_x, th_y, th_n;                                    /* where the theme list is, for clicks */
-void system_draw(Rect v) {
-    int y = v.y + 1, x = v.x + 2, i, w, h, c = 0, tx = v.x + 54, wide = v.w >= 100;
-    static const char *n[] = { "Back","Node","Text","Sub","Line","Inet","Gw","Pc","Ok","Unk","Bad","Hi","Input" };
-    fill(v, ' ', C_TEXT, C_BACK);
-    text(x, y++, C_HI, C_BACK, OS_NAME " " OS_VERSION); y++;
-    text(x, y++, C_TEXT, C_BACK, T_SUB "%-10s" T_TEXT "%.40s", "CPU", sys.cpu);
-    text(x, y++, C_TEXT, C_BACK, T_SUB "%-10s" T_TEXT "%d%% now, %d of %d threads busy", "LOAD", cpu_usage(), sys.busy, sys.cpus);
-    text(x, y++, C_TEXT, C_BACK, T_SUB "%-10s" T_TEXT "%d MB", "MEMORY", (int)(sys.mem_total >> 20));
-    text(x, y++, C_TEXT, C_BACK, T_SUB "%-10s" T_TEXT "%.40s", "FIRMWARE", sys.firmware);
-    text(x, y++, C_TEXT, C_BACK, T_SUB "%-10s" T_TEXT "%d MB free of %d MB%s", "DISK", (int)(sys.disk_free >> 20), (int)(sys.disk_total >> 20), sys.readonly ? ", read-only" : "");
-    text(x, y++, C_TEXT, C_BACK, T_SUB "%-10s" T_TEXT "%s%s", "SNAPSHOT", sys.snapshot, sys.safemode ? " (safe mode)" : ""); y++;
-    text(x, y++, C_PC, C_BACK, "RESOLUTIONS" T_SUB "  change with: res <width>x<height>");
-    for (i = 0; i < mode_count() && y < v.y + v.h - 1; i++) { int on; mode_info(i, &w, &h); if (!w) continue; on = w == sys.xres && h == sys.yres; text(x + c * 15, y, on ? C_BACK : C_TEXT, on ? C_TEXT : C_BACK, " %dx%d ", w, h); if (++c == 3) c = 0, y++; }
-    if (!wide) { tx = x; y += 2; } else y = v.y + 1;
-    if (tsel < 0 || tsel >= theme_count()) tsel = 0;
-    for (i = 0; i < theme_count(); i++) if (!strcmp(theme_name(i), sys.theme)) tsel = i;
-    if (y + 2 >= v.y + v.h) { th_n = 0; return; }                   /* large text: no room for the themes (F12 switches) */
-    text(tx, y, C_PC, C_BACK, "THEMES" T_SUB "  Up/Down switch at once, E edits themes.wren");
-    th_x = tx; th_y = y + 2; th_n = 0;
-    for (i = 0; i < theme_count() && y + 2 + i < v.y + v.h; i++, th_n++) text(tx, y + 2 + i, i == tsel ? C_BACK : C_TEXT, i == tsel ? C_TEXT : C_BACK, " %-13s ", theme_name(i));
-    if (v.x + v.w - (tx + 17) >= 26) for (c = 0; c < C_COUNT && y + 2 + c < v.y + v.h; c++) { int cy = y + 2 + c; text(tx + 17, cy, C_SUB, C_BACK, "%-6s", n[c]); fill(rect(tx + 24, cy, 6, 1), 0x2588, c, C_BACK); text(tx + 31, cy, c, C_BACK, "sample 123"); }
-}
-int system_key(Key k) {
-    if (k.key == K_CLICK && sys.mx >= th_x && sys.mx < th_x + 15 && sys.my >= th_y && sys.my < th_y + th_n) { tsel = sys.my - th_y; set_theme(theme_name(tsel)); settings_save(); return 1; }
-    if (k.key == K_UP || k.key == K_DOWN) { int n = theme_count(); tsel = (tsel + (k.key == K_UP ? n - 1 : 1)) % n; set_theme(theme_name(tsel)); settings_save(); return 1; }
-    if (k.ch == 'e' || k.ch == 'E') { ed_open("/src/config/themes.wren"); go_tab("EDITOR"); return 1; }
-    return 0;
-}
 
 void shell_init(void) {
     static const struct { const char *n, *h; CmdFn f; } t[] = {
@@ -392,7 +359,7 @@ void shell_init(void) {
         { "alias", "make your own command: alias ll=\"ls /home\"; kept after restart", c_alias }, { "unalias", "remove an alias", c_unalias },
         { "net", "connection status; net dns <address>", c_net }, { "firewall", "what may pass in and out: firewall allow | block tcp 8080", c_firewall }, { "ping", "test a connection", c_ping }, { "dns", "look up a host name", c_dns }, { "get", "download a web address to a file", c_get }, { "forgot", "from the USB stick: remove a forgotten password from the installed SildenOS", cmd_forgot }, { "upgrade", "from USB: update an installed SildenOS, keeping its files", cmd_upgrade },
         { "cores", "the processor's cores and threads: cores [all | cores | off | test]", c_cores }, { "sleep", "save everything and switch off; starts where you left off", c_sleep }, { "lid", "what closing the lid does: lid sleep | lid nothing", c_lid }, { "battery", "charge, time left and battery health", c_battery }, { "temp", "processor temperature and fan speed", c_temp }, { "power", "how fast the processor may run, and what it uses: power auto | quiet | full", c_power }, { "fan", "fan control: fan auto | max | firmware | test", c_fan }, { "installer", "what a start from a USB stick runs: installer on | off", c_installer },
-        { "help", "this list", c_help }, { "sysinfo", "machine details", c_sysinfo }, { "hardware", "what this PC is made of, and what SildenOS can use; for a photo", c_hardware }, { "disks", "list disks", c_disks }, { "date", "date and time", c_date } };
+        { "help", "this list", c_help }, { "sysinfo", "machine details", c_sysinfo }, { "settings", "mouse, themes, power and everything else that can be changed while it runs: settings [mouse | power | ...]", c_settings }, { "hardware", "what this PC is made of, and what SildenOS can use; for a photo", c_hardware }, { "disks", "list disks", c_disks }, { "date", "date and time", c_date } };
     int i; for (i = 0; i < (int)(sizeof t / sizeof *t); i++) add_command(t[i].n, t[i].h, t[i].f);
     ui_init(); safe_chrome = sys.chrome;
     add_tab("TERMINAL", term_draw, 0); add_tab("EDITOR", ed_draw, ed_key); add_tab("SNAPSHOTS", snap_draw, snap_key); add_tab("SYSTEM", system_draw, system_key);

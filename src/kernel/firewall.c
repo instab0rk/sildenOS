@@ -150,6 +150,7 @@ static void save(void) {
 }
 static int usage(void) { printf("usage: firewall                      what is open and what was blocked\n       firewall allow tcp 8080      open a port (also 8000-8100; an address may follow)\n       firewall block tcp 8080      close it again\n       firewall allow | block icmp  ping, both ways\n       firewall reset               back to the standard list\n       firewall off | on            off lasts until the next start\n"); return 1; }
 static const char *use(const Rule *r) { return r->proto == ICMP ? "ping, in and out" : r->proto == TCP && r->lo == r->hi && r->lo == 80 ? "web pages, http" : r->proto == TCP && r->lo == r->hi && r->lo == 443 ? "web pages, https" : "opened by you"; }
+int firewall_on(void) { return !off; }
 int c_firewall(int c, char **v) {
     char s[48]; Rule r; int i, k; if (nrule < 0) defaults();
     if (c > 1 && !strcmp(v[1], "off") && c == 2) { off = 1; printf(T_BAD "The firewall is off" T_TEXT " until the next start or: firewall on\n"); return 0; }
