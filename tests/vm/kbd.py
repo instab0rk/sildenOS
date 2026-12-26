@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# The built-in keyboard read by SildenOS itself (a laptop has a PS/2 keyboard, not USB): the whole Norwegian layout.
+# The built-in keyboard read by sildenOS itself (a laptop has a PS/2 keyboard, not USB): the whole Norwegian layout.
 import re
 from vm import *
 def ok(s): print('  ok  ', s, flush=True)

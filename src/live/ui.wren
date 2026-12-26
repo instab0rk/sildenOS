@@ -1,4 +1,4 @@
-// The SildenOS interface: top bar, LIVE_STATS and the status line. The first tab is the desktop: only terminals, as tiles.
+// The sildenOS interface: top bar, LIVE_STATS and the status line. The first tab is the desktop: only terminals, as tiles.
 // The search window (Start+Space) comes on top of it: src/kernel/spot.c.
 // Save this file and the screen changes at once. If it stops with an error, the built-in one takes over.
 import "silden" for Screen, Sys, Color, Rect, Text, Tabs, Interface
@@ -62,7 +62,7 @@ class UI {
     Screen.text(end, 0, [Color.sub, Color.gw, Color.ok][link[0]], Color.node, name)
     Screen.hotspot(end - 1, 0, from - end, 1, "network")
     if (end > 24 + Sys.user.count) {                     // a small screen has only room for the name
-      Screen.text(1, 0, Color.hi, Color.node, "SILDEN_OS " + Color.ink(Color.sub) + "//" + Color.ink(Color.text) + " %(Sys.user)@sildenOS")
+      Screen.text(1, 0, Color.hi, Color.node, "sildenOS " + Color.ink(Color.sub) + "//" + Color.ink(Color.text) + " %(Sys.user)@sildenOS")
     } else {
       Screen.text(1, 0, Color.text, Color.node, Text.cut(Sys.user, (end - 2).max(1)))
     }

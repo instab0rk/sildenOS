@@ -35,7 +35,7 @@ __attribute__((noreturn, format(printf, 1, 2))) void lai_panic(const char *, ...
 #define LAI_ENSURE(cond)                                                                           \
     do {                                                                                           \
         if (!(cond))                                                                               \
-            lai_panic("assertion failed: " #cond " at line"   /* no __FILE__: the path differs between Arch and SildenOS builds */ \
+            lai_panic("assertion failed: " #cond " at line"   /* no __FILE__: the path differs between Arch and sildenOS builds */ \
                       ":" LAI_EXPAND_STRINGIFY(__LINE__) "\n");                                    \
     } while (0)
 

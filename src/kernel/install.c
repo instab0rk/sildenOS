@@ -106,11 +106,11 @@ static EFI_HANDLE find_part(const u8 *guid, EFI_DP **hd) {
     for (i = 0; i < n && !r; i++) for (p = proto(h[i], (EFI_GUID)G_DP); p && p->Type != 0x7f && p->Len >= 4; p = (EFI_DP *)((u8 *)p + p->Len)) if (p->Type == 4 && p->SubType == 1 && !memcmp((u8 *)p + 24, guid, 16)) { r = h[i]; *hd = p; }
     BS->FreePool(h); return r;
 }
-/* add "SildenOS" to the firmware boot list, first in order */
+/* add "sildenOS" to the firmware boot list, first in order */
 static int boot_entry(EFI_DP *hd) {
     EFI_GUID g = G_GLOBAL; u16 name[9], order[128], *d; u8 o[512], old[1024]; u64 n; int i, k = 0, slot = -1, cnt = 0; const char *s; const char *file = "\\EFI\\BOOT\\BOOTX64.EFI"; int fl = (strlen(file) + 1) * 2;
 #define VN(x) { const char *q = "Boot"; int z; for (z = 0; z < 4; z++) name[z] = q[z], name[4 + z] = "0123456789ABCDEF"[(x) >> (12 - 4 * z) & 15]; name[8] = 0; }
-    for (i = 0; i < 0x80; i++) { int same = 1; VN(i); n = sizeof old; if (EFI_ERR(ST->RT->GetVariable(name, &g, 0, &n, old))) { if (slot < 0) slot = i; continue; } for (s = OS_NAME, d = (u16 *)(old + 6); *s; s++, d++) if (*d != *s) { same = 0; break; } if (same && !*d) { slot = i; break; } }
+    for (i = 0; i < 0x80; i++) { int same = 1; VN(i); n = sizeof old; if (EFI_ERR(ST->RT->GetVariable(name, &g, 0, &n, old))) { if (slot < 0) slot = i; continue; } for (s = OS_NAME, d = (u16 *)(old + 6); *s; s++, d++) if ((*d | 32) != (*s | 32)) { same = 0; break; } if (same && !*d) { slot = i; break; } }
     if (slot < 0) return 0;
     *(u32 *)o = 1; *(u16 *)(o + 4) = hd->Len + 4 + fl + 4; k = 6; for (s = OS_NAME; ; s++) { *(u16 *)(o + k) = *s; k += 2; if (!*s) break; }
     memcpy(o + k, hd, hd->Len); k += hd->Len; o[k] = 4; o[k + 1] = 4; *(u16 *)(o + k + 2) = 4 + fl; k += 4; for (s = file; ; s++) { *(u16 *)(o + k) = *s; k += 2; if (!*s) break; } o[k] = 0x7f; o[k + 1] = 0xff; *(u16 *)(o + k + 2) = 4; k += 4;
@@ -120,13 +120,13 @@ static int boot_entry(EFI_DP *hd) {
 
 int cmd_install(int argc, char **argv) {
     Disk *d; int i, ok; char *a, src[200], want[40]; u8 guid[16]; EFI_HANDLE p; EFI_DP *hd = 0; EFI_FILE *to, *keep; u64 bs, first, last, max; Snap s;
-    printf(T_HI "Install SildenOS on this machine" T_TEXT "\n\n"); cmd_disks();
+    printf(T_HI "Install sildenOS on this machine" T_TEXT "\n\n"); cmd_disks();
     if (!nd) return 1;
     printf("\n" T_BAD "The disk you choose is erased completely, including Windows, Linux and all files on it." T_TEXT "\n");
     a = read_line(T_HI "Disk number (empty = cancel): "); i = atoi(a);
     if (i < 1 || i > nd) { printf("Cancelled. Nothing was changed.\n"); return 1; }
     d = &dk[i - 1];
-    if (d->self) { printf(T_BAD "SildenOS is running from that disk." T_TEXT "\n"); return 1; }
+    if (d->self) { printf(T_BAD "sildenOS is running from that disk." T_TEXT "\n"); return 1; }
     if (d->bytes < (u64)256 << 20) { printf(T_BAD "That disk is too small (256 MB is the minimum)." T_TEXT "\n"); return 1; }
     printf("\n  %s  %s  %u GB  (%s)\n", d->bus, d->model, (u32)(d->bytes / 1000000000), d->parts); snprintf(want, 40, "ERASE %d", i);
     printf("To erase it and install, type " T_HI "%s" T_TEXT "\n", want);
@@ -160,27 +160,27 @@ int cmd_install(int argc, char **argv) {
       else ok = 0; free(k); }
     to->Close(to);
     if (!ok) { printf(T_BAD "Copying failed. The disk is not bootable." T_TEXT "\n"); (*nobreak)--; return 1; }
-    printf("  5/5 adding SildenOS to the firmware boot menu ...\n"); flush();
+    printf("  5/5 adding sildenOS to the firmware boot menu ...\n"); flush();
     if (!boot_entry(hd)) printf(T_GW "  (the firmware refused; it will still find the disk by itself, or pick it in the boot menu)" T_TEXT "\n");
     d->b->Flush(d->b); (*nobreak)--;
     printf("\n" T_OK "Installed and verified." T_TEXT " Remove the USB stick and type " T_HI "reboot" T_TEXT ".\nAt the first start you choose your user name and password.\n");
     return 0;
 }
 
-/* From the USB stick, for whoever does not remember the password of the installed SildenOS. The disk is not encrypted, so this gives nothing away */
+/* From the USB stick, for whoever does not remember the password of the installed sildenOS. The disk is not encrypted, so this gives nothing away */
 int cmd_forgot(int argc, char **argv) {
     EFI_GUID g = G_SFS; EFI_HANDLE *h; u64 n = 0; int i, done = 0, w = sys.readonly; EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED); EFI_FILE *from = root, *to; char *t, name[40], *a;
-    if (!sys.installer) { printf("Start from the SildenOS USB stick and type " T_HI "forgot" T_TEXT " there. (user password changes a password you know.)\n"); return 1; }
+    if (!sys.installer) { printf("Start from the sildenOS USB stick and type " T_HI "forgot" T_TEXT " there. (user password changes a password you know.)\n"); return 1; }
     if (!EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) for (i = 0; i < (int)n && !done; i++) {
         EFI_BLK *b = proto(h[i], (EFI_GUID)G_BLK); if (h[i] == li->Device || (b && b->Media->ReadOnly) || !(to = open_root(h[i]))) continue;
         root = to; t = read_file("/silden/user.cfg", 0); root = from;
-        if (t && cfg_get(t, "name", name, 40)) { printf("The installed SildenOS belongs to " T_HI "%s" T_TEXT ". Its files stay; the next start asks for a new name and password.\n", name); a = read_line(T_HI "Remove the old password? (y/n) "); done = 1; if (*a == 'y' || *a == 'Y') { root = to; sys.readonly = 0; if (remove_path("/silden/user.cfg")) done = 2; root = from; sys.readonly = w; } }
+        if (t && cfg_get(t, "name", name, 40)) { printf("The installed sildenOS belongs to " T_HI "%s" T_TEXT ". Its files stay; the next start asks for a new name and password.\n", name); a = read_line(T_HI "Remove the old password? (y/n) "); done = 1; if (*a == 'y' || *a == 'Y') { root = to; sys.readonly = 0; if (remove_path("/silden/user.cfg")) done = 2; root = from; sys.readonly = w; } }
         free(t); to->Close(to);
     }
-    printf(done == 2 ? T_OK "Done." T_TEXT " Remove the USB stick and type " T_HI "reboot" T_TEXT ".\n" : done ? "Nothing was changed.\n" : "No installed SildenOS with a password was found.\n"); return done != 2;
+    printf(done == 2 ? T_OK "Done." T_TEXT " Remove the USB stick and type " T_HI "reboot" T_TEXT ".\n" : done ? "Nothing was changed.\n" : "No installed sildenOS with a password was found.\n"); return done != 2;
 }
 
-/* From the USB stick: give an installed SildenOS this version as its next snapshot. Files, settings, aliases and old snapshots stay. */
+/* From the USB stick: give an installed sildenOS this version as its next snapshot. Files, settings, aliases and old snapshots stay. */
 int cmd_upgrade(int argc, char **argv) {
     EFI_GUID g = G_SFS; EFI_HANDLE *h; u64 n = 0; int i, max = 0, cnt, ok = 0, w = sys.readonly, sm = sys.safemode; EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED); EFI_FILE *to = 0, *from = root; Snap *l; char me[32], def[32], src[200], name[32], *k, *a; size_t kn;
     strcpy(me, sys.snapshot); snprintf(src, sizeof src, "/silden/snap/%s/kernel.efi", me);
@@ -190,8 +190,8 @@ int cmd_upgrade(int argc, char **argv) {
         if ((root = open_root(h[i]))) { sys.readonly = 0; if (snap_default(def) && snap_list(&l) > 0) to = root; else root->Close(root); }
     }
     root = from; sys.readonly = w;
-    if (!to) { printf("No installed SildenOS found on another disk. Use " T_HI "install" T_TEXT " for a new installation, or " T_HI "update" T_TEXT " in an installed SildenOS to get the newest version from the internet.\n"); free(k); return 1; }
-    root = to; cnt = snap_list(&l); printf("Found an installed SildenOS with %d snapshot%s; it starts " T_HI "%s" T_TEXT " now.\n", cnt, cnt == 1 ? "" : "s", def);
+    if (!to) { printf("No installed sildenOS found on another disk. Use " T_HI "install" T_TEXT " for a new installation, or " T_HI "update" T_TEXT " in an installed sildenOS to get the newest version from the internet.\n"); free(k); return 1; }
+    root = to; cnt = snap_list(&l); printf("Found an installed sildenOS with %d snapshot%s; it starts " T_HI "%s" T_TEXT " now.\n", cnt, cnt == 1 ? "" : "s", def);
     for (i = 0; i < cnt; i++) if (!strncmp(l[i].name, "update", 6) && atoi(l[i].name + 6) > max) max = atoi(l[i].name + 6); root = from; snprintf(name, sizeof name, "update%d", max + 1);
     printf("Version %s becomes " T_HI "%s" T_TEXT ". Your files, settings and snapshots stay. The old source is copied to /home/before-upgrade.\n", OS_VERSION, name);
     a = read_line(T_HI "Continue? (y/n) "); if (*a != 'y' && *a != 'Y') { printf("Cancelled. Nothing was changed.\n"); free(k); return 1; }

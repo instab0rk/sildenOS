@@ -1,5 +1,5 @@
 #!/bin/bash
-# "browser report" in SildenOS: what Linux and Firefox are doing, for a second and a half. Every line goes to the log there.
+# "browser report" in sildenOS: what Linux and Firefox are doing, for a second and a half. Every line goes to the log there.
 say() { while IFS= read -r l; do echo "@report ${l:0:150}"; done; }
 loc() { mawk '/LOC:/{for(i=2;i<=NF&&$i~/^[0-9]+$/;i++)printf "%s ",$i}' /proc/interrupts; }
 a=($(loc)); s=${EPOCHREALTIME/./}; sleep 1; e=${EPOCHREALTIME/./}; b=($(loc)); t=; for i in "${!a[@]}"; do t+=" $((b[i] - a[i]))"; done

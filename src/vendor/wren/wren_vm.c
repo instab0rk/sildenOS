@@ -381,7 +381,7 @@ static void bindMethod(WrenVM* vm, int methodType, int symbol,
   wrenBindMethod(vm, classObj, symbol, method);
 }
 
-// SildenOS: when set, foreign methods go through this, so that a script on another processor thread can have them run on the main one.
+// sildenOS: when set, foreign methods go through this, so that a script on another processor thread can have them run on the main one.
 void (*wren_foreign)(WrenVM* vm, WrenForeignMethodFn foreign);
 
 static void callForeign(WrenVM* vm, ObjFiber* fiber,

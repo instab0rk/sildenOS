@@ -1,4 +1,4 @@
-/* SildenOS boot manager (EFI/BOOT/BOOTX64.EFI). Kept small on purpose: it is the safety net.
+/* sildenOS boot manager (EFI/BOOT/BOOTX64.EFI). Kept small on purpose: it is the safety net.
  * Shows the snapshots, starts one, and falls back when a new snapshot does not come up. */
 #include "../kernel/kernel.h"
 EFI_HANDLE IH; EFI_ST *ST; EFI_BS *BS; Sys sys; static u64 t0, per = 1;
@@ -17,7 +17,7 @@ static void draw(int left) {
     Rect r; int i, y, w = 84, h;
     if (w > sys.cols - 2) w = sys.cols - 2;
     h = n + 11; r = rect((sys.cols - w) / 2, (sys.rows - h) / 2, w, h); if (r.y < 0) r.y = 0;
-    fill(rect(0, 0, sys.cols, sys.rows), ' ', C_TEXT, C_BACK); box(r, C_LINE, C_BACK, "SILDEN_OS // boot");
+    fill(rect(0, 0, sys.cols, sys.rows), ' ', C_TEXT, C_BACK); box(r, C_LINE, C_BACK, "sildenOS // boot");
     y = r.y + 2; text(r.x + 3, y++, C_SUB, C_BACK, "  %-10s %-17s %-6s %s", "SNAPSHOT", "CREATED", "STATE", "NOTE"); y++;
     for (i = 0; i < n; i++) { int bad = !strcmp(s[i].state, "bad"); fill(rect(r.x + 2, y, w - 4, 1), ' ', C_TEXT, i == sel ? C_INPUT : C_BACK); text(r.x + 3, y++, bad ? C_BAD : i == sel ? C_HI : C_TEXT, i == sel ? C_INPUT : C_BACK, "%s %-10s %-17s %-6s %.*s", i == sel ? ">" : " ", s[i].name, s[i].date, s[i].state, w > 50 ? w - 48 : 1, s[i].note); }
     y++; if (msg[0]) text(r.x + 3, y, C_GW, C_BACK, "%.*s", w - 6, msg);
@@ -46,15 +46,15 @@ u64 efi_main(EFI_HANDLE h, EFI_ST *st) {
     IH = h; ST = st; BS = st->BS; t0 = rdtsc_(); BS->Stall(20000); per = (rdtsc_() - t0) / 20; if (!per) per = 1;
     BS->SetWatchdogTimer(0, 0, 0, 0);
     li = proto(IH, (EFI_GUID)G_LOADED); input_init();
-    ST->ConOut->OutputString(ST->ConOut, L"\r\nSildenOS boot manager: version 1.37, starting graphics ...\r\n");
+    ST->ConOut->OutputString(ST->ConOut, L"\r\nsildenOS boot manager: version 1.38, starting graphics ...\r\n");
     screen_hold = 1;                                              /* nothing is drawn before the splash screen */
-    if (!screen_init()) { ST->ConOut->OutputString(ST->ConOut, L"SildenOS: this machine has no UEFI graphics output.\r\n"); BS->Stall(10000000); return 1; }
-    if (!fs_init(li->Device)) { menu_on(); text(2, 2, C_BAD, C_BACK, "SildenOS: cannot read the disk it was started from."); flush(); BS->Stall(10000000); return 1; }
+    if (!screen_init()) { ST->ConOut->OutputString(ST->ConOut, L"sildenOS: this machine has no UEFI graphics output.\r\n"); BS->Stall(10000000); return 1; }
+    if (!fs_init(li->Device)) { menu_on(); text(2, 2, C_BAD, C_BACK, "sildenOS: cannot read the disk it was started from."); flush(); BS->Stall(10000000); return 1; }
     load_themes(); settings_load();
     { char *t = read_file("/silden/video.cfg", 0); if (t && strstr(t, "fast")) video_wc(); free(t); }      /* the kernel found out that this works here; without it a full screen takes most of a second */
     splash_draw(); splash_step(0, ""); splash_hint("press any key for the list of snapshots, and safe mode");
     n = snap_list(&s);
-    if (!n) { menu_on(); text(2, 2, C_BAD, C_BACK, "SildenOS: no snapshots found on this disk. Start from the USB stick and install again."); flush(); BS->Stall(20000000); return 1; }
+    if (!n) { menu_on(); text(2, 2, C_BAD, C_BACK, "sildenOS: no snapshots found on this disk. Start from the USB stick and install again."); flush(); BS->Stall(20000000); return 1; }
     if (!snap_default(def) || (sel = idx(def)) < 0) { for (sel = n - 1; sel > 0 && strcmp(s[sel].state, "good"); sel--); snprintf(msg, sizeof msg, "boot.cfg was unreadable; chose %s", s[sel].name); }
     /* a new snapshot gets two attempts to come up; then go back to the one it was made from */
     for (hops = 0; hops < 20; hops++) {

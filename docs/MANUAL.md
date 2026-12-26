@@ -1,11 +1,11 @@
-# SildenOS manual
+# sildenOS manual
 
 Everything in detail. The short version is the [README](../README.md).
 
 ## Start from the source
 
     tools/deps.sh          # install packages (Arch)
-    ./build.sh             # -> build/sildenos.iso
+    ./build.sh             # -> build/sildenOS.iso
     ./run.sh               # QEMU: virtual USB stick + empty NVMe disk. Type "install", then "poweroff"
     ./run.sh disk          # QEMU: start what you installed
     sudo tools/write-usb.sh /dev/sdX
@@ -15,12 +15,24 @@ Everything in detail. The short version is the [README](../README.md).
 `--mouse usb|usb-only|tablet` (the default is the emulator's PS/2 mouse), `--acpi file.aml` (extra firmware tables,
 such as a pretend battery), `--full` (the virtual USB stick starts everything instead of installer mode).
 
+Without Firefox `tools/linux-image.sh` is not needed; with it, it comes before `./build.sh`.
+
+| Folder | What is in it |
+|---|---|
+| `src` | the system itself, which is `/src` on the PC: `kernel`, `boot`, `lib`, `web` (the page engine), `live` (the interface, changed while it runs), `config`; `vendor` is what comes from others |
+| `programs` | the programs, `/home/programs` on the PC: a folder for each, and `built-in` for the small ones (`matrix`, `clock`, `plasma`, `hello`) |
+| `assets` | fonts and Wi-Fi firmware |
+| `linux` | the small Linux behind Firefox |
+| `tests` | `host` runs on your computer, `vm` in a virtual PC; `data` is used by both |
+| `tools` | packages, USB stick, releases |
+| `docs` | the manual |
+
 ## On a real PC
 
 1. Firmware setup: UEFI mode, **Secure Boot off**.
 2. Start from the USB stick (F8, F11, F12 or Esc on most boards). It runs from the stick without touching your disks.
    Ventoy works too (normal mode), but there the system is read-only until you install it; a stick made with
-   `tools/write-usb.sh` can save edits and snapshots. Ventoy shows the ISO as a disc, which starts a small copy of SildenOS without
+   `tools/write-usb.sh` can save edits and snapshots. Ventoy shows the ISO as a disc, which starts a small copy of sildenOS without
    Linux; `install` and `upgrade` fetch Linux and Firefox's programs from the complete copy in the same ISO (`src/kernel/medium.c`,
    `tests/vm/disc.py`).
 3. `disks` shows what is in the machine. `install` erases the disk you pick; you must type `ERASE <number>`.
@@ -75,7 +87,7 @@ Wren wants one definition per line inside a class and a line break after `{` whe
 
 ## All cores, with hyperthreading
 
-SildenOS uses every thread of the processor. The first one, the main core, runs the screen, keyboard, files, network and
+sildenOS uses every thread of the processor. The first one, the main core, runs the screen, keyboard, files, network and
 your programs; the others are helpers that wait for work. Two threads on one core share its speed, so work goes to
 cores that are free first, then to the second threads, and last to the thread next to the main core.
 
@@ -107,7 +119,7 @@ threads, the next one uses only the main core (`cores all` tries again). Tests: 
 Closing the lid (or typing `sleep`) saves the session and switches the PC off. The next start skips the boot menu
 and puts back the tab, folder, terminal text and history, unsaved editor text, the web page and the files folder
 ("Welcome back"). A program can keep its own state with `Session.onSleep { ... }` and `Session.get/set`.
-This is not hardware standby: the PC's firmware drivers that SildenOS runs on cannot survive real standby, and on the
+This is not hardware standby: the PC's firmware drivers that sildenOS runs on cannot survive real standby, and on the
 Yoga 6 13ABR8 that standby is unreliable anyway. It uses no battery while closed.
 
 - To have opening the lid start the laptop: firmware setup (F2 at power-on), Configuration, **Flip To Start** on.
@@ -128,23 +140,23 @@ The processor temperature is at the top right and in LIVE_STATS, with the fan sp
 sensor inside Ryzen processors is read directly, otherwise the ACPI thermal zones; the fan speed comes from the laptop's embedded controller.
 
 **Speed.** Without an operating system that says otherwise, every core may run at its highest speed, which costs several times the power for a little more
-work. SildenOS sets one limit for all cores, twice a second (`src/kernel/power.c`): it goes down when the processor gets warmer than its mode wants,
+work. sildenOS sets one limit for all cores, twice a second (`src/kernel/power.c`): it goes down when the processor gets warmer than its mode wants,
 and up again when it is cooler. Below it the processor chooses by itself. Linux and Firefox run under the same limit.
 
 | Command | |
 |---|---|
 | `power` | mode, temperature, watts, speed and the limit at the moment |
-| `power auto` | the usual one: quick, up to half of the boost, and about 68 °C at most (4 less on battery) |
+| `power auto` | the usual one: quick, up to half of the boost, and about 68 °C at most (4 less on battery, 6 more while Firefox plays something) |
 | `power quiet` | cool and silent: below the nominal speed, about 58 °C, Lenovo's quiet profile, half as many pictures from Firefox |
 | `power full` | everything, up to about 85 °C |
 
 This works on Ryzens with CPPC (Zen 3 and later) and, more coarsely, with P-states. The limits of the firmware and of the processor itself stay in force
 underneath. If the PC stops while this is tried for the first time, the next start leaves it alone; `power auto` tries again.
 
-**Fan.** The laptop's controller runs the fan by itself, whatever the operating system does. SildenOS helps (`fan auto`, the default): from 65 °C, or from
+**Fan.** The laptop's controller runs the fan by itself, whatever the operating system does. sildenOS helps (`fan auto`, the default): from 65 °C, or from
 56 °C with the fan standing still, it switches Lenovo's fan mode to "efficient thermal dissipation", and back below 52 °C. `fan max` keeps that on and
 chooses Lenovo's performance profile, which cools the most; `fan firmware` leaves everything to the laptop. **`fan test`** works all threads for 90 seconds
-and shows temperature and watts. From 90 °C the status line warns; if 100 °C lasts, SildenOS saves and switches off. A program that never calls the system is
+and shows temperature and watts. From 90 °C the status line warns; if 100 °C lasts, sildenOS saves and switches off. A program that never calls the system is
 stopped after 20 seconds at 95 °C (Ryzen only).
 
 **ThinkPads** have a fan register in their controller instead (0x2F, as Linux thinkpad_acpi uses it): "by itself" normally, "full speed" for extra cooling.
@@ -156,7 +168,7 @@ Tests: `tests/vm/power.py` (a laptop made of numbers, then a pretend Ryzen), `te
 
 ## Internet
 
-`net` shows the connection and the hardware. SildenOS connects by itself through:
+`net` shows the connection and the hardware. sildenOS connects by itself through:
 
 - **a phone with USB tethering** (Android: Settings > Hotspot & tethering > USB tethering), also when the phone is on Wi-Fi
 - **a USB network adapter** that supports the CDC-ECM or CDC-NCM standard, directly or as its second mode
@@ -178,7 +190,7 @@ Always on, and everything is closed except this short list (`src/kernel/firewall
 | in | answers on connections we opened | |
 | out | Wren programs only (`Net`): devices on your own network, any port; name and time servers | NETWORK_TOOL |
 
-Nobody can open a connection to SildenOS: attempts get no answer at all. IPv6 is not supported and is ignored. Packets
+Nobody can open a connection to sildenOS: attempts get no answer at all. IPv6 is not supported and is ignored. Packets
 with a false sender, odd TCP flags or an unasked address are dropped, and nobody else can pose as the router just by
 saying so (ARP answers count only when we asked). A program's `Net.get` reaches a closed port only on your own network, at an
 address written in numbers, and only for that one connection. Web pages can never do this.
@@ -260,7 +272,7 @@ draws a page into a picture, to compare with another browser.
 
 ## User, password and lock
 
-- The first start of an installed SildenOS asks for a user name and a password (Esc: not now). After that the password is asked for at every
+- The first start of an installed sildenOS asks for a user name and a password (Esc: not now). After that the password is asked for at every
   start, also after sleep and in safe mode. Linux and Firefox get ready behind the form meanwhile.
 - `lock` or Start+L locks at once, and it locks by itself after 10 minutes without use: `lock after 5`, `lock after off`. What runs goes on.
 - `user password` changes the password, `user name` the name, `user remove` starts the PC without one again, `user new` makes one later.
@@ -276,7 +288,7 @@ draws a page into a picture, to compare with another browser.
 - `log` shows what has happened since the start, with seconds, also what Linux said; `log last` the start before this one. It is saved every two
   seconds while the PC starts, so after a freeze it tells how far it came. `log last LINUX` shows only lines with that word.
 - When the PC stops while Firefox starts with it, the next start leaves Firefox out. F5 opens it; `browser boot off` leaves it out always.
-- `browser report` shows what Firefox and its Linux are doing at the moment, for when the WEB tab hangs; it is also written to the log 40 seconds
+- `browser report` shows what Firefox and its Linux are doing at the moment, for when the WEB tab hangs, and how evenly the pictures came when you last looked at it; it is also written to the log 40 seconds
   after Firefox has appeared.
 - Any key at the splash screen goes to the desktop without waiting for Firefox. `S` at the very first screen is safe mode.
 - `mouse` says where the last click went, and how much of the pointer's messages Linux has taken.
@@ -291,15 +303,19 @@ Every folder in `/home/programs` with a `main.wren` is a program. The PROGRAMS t
 - `Net` asks the network without waiting: `Net.ping(ip, ms)`, `Net.arp`, `Net.tcp(ip, port, ms)`, `Net.udp(ip, port, bytes, ms)`, `Net.get(url)`; look
   at `done` in a timer. The firewall lets such questions go to your own network and to name and time servers, nowhere else.
 - `pkill <name>` (also `kill`, or `programs stop <name>`) ends a program, `programs boot <name> on` starts it with the PC.
-  `plist` lists what is running with ID, processor use, memory and time; `pkill 12` takes an ID as well. Parts of SildenOS itself cannot be ended.
+  `plist` lists what is running with ID, processor use, memory and time; `pkill 12` takes an ID as well. Parts of sildenOS itself cannot be ended.
 - `Tabs.add("NAME", object, 48)` gives the tab the part at the right, 48 columns, instead of LIVE_STATS: draw in `Screen.panel`. `Screen.scrollBegin`
-  and `Screen.scrollTo(line)` make a list scroll by pixels. `Sys.processes` and `Sys.threads` are what HTOP shows. Firefox can read `/home/programs` but not change it.
+  and `Screen.scrollTo(line)` make a list scroll by pixels. `Sys.processes` and `Sys.threads` are what SILDSCOPE shows. Firefox can read `/home/programs` but not change it.
 - `/home/programs/built-in` has the small ones: a single file for each, `.wren` or `.c`, whose name is a command (`matrix`, `clock`, `plasma`, `hello`).
   Put a file there and it is one too, at once when you save it in the editor, otherwise from the next start. A file is read when its command is first used.
-- An upgrade replaces the files of the programs that come with SildenOS and keeps their `Data`; your versions go to `/home/before-upgrade/programs`.
+- What NETWORK_TOOL finds out is kept on this PC only, in its `Data` folder, and nothing of it is in the source or sent anywhere. It is encrypted (ChaCha20 and Poly1305, `src/kernel/vault.c`)
+  with a key that is in the firmware's memory and not on the disk, so the disk or a copy of it is worth nothing elsewhere; the folders' names tell nothing either. `cat` opens these files on this PC.
+  It is no password: whoever uses the PC while it is open sees what you see. If the firmware's memory is erased, the tool begins anew. The list (E) and the report are readable files in
+  `/home/documents`, made only when you ask for them. Programs of your own have the same with `File.writeSealed` and `File.readSealed`.
+- An upgrade replaces the files of the programs that come with sildenOS and keeps their `Data`; your versions go to `/home/before-upgrade/programs`.
 
-**HTOP** (`htop`) shows live what `plist` prints: a meter for each thread, memory, disk, and a list that `C M T N I` sort by processor use, memory, time,
-name or ID. `K` stops the chosen program, Enter opens it. 100% is one thread. A thread that Linux has, but sleeps on, does not count. SildenOS has no processes like Linux: programs and live files take turns on
+**SILDSCOPE** (`sildscope`) shows live what `plist` prints: a meter for each thread, memory, disk, and a list that `C M T N I` sort by processor use, memory, time,
+name or ID. `K` stops the chosen program, Enter opens it. 100% is one thread. A thread that Linux has, but sleeps on, does not count. sildenOS has no processes like Linux: programs and live files take turns on
 the main core, "background" is work given to another thread, and Firefox is one line with all the threads of its Linux.
 
 **NETWORK_TOOL** is the PowerShell tool of the same name, written anew in Wren: a map of the network, every device with maker, name, services and
@@ -311,11 +327,11 @@ Nothing is asked before `R` is pressed, except which router this is. One press i
 Once a day it asks each device what it is (greetings to 28 ports, UPnP, SNMP with the password "public", the title of its web page); `look=off` in the settings stops that.
 What you type yourself (name, room, kind, note) always counts more than what it finds out. It logs in nowhere.
 Its folder is laid out like the original: `Modules/App`, `Core`, `Network`, `Security`, `Tools`, `Tabs`. What it sends where is in its `README.txt`.
-Tests: `tests/host/network_tool.sh` (every page and tool without the emulator, in seconds), `tests/vm/login.py`, `tests/vm/programs.py` (also Tab, `plist` and HTOP; a pretended home network, `tests/vm/lan.py`), `tests/vm/topology.py` (scrolling with 60 devices), `tests/vm/builtin.py` (the small ones).
+Tests: `tests/host/network_tool.sh` (every page and tool without the emulator, in seconds), `tests/vm/login.py`, `tests/vm/programs.py` (also Tab, `plist` and SILDSCOPE; a pretended home network, `tests/vm/lan.py`), `tests/vm/topology.py` (scrolling with 60 devices), `tests/vm/builtin.py` (the small ones).
 
 ## Firefox (F5)
 
-The WEB tab is Firefox, the genuine one from Mozilla. It runs in a small Linux, in a PC inside the PC that SildenOS makes with the
+The WEB tab is Firefox, the genuine one from Mozilla. It runs in a small Linux, in a PC inside the PC that sildenOS makes with the
 processor's virtualization (AMD-V, so AMD processors only for now).
 
 - **Installing**: press the button in the tab. Linux starts, fetches the newest Firefox from Mozilla (about 80 MB), compares its
@@ -325,10 +341,10 @@ processor's virtualization (AMD-V, so AMD processors only for now).
 - **Start+Q puts it away**: Firefox works on unseen for 40 seconds, to write everything to the disk (longer while something large is
   being downloaded), and then its Linux is held: no processor time, only its memory. Start+B, F5 or `web` brings it back as it was.
   When less than a twelfth of the PC's memory is free, it is closed for good. Ctrl+Q in Firefox, or `browser close`, does that at once.
-- F1 to F12 and the Start key stay with SildenOS, so you can always leave the tab; every other key, the pointer, clicks and two
+- F1 to F12 and the Start key stay with sildenOS, so you can always leave the tab; every other key, the pointer, clicks and two
   fingers go to Firefox. It goes on while you are in another tab. `web <address or words>` opens a page from the terminal.
 - **Files**: downloads go straight to `/home/downloads`, so FILES and the terminal have them at once. In Firefox's file windows (upload,
-  save as) the shortcut `SildenOS` is `/home`; its address there is `file:///home/silden/SildenOS/`. Characters that this disk cannot
+  save as) the shortcut `sildenOS` is `/home`; its address there is `file:///home/silden/sildenOS/`. Characters that this disk cannot
   have in a name (`: ? * " < > |`) become `_`, and no file can be larger than 4 GB. `browser share downloads` gives Firefox only
   `/home/downloads`, `browser share off` nothing, `browser share home` all of `/home` again; from the next start of Firefox. `/home/programs` can only be read.
 - **Copy and paste**: there is one clipboard for text. What you copy in Firefox can be pasted in the terminal, the editor and the other tabs,
@@ -339,9 +355,9 @@ processor's virtualization (AMD-V, so AMD processors only for now).
   `log` shows how many reads a start took, and how long.
 - **What stays**: Firefox itself, its profile and logins, in `/silden/linux/data.img`, which grows with what is in it (4 GB
   at most). The rest is read-only. Deleting that file and `/silden/linux/firefox.txt` while Firefox is closed starts afresh.
-- **Safety**: the processor keeps Linux inside its own memory. Of SildenOS' files it
+- **Safety**: the processor keeps Linux inside its own memory. Of sildenOS' files it
   can reach only the shared folder, never `/src` or `/silden`, and its two disk images. Firefox itself does not let web pages see files
-  you do not pick. Its network goes through SildenOS, and the firewall's rules count for it as well.
+  you do not pick. Its network goes through sildenOS, and the firewall's rules count for it as well.
 - If it says that virtualization is switched off: in the firmware's setup (F2 when the Lenovo starts), set "AMD V(TM)
   Technology", "SVM Mode" or "Virtualization" to Enabled and save with F10.
 - `browser silden` gives the tab to SildenWeb, the small built-in browser; `browser firefox` changes back.
@@ -407,7 +423,7 @@ Several lines pasted into the command line become commands separated by `;`, and
 | rest | highlights the word; move on to highlight more; lifting shows COPY and PASTE |
 | two fingers | pinch for larger or smaller text, or scroll |
 
-Touch screens on I2C (as in most laptops) are read directly, with every finger. For others, SildenOS uses what the PC's
+Touch screens on I2C (as in most laptops) are read directly, with every finger. For others, sildenOS uses what the PC's
 firmware tells it: one finger at a time, so no pinching. `mouse` shows which it is.
 
 - **I2C touchpads** (most laptops since about 2015, the Yoga 6 13ABR8 included): found through ACPI, read over the
@@ -417,12 +433,12 @@ firmware tells it: one finger at a time, so no pinching. `mouse` shows which it 
   directly. It starts about three seconds after the prompt appears; `mouse log` shows what it found, step by step (also in
   `/silden/touchpad.log`), `mouse log all` the last movements too.
 - **Taking over from the firmware.** Laptops with a mouse pointer in their setup screens (the Yoga) read the touchpad and
-  the touch screen themselves, and do not always stop when asked. So SildenOS does not ask: it puts its own functions
+  the touch screen themselves, and do not always stop when asked. So sildenOS does not ask: it puts its own functions
   into the firmware's I2C table (`EFI_I2C_MASTER_PROTOCOL`), and the firmware's mouse driver hears "nothing to report".
   Such a driver may read for as long as the device signals that it has something, with everything else standing still. So
-  whenever it asks, the device is read at once, for SildenOS, and is quiet; the clock interrupt does the same if nobody asked. If the
+  whenever it asks, the device is read at once, for sildenOS, and is quiet; the clock interrupt does the same if nobody asked. If the
   firmware goes round in circles all the same, it gets its bus back within a third of a second.
-  A bus on which SildenOS gets nothing going is given back at once, with the settings it had, and works as a simple
+  A bus on which sildenOS gets nothing going is given back at once, with the settings it had, and works as a simple
   mouse again; so do both after `mouse touchpad off`.
 - **Which bus is which** is told only by the device that the firmware asks for. Up to 1.9 a guess from memory next to the
   firmware's tables was used too; on the Yoga it was wrong now and then, the touchpad's bus went back to the firmware while
@@ -471,7 +487,7 @@ changes. Without that a program scrolls by whole lines, as before. `video` tells
 PC's firmware. If the firmware reports the same touchpad too, its copy is ignored by itself.
 
 Starting the touchpad runs some of the laptop's own firmware code (ACPI). Such code may wait for hardware forever;
-SildenOS gives up on any piece that runs longer than 1.5 seconds. The status line names
+sildenOS gives up on any piece that runs longer than 1.5 seconds. The status line names
 the step that is being done, and the log is written before each step. A step that does not end is stopped after some seconds,
 also when it is the PC's own firmware that hangs: then everything else goes on without the touchpad, or, if the firmware
 cannot be freed, the PC restarts by itself without it. `mouse log` then says where it was; `mouse touchpad on` tries again.
@@ -505,7 +521,7 @@ with its SHA-256 sum before anything changes. Linux for Firefox (about 75 MB) is
 |---|---|
 | `update` | look, and install if you say yes |
 | `update check` | only look |
-| `update notify off` / `on` | once a day SildenOS asks GitHub by itself and tells you when there is something new; it never installs by itself |
+| `update notify off` / `on` | once a day sildenOS asks GitHub by itself and tells you when there is something new; it never installs by itself |
 
 Another place than GitHub: a line `from=https://...` in `/silden/update.cfg` (a folder with `latest/download/update.txt`, see `tests/vm/update.py`).
 
@@ -516,7 +532,7 @@ snapshots stay, and the old source is copied to `/home/before-upgrade`.
 
 ## Screen speed
 
-`video` measures how long a full screen takes to draw. SildenOS writes to screen memory itself and makes it
+`video` measures how long a full screen takes to draw. sildenOS writes to screen memory itself and makes it
 write-combining, as Linux does. If the screen misbehaves, `video safe` goes back to the firmware's own (slow) way;
 a start that crashes while switching goes back by itself. Safe mode in the boot menu also skips it.
 
@@ -603,7 +619,7 @@ are in the list of `notify`, the newest six also in the menu of the clock; an or
 the PC is switched off, and none is shown while the PC is locked. `notify off` keeps them out of the corner, except warnings; `notify <text>` sends one.
 
 Downloads: Firefox calls a file `something.part` until it is complete, and `src/kernel/share.c` sees the new name. Nothing comes up while Firefox is in front,
-since it says so itself. The network counts as gone after 15 seconds. In C: `notify(C_OK, "htop", "Title", "text %d", n)`, where the second one is what a click
+since it says so itself. The network counts as gone after 15 seconds. In C: `notify(C_OK, "sildscope", "Title", "text %d", n)`, where the second one is what a click
 does (a command, `open:/home/file`, or nothing); in Wren: `Sys.notify("Title", "text")`. The code is in `src/kernel/notify.c`, the test is `tests/vm/notify.py`.
 
 ## Pictures of the screen
@@ -615,19 +631,20 @@ The code is in `src/kernel/shot.c`, the test is `tests/vm/screenshot.py`.
 
 ## Sound
 
-SildenOS has its own driver for HD Audio, the kind of sound controller that nearly every PC has. Headphones that are plugged in make the speakers quiet.
+sildenOS has its own driver for HD Audio, the kind of sound controller that nearly every PC has. Headphones that are plugged in make the speakers quiet.
 
 | | |
 |---|---|
 | `play <file>` | plays an MP3 or WAV file, also with Enter in FILES. `play` says how far it is, `play pause` stops it for a while and goes on, `play stop` ends it |
 | `volume 60`, `volume +10` | how loud, 0 to 100. Also the keys on the laptop, quick settings (Start+A, or VOL in the top bar) and SETTINGS |
 | `volume mute`, `volume on` | nothing is heard at all, and back |
-| `sound` | which chip there is and what is connected to it |
+| `sound` | which chip there is, what is connected to it, and how often something went wrong |
 | `sound test` | a tone on every connector, left and then right. `sound test 21` only on connector 21 |
+| `sound jingle on` | four seconds of the eighties at every start (`src/kernel/jingle.c`); `sound jingle` plays them once, `off` is how it comes |
 | `sound blips off` | notifications make no tone |
 
 Firefox is heard too, with the same volume. Its Linux sees a sound card that is made up by `src/kernel/vmdev.c` (virtio), and PulseAudio there plays to it. Without a
-sound chip that SildenOS knows there is no such card. Some laptops have an amplifier for the speakers that needs a driver of its own; then the headphones work and the speakers stay
+sound chip that sildenOS knows there is no such card. Some laptops have an amplifier for the speakers that needs a driver of its own; then the headphones work and the speakers stay
 quiet. `hardware` says whether the ACPI tables name one. The driver is `src/kernel/audio.c`, `src/kernel/sound.c` is the look at the chip for `hardware`, and MP3
 files are read by minimp3. Test: `tests/vm/sound.py`, which listens to what the emulator's sound chip gets, and `tests/vm/ffsound.py` for the sound from Linux.
 
@@ -645,7 +662,7 @@ Test: `tests/vm/settings.py`.
 ## Keys
 
 Start+Space searches. Start+A opens quick settings, Start+C the calendar, Start+Shift+W changes the wallpaper. Start+S takes a picture of the screen. F1-F7 open a tab, Start+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the open ones, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
-Norwegian layout is the default (`keymap us` for US). A laptop's built-in keyboard is read by SildenOS itself, so
+Norwegian layout is the default (`keymap us` for US). A laptop's built-in keyboard is read by sildenOS itself, so
 every key works, including `<` `>` `|` next to left Shift. `keyboard` shows the driver; `keyboard firmware` goes back
 to the PC's own driver (US keys only), `keyboard own` returns. Safe mode and a start that stopped while switching use
 the firmware's driver. A USB keyboard always goes through the firmware: there the key next to Z types `'` and `*`,
@@ -673,6 +690,8 @@ GitHub does the rest (`.github/workflows/release.yml`): it builds the ISO, start
 Tests: `tests/vm/web.py` (the browser), `tests/vm/js.py` (JavaScript; `tests/data/js/*.txt` are Chrome's answers), `tests/vm/linux.py`, `tests/vm/e2e.py`, `tests/vm/extra.py`, `tests/vm/net.py` (needs root and openssl), `tests/vm/firewall.py` (needs root), `tests/vm/new11.py`, `tests/vm/sleep.py`, `tests/vm/kbd.py`, `tests/vm/mouse.py`, `tests/vm/hang.py`, `tests/vm/battery.py`, `tests/vm/fan.py`, `tests/vm/cores.py`, `tests/vm/lag.py`, `tests/vm/zoom.py`, `tests/vm/select.py`, `tests/vm/touch.py`, `tests/vm/takeover.py`. They reset the virtual machine.
 Without the emulator: `tests/host/web_fuzz.py` (damaged pages for the page engine), `tests/host/js_fuzz.sh` (random changes by scripts), `tests/host/brotli_test.py`, `tests/host/touchpad_test.sh`, `tests/host/tls13_test.sh` (against OpenSSL's and, if installed, GnuTLS's
 servers), `tests/host/inflate_test.py`, `tests/host/cookie_test.c`, `tests/host/pointer_test.c`, `tests/host/gesture_test.c`, `tests/host/wifi_test.sh`, `tests/host/wpa_test.sh`, `tests/host/wpa_handshake.py`, `tests/host/mt7921_layout.c`.
+
+## Licences
 
 Included: the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/vendor/js/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/vendor/js/libm/LICENSE.md`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `assets/fonts/`, stb_image and stb_truetype (public domain), minimp3 (CC0), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `assets/fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/vendor/tcc/COPYING`), BearSSL (MIT, `src/vendor/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/vendor/wren/LICENSE.txt`), LAI (MIT, `src/vendor/lai/LICENSE.txt`), code ported from Linux mt76
 (BSD-3-Clause-Clear, MediaTek Inc.) and the MediaTek MT7961 firmware (`assets/firmware/mediatek/LICENSE-mediatek.txt`).

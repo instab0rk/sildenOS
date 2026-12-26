@@ -8,7 +8,7 @@ def ok(s): print('  ok  ', s, flush=True)
 subprocess.run(['gcc', '-w', '-o', str(B/'pt'), str(ROOT/'tests/host/power_test.c'), '-lm'], check=True); r = subprocess.run([str(B/'pt')], capture_output=True, text=True); print(r.stdout, end=''); assert not r.returncode
 L = [l for l in (ROOT/'src/build.lst').read_text().split('\n') if l]; flags = ' '.join(l for l in L if l[0] == '-').split(); inc = ['-I'+str(ROOT/'src'/d) for d in ['kernel', 'lib/include', 'vendor/tcc/include', 'vendor/tcc'] + [l[3:] for l in L if l.startswith('+I ')]]
 subprocess.run([str(B/'tcc-host'), '-w', '-DPOWER_LIVE', *flags, *inc, '-o', str(B/'power.efi'), *[str(ROOT/'src'/l) for l in L if l[0] not in '-+#']], check=True)
-subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); shutil.copy(B/'sildenos.iso', B/'usb.img')
+subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); shutil.copy(B/'sildenOS.iso', B/'usb.img')
 sec = [l for l in subprocess.run(['sgdisk', '-i', '2', str(B/'usb.img')], capture_output=True, text=True).stdout.split('\n') if 'First sector' in l][0].split()[2]; img = f'{B/"usb.img"}@@{int(sec)*512}'
 k = (B/'power.efi').read_bytes(); (B/'meta.txt').write_text(f'parent=\ndate=2026-01-01 00:00\nnote=power test\nsize={len(k)}\ncrc={zlib.crc32(k):08x}\nstate=good\ntries=0\n')
 for f, to in (('power.efi', 'silden/snap/fresh/kernel.efi'), ('meta.txt', 'silden/snap/fresh/meta.txt')): subprocess.run(['mcopy', '-o', '-i', img, str(B/f), '::/'+to], check=True)

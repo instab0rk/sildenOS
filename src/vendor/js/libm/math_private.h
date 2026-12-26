@@ -1,4 +1,4 @@
-/* What the files of openlibm in this folder need, for SildenOS. They are used by JavaScript only (jm_...), see ../port.h */
+/* What the files of openlibm in this folder need, for sildenOS. They are used by JavaScript only (jm_...), see ../port.h */
 #ifndef MATH_PRIVATE_H
 #define MATH_PRIVATE_H
 #include "../port.h"

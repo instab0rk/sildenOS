@@ -53,7 +53,7 @@ def said(w, t=12):
         time.sleep(.1)
     raise AssertionError(f'{w!r} never came: {[x[:100] for x in S.log[-30:]]}')
 def boot():
-    subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); subprocess.run(['cp', str(B/'sildenos.iso'), str(B/'usb.img')], check=True)
+    subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); subprocess.run(['cp', str(B/'sildenOS.iso'), str(B/'usb.img')], check=True)
     for n, x, y in (('b', 100, 40), ('i', 100, 115), ('c', 315, 115), ('s', 500, 115), ('q', 750, 115), ('go', 890, 115), ('a', 60, 175)): (B/'fin').mkdir(exist_ok=True); (B/'fin'/('j' + n)).write_text('\n'.join(Rec().tap(at(x, y)).l) + '\n')
     off = re.search(r'^\s*2\s+(\d+)', subprocess.run(['sgdisk', '-p', str(B/'usb.img')], capture_output=True, text=True).stdout, re.M).group(1); subprocess.run(['mcopy', '-o', '-s', '-i', f'{B}/usb.img@@{int(off)*512}', str(B/'fin'), '::/home/'], check=True)
     v = VM('usb', '--full', '--net', 'card'); v.wait('READY', 120); v.wait('$ '); v.wait('NET online', 30); time.sleep(4); v.run('keymap us', '$ '); v.run('firewall allow tcp 8000-9000', 'is open now'); v.wait('$ '); return v

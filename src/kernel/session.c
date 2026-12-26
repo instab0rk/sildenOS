@@ -1,4 +1,4 @@
-/* Sleep. This laptop's firmware cannot bring SildenOS back from a hardware sleep, so sleeping means: save
+/* Sleep. This laptop's firmware cannot bring sildenOS back from a hardware sleep, so sleeping means: save
  * everything (tab, folders, the open file with unsaved changes, the terminal, what each live script asks to keep),
  * switch off, and come back to exactly that on the next start. With "Flip to Start" in the firmware setup,
  * opening the lid switches the laptop on. */

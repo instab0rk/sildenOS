@@ -23,7 +23,7 @@ static void kernel_main(void) {
     cpu_init(); input_init();
     for (i = 0; i < 40 && ST->Vendor[i]; i++) sys.firmware[i] = (char)ST->Vendor[i]; sprintf(sys.firmware + i, "  UEFI %d.%d", ST->h.rev >> 16, (ST->h.rev & 0xffff) / 10);
     screen_hold = !sys.safemode; if (screen_hold && cfg_get(o, "splash", v, 40) && atoi(v)) screen_keep();       /* the boot manager's splash screen stays */
-    if (!screen_init()) { u16 *m = L"SildenOS: this machine has no UEFI graphics output.\r\n"; ST->ConOut->OutputString(ST->ConOut, m); BS->Stall(10000000); reboot(0); }
+    if (!screen_init()) { u16 *m = L"sildenOS: this machine has no UEFI graphics output.\r\n"; ST->ConOut->OutputString(ST->ConOut, m); BS->Stall(10000000); reboot(0); }
     term_init(); shell_init();
     if (!fs_init(li->Device)) { splash_end(); fill(rect(0, 0, sys.cols, sys.rows), ' ', C_TEXT, C_BACK); text(3, 3, C_BAD, C_BACK, "Cannot open the disk this system was started from."); flush(); BS->Stall(10000000); reboot(0); }
     /* the image built for USB sticks and discs carries /silden/installer (the installer does not copy it), so any way
@@ -45,7 +45,7 @@ static void kernel_main(void) {
     if (session_resumed()) term_restore("/silden/session.term");
     redraw();
     printf(T_HI "%s %s" T_TEXT "  snapshot " T_PC "%s" T_TEXT "\n", OS_NAME, OS_VERSION, sys.snapshot);
-    if (sys.installer) printf(T_HI "SildenOS installer" T_TEXT ". " T_HI "disks" T_TEXT " lists the disks, " T_HI "install" T_TEXT " puts SildenOS on one (it erases that disk).\n"
+    if (sys.installer) printf(T_HI "sildenOS installer" T_TEXT ". " T_HI "disks" T_TEXT " lists the disks, " T_HI "install" T_TEXT " puts sildenOS on one (it erases that disk).\n"
                               T_SUB "Only what installing needs runs here; the touchpad, Wi-Fi, network, battery and live programs start on the installed system." T_TEXT "\n");
     else if (sys.safemode) printf(T_GW "Safe mode: live files and settings were not loaded." T_TEXT "\n");
     else { void linux_init(void); update_boot(); linux_init(); snprintf(p, sizeof p, "/silden/snap/%s/src/live", sys.snapshot); { void builtin_init(void); builtin_init(); } load_step = loading; cc_load_all(p, 0); load_step = 0; { void programs_boot(void); programs_boot(); } }
@@ -57,6 +57,7 @@ static void kernel_main(void) {
     if (!sys.installer && src_diff(0)) printf(T_GW "/src has changes that are not in a snapshot." T_TEXT " " T_HI "diff" T_TEXT " shows them, " T_HI "build" T_TEXT " keeps them.\n");
     printf("Type " T_HI "help" T_TEXT " for commands, " T_HI "Start+Space" T_TEXT " to find programs and files, " T_HI "F12" T_TEXT " for the next theme.\n" T_HI "Start+Enter" T_TEXT " opens one more terminal, " T_HI "Start+Q" T_TEXT " closes it, " T_HI "Start+B" T_TEXT " is the browser, " T_HI "Start+D" T_TEXT " leads back here.\n");
     set_status(C_TEXT, "Ready"); { void linux_hint(void); linux_hint(); } splash_end(); redraw();
+    if (!back && !sys.safemode && !sys.installer) { void audio_jingle(int start); audio_jingle(1); }
     klog("READY %s %dx%d ro=%d live=%d\n", sys.snapshot, sys.xres, sys.yres, sys.readonly, sys.nmodules);
     for (;;) {
         char *l, *c;

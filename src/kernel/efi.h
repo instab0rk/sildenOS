@@ -1,4 +1,4 @@
-/* Minimal UEFI definitions (only what SildenOS uses). */
+/* Minimal UEFI definitions (only what sildenOS uses). */
 #ifndef EFI_H
 #define EFI_H
 #include "libc.h"

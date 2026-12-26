@@ -18,7 +18,7 @@ class Rec:
     def tap(s, p, wait=600): return s.move([p], [p], 60).up(wait)
 def write(name, rec): (B/'fin').mkdir(exist_ok=True); (B/'fin'/name).write_text('\n'.join(rec.l) + '\n')
 subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL)
-subprocess.run(['cp', str(B/'sildenos.iso'), str(B/'usb.img')], check=True)
+subprocess.run(['cp', str(B/'sildenOS.iso'), str(B/'usb.img')], check=True)
 c = cell
 write('tab2', Rec().tap(c(23, 2)))                             # one row under "F2 FILES"
 write('tab1', Rec().tap(c(5, 1)))

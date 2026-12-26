@@ -34,7 +34,7 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$V" build/release/files/* --title "SildenOS $V" --notes-file build/release/files-notes.md --target "$GITHUB_SHA"
+        run: gh release create "v$V" build/release/files/* --title "sildenOS $V" --notes-file build/release/files-notes.md --target "$GITHUB_SHA"
       - name: Look for updates from inside
         run: python3 -u tests/vm/smoke.py online
       - name: What the virtual PC said

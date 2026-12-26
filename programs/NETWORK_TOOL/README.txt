@@ -1,4 +1,4 @@
-NETWORK_TOOL for SildenOS
+NETWORK_TOOL for sildenOS
 
 Written in Wren. Change any file here in the editor and save: the program starts again with the change.
 
@@ -11,7 +11,9 @@ Modules/Security   the checks
 Modules/Tools      tools.wren has the list; home, internet, report, ports: the bigger ones
 Modules/Tabs       the pages, one file each
 Lists              who makes what: from the IEEE's public list, by way of the package oui-data (vendors-LICENSE.txt)
-Data               what it has saved: settings.txt, and a folder for each network. It stays when SildenOS is upgraded.
+Data               what it has saved: settings.txt, and a folder for each network. It stays when sildenOS is upgraded.
+                   The folders are encrypted, with a key that only this PC has, and nothing of it is sent anywhere.
+                   Only the list (E) and the report, which you ask for, are readable files, in /home/documents.
 
 Before R is pressed it only asks for the router's hardware address, to know which network this is.
 What it sends after that: ARP, ping and greetings to ports in your own network; pings to 1.1.1.1 and 8.8.8.8; name questions; the

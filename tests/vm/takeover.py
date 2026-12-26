@@ -16,7 +16,7 @@ for mouse in ('ps2', 'usb'):
 # the same with firmware that has a mouse driver of its own, talking to both devices all the time (tests/vm/fakefw.c)
 flags = ' '.join(l for l in (ROOT/'src/build.lst').read_text().split('\n') if l.startswith('-')).split()
 subprocess.run([str(B/'tcc-host'), '-w', *flags, *['-I'+str(ROOT/'src'/d) for d in ('kernel','lib/include','vendor/tcc/include','vendor/tcc')], '-o', str(B/'fakefw.efi'), str(ROOT/'tests/vm/fakefw.c'), str(ROOT/'src/vendor/tcc/lib/libtcc1.c'), str(ROOT/'src/vendor/tcc/lib/chkstk.S')], check=True)
-subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); shutil.copy(B/'sildenos.iso', B/'usb.img')
+subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); shutil.copy(B/'sildenOS.iso', B/'usb.img')
 sec = [l for l in subprocess.run(['sgdisk', '-i', '2', str(B/'usb.img')], capture_output=True, text=True).stdout.split('\n') if 'First sector' in l][0].split()[2]
 for f, to in (('bootx64.efi', 'REAL.EFI'), ('fakefw.efi', 'bootx64.efi')): subprocess.run(['mcopy', '-o', '-i', f'{B/"usb.img"}@@{int(sec)*512}', str(B/f), '::/efi/boot/'+to], check=True)
 v = VM('usb', '--full', '--acpi', str(B/'pad.aml')); v.wait('starting the boot manager', 60); v.wait('READY', 120); v.wait('$ '); time.sleep(12); v.run('keymap us', '$ '); v.run('mouse log', '$ '); time.sleep(1)

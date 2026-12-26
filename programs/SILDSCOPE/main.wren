@@ -1,7 +1,7 @@
-// HTOP: what is running, how busy the processor is, and a way to stop programs
+// SILDSCOPE: what is running, how busy the processor is, and a way to stop programs
 import "silden" for Screen, Sys, Color, Text, Tabs, Timer, Rect
 
-class Htop {
+class Sildscope {
   construct new() {
     _list = []
     _past = {}
@@ -12,7 +12,7 @@ class Htop {
   static sorts { ["CPU", "MEMORY", "TIME", "NAME", "ID"] }
 
   tick() {
-    if (Sys.tab == "HTOP") look()
+    if (Sys.tab == "SILDSCOPE") look()
   }
   look() {
     _threads = Sys.threads
@@ -64,7 +64,7 @@ class Htop {
     x = Screen.text(x, y, Color.pc, name + Color.ink(Color.sub) + " [")
     for (i in 0...room) {
       var c = i >= end && end >= 0 ? words.toList[i - end] : (i < on ? "|" : " ")
-      Screen.put(x + i, y, c, i >= end ? Color.text : Htop.color(percent), Color.back)
+      Screen.put(x + i, y, c, i >= end ? Color.text : Sildscope.color(percent), Color.back)
     }
     Screen.text(x + room, y, Color.sub, "]")
   }
@@ -126,13 +126,13 @@ class Htop {
         var back = on ? Color.node : Color.back
         if (on) Screen.fill(_r.x, ly, _r.w, 1, " ", Color.text, back)
         var c = p.kind == "program" || p.kind == "linux" ? Color.hi : Color.text
-        var end = Screen.text(x, ly, Color.sub, back, Text.right(p.id, 4) + " " + Color.ink(c) + Text.left(p.name, name) + " " + Color.ink(Color.sub) + Text.left(p.kind, 11) + Color.ink(p.cpu > 0 ? Htop.color(p.cpu) : Color.sub) + Text.right("%((p.cpu * 10).round / 10)", 5) + "\% " + Color.ink(Color.text) + Text.right(Htop.size(p.memory), 9) + " " + Text.right(Htop.time(p.time), 10)) + 2
+        var end = Screen.text(x, ly, Color.sub, back, Text.right(p.id, 4) + " " + Color.ink(c) + Text.left(p.name, name) + " " + Color.ink(Color.sub) + Text.left(p.kind, 11) + Color.ink(p.cpu > 0 ? Sildscope.color(p.cpu) : Color.sub) + Text.right("%((p.cpu * 10).round / 10)", 5) + "\% " + Color.ink(Color.text) + Text.right(Sildscope.size(p.memory), 9) + " " + Text.right(Sildscope.time(p.time), 10)) + 2
         if (past > 0) {
           var l = _past[p.id] || []
           var levels = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
           for (j in 0...l.count.min(past)) {
             var a = l[l.count - 1 - j]
-            if (a > 0) Screen.put(end + past - 1 - j, ly, levels[(a / 12.5).floor.min(7)], Htop.color(a), back)
+            if (a > 0) Screen.put(end + past - 1 - j, ly, levels[(a / 12.5).floor.min(7)], Sildscope.color(a), back)
           }
         }
       }
@@ -176,7 +176,7 @@ class Htop {
       if (p.kind == "program" || p.kind == "linux") {
         _ask = p
       } else {
-        Sys.status(Color.text, p.kind == "background" ? "That is work that %(p.name) has given to another thread" : "%(p.name) is a part of SildenOS and stays")
+        Sys.status(Color.text, p.kind == "background" ? "That is work that %(p.name) has given to another thread" : "%(p.name) is a part of sildenOS and stays")
       }
     } else if (k.name == "enter" || k.name == "doubleclick") {
       var p = chosen
@@ -187,7 +187,7 @@ class Htop {
       _top = 0
       look()
     } else if (c != "" && "qQ".contains(c)) {
-      Sys.run("pkill HTOP")
+      Sys.run("pkill SILDSCOPE")
     } else {
       return false
     }
@@ -195,6 +195,6 @@ class Htop {
   }
 }
 
-var htop = Htop.new()
-Tabs.add("HTOP", htop)
-Timer.every(1000) { htop.tick() }
+var sildscope = Sildscope.new()
+Tabs.add("SILDSCOPE", sildscope)
+Timer.every(1000) { sildscope.tick() }

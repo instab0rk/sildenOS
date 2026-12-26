@@ -496,7 +496,7 @@ void raw_text(int row, const char *s) {
  * line that fills up. The boot manager draws it, the kernel goes on with it, then the whole interface appears at once. */
 static int sp_k, sp_x, sp_y, sp_w, sp_h, sp_done;
 static u32 mix(u32 a, u32 b, int t) { return ((a >> 16 & 255) + ((int)(b >> 16 & 255) - (int)(a >> 16 & 255)) * t / 256) << 16 | ((a >> 8 & 255) + ((int)(b >> 8 & 255) - (int)(a >> 8 & 255)) * t / 256) << 8 | ((a & 255) + ((int)(b & 255) - (int)(a & 255)) * t / 256); }
-static void sp_place(void) { sp_k = sys.yres / 230; if (sp_k < 2) sp_k = 2; sp_w = 9 * 16 * sp_k; sp_h = 32 * sp_k; sp_x = (sys.xres - sp_w) / 2; sp_y = sys.yres * 43 / 100 - sp_h / 2; }
+static void sp_place(void) { sp_k = sys.yres / 230; if (sp_k < 2) sp_k = 2; sp_w = 8 * 16 * sp_k; sp_h = 32 * sp_k; sp_x = (sys.xres - sp_w) / 2; sp_y = sys.yres * 43 / 100 - sp_h / 2; }
 static void sp_text(int x, int y, int cols, int right, int fg, const char *s) {      /* a line of ordinary letters, its place cleared first */
     int n = (int)strlen(s), w = cols * sys.fw, i; u32 *b = malloc((u64)w * sys.fh * 4), k = themes[cur].c[C_BACK]; Cell c; if (!b) return; if (n > cols) n = cols;
     for (i = 0; i < w * sys.fh; i++) b[i] = k; c.fg = fg; c.bg = C_BACK;
@@ -514,12 +514,12 @@ void splash_hint(const char *s) { int n = (int)strlen(s); sp_text((sys.xres - n 
 /* the boot manager drew it: go on from there */
 void splash_go_on(int percent) { sp_place(); sp_done = sp_w * percent / 100; }
 void splash_draw(void) {
-    static const char name[] = "SILDEN_OS"; int x, y, i, gap; u32 *b, *pal = themes[cur].c, k = pal[C_BACK]; if (!screen_hold) return;
+    static const char name[] = "sildenOS"; int x, y, i, gap; u32 *b, *pal = themes[cur].c, k = pal[C_BACK]; if (!screen_hold) return;
     sp_place(); sp_done = 0; blt(&k, 0, 0, 0, sys.xres, sys.yres); if (!(b = malloc((u64)sp_w * sp_k * 4))) return;
     for (y = 0; y < 32; y++) for (gap = 0; gap < sp_k; gap++) {                        /* rows of the letters, sp_k rows of pixels for each */
         int py = y * sp_k + gap, t = py * 256 / sp_h, cutat = sp_h * 44 / 100, per = sp_h / 11, in = (py - cutat) % per, n = (py - cutat) / per; u32 c = t < 128 ? mix(pal[C_HI], pal[C_TEXT], t * 2) : mix(pal[C_TEXT], pal[C_GW], (t - 128) * 2);
         if (py >= cutat && in < (n + 1) * per / 9) c = k;                                  /* the stripes get thicker towards the bottom */
-        for (i = 0; i < 9; i++) { const u8 *g = font_32 + gmap[(u8)name[i]] * 64 + y * 2; int bits = g[0] << 8 | g[1]; for (x = 0; x < 16 * sp_k; x++) b[gap * sp_w + i * 16 * sp_k + x] = bits >> (15 - x / sp_k) & 1 ? c : k; }
+        for (i = 0; i < 8; i++) { const u8 *g = font_32 + gmap[(u8)name[i]] * 64 + y * 2; int bits = g[0] << 8 | g[1]; for (x = 0; x < 16 * sp_k; x++) b[gap * sp_w + i * 16 * sp_k + x] = bits >> (15 - x / sp_k) & 1 ? c : k; }
         if (gap == sp_k - 1) blt(b, 2, sp_x, sp_y + y * sp_k, sp_w, sp_k);
     }
     free(b);

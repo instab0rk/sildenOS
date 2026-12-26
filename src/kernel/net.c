@@ -71,7 +71,7 @@ static void dhcp_send(int type) {
     u8 p[300]; int o = 240; memset(p, 0, 300); p[0] = 1; p[1] = 1; p[2] = 6; *(u32 *)(p + 4) = xid; p[10] = 0x80; memcpy(p + 28, net.mac, 6); *(u32 *)(p + 236) = 0x63538263;
     p[o++] = 53; p[o++] = 1; p[o++] = type; p[o++] = 61; p[o++] = 7; p[o++] = 1; memcpy(p + o, net.mac, 6); o += 6;
     if (type == 3) { p[o++] = 50; p[o++] = 4; *(u32 *)(p + o) = offer_ip; o += 4; if (offer_srv) { p[o++] = 54; p[o++] = 4; *(u32 *)(p + o) = offer_srv; o += 4; } }
-    p[o++] = 12; p[o++] = 8; memcpy(p + o, "sildenos", 8); o += 8; p[o++] = 55; p[o++] = 3; p[o++] = 1; p[o++] = 3; p[o++] = 6; p[o++] = 255;
+    p[o++] = 12; p[o++] = 8; memcpy(p + o, "sildenOS", 8); o += 8; p[o++] = 55; p[o++] = 3; p[o++] = 1; p[o++] = 3; p[o++] = 6; p[o++] = 255;
     { u32 ip = net.ip; net.ip = 0; udp_send(0xffffffff, 68, 67, p, 300, 0); net.ip = ip; }
 }
 static void dhcp_in(const u8 *p, int n) {

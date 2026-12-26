@@ -1,4 +1,4 @@
-/* SildenOS: portable 64-bit code only; randomness and time come from the kernel */
+/* sildenOS: portable 64-bit code only; randomness and time come from the kernel */
 #define BR_64 1
 #define BR_INT128 0
 #define BR_UMUL128 0

@@ -12,7 +12,7 @@ a = (ROOT/'tests/data/acpi/touchpad_e.asl').read_text().replace('"DSDT"', '"SSDT
 subprocess.run(['iasl', '-p', str(B/'pad'), str(B/'pad.asl')], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 def image(loop):
     subprocess.run([str(B/'tcc-host'), '-w', f'-DLOOP={loop}', *flags, *inc, '-o', str(B/'fakefw.efi'), str(ROOT/'tests/vm/fakefw.c'), str(ROOT/'src/vendor/tcc/lib/libtcc1.c'), str(ROOT/'src/vendor/tcc/lib/chkstk.S')], check=True)
-    subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); shutil.copy(B/'sildenos.iso', B/'usb.img')
+    subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); shutil.copy(B/'sildenOS.iso', B/'usb.img')
     sec = [l for l in subprocess.run(['sgdisk', '-i', '2', str(B/'usb.img')], capture_output=True, text=True).stdout.split('\n') if 'First sector' in l][0].split()[2]
     img = f'{B/"usb.img"}@@{int(sec)*512}'; k = (B/'live.efi').read_bytes(); import zlib
     (B/'meta.txt').write_text(f'parent=\ndate=2026-01-01 00:00\nnote=live test\nsize={len(k)}\ncrc={zlib.crc32(k):08x}\nstate=good\ntries=0\n')

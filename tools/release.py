@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the files of a release, for GitHub and for "update" inside SildenOS (src/kernel/update.c). Run it after build.sh.
+"""Makes the files of a release, for GitHub and for "update" inside sildenOS (src/kernel/update.c). Run it after build.sh.
    tools/release.py <folder>            the ISO, update.txt, the pack, Linux in parts, SHA256SUMS
    tools/release.py linux-id            a number for what the Linux image is made of (linux/base.sh and what it puts in)
 The version comes from src/kernel/kernel.h, what is new from the first part of CHANGES.md."""
@@ -24,18 +24,18 @@ for n, p in files.items(): d = p.read_bytes(); e = n.encode(); assert len(e) < 3
 b += struct.pack('<II', 0, 0); pack = gzip.compress(bytes(b), 9, mtime=0); assert len(pack) < 60 << 20
 names = []; sha = lambda d: hashlib.sha256(d).hexdigest()
 def add(n, d): (out/n).write_bytes(d); names.append(n); return f'{n} {len(d)} {sha(d)}'
-t = [f'version={V}', f'date={datetime.date.today()}', 'pack=' + add(f'sildenos-{V}.pack', pack)]
+t = [f'version={V}', f'date={datetime.date.today()}', 'pack=' + add(f'sildenOS-{V}.pack', pack)]
 img = (ROOT/'linux/system.img').read_bytes(); t += [f'linux={sha(img)}', f'linuxsource={linux_id()}']
-t += ['part=' + add(f'sildenos-{V}-linux.{i + 1}', img[o:o + PART]) for i, o in enumerate(range(0, len(img), PART))]; assert len(img) <= 16 * PART
+t += ['part=' + add(f'sildenOS-{V}-linux.{i + 1}', img[o:o + PART]) for i, o in enumerate(range(0, len(img), PART))]; assert len(img) <= 16 * PART
 plain = lambda s: re.sub(r'\*\*|`', '', s)[:250]
 t += ['note=' + plain(n) for n in notes]; add('update.txt', ('\n'.join(t) + '\n').encode())
-shutil.copy(ROOT/'build/sildenos.iso', out/f'sildenos-{V}.iso'); names.append(f'sildenos-{V}.iso'); shutil.copy(ROOT/'tools/write-usb.sh', out/'write-usb.sh'); names.append('write-usb.sh')
+shutil.copy(ROOT/'build/sildenOS.iso', out/f'sildenOS-{V}.iso'); names.append(f'sildenOS-{V}.iso'); shutil.copy(ROOT/'tools/write-usb.sh', out/'write-usb.sh'); names.append('write-usb.sh')
 (out/'SHA256SUMS').write_text(''.join(f'{hashlib.sha256((out/n).read_bytes()).hexdigest()}  {n}\n' for n in sorted(names)))
 (out.parent/(out.name + '-notes.md')).write_text(m[2].strip() + f"""
 
-**On a PC with SildenOS:** type `update`.
+**On a PC with sildenOS:** type `update`.
 
-**New installation:** write `sildenos-{V}.iso` to a USB stick (`sudo ./write-usb.sh /dev/sdX`, or Ventoy), start from it, and type `install`. An installed SildenOS that is older than 1.18 gets this version with `upgrade` from the stick.
+**New installation:** write `sildenOS-{V}.iso` to a USB stick (`sudo ./write-usb.sh /dev/sdX`, or Ventoy), start from it, and type `install`. An installed sildenOS that is older than 1.18 gets this version with `upgrade` from the stick.
 
 The other files belong to `update`; `SHA256SUMS` has the sums of all of them.
 """)

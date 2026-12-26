@@ -1,4 +1,4 @@
-/* SildenOS mini C library: only what the kernel, TinyCC and live programs need. */
+/* sildenOS mini C library: only what the kernel, TinyCC and live programs need. */
 #ifndef SILDEN_LIBC_H
 #define SILDEN_LIBC_H
 #include <stdarg.h>

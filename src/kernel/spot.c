@@ -1,4 +1,4 @@
-/* Start+Space: the search window. It lies on top of whatever is open and finds programs, the places of SildenOS (files, editor, Firefox ...) and files
+/* Start+Space: the search window. It lies on top of whatever is open and finds programs, the places of sildenOS (files, editor, Firefox ...) and files
  * and folders in /home and /src, by their names. The list of files is made in the background (a fiber) and is as new as the last time it was opened. */
 #include "kernel.h"
 #include "fiber.h"

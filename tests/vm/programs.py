@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
 """/home/programs and NETWORK_TOOL: starting, stopping, making and changing programs; then the tool on a pretended home network (tests/vm/lan.py) and its
 speed test against this PC. Needs root for port 80."""
-import re, sys, http.server, threading
+import re, shutil, sys, http.server, threading
 from vm import *
 from lan import Lan
 def ok(s): print('  ok  ', s, flush=True)
 clean = lambda s: re.sub('\x01.', '', s).replace('\r', '')
 def out(cmd, w='$ ', t=30): v.key('f1'); time.sleep(.4); m = len(v.text()); v.run(cmd, w, t); time.sleep(.3); return clean(v.text()[m:])
 D = '/home/programs/NETWORK_TOOL/Data/'
-def data(f): return out(f'cat {D}Networks/Cable-112233/{f}')
+def data(f):                                                                                       # the folder has a name that tells nothing; cat opens what this PC has encrypted
+    if not data.at: r = re.findall(r'\b[0-9a-f]{16}\b', out(f'ls {D}Networks')); data.at = r[-1] if r else ''
+    return out(f'cat {D}Networks/{data.at}/{f}') if data.at else ''
+data.at = ''
+def raw(mark):                                                                                     # what somebody sees who has only the disk
+    T = B/'data'; shutil.rmtree(T, ignore_errors=True); T.mkdir(); d = open(B/'usb.img', 'rb').read(1 << 20); import struct; o = [struct.unpack_from('<Q', d, 1024 + 128*i + 32)[0]*512 for i in range(8) if any(d[1024 + 128*i:1040 + 128*i])]
+    for x in o: subprocess.run(['mcopy', '-s', '-n', '-i', f"{B/'usb.img'}@@{x}", '::/home/programs/NETWORK_TOOL/Data', str(T)], capture_output=True)
+    f = [p for p in T.rglob('*') if p.is_file()]; assert len(f) > 3, (o, f); n = [str(p.relative_to(T)) for p in f]; s = [p for p in f if p.name != 'settings.txt']
+    assert s and all(p.read_bytes()[:12] == b'SILDENSEALED' for p in s), n; assert not [m for m in mark if any(m.encode() in p.read_bytes() for p in f) or m in ' '.join(n)], n
 def until(f, t, what):
     e = time.time() + t
     while time.time() < e:
@@ -18,7 +26,7 @@ def until(f, t, what):
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(s, *a): pass
-    def do_GET(s): b = b'ip=81.166.1.2\nloc=NO\n' if 'trace' in s.path else b'x' * 10_000_000; s.send_response(200); s.send_header('Content-Type', 'text/plain'); s.send_header('Content-Length', str(len(b))); s.end_headers(); s.wfile.write(b)
+    def do_GET(s): b = b'ip=203.0.113.2\nloc=NO\n' if 'trace' in s.path else b'x' * 10_000_000; s.send_response(200); s.send_header('Content-Type', 'text/plain'); s.send_header('Content-Length', str(len(b))); s.end_headers(); s.wfile.write(b)
     def do_POST(s): n = int(s.headers['Content-Length']); s.server.got += len(s.rfile.read(n)); s.send_response(200); s.send_header('Content-Length', '0'); s.end_headers()
 class S(http.server.ThreadingHTTPServer):
     got = 0
@@ -31,11 +39,11 @@ v.type('import "x" for Y\n'); v.key('ctrl', 's'); time.sleep(1); v.shot('pr_erro
 def tab(typed, want): x = out(typed); assert want in x, (typed, x)
 out('network_tool'); tab('pkil\tnetw\t', 'NETWORK_TOOL was stopped'); tab('netw\t', 'network_tool'); v.key('f1'); tab('programs st\tNETW\t', 'programs stop network_tool'); tab('pkill network_tool', 'is not running'); tab('programs bo\ttest o\t', 'programs boot test o'); v.key('ctrl', 'c'); tab('keym\t\t', 'keymap '); v.key('ctrl', 'c')
 out('mkdir "/home/two words"'); out('echo hello > "/home/two words/f.txt"'); tab('cat /home/two\tf\t', 'hello'); m = len(v.text()); v.key('f1'); v.type('wifi \t'); time.sleep(.5); x = clean(v.text()[m:]); assert 'forget' in x and 'country' in x, x; v.shot('pr_tab'); v.key('ctrl', 'c'); ok('Tab completes; pkill stops a program')
-# plist, HTOP: a busy program is seen, and stopped from there
+# plist, SILDSCOPE: a busy program is seen, and stopped from there
 out('programs new Busy'); out("echo 'import \"silden\" for Timer, Sys' > /home/programs/Busy/main.wren"); out("echo 'Timer.every(20) {' >> /home/programs/Busy/main.wren"); out("echo 'var t = Sys.ticks + 60' >> /home/programs/Busy/main.wren"); out("echo 'while (Sys.ticks < t) {}' >> /home/programs/Busy/main.wren"); out("echo '}' >> /home/programs/Busy/main.wren")
-out('busy'); out('network_tool'); out('htop'); time.sleep(4); v.shot('ht_1'); x = out('plist'); r = re.search(r'Busy +program +(\d+)\.\d%', x); assert r and int(r[1]) >= 20 and 'SildenOS' in x and 'ui.wren' in x and 'HTOP' in x and 'NETWORK_TOOL' in x, x
-names = sorted(re.findall(r'^ *\d+  (\S+)', x, re.M), key=str.lower); i = names.index('Busy'); v.key('f1'); v.run('htop'); time.sleep(1); v.key('n'); v.key('home'); [v.key('down') for _ in range(i)]; v.key('k'); time.sleep(.5); v.shot('ht_2'); v.key('y'); time.sleep(1.5); v.shot('ht_3'); x = out('plist'); assert 'Busy' not in x and 'NETWORK_TOOL' in x, x
-r = re.search(r'(\d+)  NETWORK_TOOL', x); assert 'NETWORK_TOOL was stopped' in out('pkill ' + r[1]); assert 'part of SildenOS' in out('pkill ui.wren'); v.run('htop'); time.sleep(.5); v.key('q'); time.sleep(1.5); x = out('plist'); assert 'HTOP' not in x, x; ok('plist and HTOP: what is busy, stopping it, and HTOP itself')
+out('busy'); out('network_tool'); out('sildscope'); time.sleep(4); v.shot('ht_1'); x = out('plist'); r = re.search(r'Busy +program +(\d+)\.\d%', x); assert r and int(r[1]) >= 20 and 'sildenOS' in x and 'ui.wren' in x and 'SILDSCOPE' in x and 'NETWORK_TOOL' in x, x
+names = sorted(re.findall(r'^ *\d+  (\S+)', x, re.M), key=str.lower); i = names.index('Busy'); v.key('f1'); v.run('sildscope'); time.sleep(1); v.key('n'); v.key('home'); [v.key('down') for _ in range(i)]; v.key('k'); time.sleep(.5); v.shot('ht_2'); v.key('y'); time.sleep(1.5); v.shot('ht_3'); x = out('plist'); assert 'Busy' not in x and 'NETWORK_TOOL' in x, x
+r = re.search(r'(\d+)  NETWORK_TOOL', x); assert 'NETWORK_TOOL was stopped' in out('pkill ' + r[1]); assert 'part of sildenOS' in out('pkill ui.wren'); v.run('sildscope'); time.sleep(.5); v.key('q'); time.sleep(1.5); x = out('plist'); assert 'SILDSCOPE' not in x, x; ok('plist and SILDSCOPE: what is busy, stopping it, and SILDSCOPE itself')
 ok('programs: list, new, by name, changed while running, an error, stopped')
 # ---- the tool at home
 out('network_tool'); time.sleep(8); assert len(L.asked) <= 1 and not [x for x in L.log if x[0] == 'syn' or x[0] == 'web'], (L.asked, L.log[-5:]); v.key('f7'); time.sleep(.5); v.shot('nt_0before'); ok('it asks nobody before R is pressed')
@@ -58,10 +66,10 @@ def tool(name, typed, wait):                                                    
     time.sleep(wait)
 tool.at = 0; tool('Port scan', '192.168.1.30 1-1024', 7); tool('Router', '', 5); v.shot('nt_9'); tool('SNMP', '192.168.1.21', 6); tool('Free', '', 1); tool('Stays', '', 1); tool('Networks', '', 1); tool('Report', '', 2); tool('Health', '', 16); v.shot('nt_9a')
 t = out('cat /home/documents/network-Cable-112233-' + time.strftime('%Y-%m-%d') + '.txt'); assert all(w in t for w in ('Sonos One S18', 'TP-Link Archer AX55', 'in Loft', 'The internet is gone')), t; v.key('f7'); ok('tools and the report')
-v.key('0'); time.sleep(.5); v.shot('nt_0'); v.key('7'); time.sleep(.5); v.shot('nt_7'); v.key('t'); time.sleep(.5); v.shot('nt_t'); assert '#' in out(f'cat {D}Networks/Cable-112233/presence/' + time.strftime('%Y-%m-%d') + '.txt'); v.key('f7'); v.key('h'); time.sleep(.5); v.shot('nt_h'); assert 'stopped after an error' not in v.text() and 'Error:' not in clean(v.text()).split('stopped')[0][-0:]; v.quit()
+v.key('0'); time.sleep(.5); v.shot('nt_0'); v.key('7'); time.sleep(.5); v.shot('nt_7'); v.key('t'); time.sleep(.5); v.shot('nt_t'); assert '#' in out(f'cat {D}Networks/{data.at}/presence/' + time.strftime('%Y-%m-%d') + '.txt'); v.key('f7'); v.key('h'); time.sleep(.5); v.shot('nt_h'); assert 'stopped after an error' not in v.text() and 'Error:' not in clean(v.text()).split('stopped')[0][-0:]; v.quit(); raw(['192.168.1', '28:87:BA', 'Sonos', 'Cable-112233', 'Kari']); ok('on the disk all of it is encrypted, the names of the networks too')
 # ---- speed, start with the PC, what is saved stays
-srv = S(('0.0.0.0', 80), H); threading.Thread(target=srv.serve_forever, daemon=True).start(); VM.more = []; reset(); v = VM('usb', '--full'); v.wait('READY', 120); v.wait('$ '); v.run('keymap us', '$ '); time.sleep(3); out('network_tool'); time.sleep(3); v.key('r'); time.sleep(1); v.key('f1'); out(f"echo 'speed=http://10.0.2.2' >> {D}settings.txt"); v.run('programs stop network_tool', '$ '); out('network_tool'); time.sleep(2); v.key('r'); time.sleep(6); v.key('1'); time.sleep(.5); v.shot('nt_public'); v.key('6'); v.key('ret'); time.sleep(12); v.shot('nt_6a'); time.sleep(14); v.shot('nt_6')
-t = out(f'cat {D}Networks/Cable-000202/speed.txt'); r = re.search(r'\t(\d+)\t(\d+)\t', t); assert r and int(r[1]) > 5e6 and int(r[2]) > 1e6 and srv.got > 1e6, (t, srv.got); ok(f'speed test: {int(r[1])/1e6:.0f} Mbit/s down, {int(r[2])/1e6:.0f} up, in the emulator')
-assert 'starts with the PC' in out('programs boot network_tool'); v.run('reboot'); v.wait('READY', 120); time.sleep(3); v.shot('nt_boot'); assert 'http://10.0.2.2' in out(f'cat {D}settings.txt') and '\t' in out(f'cat {D}Networks/Cable-000202/speed.txt'); assert 'NETWORK_TOOL was stopped' in out('pkill network_tool')
-out('echo NETWORK_TOOL > /silden/programs.cfg'); v.run('reboot'); v.wait('READY', 120); time.sleep(3); x = out('pkill network_tool'); assert 'is not running' in x, x; assert 'NETWORK' not in out('cat /silden/programs.cfg').split('programs.cfg')[-1]; v.quit(); ok('a list from before 1.23 does not start it any more'); ok('starts with the PC when told to; settings and results are still there')
+srv = S(('0.0.0.0', 80), H); threading.Thread(target=srv.serve_forever, daemon=True).start(); VM.more = []; reset(); v = VM('usb', '--full'); v.wait('READY', 120); v.wait('$ '); v.run('keymap us', '$ '); time.sleep(3); out(f'mkdir {D}'); out(f'mkdir {D}Networks'); out(f'mkdir {D}Networks/Old-AABBCC'); out(f"echo '11:22:33:44:55:66 plain' > {D}Networks/Old-AABBCC/devices.txt"); out('network_tool'); time.sleep(3); data.at = ''; x = out(f'ls {D}Networks'); assert 'Old-AABBCC' not in x, x; v.key('f7'); time.sleep(.3); v.key('r'); time.sleep(1); v.key('f1'); out(f"echo 'speed=http://10.0.2.2' >> {D}settings.txt"); v.run('programs stop network_tool', '$ '); out('network_tool'); time.sleep(2); v.key('r'); time.sleep(6); v.key('1'); time.sleep(.5); v.shot('nt_public'); v.key('6'); v.key('ret'); time.sleep(12); v.shot('nt_6a'); time.sleep(14); v.shot('nt_6')
+at = [x for x in set(re.findall(r'\b[0-9a-f]{16}\b', out(f'ls {D}Networks'))) if 'Cable-000202' in out(f'cat {D}Networks/{x}/name.txt')]; assert len(at) == 1, at; at = at[0]; t = out(f'cat {D}Networks/{at}/speed.txt'); r = re.search(r'\t(\d+)\t(\d+)\t', t); assert r and int(r[1]) > 5e6 and int(r[2]) > 1e6 and srv.got > 1e6, (t, srv.got); ok(f'speed test: {int(r[1])/1e6:.0f} Mbit/s down, {int(r[2])/1e6:.0f} up, in the emulator')
+assert 'starts with the PC' in out('programs boot network_tool'); v.run('reboot'); v.wait('READY', 120); time.sleep(3); v.shot('nt_boot'); assert 'http://10.0.2.2' in out(f'cat {D}settings.txt') and '\t' in out(f'cat {D}Networks/{at}/speed.txt'); assert 'NETWORK_TOOL was stopped' in out('pkill network_tool')
+out('echo NETWORK_TOOL > /silden/programs.cfg'); v.run('reboot'); v.wait('READY', 120); time.sleep(3); x = out('pkill network_tool'); assert 'is not running' in x, x; assert 'NETWORK' not in out('cat /silden/programs.cfg').split('programs.cfg')[-1]; v.quit(); ok('a list from before 1.23 does not start it any more'); ok('starts with the PC when told to; settings and results are still there'); raw(['11:22:33:44:55:66', 'Old-AABBCC', 'Cable-000202']); ok('what an older version had saved as text is encrypted now')
 print('ALL PASSED')

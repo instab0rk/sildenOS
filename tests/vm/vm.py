@@ -1,4 +1,4 @@
-"""Drives SildenOS in QEMU like a person would: key presses in, serial log and screenshots out."""
+"""Drives sildenOS in QEMU like a person would: key presses in, serial log and screenshots out."""
 import atexit, json, os, socket, subprocess, time, pathlib, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 B = ROOT / 'build'

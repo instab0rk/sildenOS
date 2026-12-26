@@ -105,7 +105,7 @@ static void disk(int i) {
         s[last].p[s[last].n - 1] = st; done(i, 0, head, wrote + 1); }
 }
 
-/* ---- network: Linux gets a small network of its own (10.77.0.x), and SildenOS is its router. Out: its packets get our address and a port that is kept
+/* ---- network: Linux gets a small network of its own (10.77.0.x), and sildenOS is its router. Out: its packets get our address and a port that is kept
  * for them; in: only what belongs to such a port. So the firewall counts for Linux too, and nobody can call it from outside. ---- */
 enum { NNAT = 2048, NAT0 = 50000 };
 static const u8 mac_us[6] = { 2, 0x53, 0x44, 0, 0, 1 }, mac_vm[6] = { 2, 0x53, 0x44, 0, 0, 2 };
@@ -166,7 +166,7 @@ enum { NEV = 1024 }; static struct { u16 type, code; u32 value; } ev[2][NEV]; st
 static void bit(u8 *b, int k) { b[k >> 3] |= 1 << (k & 7); }
 static void input_cfg(int i) {
     Dev *d = &dev[i]; u8 *b = d->cfg + 8; int sel = d->cfg[0], sub = d->cfg[1], n = 0, k; memset(b, 0, 128);
-    if (sel == 1 && !sub) { strcpy((char *)b, i == KEYS ? "SildenOS keyboard" : "SildenOS pointer"); n = (int)strlen((char *)b); } else if (sel == 3 && !sub) { b[0] = 6; b[2] = 0x27; b[3] = 6; b[4] = i; n = 8; }
+    if (sel == 1 && !sub) { strcpy((char *)b, i == KEYS ? "sildenOS keyboard" : "sildenOS pointer"); n = (int)strlen((char *)b); } else if (sel == 3 && !sub) { b[0] = 6; b[2] = 0x27; b[3] = 6; b[4] = i; n = 8; }
     else if (sel == 0x11 && i == KEYS) { if (sub == 1) { for (k = 1; k < 128; k++) bit(b, k); n = 16; } else if (sub == 0x14) { b[0] = 3; n = 1; } }
     else if (sel == 0x11) { if (sub == 1) { for (k = 0x110; k < 0x115; k++) bit(b, k); n = 0x24; } else if (sub == 2) { bit(b, 8); bit(b, 11); bit(b, 6); bit(b, 12); n = 2; } else if (sub == 3) { b[0] = 3; n = 1; } }
     else if (sel == 0x12 && i == PTR && sub < 2) { *(u32 *)(b + 4) = 32767; n = 20; }
@@ -178,9 +178,9 @@ static void input_go(int i) { int k = i - KEYS, n, head; Seg s[4]; while (evt[k]
 
 /* ---- the screen ----
  * Linux draws into its own memory and says which part has changed. Nothing is copied but from there to the real screen. The answer to that
- * message comes when the picture has been shown, so Linux never draws more pictures than can be seen. */
+ * message comes when it is the picture's turn (vm_news), so Linux never draws more pictures than can be seen. */
 enum { NRES = 64 }; typedef struct { u32 id, w, h, fmt, n; struct { u64 a; u32 n, pad; } *e; } Res; static Res res[NRES]; static Res *shown_;
-static struct { int head; u32 h[6]; } late_[64]; static int nlate; int vm_y0, vm_y1; u32 vm_frames; static u64 painted; static u32 *rowbuf;
+static struct { int head; u32 h[6]; } late_[64]; static int nlate; int vm_y0, vm_y1; u32 vm_frames; static u32 *rowbuf, asked_;
 static Res *find_res(u32 id) { int i; for (i = 0; i < NRES; i++) if (res[i].id == id) return &res[i]; return 0; }
 u32 *vm_row(int y) {                                                            /* a row of the picture. Its memory is in many pieces; they are mostly asked for from top to bottom */
     static Res *was; static u32 at_i; static u64 at_o; Res *r = shown_; u64 want; u32 left, got = 0; if (!rowbuf) return 0; if (!r || !r->e || y < 0 || y >= (int)r->h || y >= scrh) { memset(rowbuf, 0, scrw * 4); return rowbuf; }
@@ -202,21 +202,31 @@ static void gpu(void) {
         case 0x101: if (find_res(h[6]) || !h[6] || !(r = find_res(0)) || h[8] > 8192 || h[9] > 8192) { a[0] = 0x1203; break; } r->id = h[6]; r->fmt = h[7]; r->w = h[8]; r->h = h[9]; break;
         case 0x102: case 0x107: if (h[6] && (r = find_res(h[6]))) { if (shown_ == r) shown_ = 0; free(r->e); r->e = 0; r->n = 0; vm_row(-1); if (h[0] == 0x102) memset(r, 0, sizeof *r); } break;
         case 0x103: if (h[10]) a[0] = 0x1202; else { shown_ = h[11] ? find_res(h[11]) : 0; vm_y0 = 0; vm_y1 = scrh; } break;
-        case 0x104: if (h[10] && shown_ && h[10] == shown_->id) { int y0 = h[7], y1 = h[7] + h[9]; if (vm_y1 <= vm_y0) vm_y0 = y0, vm_y1 = y1; else { if (y0 < vm_y0) vm_y0 = y0; if (y1 > vm_y1) vm_y1 = y1; } late_[nlate].head = head; memcpy(late_[nlate++].h, a, 24); continue; } break;
+        case 0x104: if (h[10] && shown_ && h[10] == shown_->id) { asked_++; int y0 = h[7], y1 = h[7] + h[9]; if (vm_y1 <= vm_y0) vm_y0 = y0, vm_y1 = y1; else { if (y0 < vm_y0) vm_y0 = y0; if (y1 > vm_y1) vm_y1 = y1; } late_[nlate].head = head; memcpy(late_[nlate++].h, a, 24); continue; } break;
         case 0x105: break;
         case 0x106: if (!(r = find_res(h[6])) || !h[6] || h[7] > 16384) { a[0] = 0x1203; break; } free(r->e); r->e = calloc(h[7] + 1, 16); r->n = r->e ? h[7] : 0; gather(s, n, 0, r->e, 32, r->n * 16); break;
         default: a[0] = 0x1200; }
         done(GPU, 0, head, gather(s, n, 1, a, 0, len)); }
-    while ((n = take(&dev[GPU].q[1], s, 300, &head)) >= 0) done(GPU, 1, head, 0);      /* the arrow is SildenOS' own */
+    while ((n = take(&dev[GPU].q[1], s, 300, &head)) >= 0) done(GPU, 1, head, 0);      /* the arrow is sildenOS' own */
 }
 static void gpu_shown(void) { static Seg s[300]; int i; Q *q = &dev[GPU].q[0]; for (i = 0; i < nlate; i++) { u8 *t = vm_mem(q->desc); u32 k = late_[i].head, hops = 0; if (!t) break; for (;;) { u8 *e = t + k * 16; if (*(u16 *)(e + 12) & 2) { u8 *p = vm_mem(*(u64 *)e); if (p) memcpy(p, late_[i].h, 24); break; } if (!(*(u16 *)(e + 12) & 1) || ++hops > 256) break; k = *(u16 *)(e + 14) & 255; } done(GPU, 0, late_[i].head, 24); } if (nlate >= 60) or_(&dev[GPU].kick, 1); nlate = 0; }                         /* 60: gpu() had to stop, there may be more */
 void vmdev_state(char *o, int n) {                                              /* for "browser report": what is waiting where */
     static const char *nm[] = { "memory", "system", "disk", "network", "keys", "pointer", "screen", "random", "files", "sound" }; int i, k, l = 0; o[0] = 0; for (i = 0; i < ND; i++) for (k = 0; k < nq_[i]; k++) { Q *q = &dev[i].q[k]; u16 *av, *us; int asked, shown; if (!dev[i].on || !q->ready || !(av = (u16 *)vm_mem(q->avail)) || !(us = (u16 *)vm_mem(q->used))) continue; asked = (u16)(av[1] - q->last); shown = (u16)(q->last - us[1]); if (i == NET && !k || i == KEYS || i == PTR || i == BALLOON || (i == SOUND && k == 1)) asked = 0; if (asked || shown || dev[i].isr) l += snprintf(o + l, n - l, "%s %s: %d not looked at, %d not answered%s", l ? "," : "", nm[i], asked, shown, dev[i].isr ? ", interrupt open" : ""); if (l > n - 80) return; }
 }
-int vm_every = 15;
-/* new rows to be shown? At most every 15 ms (vm_every, linux.c). Asked by whoever draws, then vm_painted() */
-int vm_news(int *y0, int *y1) { if (!running || (!nlate && vm_y1 <= vm_y0) || ticks_ms() - painted < (u64)vm_every) return 0; *y0 = vm_y0; *y1 = vm_y1; return 1; }
-void vm_painted(void) { painted = ticks_ms(); vm_frames++; vm_y0 = vm_y1 = 0; gpu_shown(); }
+/* The beat. New rows are shown at most once in vm_every microseconds (linux.c), counted from beat to beat and not from the end of the last picture: otherwise the
+ * time for drawing comes on top, and a film with 60 pictures a second loses some. Linux waits for the answer (linux/silden.patch), so this is Firefox' beat too.
+ * The answer goes out before the copying, so that both work at the same time: the next picture is made in another buffer, and this one stays until that is shown */
+int vm_every = 16667; static u64 slot, began; static struct { u64 at; u32 n, asked; int gap, draw, every; } pace, last_;
+static int fresh(void) { return running && (nlate || vm_y1 > vm_y0); }
+u64 vm_due(void) { return fresh() ? slot : 0; }                                 /* when the picture that waits may be shown (rdtsc), 0 nothing waits: vm_rest() */
+int vm_news(int *y0, int *y1) { u64 t = rdtsc_(); if (!fresh() || t < slot) return 0; began = t; *y0 = vm_y0; *y1 = vm_y1; gpu_shown(); return 1; }      /* asked by whoever draws, then vm_painted() */
+void vm_painted(int seen) {                                                      /* seen: somebody looks, so it counts for vm_pace() */
+    static u64 was; u64 k = tsc_ms(), per = vm_every * k / 1000, t = rdtsc_(); int gap = (int)((began - was) * 10 / k), draw = (int)((t - began) * 10 / k); slot = began - slot < per ? slot + per : began + per;
+    if (seen) { if (began - was > k * 1000 || began - pace.at > k * 5000) { if (began - was <= k * 1000 && pace.at) last_ = pace, last_.at = began - pace.at; memset(&pace, 0, sizeof pace); pace.at = began; } pace.every = vm_every; if (pace.n++ && gap > pace.gap) pace.gap = gap; if (draw > pace.draw) pace.draw = draw; pace.asked += asked_; was = began; } asked_ = 0;
+    vm_frames++; vm_y0 = vm_y1 = 0;
+}
+/* how even it was in the last 5 seconds in which there were pictures */
+void vm_pace(char *o, int n) { u64 ms = last_.at / tsc_ms(); if (!last_.n || !ms) { snprintf(o, n, "no pictures lately"); return; } snprintf(o, n, "%d.%d a second shown, %d drawn, longest pause %d ms, drawing up to %d.%d ms, at most %d a second", (int)(last_.n * 10000 / ms / 10), (int)(last_.n * 10000 / ms % 10), (int)(last_.asked * 1000 / ms), last_.gap / 10, last_.draw / 10, last_.draw % 10, (1000000 + last_.every / 2) / last_.every); }
 
 /* ---- memory that Linux does not need, and random numbers ---- */
 static void balloon(void) {
@@ -226,7 +236,7 @@ static void balloon(void) {
 }
 static void rng(void) { Seg s[8]; int n, head, i; while ((n = take(&dev[RNG].q[0], s, 8, &head)) >= 0) { u32 l = 0; for (i = 0; i < n; i++) if (s[i].w) { u32 k = s[i].n > 256 ? 256 : s[i].n; random_bytes(s[i].p, k); l += k; } done(RNG, 0, head, l); } }
 
-/* files of SildenOS and the clipboard: share.c */
+/* files of sildenOS and the clipboard: share.c */
 static void share(void) {
     static Seg s[300]; int n, head, i, k = 0; while (k++ < 64 && (n = take(&dev[SHARE].q[0], s, 300, &head)) >= 0) { u8 *t = share_in(), *r; u32 room = 0, l = 0, len; for (i = 0; i < n; i++) if (s[i].w) room += s[i].n; else l += s[i].n; if (!t || l > 266000 || room < 11) { done(SHARE, 0, head, 0); continue; } gather(s, n, 0, t, 0, l); r = share_ask(l, room, &len); done(SHARE, 0, head, gather(s, n, 1, r, 0, len)); }
     if (k > 64) or_(&dev[SHARE].kick, 1);
@@ -234,11 +244,13 @@ static void share(void) {
 
 /* ---- sound (5.14 of the standard) ----
  * One stream that only plays, 48 kHz, 16 bits, two channels: Linux makes everything else into that. The pieces go to audio.c at once, and Linux gets each
- * one back when it has been heard. That is its clock, so picture and sound stay together. Volume and mute are SildenOS' own. */
+ * one back a tenth of a second before it has been heard, with the number of how much is still to come: so there is more in reserve, and picture and sound stay together. Volume and mute are sildenOS' own. */
 int audio_volume(int *mute); void live_reset(void); void live_play(int on); int live_room(void); void live_put(const i16 *p, int n); i64 live_heard(void); i64 live_written(void);
-enum { NPEND = 64 }; static struct { int head; u8 *st; i64 end; } pend[NPEND]; static int npend;
+enum { NPEND = 64, EARLY = 4800 }; static struct { int head; u8 *st; i64 end; } pend[NPEND]; static int npend;
+/* Never the whole buffer at once, also when all of it is late: Linux keeps its place as a remainder of the buffer, so a whole one looks like nothing, and it would wait for ever */
 static void sound_back(int all) {
-    i64 h = npend ? live_heard() : 0; int i = 0, k; while (i < npend && (all || pend[i].end <= h)) { if (pend[i].st) *(u32 *)pend[i].st = 0x8000, *(u32 *)(pend[i].st + 4) = (u32)(live_written() - h) * 4; done(SOUND, 2, pend[i].head, 8); i++; }
+    static u64 gave; u64 t = ticks_ms(); int most = all ? NPEND : t - gave >= 15 ? 3 : (int)(t - gave) / 5;
+    i64 h = npend ? live_heard() : 0; int i = 0, k; while (i < npend && i < most && (all || pend[i].end <= h + EARLY)) { gave = t; if (pend[i].st) *(u32 *)pend[i].st = 0x8000, *(u32 *)(pend[i].st + 4) = pend[i].end > h ? (u32)(pend[i].end - h) * 4 : 0; done(SOUND, 2, pend[i].head, 8); i++; }
     if (i) { for (k = i; k < npend; k++) pend[k - i] = pend[k]; npend -= i; }
 }
 static void sound_in(int away) {
@@ -265,11 +277,11 @@ void vmdev_poll(void) {
     grab(&dev[KEYS].kick); grab(&dev[PTR].kick); if (dev[KEYS].on) input_go(KEYS), input_go(PTR); in = 0;
 }
 void vmdev_start(char *cmd, int cn, const char *root, const char *data, int w, int h) {
-    int i, n = (int)strlen(cmd); u64 b[80]; memset(dev, 0, sizeof dev); memset(nat, 0, sizeof nat); memset(res, 0, sizeof res); shown_ = 0; nlate = 0; st_n[0] = st_n[1] = st_miss = 0; st_b = st_ms = 0; evh[0] = evh[1] = evt[0] = evt[1] = 0; vm_y0 = vm_y1 = 0; vm_rx = vm_tx = 0; vm_frames = 0; scrw = w &= ~7; scrh = h; pos[0] = pos[1] = ~0ULL;
+    int i, n = (int)strlen(cmd); u64 b[80]; memset(dev, 0, sizeof dev); memset(nat, 0, sizeof nat); memset(res, 0, sizeof res); shown_ = 0; nlate = 0; st_n[0] = st_n[1] = st_miss = 0; st_b = st_ms = 0; evh[0] = evh[1] = evt[0] = evt[1] = 0; vm_y0 = vm_y1 = 0; vm_rx = vm_tx = 0; vm_frames = 0; slot = 0; asked_ = 0; memset(&pace, 0, sizeof pace); last_ = pace; scrw = w &= ~7; scrh = h; pos[0] = pos[1] = ~0ULL;
     dev[BALLOON].on = dev[NET].on = dev[RNG].on = 1; if (w) dev[SHARE].on = 1, *(u16 *)dev[SHARE].cfg = 6, memcpy(dev[SHARE].cfg + 2, "silden", 6); if (w) dev[GPU].on = dev[KEYS].on = dev[PTR].on = 1, rowbuf = calloc(w + 16, 4); dev[GPU].cfg[8] = 1; memcpy(dev[NET].cfg, mac_vm, 6); dev[NET].cfg[6] = 1; npend = 0; if (w && audio_volume(0) >= 0) dev[SOUND].on = 1, *(u32 *)(dev[SOUND].cfg + 4) = 1;      /* one stream */
     if (root && (file[0] = file_open(root, 0))) { file_same(0, 0); EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; u64 l = sizeof b; if (!EFI_ERR(file[0]->GetInfo(file[0], &g, &l, f))) { *(u64 *)dev[ROOT].cfg = f->FileSize / 512; dev[ROOT].on = 1; } }
     if (data && (table = calloc(PIECES, 4)) && (file[1] = file_open(data, 1))) { file_same(1, 0); if (!rw(1, 0, (u8 *)table, PIECES * 4, 0)) memset(table, 0, PIECES * 4); for (npiece = 0, i = 0; i < PIECES; i++) if (table[i] > npiece) npiece = table[i]; if (!npiece) rw(1, 0, (u8 *)table, PIECES * 4, 1); *(u64 *)dev[DATA].cfg = (u64)PIECES * PIECE / 512; dev[DATA].on = 1; }
     for (i = ROOT; i <= DATA; i++) *(u32 *)(dev[i].cfg + 12) = 126, *(u32 *)(dev[i].cfg + 20) = 512;
     for (i = 0; i < ND; i++) if (dev[i].on) n += snprintf(cmd + n, cn - n, " virtio_mmio.device=512@0x%x:%d", (u32)VM_MMIO + i * 512, irq_[i]); running = 1;
 }
-void vmdev_stop(void) { int i; if (!running) return; running = 0; share_end(); npend = 0; live_play(0); live_reset(); for (i = 0; i < 2; i++) if (file[i]) { if (i) file[i]->Flush(file[i]); file_same(i, 1); file[i]->Close(file[i]); file[i] = 0; } free(table); table = 0; for (i = 0; i < NRES; i++) free(res[i].e); memset(res, 0, sizeof res); shown_ = 0; free(rowbuf); rowbuf = 0; }
+void vmdev_stop(void) { int i; if (!running) return; { char t[200]; vm_pace(t, sizeof t); if (last_.n) klog("pictures: %s\n", t); } running = 0; share_end(); npend = 0; live_play(0); live_reset(); for (i = 0; i < 2; i++) if (file[i]) { if (i) file[i]->Flush(file[i]); file_same(i, 1); file[i]->Close(file[i]); file[i] = 0; } free(table); table = 0; for (i = 0; i < NRES; i++) free(res[i].e); memset(res, 0, sizeof res); shown_ = 0; free(rowbuf); rowbuf = 0; }

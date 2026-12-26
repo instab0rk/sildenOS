@@ -1,7 +1,7 @@
-/* "update": a newer SildenOS from the internet, without a USB stick.
+/* "update": a newer sildenOS from the internet, without a USB stick.
  *
  * Every release on GitHub has, beside the ISO, a small text (update.txt) that says which version it is, what is new, and which files belong
- * to it with their sizes and SHA-256 sums; one file with SildenOS itself (the "pack": kernel, boot manager, source, fonts, firmware, programs);
+ * to it with their sizes and SHA-256 sums; one file with sildenOS itself (the "pack": kernel, boot manager, source, fonts, firmware, programs);
  * and the Linux behind the WEB tab in parts, which are only fetched when it is another one than on this disk. tools/release.py makes them.
  *
  * Everything is fetched and checked first. Only then something changes: the new version becomes the next snapshot, as "upgrade" from a stick
@@ -62,7 +62,7 @@ static int unpack(Pack *p, const char *pre, const char *to) {
     while (next(p, &i) == 1) { if (strncmp(i.name, pre, l)) continue; snprintf(o, sizeof o, "%s%s", to, i.name + l); s = strrchr(o, '/'); *s = 0; if (strcmp(o, dir)) { if (!make_dir(o)) return 0; strcpy(dir, o); } *s = '/'; if (!write_file_raw(o, i.d, i.n)) return 0; if (!(++n & 7)) { set_status(C_TEXT, "Writing %s ...", o); redraw(); } }
     return 1;
 }
-/* the programs that came along with SildenOS: own changes to them are kept aside, what they have saved (Data) stays */
+/* the programs that came along with sildenOS: own changes to them are kept aside, what they have saved (Data) stays */
 static void keep_programs(void) { Entry *e; int n = list_dir("/home/programs", &e), z, y; char p[300], q[300]; static const char *const part[] = { "main.wren", "Modules" }; if (exists("/home/programs/built-in") == 2) { make_dir("/home/before-upgrade/programs"); copy_path("/home/programs/built-in", "/home/before-upgrade/programs/built-in"); } if (n < 0) return; for (z = 0; z < n; z++) if (e[z].dir) for (y = 0; y < 2; y++) { snprintf(p, 300, "/home/programs/%s/%s", e[z].name, part[y]); if (!exists(p)) continue; snprintf(q, 300, "/home/before-upgrade/programs/%s", e[z].name); make_dir(q); snprintf(q, 300, "/home/before-upgrade/programs/%s/%s", e[z].name, part[y]); copy_path(p, q); } free(e); }
 static void boot_manager(Pack *p) {                                             /* the old one is kept beside it, and comes back if the new one cannot be read back */
     size_t on, m; char *o = read_file("/efi/boot/bootx64.efi", &on), *q; Item *i = find(p, "efi/boot/bootx64.efi"); if (o && i && (i->n != on || memcmp(i->d, o, on)) && write_file("/efi/boot/bootx64.old", o, on)) { int good = write_file("/efi/boot/bootx64.efi", i->d, i->n); q = read_file("/efi/boot/bootx64.efi", &m); if (!good || !q || m != i->n || memcmp(q, i->d, m)) write_file("/efi/boot/bootx64.efi", o, on); free(q); } free(o);
@@ -83,7 +83,7 @@ static int install(void) {
     if (R.nparts && strlen(R.linux_) == 64) { if ((t = read_file(ID, 0))) { snprintf(id, 65, "%s", t); free(t); } else if (had) { set_status(C_TEXT, "Looking which Linux is on this disk ..."); redraw(); if (file_sum(IMG, id) && id[0]) write_file(ID, id, 64); } linux_ = strcmp(id, R.linux_) != 0; if (linux_) for (i = 0; i < R.nparts; i++) all += R.part[i].size; }
     fs_stat(); need = ((u64)(all - R.pack.size) + ((u64)40 << 20)); if (sys.disk_free < need) { printf(T_BAD "Not enough room: %d MB are needed, %d MB are free." T_TEXT " Delete an old snapshot first: snap delete <name>\n", (int)(need >> 20), (int)(sys.disk_free >> 20)); return 1; }
     printf("  fetching version %s, %d MB%s ...\n", R.version, (all + (1 << 19)) >> 20, linux_ ? " with a new Linux for Firefox" : ""); flush();
-    snprintf(u, sizeof u, "%s/download/v%s/%s", from, R.version, R.pack.name); if (!fetch(u, &r, "Fetching SildenOS", 0, all, why)) goto no; if (!right(r.data, r.len, &R.pack)) { http_free(&r); strcpy(why, "it arrived damaged"); goto no; }
+    snprintf(u, sizeof u, "%s/download/v%s/%s", from, R.version, R.pack.name); if (!fetch(u, &r, "Fetching sildenOS", 0, all, why)) goto no; if (!right(r.data, r.len, &R.pack)) { http_free(&r); strcpy(why, "it arrived damaged"); goto no; }
     ok = inflate_any((u8 *)r.data, r.len, &o, &on, 256 << 20, why, 160); http_free(&r); p.d = o; p.n = on; if (!ok || !whole(&p)) { if (!why[0]) strcpy(why, "it cannot be unpacked"); goto no; }
     if (linux_ && !linux_get(R.pack.size, all, why)) goto no;
     /* from here on things change */
@@ -102,9 +102,9 @@ no: free(o); remove_path("/silden/linux/system.new"); set_status(C_TEXT, "Ready"
 int update_notify(void) { static int once; if (!once) once = 1, cfg(); return daily; }
 int c_update(int c, char **v) {
     char why[200] = "", *a; int i, look = c > 1 && !strcmp(v[1], "check");
-    if (c > 2 && !strcmp(v[1], "notify")) { cfg(); daily = strcmp(v[2], "off") != 0; cfg_save(); printf(daily ? "SildenOS asks once a day whether there is a new version, and tells you when there is one.\n" : "SildenOS does not look for new versions by itself any more.\n"); return 0; }
+    if (c > 2 && !strcmp(v[1], "notify")) { cfg(); daily = strcmp(v[2], "off") != 0; cfg_save(); printf(daily ? "sildenOS asks once a day whether there is a new version, and tells you when there is one.\n" : "sildenOS does not look for new versions by itself any more.\n"); return 0; }
     if (c > 1 && !look) { printf("usage: update          is there a new version? Then it can be installed\n       update check    only look\n       update notify on | off    look once a day\nTo keep your own changes in /src as a snapshot: " T_HI "build [note]" T_TEXT "\n"); return 1; }
-    if (sys.installer) { printf("This is the USB stick. " T_HI "upgrade" T_TEXT " gives its version to an installed SildenOS; there, update gets newer ones from the internet.\n"); return 1; }
+    if (sys.installer) { printf("This is the USB stick. " T_HI "upgrade" T_TEXT " gives its version to an installed sildenOS; there, update gets newer ones from the internet.\n"); return 1; }
     printf("This is version %s. Looking for a newer one ...\n", OS_VERSION); flush(); if (!ask(why, "Looking for a new version")) { set_status(C_TEXT, "Ready"); printf(T_BAD "That did not work: %s." T_TEXT "\n", why); return 1; } set_status(C_TEXT, "Ready");
     if (newer(R.version, OS_VERSION) <= 0) { printf(T_OK "You have the newest version." T_TEXT "%s\n", src_diff(0) ? " (/src has your own changes; " T_HI "build" T_TEXT " keeps them as a snapshot.)" : ""); return 0; }
     printf("\n" T_HI "Version %s" T_TEXT " is out%s%s:\n", R.version, R.date[0] ? ", " : "", R.date); for (i = 0; i < R.nnotes; i++) printf("  - %s\n", R.notes[i]); printf("\n"); if (look) { printf("Type " T_HI "update" T_TEXT " to install it.\n"); return 0; }
@@ -115,7 +115,7 @@ int c_update(int c, char **v) {
 /* once a day, quietly: only says that there is something */
 void update_tick(void) {
     static u64 at; static HReq *q; static int ready; char u[400]; u64 t = ticks_ms(), w;
-    if (q) { if (q->state != 2) return; if (q->ok && q->r.status == 200 && !q->r.error[0] && q->r.data && understand(q->r.data) && newer(R.version, OS_VERSION) > 0) { klog("update: version %s is out\n", R.version); notify(C_OK, "update", "New version", "SildenOS %s is out. Click here, or type update in the terminal", R.version); snprintf(told, sizeof told, "%s", R.version); cfg_save(); } http_drop(q); q = 0; return; }
+    if (q) { if (q->state != 2) return; if (q->ok && q->r.status == 200 && !q->r.error[0] && q->r.data && understand(q->r.data) && newer(R.version, OS_VERSION) > 0) { klog("update: version %s is out\n", R.version); notify(C_OK, "update", "New version", "sildenOS %s is out. Click here, or type update in the terminal", R.version); snprintf(told, sizeof told, "%s", R.version); cfg_save(); } http_drop(q); q = 0; return; }
     if (t < 60000 || t < at || sys.safemode || sys.installer || sys.readonly || locked || screen_hold) return; at = t + 60000; if (!ready) cfg(), ready = 1; w = (u64)js_wall_ms() / 1000; if (!daily || !net_online() || (w > last && w - last < 86400)) return;
     last = w; cfg_save(); snprintf(u, sizeof u, "%s/latest/download/update.txt", from); q = http_start(u, 0, 0, "*/*", H_NOCOOKIE | H_QUIET | H_LATER);
 }

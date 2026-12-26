@@ -5,7 +5,7 @@
  * other makes may have an ACPI fan device with _FST.
  *
  * The laptop's embedded controller runs the fan by itself, also without an operating system, and the processor slows
- * itself down at its limit. SildenOS adds a second pair of eyes: when it is hot, or warm with the fan standing still,
+ * itself down at its limit. sildenOS adds a second pair of eyes: when it is hot, or warm with the fan standing still,
  * it asks for more cooling: Lenovo's fan mode "efficient thermal dissipation" (device VPC2004, as Linux
  * ideapad-laptop does), on ThinkPads the fan register of their controller (as Linux thinkpad_acpi does), and ACPI fan devices. When it has cooled down the mode from before is put back.
  */

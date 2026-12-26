@@ -34,7 +34,7 @@ static const char *const day[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "
 static const char *const big[] = { "███ ", " █  ", "███ ", "███ ", "█ █ ", "███ ", "███ ", "███ ", "███ ", "███ ", "  ",   "█ █ ", "██  ", "  █ ", "  █ ", "█ █ ", "█   ", "█   ", "  █ ", "█ █ ", "█ █ ", "█ ",
     "█ █ ", " █  ", "███ ", "███ ", "███ ", "███ ", "███ ", "  █ ", "███ ", "███ ", "  ",   "█ █ ", " █  ", "█   ", "  █ ", "  █ ", "  █ ", "█ █ ", "  █ ", "█ █ ", "  █ ", "█ ",   "███ ", "███ ", "███ ", "███ ", "  █ ", "███ ", "███ ", "  █ ", "███ ", "███ ", "  " };
 void lock_draw(void) {
-    int w = 46, x = (sys.cols - w) / 2, y = sys.rows / 2 - 3, i, k; Clock c = now(); char t[120]; static const char *const head[] = { "", "WELCOME TO SILDENOS", "NEW PASSWORD", "REMOVE THE PASSWORD", "NEW NAME" };
+    int w = 46, x = (sys.cols - w) / 2, y = sys.rows / 2 - 3, i, k; Clock c = now(); char t[120]; static const char *const head[] = { "", "WELCOME TO sildenOS", "NEW PASSWORD", "REMOVE THE PASSWORD", "NEW NAME" };
     hotspot_clear(); scroll_off(); fill(rect(0, 0, sys.cols, sys.rows), ' ', C_TEXT, C_BACK);
     if (kind == ENTER_) {
         int d[5]; d[0] = c.hour / 10; d[1] = c.hour % 10; d[2] = 10; d[3] = c.min / 10; d[4] = c.min % 10;

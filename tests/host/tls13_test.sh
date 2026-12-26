@@ -7,7 +7,7 @@ T=$(mktemp -d); trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT
 gcc -std=gnu11 -O1 -w -Isrc/vendor/bearssl -o "$T/t" tests/host/tls13_test.c src/vendor/bearssl/*.c
 cd "$T"
 o() { openssl "$@" >/dev/null 2>&1; }
-o req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=SildenOS test CA"
+o req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=sildenOS test CA"
 o x509 -in ca.pem -outform der -out ca.der
 leaf() {   # name, key options, host name
   o req -newkey "$2" -nodes -keyout $1.key -out $1.csr -subj "/CN=$3"

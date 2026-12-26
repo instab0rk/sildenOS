@@ -1,4 +1,4 @@
-/* Wren in SildenOS. Every .wren file in /src/live (and /src/config/themes.wren) runs in its own small virtual
+/* Wren in sildenOS. Every .wren file in /src/live (and /src/config/themes.wren) runs in its own small virtual
  * machine, so saving one file replaces just that part. The API that Wren code sees is the "silden" module below. */
 #include "kernel.h"
 #include "../vendor/wren/wren.h"
@@ -136,6 +136,10 @@ static void f_read(WrenVM *vm) {
     wrenSetSlotBytes(vm, 0, t, n); free(t);
 }
 static void f_write(WrenVM *vm) { int n; const char *d = wrenGetSlotType(vm, 2) == WREN_TYPE_STRING ? wrenGetSlotBytes(vm, 2, &n) : (n = 0, ""); ret_bool(vm, write_file(STR(1), d, n)); }
+int vault_write(const char *path, const void *d, size_t n); i64 vault_open(char *b, size_t n); int vault_name(const char *name, char *o);
+static void f_rsealed(WrenVM *vm) { size_t n; char *t = read_file(STR(1), &n); i64 k = t ? vault_open(t, n) : -1; if (k < 0) wrenSetSlotNull(vm, 0); else wrenSetSlotBytes(vm, 0, t, (size_t)k); free(t); }
+static void f_wsealed(WrenVM *vm) { int n; const char *d = wrenGetSlotType(vm, 2) == WREN_TYPE_STRING ? wrenGetSlotBytes(vm, 2, &n) : (n = 0, ""); ret_bool(vm, vault_write(STR(1), d, n)); }
+static void f_nsealed(WrenVM *vm) { char o[20]; if (vault_name(STR(1), o)) ret_str(vm, o); else wrenSetSlotNull(vm, 0); }
 static void f_remove(WrenVM *vm) { ret_bool(vm, remove_path(STR(1))); }
 static void f_trash(WrenVM *vm) { char id[40]; if (trash_put(STR(1), id, sizeof id)) ret_str(vm, id); else wrenSetSlotNull(vm, 0); }
 static void f_back(WrenVM *vm) { char to[600]; if (trash_back(STR(1), to, sizeof to)) ret_str(vm, to); else wrenSetSlotNull(vm, 0); }
@@ -221,7 +225,7 @@ static const struct { const char *cls, *sig; WrenForeignMethodFn fn; } binds[] =
     { "Sys", "clock_", y_clock }, { "Sys", "status(_,_)", y_status }, { "Sys", "notify(_,_)", y_notify }, { "Sys", "unread", y_unread }, { "Sys", "statusText", y_stext }, { "Sys", "statusColor", y_scol }, { "Sys", "run(_)", y_run }, { "Sys", "key_(_)", y_key }, { "Sys", "sleep(_)", y_sleep }, { "Sys", "interrupted", y_intr },
     { "Sys", "tab", y_tab }, { "Sys", "tabs", y_tabs }, { "Sys", "goTab(_)", y_gotab }, { "Sys", "edit(_)", y_edit }, { "Sys", "themes", y_themes }, { "Sys", "setTheme(_)", y_settheme }, { "Sys", "themeColor(_)", y_themecolor },
     { "Term", "write(_)", t_write }, { "Term", "clear()", t_clear },
-    { "File", "read(_)", f_read }, { "File", "read(_,_)", f_read }, { "File", "write(_,_)", f_write }, { "File", "remove(_)", f_remove }, { "File", "trash(_)", f_trash }, { "File", "untrash(_)", f_back }, { "File", "trashDrop(_)", f_drop }, { "File", "trashList", f_bin }, { "File", "makeDir(_)", f_mkdir }, { "File", "exists(_)", f_exists }, { "File", "copy(_,_)", f_copy }, { "File", "list_(_)", f_list },
+    { "File", "read(_)", f_read }, { "File", "read(_,_)", f_read }, { "File", "write(_,_)", f_write }, { "File", "readSealed(_)", f_rsealed }, { "File", "writeSealed(_,_)", f_wsealed }, { "File", "sealedName(_)", f_nsealed }, { "File", "remove(_)", f_remove }, { "File", "trash(_)", f_trash }, { "File", "untrash(_)", f_back }, { "File", "trashDrop(_)", f_drop }, { "File", "trashList", f_bin }, { "File", "makeDir(_)", f_mkdir }, { "File", "exists(_)", f_exists }, { "File", "copy(_,_)", f_copy }, { "File", "list_(_)", f_list },
     { "Web", "fetch_(_,_)", w_fetch }, { "Web", "fetch_(_,_,_)", w_fetch }, { "Web", "join(_,_)", w_join }, { "Web", "network", y_net },
     { "Page", "open(_)", p_open }, { "Page", "show(_,_,_,_)", p_show }, { "Page", "move(_)", p_move }, { "Page", "past(_)", p_past }, { "Page", "stop()", p_stop }, { "Page", "view(_,_,_,_)", p_view }, { "Page", "click()", p_click }, { "Page", "key()", p_key }, { "Page", "next(_)", p_next }, { "Page", "enter()", p_enter },
     { "Page", "glide(_)", p_glide }, { "Page", "side(_)", p_side }, { "Page", "find(_,_)", p_find }, { "Page", "info_(_)", p_info }, { "Page", "state_(_)", p_state }, { "Page", "reader_(_)", p_reader }, { "Page", "scripts_(_)", p_scripts }, { "Page", "save(_)", p_save },
@@ -506,13 +510,18 @@ int c_pkill(int c, char **v) {
         if (id == 2 || !stricmp(w, "firefox") || !stricmp(w, "linux")) { run_command("linux stop"); continue; }
         for (m = wmods; m; m = m->next) { wname(m, one, 64); if (id ? m->id == id : !stricmp(one, w)) break; }
         if (m && in_program(m->path)) { if (wren_quit(m) == 1) printf("%s was stopped.\n", one); else printf("%s stops now.\n", one); continue; }
-        bad = 1; if (m || id == 1 || !stricmp(w, "sildenos")) printf(T_BAD "%s is a part of SildenOS and stays." T_TEXT "\n", m ? one : "That"); else printf(T_BAD "%s is not running." T_TEXT " " T_HI "plist" T_TEXT " shows what is.\n", w);
+        bad = 1; if (m || id == 1 || !stricmp(w, "sildenOS")) printf(T_BAD "%s is a part of sildenOS and stays." T_TEXT "\n", m ? one : "That"); else printf(T_BAD "%s is not running." T_TEXT " " T_HI "plist" T_TEXT " shows what is.\n", w);
     }
     return bad;
 }
 /* the list of what starts with the PC. Its first line is #2: in lists from before 1.23 NETWORK_TOOL is taken out, once */
+/* HTOP is SILDSCOPE since 1.38: the old one is put aside, and a wish to have it at the start goes on */
+static void renamed(void) {
+    char *t, *q; if (sys.readonly || exists(PROGS "HTOP/main.wren") != 1 || exists(PROGS "SILDSCOPE/main.wren") != 1) return; make_dir("/home/before-upgrade/programs"); if (!copy_path("/home/programs/HTOP", "/home/before-upgrade/programs/HTOP")) return; remove_path("/home/programs/HTOP");
+    if ((t = read_file("/silden/programs.cfg", 0)) && (q = strstr(t, "\nHTOP")) && (q[5] == '\n' || !q[5])) { char *b = calloc(1, strlen(t) + 8); if (b) { memcpy(b, t, q - t); strcat(b, "\nSILDSCOPE"); strcat(b, q + 5); write_file("/silden/programs.cfg", b, strlen(b)); free(b); } } free(t);
+}
 void programs_boot(void) {
-    char *t = read_file("/silden/programs.cfg", 0), *p, *e; int tab = sys.tab; if (!t) return;
+    char *t, *p, *e; int tab = sys.tab; renamed(); if (!(t = read_file("/silden/programs.cfg", 0))) return;
     if (strncmp(t, "#2", 2)) { char *v[] = { "programs", "boot", "NETWORK_TOOL", "off", 0 }; if (find_program(v[2], (char[200]){0}, 200)) { size_t n; capture(0, 0); c_programs(4, v); capture(&p, &n); free(p); free(t); if (!(t = read_file("/silden/programs.cfg", 0))) return; } }
     for (p = t; p && *p; p = e) { char *a[2]; if ((e = strchr(p, '\n'))) *e++ = 0; a[0] = p; a[1] = 0; if (*p && *p != '#') program_open(p, 1, a); } free(t); sys.tab = tab < sys.ntabs ? tab : 0; }
 int c_programs(int c, char **v) {

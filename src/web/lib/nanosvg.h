@@ -1254,7 +1254,7 @@ static const char* nsvg__getNextPathItem(const char* s, char* it)
 	return s;
 }
 
-/* SildenOS: the engine's own colours (css.c) instead of the parser that was here */
+/* sildenOS: the engine's own colours (css.c) instead of the parser that was here */
 unsigned int css_color(const char *s, unsigned int cur, int *ok);
 static unsigned int nsvg__parseColor(const char* str)
 {

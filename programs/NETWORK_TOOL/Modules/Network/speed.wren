@@ -47,7 +47,7 @@ class Speed {
     _bytes = count_()
     _first = null
     if (phase == "upload" && _data == null) {          // 1 MB, made by doubling
-      _data = "SildenOS"
+      _data = "sildenOS"
       for (i in 0...17) _data = _data + _data
     }
     _failed = 0

@@ -1,5 +1,5 @@
 // For the emulator (tests/vm/hang.py): firmware code that never finishes, as on some laptops. An I2C touch device whose
-// _STA loops forever, and an I2C controller whose _PS0 waits forever for hardware that is not there. SildenOS must
+// _STA loops forever, and an I2C controller whose _PS0 waits forever for hardware that is not there. sildenOS must
 // give up on them and stay usable.
 DefinitionBlock ("", "SSDT", 2, "SILDEN", "TPHANG", 1)
 {

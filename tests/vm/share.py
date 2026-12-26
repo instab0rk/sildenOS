@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What Firefox and SildenOS have in common: downloads land in /home/downloads, files from /home can be opened and uploaded, and the clipboard goes both
+"""What Firefox and sildenOS have in common: downloads land in /home/downloads, files from /home can be opened and uploaded, and the clipboard goes both
 ways. Run it right after tests/vm/firefox.py, which leaves a disk with Firefox on it. Needs root for port 80.    tests/vm/share.py"""
 import re, sys, random, http.server, threading, os, urllib.parse
 from vm import *
@@ -40,17 +40,17 @@ v = VM('disk', '--mem', '4500', '--kbd', 'ps2'); v.wait('READY', 250); v.wait('$
 page('first'); term('web http://10.0.2.2/txt'); until(lambda: 'blåbær.txt' in term('ls /home/downloads'), 60, 'the small download'); t = term('cat /home/downloads/blåbær.txt'.replace('å', '?').replace('æ', '?')) ; ok('a download is in /home/downloads, with æ and å in its name')
 s = time.time(); term('web http://10.0.2.2/big'); until(lambda: 'big.bin' in (t := term('ls /home/downloads')) and 'part' not in t, 120, 'the big download'); print(f'       23 MB after {time.time() - s:.0f} s')
 v.key('f5'); time.sleep(1); shot('sh_dl')
-# clipboard, Firefox -> SildenOS
+# clipboard, Firefox -> sildenOS
 page('first'); v.key('f5'); time.sleep(1); v.key('ctrl', 'a'); v.key('ctrl', 'c'); time.sleep(2); v.key('f1'); time.sleep(.5); v.run('edit /home/pasted.txt'); time.sleep(1); v.key('ctrl', 'v'); time.sleep(.4); v.key('ctrl', 's'); time.sleep(1); shot('sh_ed'); t = term('cat /home/pasted.txt').replace('\r', ''); assert 'Blåbær & rømme\nlinje to €' in t, repr(t); ok('copied in Firefox, pasted in the editor, two lines with æ, ø, å and €')
-# SildenOS -> Firefox
+# sildenOS -> Firefox
 v.run('edit /home/two.txt'); time.sleep(1); v.key('ctrl', 'a'); v.key('ctrl', 'c'); time.sleep(.5); page('empty'); v.key('f5'); time.sleep(1); time.sleep(4); v.key('ctrl', 'v'); until(lambda: '/typed' in posted, 20, 'the pasted text')
 if not posted['/typed']: print('       (empty the first time: the emulated PC was too slow for Firefox, which waits half a second)'); time.sleep(3); v.key('ctrl', 'v'); time.sleep(4)
 assert posted['/typed'].decode().rstrip('\n') == 'første linje\nandre linje', posted; ok('copied in the editor, pasted in Firefox'); shot('sh_paste')
 v.key('ctrl', 'a'); v.type('second'); v.key('ctrl', 'a'); v.key('ctrl', 'x'); time.sleep(2); v.key('f1'); time.sleep(.5); m = len(v.text()); v.type('echo ['); v.key('ctrl', 'v'); v.type(']\n'); time.sleep(1); assert '[second]' in clean(v.text()[m:]), clean(v.text()[m:]); ok('and back again')
 # upload, with the file window
-v.key('f5'); time.sleep(.6); v.key('tab'); time.sleep(.3); v.key('spc'); time.sleep(6); shot('sh_pick'); v.type('/home/silden/SildenOS/send meg.txt'); time.sleep(1.5); shot('sh_pick2'); v.key('ret'); until(lambda: '/upload?send meg.txt' in posted, 30, 'the upload'); assert posted['/upload?send meg.txt'] == TXT; ok('a file from /home was uploaded')
-# files from SildenOS in Firefox; what SildenOS changes is seen at once
-term("echo '<body style=background:#008844>' > /home/x.html"); term('web file:///home/silden/SildenOS/x.html'); until(lambda: (abs(shot('sh_x') - [0, 0x88, 0x44]).sum(2) < 12).mean() > .5, 40, 'a page from /home'); ok('a page made in the terminal opens in Firefox')
+v.key('f5'); time.sleep(.6); v.key('tab'); time.sleep(.3); v.key('spc'); time.sleep(6); shot('sh_pick'); v.type('/home/silden/sildenOS/send meg.txt'); time.sleep(1.5); shot('sh_pick2'); v.key('ret'); until(lambda: '/upload?send meg.txt' in posted, 30, 'the upload'); assert posted['/upload?send meg.txt'] == TXT; ok('a file from /home was uploaded')
+# files from sildenOS in Firefox; what sildenOS changes is seen at once
+term("echo '<body style=background:#008844>' > /home/x.html"); term('web file:///home/silden/sildenOS/x.html'); until(lambda: (abs(shot('sh_x') - [0, 0x88, 0x44]).sum(2) < 12).mean() > .5, 40, 'a page from /home'); ok('a page made in the terminal opens in Firefox')
 t = clean(v.text()); assert 'CRITICAL ERROR' not in t; v.key('f1'); time.sleep(.5); m = len(v.text()); v.run('browser close'); until(lambda: 'is installed, closed' in v.text()[m:], 120, 'closing'); assert 'the program ended (0)' in v.text()[m:]; v.quit()
 b = read('/home/downloads/big.bin'); n = next((i for i in range(0, len(BIG), 512) if b[i:i+512] != BIG[i:i+512]), None); assert b == BIG, (len(b), n, BIG.find(b[n:n+16])); assert read('/home/downloads/blåbær.txt') == TXT; ok('the downloads are right, byte for byte')
 print('ALL PASSED')

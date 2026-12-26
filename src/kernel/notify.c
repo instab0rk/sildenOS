@@ -39,7 +39,7 @@ void notify_tick(void) {
     static u64 at, gone; static int was, told; char l[80], land[8], name[40]; int st, pc; u64 t = ticks_ms(); if (t < at || sys.safemode || sys.installer) return; at = t + 1000;
     st = net_link(l, sizeof l, &pc); if (st == 2) { if (told) notify(C_OK, "net", "Network", "Connected again: %s", l); was = 1; gone = told = 0; return; }
     if (!was || told) return; if (!gone) { gone = t; return; } if (t - gone < 15000) return; if (!wifi_wanted(land, name)) { was = 0; return; }        /* switched off by hand */
-    told = 1; notify(C_GW, "net", "Network", "The connection is gone. SildenOS keeps trying");
+    told = 1; notify(C_GW, "net", "Network", "The connection is gone. sildenOS keeps trying");
 }
 int c_notify(int c, char **v) {
     int i; char b[200];

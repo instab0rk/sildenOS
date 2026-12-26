@@ -62,7 +62,7 @@ class Identify {
   }
   static weigh_(d, model, maker) {
     var ports = d.ports
-    if (d.own) return ["this PC", "this PC, SildenOS %(Sys.version)", "it is where this runs"]
+    if (d.own) return ["this PC", "this PC, sildenOS %(Sys.version)", "it is where this runs"]
     if (d.router) return ["router", "router, the way out to the internet", "it is where everything for the internet is sent"]
     // what it calls itself
     var m = match(model + " " + d.fact("upnp name") + " " + d.name)
@@ -88,7 +88,7 @@ class Identify {
 
   // the system that runs on it: [name, how we know] or null
   static system(d) {
-    if (d.own) return ["SildenOS %(Sys.version)", ""]
+    if (d.own) return ["sildenOS %(Sys.version)", ""]
     if (d.fact("system") != "") return [d.fact("system"), "it says so"]
     var s = Words.plain(d.name + " " + d.fact("model"))
     for (k in [["iphone", "iOS"], ["ipad", "iPadOS"], ["android", "Android"], ["macbook", "macOS"], ["imac", "macOS"], ["appletv", "tvOS"], ["synology", "Synology DSM"]]) if (s.contains(k[0])) return [k[1], "from its name"]
