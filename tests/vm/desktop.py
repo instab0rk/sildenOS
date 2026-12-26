@@ -4,7 +4,7 @@ from PIL import Image
 from vm import *
 subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL)
 def ok(s): print('  ok  ', s, flush=True)
-v = VM('usb', '--full', '--kbd', 'ps2', '--mouse', 'usb') if len(sys.argv) < 2 else VM('usb', '--full'); v.wait('READY', 120); v.wait('$ '); v.run('keymap us', '$ ')
+v = VM('usb', '--full', '--kbd', 'ps2', '--mouse', 'usb') if len(sys.argv) < 2 else VM('usb', '--full'); v.wait('READY', 120); v.wait('$ '); v.run('keymap us', '$ '); v.run('wallpaper off', '$ '); v.run('clear', '$ '); time.sleep(.5)
 clean = lambda s: re.sub('\x01.', '', s)
 def new(): m = len(v.text()); v.key('meta_l', 'ret'); time.sleep(.5); return clean(v.text()[m:])
 def where():                                                       # the folder of the terminal that has the keys

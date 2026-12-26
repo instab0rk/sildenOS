@@ -596,10 +596,11 @@ A reminder is a notification in the corner; what was due while the PC was off co
 
 ## Wallpaper
 
-**Start+Shift+W** puts the next picture behind the terminals: `sunset`, `dunes`, `contours` and `stars`, which are drawn in the colors of the theme, then the
-pictures (PNG, JPEG, WebP, BMP, GIF) in `/home/pictures/wallpapers`, then none. Also in SETTINGS, quick settings and `wallpaper <name | picture | next | off>`.
+Behind the terminals is `sunset`, unless you choose something else. **Start+Shift+W** takes the next one: `highway`, `city`, `peaks`, `ocean`, `pyramid`,
+`planet`, `tunnel`, `circuit`, `dunes`, `contours` and `stars`, which are all drawn in the colors of the theme, then the pictures (PNG, JPEG, WebP, BMP, GIF) in `/home/pictures/wallpapers`, then none. Also in SETTINGS, quick settings and `wallpaper <name | picture | next | off>`.
 Pictures fill the screen and are darkened, or made pale with a light theme, so that the text stays readable. The code is in `src/kernel/wall.c`; `src/kernel/screen.c`
-puts it where a cell of the terminals has the ordinary background. Test for this and the three before it: `tests/vm/daily.py`.
+puts it where a cell of the terminals has the ordinary background. `tests/host/wall_test.c` draws them on another PC, to look at
+them while designing. Test for this and the three before it: `tests/vm/daily.py`.
 
 ## Top bar and power button
 

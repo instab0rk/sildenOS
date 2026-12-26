@@ -1,5 +1,9 @@
 # What is new
 
+## 1.39
+- **A wallpaper is there from the start**: `sunset`. Start+Shift+W only changes it now, and yours stays after a restart. If you do not want one: `wallpaper off`, or SETTINGS, Appearance.
+- Eight new wallpapers in the same style: `highway`, `city`, `peaks`, `ocean`, `pyramid`, `planet`, `tunnel` and `circuit`. Like the four before, they are drawn in the colors of the theme, so F12 changes them too.
+
 ## 1.38
 - Sound: Realtek's chips are set up like Linux does it. Among other things, a hidden way from the input for beeps to the speakers is closed, on which noise could be heard.
 - A wrong answer from the sound chip about where it is no longer spoils what is played, there is twice as much in reserve for Firefox, and a gap is a short silence and not a crack.
