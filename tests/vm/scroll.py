@@ -4,7 +4,6 @@ otherwise the same; when the finger is lifted it goes on to a whole line. Termin
 import re, numpy as np
 from vm import *
 from PIL import Image
-import atexit; atexit.register(lambda: subprocess.run(['pkill', '-9', '-f', 'qemu-system']))
 def ok(s): print('  ok  ', s, flush=True)
 W, H = 28700, 28700 * 1080 // 1920; U = W / 1920
 def rec(name, px, hold=2500, dev='s', x=60, y0=600, ms=600):               # one finger (screen) from y0 by px pixels, then resting
