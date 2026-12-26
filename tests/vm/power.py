@@ -17,12 +17,15 @@ def say(line, t=60): m = len(v.text()); v.run(line, '$ ', t); time.sleep(.4); re
 def load(x): say(f'run /home/load.c {x}')
 def limit(): t = say('power'); return float(re.search(r'limit +([\d.]+) GHz', t)[1]), int(re.search(r'processor +(\d+)', t)[1]), t
 v = start(); say("echo 'int main(int c, char **v){ *(volatile unsigned char *)0x60010 = atoi(v[1]); *(volatile unsigned char *)0x60011 = c > 2; return 0; }' > /home/load.c"); load(0)
-t = v.text(); assert 'power: auto, CPPC, levels 16 46 81 166' in t, t[-2000:]; n = {int(x) for x in re.findall(r'live: thread (\d+) may do', t)}; assert n == set(range(8)), n; ok('all 8 processor threads got the limit, also those with nothing to do')
+t = v.text(); assert 'power: auto, CPPC, levels 16 46 81 166' in t, t[-2000:]; t = say('log may'); n = {int(x) for x in re.findall(r'live: thread (\d+) may do', t)}; assert n == set(range(8)), n; ok('all 8 processor threads got the limit, also those with nothing to do')
 time.sleep(15); a, t0, t = limit(); print('      ', ' | '.join(l.strip() for l in t.split('\n')[1:6])); assert 'auto: quick, but cool' in t and ' W, the whole processor' in t; v.shot('power1'); load(100); lo = 9; hi = 0
 for i in range(24): time.sleep(5); g, c, t = limit(); lo = min(lo, g); hi = max(hi, c)
 ok(f'cool: {a} GHz at {t0} degrees; two minutes of hard work: at most {hi} degrees, down to {lo} GHz'); assert hi <= 74 and lo < a, (hi, lo, a, t); v.shot('power2'); temp = say('temp'); assert ' W, the whole' in temp and 'limit' in temp
+load('250 tell'); m = len(v.text()); v.run('cores test', 'all threads', 200); time.sleep(20); g, c, t = limit(); v.run('cores test', 'all threads', 200); time.sleep(2); w = [(int(i), int(x)) for i, x in re.findall(r'live: thread (\d+) may do (\d+)', say('log may'))]
+print(f'       much too hot ({c} degrees, {g} GHz): main core', [x for i, x in w if not i], 'others', [x for i, x in w if i]); assert g < 2 and min(x for i, x in w if not i) >= 81 and min(x for i, x in w if i) < 81, w; ok('when it is hot the others get slow, the main core keeps its normal speed')
 load(0); time.sleep(60); g, c, t = limit(); assert g >= a - .1, (g, a); ok(f'cooled down: {g} GHz again')
-t = say('power quiet'); assert 'quiet: cool and silent' in t; load(100); time.sleep(60); g, c, t = limit(); assert c <= 63, (g, c); ok(f'power quiet: {c} degrees with hard work'); t = say('power full'); assert 'full: as fast' in t and float(re.search(r'limit +([\d.]+)', t)[1]) > 3; ok('power full'); load(0); assert 'usage' in say('power nonsense')
+t = say('power quiet'); assert 'quiet: cool and silent' in t; load(100); time.sleep(60); g, c, t = limit(); assert c <= 63, (g, c); ok(f'power quiet: {c} degrees with hard work');
+t = say('power full'); assert 'full: as fast' in t and float(re.search(r'limit +([\d.]+)', t)[1]) > 3; ok('power full'); load(0); assert 'usage' in say('power nonsense')
 say('power auto'); load('100 tell'); m = len(v.text()); v.run('linux test', '$ ', 200); time.sleep(1); t = v.text()[m:]; w = {}
 for i, x in re.findall(r'live: thread (\d+) may do (\d+)', t): w.setdefault(int(i), []).append(int(x))
 print('       changes by thread while Linux ran:', {i: len(x) for i, x in sorted(w.items())}); assert sum(len(x) > 2 for i, x in w.items() if i) >= 3, w; load(0); print('      ', 'Linux ran:', 'yes' if 'Linux' in t else t[-300:]); w = [l for l in t.split('\n') if 'crash' in l.lower() or 'EXCEPTION' in l]; assert not w, w; ok('the threads that run Linux follow every change while they work')

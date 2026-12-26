@@ -78,7 +78,10 @@ void lock_tick(void); void log_tick(void); void vm_poll(void); int vm_running(vo
 #endif
 #ifndef BOOTMGR
 /* into the log (the command log): what kept the main core from keys and the screen */
-void slow_step(const char *what, u64 since) { static int n; u64 t = ticks_ms(); if (t - since >= 100 && n < 60) { n++; klog("slow: %s took %d ms\n", what, (int)(t - since)); } }
+static struct { const char *what; u32 now, was; } steps[12]; static u64 steps_at;
+void slow_step(const char *what, u64 since) { static int n; u64 t = ticks_ms(); int i; if (t - steps_at > 30000) { for (i = 0; i < 12; i++) steps[i].was = steps[i].now, steps[i].now = 0; steps_at = t; } if (t - since >= 3) for (i = 0; i < 12; i++) { if (!steps[i].what) steps[i].what = what; if (steps[i].what == what) { if (t - since > steps[i].now) steps[i].now = (u32)(t - since); break; } }
+    if (t - since >= 100 && n < 60) { n++; klog("slow: %s took %d ms\n", what, (int)(t - since)); } }
+void steps_line(char *o, int n) { int i, l = 0; snprintf(o, n, "nothing took long"); for (i = 0; i < 12 && steps[i].what && l < n - 60; i++) { u32 k = steps[i].now > steps[i].was ? steps[i].now : steps[i].was; if (k) l += snprintf(o + l, n - l, "%s%s %u ms", l ? ", " : "", steps[i].what, k); } }      /* the longest of each in the last half minute or two */
 #define STEP(what, x) { u64 t0_ = ticks_ms(); x; slow_step(what, t0_); }
 #else
 #define STEP(what, x) { x; }

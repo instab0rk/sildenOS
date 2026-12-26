@@ -27,23 +27,25 @@ int power_target(int mode, int battery_) { return mode == FULL ? 85 : (mode == Q
 #include "../../tests/vm/power_live.h"
 #endif
 static int past[8], pasti; static int kind, mode = AUTO, inited, limit = 100, lowest, sweet, nominal, highest, pmax, unit, have_e, have_f, soft = -1, ncap; static u64 next_, e_at, f_a, f_m; static u32 e_was; static int mw = -1, mhz = -1, blocked;
-static volatile u64 word; static volatile u32 gen;                              /* what every thread writes into its registers, and the number of this change */
+static volatile u64 word, word0; static volatile u32 gen, mine;                              /* what every thread writes into its registers, and the number of this change */
 int live_on(void);                                                              /* audio.c: Firefox plays something */
-static int target(int battery_) { return power_target(mode, battery_) + (mode == AUTO && live_on() ? 6 : 0); }      /* films are work for the processor, and stutter when it is held back */
+static int target(int battery_) { return power_target(mode, battery_) + (mode == AUTO && live_on() ? 12 : 0); }      /* films are work for the processor, and stutter when it is held back */
 int power_hot(int film) { return mode == QUIET || (soft >= 0 && soft > (film && mode == AUTO ? 85 : power_target(mode, 0) + 5) * 8); }      /* pictures of Firefox may come at half the pace; not in a film, unless it is really hot */
-/* on every processor thread, also those that run Linux: from smp.c and vm.c */
+/* on every processor thread, also those that run Linux: from smp.c and vm.c. The main core has a word of its own: keys, the pointer, the screen, disks and network all
+ * wait for it, so it does not go below the speed that the processor can always hold, however much the others are held back. One core at that speed is a few watts */
 void power_here(u32 *seen) {
-    u32 g = gen; u64 w = word; if (*seen == g) return;
+    u32 g = gen; u64 w = seen == &mine ? word0 : word; if (*seen == g) return;
     if (kind == CPPC) { if (!(rdmsr_(M_ENABLE) & 1)) wrmsr_(M_ENABLE, 1); wrmsr_(M_REQ, w); }
     else if (kind == PSTATES) { u64 h = rdmsr_(M_HWCR), n = w >> 8 & 1 ? h | 1 << 25 : h & ~(u64)(1 << 25); if (n != h) wrmsr_(M_HWCR, n); wrmsr_(M_PCTL, w & 7); }
     *seen = g;
 }
-static u32 mine; static int here_(void *a) { power_here(&mine); return 1; }
+static int here_(void *a) { power_here((u32 *)&mine); return 1; }
 static int perf_of(int l) { return l >= 0 ? sweet + (highest - sweet) * l / 100 : sweet + (sweet - lowest) * l / 30; }
-static void tell(int on_battery) {
-    u64 w; if (kind == CPPC) w = (u64)perf_of(limit) | (u64)lowest << 8 | (u64)(mode == FULL ? 0x30 : mode == QUIET || on_battery ? 0xD0 : 0x90) << 24;
+static void tell(int on_battery, int raw) {
+    u64 w, w0; int p, keep = mode == QUIET ? (sweet + nominal) / 2 : nominal; if (kind == CPPC) w = (u64)perf_of(limit) | (u64)lowest << 8 | (u64)(mode == FULL ? 0x30 : mode == QUIET || on_battery ? 0xD0 : 0x90) << 24;
     else w = limit > 66 ? 0 : (u64)(limit > 35 ? 0 : limit > 10 ? (pmax > 1 ? 1 : pmax) : pmax) | 1 << 8;                      /* boost, no boost, P1, the lowest */
-    if (w == word && gen) return; word = w; gen++; if (guarded(here_, 0, "the processor's speed") == -1000) { kind = NONE; klog("power: the processor does not take it\n"); }
+    w0 = w; if (raw < 92) { if (kind == CPPC) { p = perf_of(limit); w0 = (u64)(p > keep ? p : keep) | (u64)lowest << 8 | (u64)(mode == QUIET ? 0x80 : 0x30) << 24; } else if (w & 7) w0 = 1 << 8; }
+    if (w == word && w0 == word0 && gen) return; word = w; word0 = w0; gen++; if (guarded(here_, 0, "the processor's speed") == -1000) { kind = NONE; klog("power: the processor does not take it\n"); }
 }
 static int find_(void *a) {
     u32 c[4]; u64 v; cpuid_(0, c); if (c[1] != 0x68747541) return 1; cpuid_(0x80000000, c); if (c[0] < 0x80000008) return 1;
@@ -62,7 +64,7 @@ static void start(void) {
     if (guarded(find_, 0, "the processor's speed") == -1000) kind = NONE;
     if (known >= 2 && kind) { blocked = 1; kind = NONE; if (known == 2) cfg_save("off"); klog("power: left alone, because the PC stopped when this was tried\n"); }      /* as with the touchpad: once is enough */
     else if (kind && !known) { cfg_save("trying"); proven_at = ticks_ms() + 15000; }
-    klog("power: %s, %s, levels %d %d %d %d\n", mname[mode], kind == CPPC ? "CPPC" : kind == PSTATES ? "P-states" : "the speed cannot be set", lowest, sweet, nominal, highest); limit = mode == FULL ? 100 : 50; if (kind) { tell(0); smp_nudge(); }
+    klog("power: %s, %s, levels %d %d %d %d\n", mname[mode], kind == CPPC ? "CPPC" : kind == PSTATES ? "P-states" : "the speed cannot be set", lowest, sweet, nominal, highest); limit = mode == FULL ? 100 : 50; if (kind) { tell(0, 0); smp_nudge(); }
 }
 static int top_of(void) { int n = kind == CPPC && highest > sweet ? (nominal - sweet) * 100 / (highest - sweet) : 50; return mode == FULL ? 100 : mode == QUIET ? n * 6 / 10 : n + (100 - n) / 2; }      /* auto: half of the boost; quiet: not even the nominal speed */
 /* from the main loop */
@@ -71,7 +73,7 @@ void power_tick(void) {
     if (have_e) { u32 e = (u32)rdmsr_(M_PKG); u64 n = rdtsc_(); if (e_at) { u64 us = (n - e_at) * 1000 / tsc_ms(); int x = us ? (int)((((u64)(u32)(e - e_was) * 1000000000ULL) >> unit) / us) : 0; mw = mw < 0 ? x : (mw * 3 + x) / 4; } e_at = n; e_was = e; }
     if (have_f) { u64 a = rdmsr_(M_APERF), m = rdmsr_(M_MPERF); if (f_m && m > f_m && a > f_a) mhz = (int)((a - f_a) * (tsc_ms() / 1000) / (m - f_m)); f_a = a; f_m = m; }
     if (proven_at && t > proven_at) { proven_at = 0; cfg_save("ok"); } if (raw < 0) return; if (soft < 0) for (b = 0; b < 8; b++) past[b] = raw * 8; soft = soft < 0 ? raw * 8 : soft + (raw * 8 - soft) / 4; b = past[pasti]; past[pasti] = soft; pasti = (pasti + 1) & 7; if (!kind) return;
-    raw = raw < 0 ? 0 : raw; { int rise = (soft - b) / 8; b = battery(&fl, 0) >= 0 && !(fl & 2); limit = power_step(limit, top_of(), soft / 8, rise, raw, target(b)); } if (raw >= 95) ncap++; tell(b);
+    raw = raw < 0 ? 0 : raw; { int rise = (soft - b) / 8; b = battery(&fl, 0) >= 0 && !(fl & 2); limit = power_step(limit, top_of(), soft / 8, rise, raw, target(b)); } if (limit < 0 && raw < 88 && mode == AUTO && live_on()) limit = 0;      /* a film: not below the speed at which work costs least, unless it is really hot */ if (raw >= 95) ncap++; tell(b, raw);
 }
 int power_watts10(void) { return mw < 0 ? -1 : (mw + 50) / 100; }
 int power_mhz(void) { return mhz; }

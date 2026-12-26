@@ -11,7 +11,8 @@ extern volatile u32 vm_work;                                     /* counts what 
 void vmdev_start(char *cmdline, int n, const char *root, const char *data, int w, int h);
 void vmdev_stop(void); void vmdev_poll(void);
 void vmdev_mmio(u64 a, int write, int size, u32 *val);           /* any core */
-int vmdev_busy(void);
+int vmdev_busy(void); void vmdev_sound(void);                      /* any core, often: the sound goes on without the main core */
+int vmdev_sounds(void);                                          /* something plays */
 void vm_input(int dev, int type, int code, int value);           /* dev 0 the keyboard, 1 the pointer; type 0 ends a report */
 int vm_net_in(const u8 *ip, const u8 *p, int len);               /* a packet from the network: 1 when it was for Linux */
 int nat_send(u32 dst, int proto, u8 *f, int len);                /* net.c */

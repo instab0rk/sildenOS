@@ -208,7 +208,8 @@ static void core_reset(Vcpu *v) {                                             /*
 static void inject_fault(Vcpu *v, int vec, int err) { VQ(0x0A8) = (u64)(u32)err << 32 | 1u << 31 | (err >= 0 ? 1 << 11 : 0) | 3 << 8 | vec; }
 static void skip(Vcpu *v, int n) { VQ(0x578) = VQ(0x0C8) ? VQ(0x0C8) : VQ(0x578) + n; VD(0x068) = 0; }
 static void timer_arm(Vcpu *v) {                                              /* the core's own timer wakes it for Linux's next one */
-    u64 now, d; if (v->deadline == v->armed) return; v->armed = v->deadline; if (!v->deadline) { la_w(0x380, 0); return; } now = rdtsc_(); d = v->deadline > now ? v->deadline - now : 1; d = d / v->ratio + 1; if (d > 0xffffffff) d = 0xffffffff; la_w(0x380, (u32)d);
+    u64 now, d; if (!v->id && vmdev_sounds()) { u64 t = rdtsc_() + M.tsc_khz * 5; if (!v->deadline || v->deadline > t) { v->armed = 1; la_w(0x380, (u32)(M.tsc_khz * 5 / v->ratio + 1)); return; } } if (v->deadline == v->armed) return;      /* while something plays, the first core is there every 5 ms */
+    v->armed = v->deadline; if (!v->deadline) { la_w(0x380, 0); return; } now = rdtsc_(); d = v->deadline > now ? v->deadline - now : 1; d = d / v->ratio + 1; if (d > 0xffffffff) d = 0xffffffff; la_w(0x380, (u32)d);
 }
 static void timer_early(Vcpu *v) { if (v->deadline && v->deadline == v->armed && rdtsc_() < v->deadline && !la_r(0x390)) v->armed = 0; }      /* its timer was a little fast: once more */
 static int next_vector(Vcpu *v) { int i = top(v->irr), s = top(v->isr), t = VB(0x60) & 15; v->tpr = (v->tpr & 15) | t << 4; if (i < 16 || (s >= 0 && s >> 4 >= i >> 4) || t >= i >> 4) return -1; return i; }
@@ -235,7 +236,7 @@ static int vcpu_main(void *arg) {
         xchg_(&v->inside, 1);
         if (M.frozen && !M.stop) { la_w(0x380, 0); v->armed = 0; smp_asleep(1); vm_hlt(); smp_asleep(0); v->inside = 0; continue; }      /* Linux is held: until a kick */
         if (v->state != RUNS) { if (!v->init && !v->sipi && !M.stop) smp_asleep(1), vm_hlt(), smp_asleep(0); v->inside = 0; continue; }
-        power_here(&v->pw); deliver(v); if (v->init || M.stop) { v->inside = 0; continue; }
+        power_here(&v->pw); vmdev_sound(); deliver(v); if (v->init || M.stop) { v->inside = 0; continue; }
         xchg_(&v->within, 1); { u32 g = M.tlb; VB(0x05C) = g != v->tlb; v->tlb = g; } vm_enter(v->cbp, v->r, v->host + 4096); v->exits++; v->within = 0; v->inside = 0; code = VQ(0x070);
         VQ(0x0A8) = 0; if (VQ(0x088) >> 31 & 1) { u32 e = (u32)VQ(0x088); int ty = e >> 8 & 7; if (ty != 4) VQ(0x0A8) = VQ(0x088); }      /* it was just about to handle an interrupt: again */
         switch (code) {
@@ -244,7 +245,7 @@ static int vcpu_main(void *arg) {
         case 0x72: v->count[1]++; do_cpuid(v); skip(v, 2); break;
         case 0x7C: v->count[2]++; if (do_msr(v, (int)VQ(0x078) & 1)) skip(v, 2); else inject_fault(v, 13, 0); break;
         case 0x7B: { u32 q = (u32)VQ(0x078); int p = q >> 16; u64 m = q >> 4 & 1 ? 0xff : q >> 5 & 1 ? 0xffff : 0xffffffff; v->count[3]++; if (q & 4) { quit(W_ERROR, "Linux used a port in a way that is not provided (%x)", q); break; } if (q & 1) { u32 x = port_in(p) & (u32)m; RAX_ = m == 0xffffffff ? x : (RAX_ & ~m) | x; } else port_out(v, p, (u32)(RAX_ & m)); VQ(0x578) = VQ(0x080); VD(0x068) = 0; break; }
-        case 0x78: v->count[4]++; skip(v, 1); { u64 t = rdtsc_(); for (;;) { int w; xchg_(&v->inside, 1); deliver(v); w = VQ(0x0A8) >> 31 & 1 || VD(0x00C) & 1 << 4; if (w || M.stop || M.frozen || v->init) break; smp_asleep(1); vm_hlt(); smp_asleep(0); timer_early(v); } v->inside = 0; v->halted += rdtsc_() - t; } break;
+        case 0x78: v->count[4]++; skip(v, 1); { u64 t = rdtsc_(); for (;;) { int w; xchg_(&v->inside, 1); vmdev_sound(); deliver(v); w = VQ(0x0A8) >> 31 & 1 || VD(0x00C) & 1 << 4; if (w || M.stop || M.frozen || v->init) break; smp_asleep(1); vm_hlt(); smp_asleep(0); timer_early(v); } v->inside = 0; v->halted += rdtsc_() - t; } break;
         case 0x8D: { u64 x = (u32)RAX_ | v->r[RDX] << 32; if ((u32)v->r[RCX] || !(x & 1) || x & ~(u64)7 || (x & 6) == 4) { inject_fault(v, 13, 0); break; } xsetbv_(x); v->xcr0 = x; skip(v, 3); break; }
         case 0x89: case 0x76: skip(v, 2); break; case 0x8A: case 0x8B: case 0x8C: case 0x81: case 0x7A: case 0x80: case 0x82: case 0x83: case 0x84: case 0x85: case 0x86: inject_fault(v, 6, -1); break;
         case 0x400: v->count[5]++; { u64 a = VQ(0x080); int u = unit_of(a); if (u >= 0) { if (!give(u) && !M.stop) quit(W_ERROR, "no memory left for Linux"); break; } if (a >= VM_MMIO && a < VM_MMIO + 8192 && mmio(v, a, (u32)VQ(0x078))) break; }
@@ -307,7 +308,7 @@ static int vm_start(const char *kernel, const char *image, u64 mb, int cores, co
     M.ring = malloc(RING); M.iopm = page(3); memset(M.iopm, 0xff, 3 * 4096); M.msrpm = page(2); memset(M.msrpm, 0xff, 2 * 4096);
     { static const u32 pass[] = { 0xC0000100, 0xC0000101, 0xC0000102, 0xC0000081, 0xC0000082, 0xC0000083, 0xC0000084, 0x174, 0x175, 0x176, 0xC0000103 }; for (i = 0; i < 11; i++) msr_free(pass[i]); }
     M.v = (Vcpu *)page(3); for (i = 0; i < M.n; i++) { Vcpu *v = &M.v[i]; v->id = i; v->cb = page(1); v->cbp = (u64)v->cb; v->host = (u64)page(3); core_reset(v); v->state = WAIT_INIT; } M.pic[0].imr = M.pic[1].imr = 0xff;
-    snprintf(line, sizeof line, "console=ttyS0 noapic tsc=reliable tsc_early_khz=%d no_timer_check lpj=%d panic=-1 reboot=t %s", (int)M.tsc_khz, (int)(M.tsc_khz * 4), cmd); vmdev_start(line, sizeof line, root, data, w, h); M.pic[0].level = 0x68; M.pic[1].level = 0xDE;
+    snprintf(line, sizeof line, "console=ttyS0 noapic tsc=reliable tsc_early_khz=%d no_timer_check virtio_snd.pcm_buffer_ms=500 lpj=%d panic=-1 reboot=t %s", (int)M.tsc_khz, (int)(M.tsc_khz * 4), cmd); vmdev_start(line, sizeof line, root, data, w, h); M.pic[0].level = 0x68; M.pic[1].level = 0xDE;
     mp_table(); i = load_linux(k, nk, r, nr, line); free(k); free(r); if (!i) { vmdev_stop(); vm_free(); snprintf(why, wn, "%s is not a Linux kernel that can be used here", kernel); return 0; }
     M.on = 1; M.start = ticks_ms(); M.wall = js_wall_ms() - (long long)M.start; for (i = 0; i < M.n; i++) M.v[i].task = spawn(vcpu_main, &M.v[i]); return 1;
 }

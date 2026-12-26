@@ -5,6 +5,8 @@
   "OverrideFirstRunPage": "", "OverridePostUpdatePage": "",
   "Preferences": {
     "gfx.webrender.software": { "Value": true, "Status": "default" },
+    "media.av1.enabled": { "Value": false, "Status": "default" },
+    "browser.sessionstore.interval": { "Value": 60000, "Status": "default" },
     "browser.tabs.unloadOnLowMemory": { "Value": true, "Status": "default" },
     "browser.cache.disk.smart_size.enabled": { "Value": false, "Status": "default" },
     "browser.cache.disk.capacity": { "Value": 262144, "Status": "default" },

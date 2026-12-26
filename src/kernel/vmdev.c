@@ -56,32 +56,42 @@ static int rw1(int k, u64 p, u8 *b, u64 n, int write) { u64 l = n; EFI_STATUS r;
 static int rw_file(int k, u64 p, u8 *b, u64 n, int write) { int i; for (i = 0; i < 4; i++) { if (rw1(k, p, b, n, write)) return 1; BS->Stall(20000 << i); } return 0; }          /* a disk may have a bad moment; to Linux an error is final */
 /* What Linux reads is kept in memory, in blocks of 256 KB, also after it has ended. A start of Firefox is thousands of small reads all over two large
  * files, and the firmware is slow at those: it looks for every place from the start of the file. Writing goes to the disk at once, as before.
- * The memory is given back, the block not used for longest first, when something else needs it (page_alloc in cpu.c) */
+ * The memory is given back, the block not used for longest first, when something else needs it (page_alloc in cpu.c).
+ * What Linux writes goes into these blocks too, and from there to the disk a little later, from the start of the file to its end, a few milliseconds at a time
+ * (put_out). One by one and all over the file, every write would let the firmware look for its place again, and the whole PC waits for the firmware. Linux
+ * says when something has to be on the disk for certain (flush): the answer to that comes when it is */
 enum { CB = 1 << 18, NCH = 1024, NCB = 2048 };
-typedef struct Blk { struct Blk *next; u8 *m; u32 no, used; int k; } Blk;
-static Blk blk[NCB]; static Blk *chain[NCH]; static int ncb; static u32 ctime_; static u32 st_n[2], st_miss; static u64 st_b, st_ms; static struct { u64 size; u8 mod[16]; } same[2];
+typedef struct Blk { struct Blk *next; u8 *m; u32 no, used; int k; u32 lo, hi, born; u64 at; } Blk;      /* lo to hi: not on the disk yet (hi 0: nothing); born: since which write */
+static int ndirty, wbad; static u32 dseq, swept; static u64 fend, st_worst; static Blk blk[NCB]; static Blk *chain[NCH]; static int ncb; static u32 ctime_; static u32 st_n[2], st_miss; static u64 st_b, st_ms; static struct { u64 size; u8 mod[16]; } same[2];
 #define CH(k, no) (((no) * 2 + (k)) & (NCH - 1))
 u64 disk_cached(void) { return (u64)ncb * CB; }
 static void blk_void(Blk *b) { Blk **q; if (b->k < 0) return; q = &chain[CH(b->k, b->no)]; while (*q && *q != b) q = &(*q)->next; if (*q) *q = b->next; b->k = -1; }      /* worth nothing now, but its memory stays for the next one: the firmware can be slow with memory */
 static void blk_drop(Blk *b) { blk_void(b); page_free(b->m, CB); b->m = 0; ncb--; }
-static Blk *blk_oldest(void) { int i; Blk *o = 0; for (i = 0; i < NCB; i++) if (blk[i].m) { if (blk[i].k < 0) return &blk[i]; if (!o || (int)(blk[i].used - o->used) < 0) o = &blk[i]; } return o; }
+static Blk *blk_oldest(void) { int i; Blk *o = 0; for (i = 0; i < NCB; i++) if (blk[i].m) { if (blk[i].hi) continue; if (blk[i].k < 0) return &blk[i]; if (!o || (int)(blk[i].used - o->used) < 0) o = &blk[i]; } return o; }
 static Blk *blk_busy;                                                          /* being filled: not to be given away */
 int disk_cache_drop(void) { Blk *o = blk_oldest(); if (!o || o == blk_busy) return 0; blk_drop(o); return 1; }
 static Blk *blk_find(int k, u32 no) { Blk *b; for (b = chain[CH(k, no)]; b && (b->no != no || b->k != k); b = b->next); if (b) b->used = ++ctime_; return b; }
 static Blk *blk_load(int k, u32 no) {
     int i, most = (int)(sys.mem_total / 16 / CB); Blk *b = 0; if (most > NCB) most = NCB; if (most < 64) return 0;
-    if (ncb && ((b = blk_oldest())->k < 0 || ncb >= most)) blk_void(b); else { u8 *m = page_alloc(CB); if (!m) return 0; for (i = 0; blk[i].m; i++); b = &blk[i]; b->m = m; ncb++; }
-    b->no = no; b->k = k; b->used = ++ctime_; b->next = chain[CH(k, no)]; chain[CH(k, no)] = b; blk_busy = b; i = rw_file(k, (u64)no * CB, b->m, CB, 0); blk_busy = 0; if (!i) { blk_void(b); return 0; } st_miss++; return b;
+    if (ncb && (b = blk_oldest()) && (b->k < 0 || ncb >= most)) blk_void(b); else { u8 *m = page_alloc(CB); if (!m) return 0; for (i = 0; i < NCB && blk[i].m; i++); if (i == NCB) { page_free(m, CB); return 0; } b = &blk[i]; b->m = m; ncb++; }
+    b->no = no; b->k = k; b->used = ++ctime_; b->next = chain[CH(k, no)]; chain[CH(k, no)] = b; blk_busy = b; if (k && (u64)no * CB >= fend) memset(b->m, 0, CB), i = 1; else i = rw_file(k, (u64)no * CB, b->m, CB, 0); blk_busy = 0; if (!i) { blk_void(b); return 0; } st_miss++; return b;
 }
+/* to the disk with it: what was written up to number upto, for about ms milliseconds. How many blocks are left. Always onwards from where it was, then again from the start */
+static int put_out(u32 upto, int ms) {
+    u64 t0 = ticks_us(), t = t0;
+    for (;;) { int i, left = 0; Blk *b = 0, *f = 0; u64 p; for (i = 0; i < NCB; i++) if (blk[i].hi && (int)(blk[i].born - upto) <= 0) { left++; if (!f || blk[i].no < f->no) f = &blk[i]; if (blk[i].no >= swept && (!b || blk[i].no < b->no)) b = &blk[i]; }
+        if (!left || (ms >= 0 && t - t0 > (u64)ms * 1000)) return left; if (!b) b = f; swept = b->no; p = (u64)b->no * CB + b->lo; if (p > fend && f->no < b->no) b = f, swept = b->no, p = (u64)b->no * CB + b->lo;      /* the file grows from its end only */
+        if (!rw_file(1, p, b->m + b->lo, b->hi - b->lo, 1)) wbad = 1, klog("vm: %d bytes at %llx are lost\n", (int)(b->hi - b->lo), p); if (p + b->hi - b->lo > fend) fend = p + b->hi - b->lo; b->hi = 0; ndirty--; { u64 n = ticks_us(); if (n - t > st_worst) st_worst = n - t; t = n; } }
+}
+static void later(Blk *c, u32 o, u32 l) { if (!c->hi) c->lo = o, c->hi = o + l, c->born = ++dseq, c->at = ticks_ms(), ndirty++; else { if (o < c->lo) c->lo = o; if (o + l > c->hi) c->hi = o + l; } }
 static int rw(int k, u64 p, u8 *b, u64 n, int write) {
-    u64 t0 = ticks_ms(); int ok = 1; st_n[write]++; st_b += n; if (write) ok = rw_file(k, p, b, n, 1);
+    u64 t0 = ticks_ms(); int ok = 1; st_n[write]++; st_b += n; if (write && ndirty >= 256) put_out(dseq, -1);
     while (n && ok) { u32 no = (u32)(p / CB), o = (u32)(p % CB); u64 l = CB - o; Blk *c; if (l > n) l = n; c = blk_find(k, no);
-        if (write) { if (c) memcpy(c->m + o, b, l); } else if (c || (c = blk_load(k, no))) memcpy(b, c->m + o, l); else ok = rw_file(k, p, b, l, 0);
+        if (write) { if (c || (c = blk_load(k, no))) memcpy(c->m + o, b, l), later(c, o, (u32)l); else { put_out(dseq, -1); ok = rw_file(k, p, b, l, 1); if (p + l > fend) fend = p + l; } } else if (c || (c = blk_load(k, no))) memcpy(b, c->m + o, l); else ok = rw_file(k, p, b, l, 0);
         p += l; b += l; n -= l; }
-    if (write && !ok) while (n) { u64 l = CB - p % CB; Blk *c = blk_find(k, (u32)(p / CB)); if (l > n) l = n; if (c) blk_void(c); p += l; n -= l; }      /* what the disk has now is not known */
     st_ms += ticks_ms() - t0; return ok;
 }
-void disk_report(const char *when) { klog("disk of Linux, %s: %u reads, %u writes, %d MB; %u times from the disk itself; %d ms; %d MB kept\n", when, st_n[0], st_n[1], (int)(st_b >> 20), st_miss, (int)st_ms, ncb / 4); }
+void disk_report(const char *when) { klog("disk of Linux, %s: %u reads, %u writes, %d MB; %u times from the disk itself; %d ms, the longest write %d ms; %d MB kept\n", when, st_n[0], st_n[1], (int)(st_b >> 20), st_miss, (int)st_ms, (int)(st_worst / 1000), ncb / 4); }
 /* the same file as when it was last closed? Otherwise what is kept of it is worth nothing */
 static void file_same(int k, int closing) {
     u64 b[80], l = sizeof b; EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; int i; memset(b, 0, sizeof b); if (!file[k] || EFI_ERR(file[k]->GetInfo(file[k], &g, &l, f))) f->FileSize = 0;
@@ -94,14 +104,21 @@ static int data_rw(u64 p, u8 *b, u64 n, int write) {
         if (!rw(1, PIECES * 4 + (u64)(table[i] - 1) * PIECE + o, b, k, write)) return 0;
     on: p += k; b += k; n -= k; } return 1;
 }
+/* flushes that Linux waits for: the answer comes when everything written before is on the disk */
+enum { NFL = 8 }; static struct { u8 *st; int head; u32 upto; } fl[NFL]; static int nfl;
+static void disk_later(void) {
+    if (nfl) { int i; if (put_out(fl[0].upto, 3)) return; { u64 t = ticks_us(); if (EFI_ERR(file[1]->Flush(file[1]))) wbad = 1; t = ticks_us() - t; if (t > st_worst) st_worst = t; } *fl[0].st = wbad ? 1 : 0; wbad = 0; done(DATA, 0, fl[0].head, 1); for (i = 1; i < nfl; i++) fl[i - 1] = fl[i]; nfl--; return; }
+    if (ndirty) { static u64 at; u64 t = ticks_ms(); int i, old = ndirty > 128; if (t - at < 20) return; at = t; for (i = 0; i < NCB && !old; i++) if (blk[i].hi && t - blk[i].at > 2000) old = 1; if (old) put_out(dseq, 2); }
+}
 static void disk(int i) {
     static Seg s[300]; int n, head, j; u32 h[4]; u64 t0 = ticks_ms();
     for (;;) {
+        if (i == DATA && (ndirty >= 200 || nfl == NFL)) { if (ndirty >= 200) put_out(dseq, 4); or_(&dev[i].kick, 1); return; }                          /* faster than the disk: it has to wait */
         if (ticks_ms() - t0 >= 5) { or_(&dev[i].kick, 1); return; }                  /* the rest next time: keys and the screen get their turn, however much Linux reads */
         if ((n = take(&dev[i].q[0], s, 300, &head)) < 0) return;
         u8 st = 0; u32 wrote = 0, last; u64 p; if (n < 2 || gather(s, n, 0, h, 0, 16) < 16) { done(i, 0, head, 0); continue; } p = *(u64 *)(h + 2) * 512; last = n - 1;
         if (h[0] == 0 || h[0] == 1) { u32 skip = h[0] ? 16 : 0; for (j = 0; j < n && !st; j++) { u8 *b = s[j].p; u32 l = s[j].n; if (s[j].w != !h[0]) continue; if (skip) { u32 k = skip > l ? l : skip; b += k; l -= k; skip -= k; } if (j == (int)last && !h[0]) l--; if (!l) continue; if (h[0] && i == ROOT) st = 1; else if (!(i == ROOT ? rw(0, p, b, l, 0) : data_rw(p, b, l, h[0]))) st = 1; p += l; if (!h[0]) wrote += l; } }
-        else if (h[0] == 4) { if (i == DATA && EFI_ERR(file[1]->Flush(file[1]))) st = 1; } else if (h[0] == 8) gather(s, n, 1, i == ROOT ? "silden-root\0\0\0\0\0\0\0\0" : "silden-data\0\0\0\0\0\0\0\0", 0, 20); else st = 2;
+        else if (h[0] == 4) { if (i == DATA) { fl[nfl].st = &s[last].p[s[last].n - 1]; fl[nfl].head = head; fl[nfl++].upto = dseq; continue; } } else if (h[0] == 8) gather(s, n, 1, i == ROOT ? "silden-root\0\0\0\0\0\0\0\0" : "silden-data\0\0\0\0\0\0\0\0", 0, 20); else st = 2;
         s[last].p[s[last].n - 1] = st; done(i, 0, head, wrote + 1); }
 }
 
@@ -244,9 +261,9 @@ static void share(void) {
 
 /* ---- sound (5.14 of the standard) ----
  * One stream that only plays, 48 kHz, 16 bits, two channels: Linux makes everything else into that. The pieces go to audio.c at once, and Linux gets each
- * one back a tenth of a second before it has been heard, with the number of how much is still to come: so there is more in reserve, and picture and sound stay together. Volume and mute are sildenOS' own. */
+ * one back a fifth of a second before it has been heard, with the number of how much is still to come: so there is more in reserve, and picture and sound stay together. Volume and mute are sildenOS' own. */
 int audio_volume(int *mute); void live_reset(void); void live_play(int on); int live_room(void); void live_put(const i16 *p, int n); i64 live_heard(void); i64 live_written(void);
-enum { NPEND = 64, EARLY = 4800 }; static struct { int head; u8 *st; i64 end; } pend[NPEND]; static int npend;
+enum { NPEND = 64, EARLY = 9600 }; static struct { int head; u8 *st; i64 end; } pend[NPEND]; static int npend;
 /* Never the whole buffer at once, also when all of it is late: Linux keeps its place as a remainder of the buffer, so a whole one looks like nothing, and it would wait for ever */
 static void sound_back(int all) {
     static u64 gave; u64 t = ticks_ms(); int most = all ? NPEND : t - gave >= 15 ? 3 : (int)(t - gave) / 5;
@@ -269,19 +286,25 @@ static void sound(void) {
     sound_in(0);
 }
 
-int vmdev_busy(void) { int i; if (!running) return 0; for (i = 0; i < ND; i++) if (dev[i].kick) return 1; return 0; }
 static u32 grab(volatile u32 *p) { u32 x = (u32)xchg_((volatile int *)p, 0); return x; }
+/* What plays goes on without the main core, which may have to wait for a disk: Linux' own cores come by here all the time (vm.c). Only starting and stopping is the main core's */
+static volatile int slock; void audio_pump(void);
+int vmdev_sounds(void) { return running && npend; }
+void vmdev_sound(void) { static u64 next; u64 t; if (!running || !npend || (t = rdtsc_()) < next || xchg_(&slock, 1)) return; if (running && npend) next = t + tsc_ms() * 3, audio_pump(), sound_back(0), sound_in(0); xchg_(&slock, 0); }
+static void sound_main(void) { while (xchg_(&slock, 1)) pause_(); if (grab(&dev[SOUND].kick)) sound(); if (npend) sound_back(0), sound_in(0); xchg_(&slock, 0); }
+
+int vmdev_busy(void) { int i; if (!running) return 0; if (nfl) return 1; for (i = 0; i < ND; i++) if (dev[i].kick) return 1; return 0; }
 void vmdev_poll(void) {
     static int in; if (!running || in) return; in = 1;
-    if (grab(&dev[BALLOON].kick)) balloon(); if (grab(&dev[ROOT].kick)) disk(ROOT); if (grab(&dev[DATA].kick)) disk(DATA); if (grab(&dev[NET].kick)) net_out(); if (grab(&dev[RNG].kick)) rng(); if (grab(&dev[GPU].kick)) gpu(); if (grab(&dev[SHARE].kick)) share(); if (grab(&dev[SOUND].kick)) sound(); if (npend) sound_back(0), sound_in(0);
+    if (grab(&dev[BALLOON].kick)) balloon(); if (grab(&dev[ROOT].kick)) disk(ROOT); if (grab(&dev[DATA].kick)) disk(DATA); disk_later(); if (grab(&dev[NET].kick)) net_out(); if (grab(&dev[RNG].kick)) rng(); if (grab(&dev[GPU].kick)) gpu(); if (grab(&dev[SHARE].kick)) share(); sound_main();
     grab(&dev[KEYS].kick); grab(&dev[PTR].kick); if (dev[KEYS].on) input_go(KEYS), input_go(PTR); in = 0;
 }
 void vmdev_start(char *cmd, int cn, const char *root, const char *data, int w, int h) {
     int i, n = (int)strlen(cmd); u64 b[80]; memset(dev, 0, sizeof dev); memset(nat, 0, sizeof nat); memset(res, 0, sizeof res); shown_ = 0; nlate = 0; st_n[0] = st_n[1] = st_miss = 0; st_b = st_ms = 0; evh[0] = evh[1] = evt[0] = evt[1] = 0; vm_y0 = vm_y1 = 0; vm_rx = vm_tx = 0; vm_frames = 0; slot = 0; asked_ = 0; memset(&pace, 0, sizeof pace); last_ = pace; scrw = w &= ~7; scrh = h; pos[0] = pos[1] = ~0ULL;
     dev[BALLOON].on = dev[NET].on = dev[RNG].on = 1; if (w) dev[SHARE].on = 1, *(u16 *)dev[SHARE].cfg = 6, memcpy(dev[SHARE].cfg + 2, "silden", 6); if (w) dev[GPU].on = dev[KEYS].on = dev[PTR].on = 1, rowbuf = calloc(w + 16, 4); dev[GPU].cfg[8] = 1; memcpy(dev[NET].cfg, mac_vm, 6); dev[NET].cfg[6] = 1; npend = 0; if (w && audio_volume(0) >= 0) dev[SOUND].on = 1, *(u32 *)(dev[SOUND].cfg + 4) = 1;      /* one stream */
     if (root && (file[0] = file_open(root, 0))) { file_same(0, 0); EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; u64 l = sizeof b; if (!EFI_ERR(file[0]->GetInfo(file[0], &g, &l, f))) { *(u64 *)dev[ROOT].cfg = f->FileSize / 512; dev[ROOT].on = 1; } }
-    if (data && (table = calloc(PIECES, 4)) && (file[1] = file_open(data, 1))) { file_same(1, 0); if (!rw(1, 0, (u8 *)table, PIECES * 4, 0)) memset(table, 0, PIECES * 4); for (npiece = 0, i = 0; i < PIECES; i++) if (table[i] > npiece) npiece = table[i]; if (!npiece) rw(1, 0, (u8 *)table, PIECES * 4, 1); *(u64 *)dev[DATA].cfg = (u64)PIECES * PIECE / 512; dev[DATA].on = 1; }
+    if (data && (table = calloc(PIECES, 4)) && (file[1] = file_open(data, 1))) { EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; u64 l = sizeof b; fend = EFI_ERR(file[1]->GetInfo(file[1], &g, &l, f)) ? 0 : f->FileSize; ndirty = nfl = wbad = 0; file_same(1, 0); if (!rw(1, 0, (u8 *)table, PIECES * 4, 0)) memset(table, 0, PIECES * 4); for (npiece = 0, i = 0; i < PIECES; i++) if (table[i] > npiece) npiece = table[i]; if (!npiece) rw(1, 0, (u8 *)table, PIECES * 4, 1); *(u64 *)dev[DATA].cfg = (u64)PIECES * PIECE / 512; dev[DATA].on = 1; }
     for (i = ROOT; i <= DATA; i++) *(u32 *)(dev[i].cfg + 12) = 126, *(u32 *)(dev[i].cfg + 20) = 512;
     for (i = 0; i < ND; i++) if (dev[i].on) n += snprintf(cmd + n, cn - n, " virtio_mmio.device=512@0x%x:%d", (u32)VM_MMIO + i * 512, irq_[i]); running = 1;
 }
-void vmdev_stop(void) { int i; if (!running) return; { char t[200]; vm_pace(t, sizeof t); if (last_.n) klog("pictures: %s\n", t); } running = 0; share_end(); npend = 0; live_play(0); live_reset(); for (i = 0; i < 2; i++) if (file[i]) { if (i) file[i]->Flush(file[i]); file_same(i, 1); file[i]->Close(file[i]); file[i] = 0; } free(table); table = 0; for (i = 0; i < NRES; i++) free(res[i].e); memset(res, 0, sizeof res); shown_ = 0; free(rowbuf); rowbuf = 0; }
+void vmdev_stop(void) { int i; if (!running) return; { char t[200]; vm_pace(t, sizeof t); if (last_.n) klog("pictures: %s\n", t); } while (xchg_(&slock, 1)) pause_(); running = 0; npend = 0; xchg_(&slock, 0); share_end(); live_play(0); live_reset(); for (i = 0; i < 2; i++) if (file[i]) { if (i) { nfl = 0; put_out(dseq, -1); if (wbad) klog("vm: the disk did not take everything\n"); file[i]->Flush(file[i]); } file_same(i, 1); file[i]->Close(file[i]); file[i] = 0; } free(table); table = 0; for (i = 0; i < NRES; i++) free(res[i].e); memset(res, 0, sizeof res); shown_ = 0; free(rowbuf); rowbuf = 0; }
