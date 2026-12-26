@@ -33,6 +33,7 @@ Later versions come with `update`.
 | Start+Space | search: programs, files and folders |
 | Start+Enter, Start+Q | one more terminal, close it; Start+arrows go from one to the next |
 | Start+P | lock, sleep, restart or power off (also the button at the top right) |
+| Start+S, Start+Shift+S | a picture of the screen, or of a part of it, in /home/pictures (also Print Screen) |
 | Start+B, Start+D | Firefox, back to the terminals |
 | Start+Shift+arrows | from one workspace to the next: terminals, Firefox, then what you opened |
 | F1 to F12 | F1, F2 ... terminals, files, editor and so on, F12 changes the theme |

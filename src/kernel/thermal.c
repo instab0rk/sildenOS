@@ -149,7 +149,7 @@ void thermal_apply(void) {
         if (policy == 2 || hot_n >= 2 || still_n >= 4) cool(1);
         else if (cool_n >= 10) cool(0);
     } else if (!policy) cool(0);
-    if (temp >= WARN && !warned) { warned = 1; set_status(C_BAD, "The processor is at %d\xc2\xb0""C%s", temp, cooling && rpm == 0 ? " and the fan does not turn: switch the PC off and let it cool" : ": the processor slows itself down to stay safe"); }
+    if (temp >= WARN && !warned) { warned = 1; notify(C_BAD, "", "Too hot", "The processor is at %d\xc2\xb0""C%s", temp, cooling && rpm == 0 ? " and the fan does not turn: switch the PC off and let it cool" : ": the processor slows itself down to stay safe"); }
     if (temp >= 0 && temp < WARN - 10) warned = 0;
     lim_n = temp >= LIMIT ? lim_n + 1 : 0;
     if (lim_n >= 5) { lim_n = 0; go_sleep("the processor is too hot"); }

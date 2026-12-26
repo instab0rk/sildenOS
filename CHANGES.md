@@ -1,5 +1,12 @@
 # What is new
 
+## 1.33
+- Notifications: a message in the upper right corner for some seconds, over anything, also Firefox. A finished download, a low battery, too much heat, a network that is gone or back, and a new version of SildenOS use them.
+- A click on one opens what it is about; the cross closes it. The last ones are in the menu of the clock, where a dot shows that there is something new, and in the list of `notify`.
+- `notify off`, or SETTINGS, Appearance, keeps them out of the corner. Warnings still come up.
+- Pictures of the screen: Print Screen or Start+S takes all of it, Start+Shift+S or Shift+Print Screen a part that you draw a frame around. They are saved as PNG in /home/pictures, and `screenshot` does the same.
+- First step towards sound: `hardware` shows the sound controller, its chip, what is connected to it and the speakers' amplifier. Nothing is played yet; a photo of it is what is needed to go on.
+
 ## 1.32
 - The top bar has menus: right-click, click or tap on the network, the processor and memory, the heat, the battery, the clock or anywhere else on the bar.
 - Network: Wi-Fi on and off, the networks that were heard, details of the connection, the firewall. The others: speed, fan, what closing the lid does, HTOP, themes, a new terminal and more.

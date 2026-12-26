@@ -55,7 +55,7 @@ class Checks {
     } else if (before[0][0] != r.mac && _warned != r.mac) {
       _warned = r.mac
       Events.add("security", "The router's hardware address was %(before[0][0]) and is %(r.mac) now")
-      Sys.status(10, "NETWORK_TOOL: the router's hardware address has changed. A new router, or somebody pretending to be it?")
+      Sys.notify("NETWORK_TOOL", "The router's hardware address has changed. A new router, or somebody pretending to be it?")
     }
   }
 

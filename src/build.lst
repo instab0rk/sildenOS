@@ -69,6 +69,9 @@ kernel/touchpad.c
 kernel/hardware.c
 kernel/settings.c
 kernel/menu.c
+kernel/notify.c
+kernel/shot.c
+kernel/sound.c
 kernel/wpa.c
 kernel/wifi.c
 lib/lib.c

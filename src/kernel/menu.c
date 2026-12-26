@@ -5,7 +5,7 @@
 void hotspot_only_bar(int all); int hotspot_at(int x, int y); void scroll_off(void); void lock_soon(void); void settings_open(int c); void setting_do(const char *c, const char *name); int user_have(int *minutes); int power_mode(void); int fan_policy(void); int lid_action(void);
 int wifi_wanted(char *land, char *name); const char *wifi_heard(int i, int *percent, int *now); int firewall_on(void); int net_link(char *o, int n, int *percent); void net_status(char *o, int n); int battery(int *flags, int *minutes); int temperature(int *fan); int firefox_tab(void); void firefox_open(const char *what); int utf8_next(const char **s);
 int tray_on;                                                        /* 1 a menu, 2 the power window */
-enum { LINE, HEAD, DO, SHOW, OPEN, SET, NEWTERM, SEARCH, WEB, LOCK, POWERW, TAB };       /* DO quietly, SHOW in the terminal, OPEN something with a tab of its own */
+enum { LINE, HEAD, DO, SHOW, OPEN, SET, NEWTERM, SEARCH, WEB, LOCK, POWERW, TAB, NOTE };       /* DO quietly, SHOW in the terminal, OPEN something with a tab of its own */
 static struct { int what, arg, mark; char name[64], cmd[90]; } it[32]; static int n, sel, part_; static Rect win; static u64 opened;
 static int full(void) { return !sys.safemode && !sys.installer; }
 static int has(const char *name) { int i; for (i = 0; i < ncmds; i++) if (!strcmp(cmds[i].name, name)) return 1; return 0; }
@@ -32,7 +32,7 @@ static void bat(void) {
 }
 static void clock_(void) {
     static const char *const day[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" }, *const mon[] = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }; static const int mm[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
-    Clock c = now(); int k = (c.month + 11) % 12, y = c.year - (c.month < 3); add(HEAD, 0, "", -1, "%s %d %s %d", day[(y + y / 4 - y / 100 + y / 400 + mm[k] + c.day) % 7], c.day, mon[k], c.year); { int t = (int)(ticks_ms() / 60000); add(HEAD, 0, "", -1, "Running for %d:%02d hours", t / 60, t % 60); } line(); if (has("clock")) add(SHOW, 0, "clock", -1, "Big clock"); if (full()) add(SHOW, 0, "update", -1, "Is there a new version?");
+    Clock c = now(); int k = (c.month + 11) % 12, y = c.year - (c.month < 3); add(HEAD, 0, "", -1, "%s %d %s %d", day[(y + y / 4 - y / 100 + y / 400 + mm[k] + c.day) % 7], c.day, mon[k], c.year); { int t = (int)(ticks_ms() / 60000); add(HEAD, 0, "", -1, "Running for %d:%02d hours", t / 60, t % 60); } line(); { char t[64]; for (k = 0; k < 6 && notify_get(k, t, sizeof t); k++) add(NOTE, k, "", k < notify_new, "%s", t); if (k) { add(DO, 0, "notify clear", -1, "Clear the notifications"); line(); } notify_new = 0; } if (has("clock")) add(SHOW, 0, "clock", -1, "Big clock"); if (full()) add(SHOW, 0, "update", -1, "Is there a new version?");
 }
 static void bar(void) { int m; add(NEWTERM, 0, "", -1, "New terminal"); add(SEARCH, 0, "", -1, "Search ..."); if (firefox_tab()) add(WEB, 0, "", -1, "Firefox"); line(); add(TAB, 0, "", -1, "Overview of the PC"); add(SET, 0, "", -1, "Themes and text ..."); add(SET, -1, "", -1, "Settings ..."); line(); if (user_have(&m)) add(LOCK, 0, "", -1, "Lock"); add(POWERW, 0, "", -1, "Power ..."); }
 
@@ -72,7 +72,7 @@ void tray_draw(void) {                                             /* at the end
 static void pick(int i) {
     int what, arg; char c[90], name[64]; if (!can(i)) return; what = it[i].what; arg = it[i].arg; strcpy(c, it[i].cmd); strcpy(name, it[i].name); tray_on = 0; klog("menu: picks %s\n", name);
     if (what == DO) { if (!strcmp(c, "wifi on")) { set_status(C_SUB, "One moment ..."); redraw(); } setting_do(c, !strcmp(c, "firewall off") ? "The firewall is off until the next start" : !strcmp(c, "firewall on") ? "The firewall is on" : name); }
-    else if (what == SHOW || what == OPEN) spot_command(c, what == SHOW); else if (what == SET) settings_open(arg); else if (what == NEWTERM) { go_tab("TERMINAL"); term_new(); } else if (what == WEB) firefox_open(0); else if (what == LOCK) lock_soon(); else if (what == POWERW) power_window(); else if (what == TAB) spot_command("settings overview", 0);
+    else if (what == SHOW || what == OPEN) spot_command(c, what == SHOW); else if (what == SET) settings_open(arg); else if (what == NEWTERM) { go_tab("TERMINAL"); term_new(); } else if (what == WEB) firefox_open(0); else if (what == LOCK) lock_soon(); else if (what == POWERW) power_window(); else if (what == NOTE) notify_open(arg); else if (what == TAB) spot_command("settings overview", 0);
     else if (what == SEARCH) { Key k; memset(&k, 0, sizeof k); k.key = K_SEARCH; spot_key(k); }
 }
 static int inside(Rect r) { return sys.mx >= r.x && sys.my >= r.y && sys.mx < r.x + r.w && sys.my < r.y + r.h; }

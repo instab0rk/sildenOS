@@ -57,7 +57,7 @@ void redraw(void) {
     else if (guarded(do_chrome, 0, "interface (chrome)") == -1000) { sys.chrome = safe_chrome; sys.chrome(); prompt_again = 1; set_status(C_BAD, "Live interface crashed: using the built-in one"); }
     t = &sys.tabs[sys.tab]; scroll_off();
     if (!t->owner) t->draw(sys.view); else if (guarded(do_draw, t, t->name) == -1000) { t->draw = 0; sys.tab = 0; set_status(C_BAD, "Tab %s crashed and was switched off", t->name); }
-    scroll_end(); spot_draw(); popup_draw(); tray_draw();
+    scroll_end(); spot_draw(); popup_draw(); notify_draw(); tray_draw();
     if (way) slide_to(way);
     (*nobreak)--; busy = 0;
     flush();
@@ -90,7 +90,7 @@ static int desktop_key(Key k) {
 int handle_global_key(Key k) {
     int i;
     if (k.logo && k.ch == 'l') { void lock_soon(void); lock_soon(); return 1; }
-    if (tray_key(k) || spot_key(k) || desktop_key(k)) return 1;
+    if (shot_key(k) || notify_key(k) || tray_key(k) || spot_key(k) || desktop_key(k)) return 1;
     if (select_key(k)) return 1;
     if (k.key == K_ZOOMIN || k.key == K_ZOOMOUT) return zoom(k.key == K_ZOOMIN ? 1 : -1);
     if (k.ctrl && !k.alt && (k.ch == '+' || k.ch == '=' || k.ch == '-' || k.ch == '0')) return zoom(k.ch == '0' ? 0 : k.ch == '-' ? -1 : 1);
@@ -212,7 +212,7 @@ static const struct { const char *at, *words; } follow[] = {
     { "browser", "firefox silden boot share install report" }, { "browser boot", "on off" }, { "browser share", "home downloads off" }, { "linux", "start stop status about test" }, { "video", "fast safe" }, { "font", "auto 14 16 18 20 22 24 28 32 36 40 48" }, { "keymap", "us no" }, { "keyboard", "own firmware" }, { "res", "auto" },
     { "wifi", "scan connect on off forget log country" }, { "wifi connect", "%W" }, { "mouse", "on off speed touchpad firmware gestures scroll log save" }, { "mouse touchpad", "on off" }, { "mouse firmware", "on off" }, { "mouse gestures", "on off" }, { "mouse scroll", "natural classic" }, { "mouse log", "all" }, { "cookies", "clear" },
     { "net", "dns" }, { "net dns", "auto" }, { "firewall", "allow block on off" }, { "firewall allow", "tcp udp" }, { "firewall block", "tcp udp" }, { "cores", "all cores off test" }, { "lid", "sleep nothing on off" }, { "power", "auto quiet full" }, { "fan", "auto max firmware test" }, { "update", "check notify" }, { "update notify", "on off" },
-    { "clear", "" }, { "reboot", "" }, { "poweroff", "" }, { "sleep", "" }, { "date", "" }, { "disks", "" }, { "sysinfo", "" }, { "settings", "appearance mouse keyboard power network browser lock start" }, { "hardware", "" }, { "modules", "" }, { "pwd", "" }, { "battery", "" }, { "temp", "" }, { "ping", "" }, { "dns", "" }, { "diff", "" }, { "fix", "" }, { 0, 0 } };
+    { "clear", "" }, { "reboot", "" }, { "poweroff", "" }, { "sleep", "" }, { "date", "" }, { "disks", "" }, { "sysinfo", "" }, { "settings", "appearance mouse keyboard power network browser lock start" }, { "hardware", "" }, { "notify", "on off clear" }, { "screenshot", "area" }, { "modules", "" }, { "pwd", "" }, { "battery", "" }, { "temp", "" }, { "ping", "" }, { "dns", "" }, { "diff", "" }, { "fix", "" }, { 0, 0 } };
 static struct { char s[300]; int dir; } *cand; static int ncand;
 static void cand_add(const char *s, int dir, const char *start) {
     int i; if (strnicmp(s, start, strlen(start)) || strlen(s) > 290 || ncand == 2000) return; for (i = 0; i < ncand; i++) if (!strcmp(cand[i].s, s)) return;
@@ -360,7 +360,7 @@ void shell_init(void) {
         { "alias", "make your own command: alias ll=\"ls /home\"; kept after restart", c_alias }, { "unalias", "remove an alias", c_unalias },
         { "net", "connection status; net dns <address>", c_net }, { "firewall", "what may pass in and out: firewall allow | block tcp 8080", c_firewall }, { "ping", "test a connection", c_ping }, { "dns", "look up a host name", c_dns }, { "get", "download a web address to a file", c_get }, { "forgot", "from the USB stick: remove a forgotten password from the installed SildenOS", cmd_forgot }, { "upgrade", "from USB: update an installed SildenOS, keeping its files", cmd_upgrade },
         { "cores", "the processor's cores and threads: cores [all | cores | off | test]", c_cores }, { "sleep", "save everything and switch off; starts where you left off", c_sleep }, { "lid", "what closing the lid does: lid sleep | lid nothing", c_lid }, { "battery", "charge, time left and battery health", c_battery }, { "temp", "processor temperature and fan speed", c_temp }, { "power", "how fast the processor may run, and what it uses: power auto | quiet | full", c_power }, { "fan", "fan control: fan auto | max | firmware | test", c_fan }, { "installer", "what a start from a USB stick runs: installer on | off", c_installer },
-        { "help", "this list", c_help }, { "sysinfo", "machine details", c_sysinfo }, { "settings", "mouse, themes, power and everything else that can be changed while it runs: settings [mouse | power | ...]", c_settings }, { "hardware", "what this PC is made of, and what SildenOS can use; for a photo", c_hardware }, { "disks", "list disks", c_disks }, { "date", "date and time", c_date } };
+        { "help", "this list", c_help }, { "sysinfo", "machine details", c_sysinfo }, { "settings", "mouse, themes, power and everything else that can be changed while it runs: settings [mouse | power | ...]", c_settings }, { "hardware", "what this PC is made of, and what SildenOS can use; for a photo", c_hardware }, { "notify", "the last notifications: notify clear | on | off, or notify <text>", c_notify }, { "screenshot", "a picture of the screen: screenshot [area | <file.png>]", c_screenshot }, { "disks", "list disks", c_disks }, { "date", "date and time", c_date } };
     int i; for (i = 0; i < (int)(sizeof t / sizeof *t); i++) add_command(t[i].n, t[i].h, t[i].f);
     ui_init(); safe_chrome = sys.chrome;
     add_tab("TERMINAL", term_draw, 0); add_tab("EDITOR", ed_draw, ed_key); add_tab("SNAPSHOTS", snap_draw, snap_key); add_tab("SYSTEM", system_draw, system_key);

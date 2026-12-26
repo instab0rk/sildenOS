@@ -62,6 +62,7 @@ static void scan(int b) {
     if (b == 0xE0) { e0 = 1; return; }
     e0 = 0;
 #ifndef BOOTMGR
+    if ((x && sc == 0x37) || (!x && sc == 0x54)) { if (!up) { memset(&k, 0, sizeof k); k.key = K_PRINT; k.shift = lsh || rsh; kput(k); } return; }      /* Print Screen; 54 with Alt */
     if (linux_scan(sc, x, up)) return;                      /* the LINUX tab: nearly every key goes there */
 #endif
     if (x && (sc == 0x2A || sc == 0x36)) return;            /* fake Shift around the arrow block */

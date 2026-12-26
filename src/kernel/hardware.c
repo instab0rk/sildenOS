@@ -28,9 +28,12 @@ static int listed(void *a) {                                          /* the dev
         for (i = 0; i < k && strcmp(seen[i], id); i++); if (i < k) continue; strcpy(seen[k++], id);
         if (x + (int)strlen(id) + 1 > 78) printf("\n%12s", ""), x = 12; printf("%s ", id); x += (int)strlen(id) + 1;
     }
-    printf(k ? "\n" : "nothing special\n"); return 1;
+    printf(k ? "\n" : "nothing special\n");
+    { static const char *const amp[] = { "TIAS", "TXNW", "CSC", "CLSA", "MX98", "MAX98", "AWDZ", "RTK", "NXP" }; int j, any = 0; for (i = 0; i < k; i++) for (j = 0; j < 9; j++) if (!strncmp(seen[i], amp[j], strlen(amp[j]))) { printf(any++ ? " %s" : T_SUB "amplifier   " T_TEXT "perhaps %s", seen[i]); break; } if (any) printf("\n"); }      /* a chip of its own for the speakers, which has to be started too */
+    return 1;
 }
 #define L(name) printf(T_SUB "%-12s" T_TEXT, name)
+void sound_line(int b, int d, int f, int ask_it);
 int c_hardware(int c, char **v) {
     char b[200]; int bus, d, f, i; u32 r[4]; void cpuid_(u32 leaf, u32 *out);
     model(b, sizeof b); L("PC"); printf("%s\n", b); cpuid_(1, r); L("processor"); printf("%s (%x), %d MB\n", sys.cpu, r[0], (int)(sys.mem_total >> 20)); L("firmware"); printf("%s, SildenOS %s\n", sys.firmware, OS_VERSION);
@@ -38,6 +41,7 @@ int c_hardware(int c, char **v) {
     for (bus = 0; bus < 32; bus++) for (d = 0; d < 32; d++) for (f = 0; f < 8; f++) {
         u32 id = laihost_pci_readd(0, bus, d, f, 0), cl; if (id == 0xffffffff || !id) { if (!f) break; continue; }
         cl = laihost_pci_readd(0, bus, d, f, 8) >> 16;
+        sound_line(bus, d, f, !sys.installer && !sys.safemode);
         if (cl >> 8 == 2 || cl >> 8 == 0x0D) { u32 s = laihost_pci_readd(0, bus, d, f, 0x2C); const char *n = "unknown card"; int ok = 0; for (i = 0; i < (int)(sizeof cards / sizeof *cards); i++) if (cards[i].id == id) n = cards[i].name, ok = cards[i].ok;
             L(cl == 0x0280 || cl >> 8 == 0x0D ? "Wi-Fi" : "network"); printf("%s  %04x:%04x, %04x:%04x, revision %02x%s\n", n, id & 0xffff, id >> 16, s & 0xffff, s >> 16, laihost_pci_readd(0, bus, d, f, 8) & 255, cl != 0x0280 && cl >> 8 != 0x0D ? "" : ok ? T_OK "  works" T_TEXT : T_GW "  no driver yet" T_TEXT); }
         if (!f && !(laihost_pci_readd(0, bus, d, 0, 0x0C) >> 16 & 0x80)) break;

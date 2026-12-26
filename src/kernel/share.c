@@ -5,6 +5,7 @@
  * in SildenOS, writing it copies. */
 #include "vm.h"
 #include "net.h"
+int linux_focus(void);
 EFI_FILE *file_open(const char *path, int write); int file_rename(const char *from, const char *to); i64 clock_skew(void); long long js_wall_ms(void); void fs_stat(void); extern u32 clip_count;
 enum { FILE_, CLIPDIR, CLIP, TOP }; enum { MAXF = 1024, MSIZE = 262144 };
 enum { E_PERM = 1, E_NOENT = 2, E_IO = 5, E_BADF = 9, E_EXIST = 17, E_NOTDIR = 20, E_ISDIR = 21, E_INVAL = 22, E_NOSPC = 28, E_ROFS = 30, E_NOTEMPTY = 39, E_NODATA = 61, E_NOSUP = 95 };
@@ -46,7 +47,9 @@ static void flush_path(const char *p) { int i; for (i = 0; i < MAXF; i++) if (fi
 static void moved(const char *a, const char *b) { int i, l = (int)strlen(a); for (i = 0; i < MAXF; i++) if (fid[i].used && fid[i].kind == FILE_ && !strnicmp(fid[i].path, a, l) && (!fid[i].path[l] || fid[i].path[l] == '/')) { char *p = malloc(strlen(b) + strlen(fid[i].path + l) + 1); strcpy(p, b); strcat(p, fid[i].path + l); free(fid[i].path); fid[i].path = p; } }
 static int rename_(const char *a, const char *b) {
     int t; if (closed(a) || closed(b)) return E_ROFS; if (!exists(a)) return E_NOENT; if (!strcmp(a, b)) return 0; flush_path(a); flush_path(b); t = stricmp(a, b) ? exists(b) : 0; if (t == 2) { Entry *e; int n = list_dir(b, &e); if (n >= 0) free(e); if (n > 0) return E_NOTEMPTY; } if (t && !remove_path(b)) return E_PERM;
-    if (!file_rename(a, b)) return E_IO; moved(a, b); return 0;
+    if (!file_rename(a, b)) return E_IO; moved(a, b);
+    if ((t = (int)strlen(a)) > 5 && !strcmp(a + t - 5, ".part")) { const char *n = strrchr(b, '/'); klog("Linux: downloaded %s\n", b); if (!linux_focus()) { char c[420]; snprintf(c, sizeof c, "open:%s", b); notify(C_OK, strlen(b) < 400 ? c : "", "Download finished", "%s", n ? n + 1 : b); } }      /* Firefox calls it something.part until it is complete */
+    return 0;
 }
 static int unlink_(const char *p, int dir) { int t = exists(p); if (closed(p)) return E_ROFS; if (!t) return E_NOENT; if (t == 2) { Entry *e; int n = list_dir(p, &e); if (n >= 0) free(e); if (!dir) return E_ISDIR; if (n > 0) return E_NOTEMPTY; } else if (dir) return E_NOTDIR; if (!strcmp(p, shared)) return E_PERM; return remove_path(p) ? 0 : E_IO; }
 static int open_(Fid *f, u32 flags) {
