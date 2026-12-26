@@ -132,7 +132,7 @@ static EFI_STATUS on_ctrl_c(EFI_KEYEX *k) { if (!brk_flag) brk_time = rdtsc_(); 
 int interrupted(void) { return brk_flag; }
 void key_break(void) { on_ctrl_c(0); }                     /* Ctrl+C from the built-in keyboard (kbd.c) */
 int fib_on(void);
-void check_break(void) { if (brk_flag && guard_on && !nobreak_ && !fib_on()) { brk_flag = 0; longjmp(guard_jb, 2); } }
+void audio_wait(void); void check_break(void) { audio_wait(); if (brk_flag && guard_on && !nobreak_ && !fib_on()) { brk_flag = 0; longjmp(guard_jb, 2); } }
 /* A program stuck in a loop never looks at the flag. After a second it is pulled out by force. */
 static void on_timer(EFI_EVENT e, void *c) {
     if (brk_flag && guard_on && !nobreak_ && rdtsc_() - brk_time > tsc_per_ms * 1000) kill_req = 1;
@@ -239,7 +239,7 @@ void klog(const char *f, ...) {
 
 void touchpad_bye(void);
 void vm_goodbye(void);
-void reboot(int type) { if (!in_panic) vm_goodbye(), touchpad_bye(); acpi_wait(); fan_release(); wifi_halt(); smp_stop(); tick_fine(0); ST->RT->ResetSystem(type, 0, 0, 0); for (;;) BS->Stall(1000000); }
+void reboot(int type) { if (!in_panic) vm_goodbye(), touchpad_bye(), audio_off(); acpi_wait(); fan_release(); wifi_halt(); smp_stop(); tick_fine(0); ST->RT->ResetSystem(type, 0, 0, 0); for (;;) BS->Stall(1000000); }
 
 void cpu_init(void) {
     u64 t, isr[32]; struct { u16 lim; u16 b[4]; } r; u8 *idt; int i; u32 c[4]; EFI_EVENT e; EFI_CONINEX *ex;

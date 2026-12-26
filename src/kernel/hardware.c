@@ -34,6 +34,15 @@ static int listed(void *a) {                                          /* the dev
 }
 #define L(name) printf(T_SUB "%-12s" T_TEXT, name)
 void sound_line(int b, int d, int f, int ask_it);
+/* Bluetooth sits on the USB inside the laptop. The firmware's USB driver says what is there (UEFI 2.10, 17.2.4: EFI_USB_IO_PROTOCOL); nothing is sent to it but the question who it is */
+typedef struct { void *control, *bulk, *async, *sync, *iso, *asyncIso; EFI_STATUS (*Device)(void *, u8 *); void *config; EFI_STATUS (*Interface)(void *, u8 *); EFI_STATUS (*Endpoint)(void *, u8, u8 *); } UsbIo;
+static void bluetooth(void) {
+    static const EFI_GUID g = { 0x2B2F68D6, 0x0CD2, 0x44CF, { 0x8E, 0x8B, 0xBB, 0xA2, 0x0B, 0x1B, 0x5B, 0x75 } }; u64 n = 0, i; EFI_HANDLE *h; int found = 0, k, x; EFI_GUID a = g;
+    if (!EFI_ERR(BS->LocateHandleBuffer(2, &a, 0, &n, &h))) { for (i = 0; i < n; i++) {
+        UsbIo *u; u8 d[18], f[9], e[7]; if (EFI_ERR(BS->HandleProtocol(h[i], &a, (void **)&u)) || EFI_ERR(u->Device(u, d)) || EFI_ERR(u->Interface(u, f)) || f[5] != 0xE0 || f[6] != 1 || f[7] != 1 || f[2]) continue; found++;
+        printf(T_SUB "%-12s" T_TEXT "%04x:%04x, revision %x, ends", "Bluetooth", d[8] | d[9] << 8, d[10] | d[11] << 8, d[12] | d[13] << 8); for (k = 0; k < f[4]; k++) if (!EFI_ERR(u->Endpoint(u, (u8)k, e))) { x = e[3] & 3; printf(" %02x %s", e[2], x == 2 ? "bulk" : x == 3 ? "interrupt" : "other"); } printf("\n"); } BS->FreePool(h); }
+    if (!found) printf(T_SUB "%-12s" T_TEXT "the firmware shows none (it knows %d USB devices)\n", "Bluetooth", (int)n);
+}
 int c_hardware(int c, char **v) {
     char b[200]; int bus, d, f, i; u32 r[4]; void cpuid_(u32 leaf, u32 *out);
     model(b, sizeof b); L("PC"); printf("%s\n", b); cpuid_(1, r); L("processor"); printf("%s (%x), %d MB\n", sys.cpu, r[0], (int)(sys.mem_total >> 20)); L("firmware"); printf("%s, SildenOS %s\n", sys.firmware, OS_VERSION);
@@ -47,7 +56,7 @@ int c_hardware(int c, char **v) {
         if (!f && !(laihost_pci_readd(0, bus, d, 0, 0x0C) >> 16 & 0x80)) break;
     }
     if (sys.installer || sys.safemode) { printf(T_GW "This start only runs the basics. For the rest type installer off, then reboot, and hardware again." T_TEXT "\n"); return 0; }
-    L("touchpad"); printf("%s\n", touchpad_status()); L("screen"); printf("%s\n", touchscreen_status() ? touchscreen_status() : "no touch screen on I2C");
+    bluetooth(); L("touchpad"); printf("%s\n", touchpad_status()); L("screen"); printf("%s\n", touchscreen_status() ? touchscreen_status() : "no touch screen on I2C");
     L("PS/2"); printf("%s\n", kbd_mouse_status()); if (kbd_aux_name()[0]) { L(""); printf("%s\n", kbd_aux_name()); }
     { int fan, t = temperature(&fan); L("heat"); if (t >= 0) printf("%d\xc2\xb0""C, ", t); else printf("no sensor, "); if (fan >= 0) printf("fan %d, ", fan); printf("%s\n", fan_kind()); }
     if (acpi_ready()) { guarded(listed, 0, "hardware"); lai_deadline = 0; } return 0;

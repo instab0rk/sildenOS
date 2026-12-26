@@ -33,6 +33,7 @@ Later versions come with `update`.
 | Start+Space | search: programs, files and folders |
 | Start+Enter, Start+Q | one more terminal, close it; Start+arrows go from one to the next |
 | Start+P | lock, sleep, restart or power off (also the button at the top right) |
+| `play song.mp3`, the volume keys | music, and how loud; `sound test` tries the speakers |
 | Start+A, Start+C | quick settings, the calendar with your reminders (also in the top bar) |
 | Start+Shift+W | the next wallpaper |
 | Start+S, Start+Shift+S | a picture of the screen, or of a part of it, in /home/pictures (also Print Screen) |

@@ -165,6 +165,9 @@ class Sys {
   foreign static mouse                               // true while the pointer is shown
   foreign static battery_
   static battery { battery_ == null ? null : Battery.new_(battery_) }   // null on a PC without a battery
+  foreign static volume                              // 0 to 100, -1 when it is muted; null without sound
+  foreign static song                                // [name, second, seconds in all, paused]; null when nothing plays
+  foreign static play(path)                          // an mp3 or wav file; gives a text that says how it went
   foreign static temperature                         // processor, degrees C; null without a sensor
   foreign static fanSpeed                            // turns per minute; null when not known
   foreign static processes_

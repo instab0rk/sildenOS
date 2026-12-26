@@ -71,7 +71,7 @@ static int kind_of(const char *p) {                                /* 1 for the 
 }
 static void folder(const char *p, int n) { char c[640]; snprintf(c, sizeof c, "%s \"%.*s\"", sys.safemode ? "cd" : "files", n > 1 ? n : 1, p); spot_command(c, sys.safemode); }
 void open_path(const char *p) {                                    /* a file, with what fits: the browser, the editor or the file manager in its folder */
-    int k; const char *s = strrchr(p, '/'); if (exists(p) != 1) { made = 0; set_status(C_GW, "%s is no longer there", p); return; } k = kind_of(p);
+    int k; const char *s = strrchr(p, '/'), *d = strrchr(p, '.'); if (exists(p) != 1) { made = 0; set_status(C_GW, "%s is no longer there", p); return; } if (d && (same(d, ".mp3") || same(d, ".wav")) && audio_file(p)) { set_status(C_OK, "Plays %s", s ? s + 1 : p); return; } k = kind_of(p);
     if (k == 1) { if (firefox_tab() ? firefox_file(p) : 1) { if (!firefox_tab()) { char c[640]; snprintf(c, sizeof c, "web \"%s\"", p); spot_command(c, 0); } return; } k = 0; }
     if (k == 2) open_in_editor(p); else folder(p, s ? (int)(s - p) : 0);
 }

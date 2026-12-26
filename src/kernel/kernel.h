@@ -4,7 +4,7 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "SildenOS"
-#define OS_VERSION "1.35"
+#define OS_VERSION "1.36"
 
 extern Sys sys;
 void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
@@ -39,6 +39,9 @@ extern int spot_on; int spot_key(Key k); void spot_draw(void); void spot_command
 int light_get(void); int light_set(int p); int c_brightness(int c, char **v); const char *wall_name(void); void wall_tick(void); int wall_set(const char *n); void wall_next(int d); int c_wallpaper(int c, char **v);
 int trash_wants(const char *p); int trash_put(const char *path, char *id, int n); int trash_list(void); int trash_get(int i, char *id, char *from, int *dir); int trash_back(const char *id, char *to, int n); int trash_drop(const char *id); void trash_tick(void); int c_trash(int c, char **v);
 void cal_tick(void); void cal_open(void); void cal_draw(void); int cal_key(Key k); int c_calendar(int c, char **v); int c_remind(int c, char **v); void quick_open(void); void quick_draw(void); int quick_key(Key k);
+/* audio.c: sound */
+void audio_tick(void); void audio_off(void); int audio_on(void); int audio_busy(void); int audio_volume(int *mute); int audio_blips(void); const char *audio_why(void); int audio_key(Key k); void audio_draw(void); void audio_blip(int bad); int audio_file(const char *f); const char *audio_song(int *at, int *all, int *stopped);
+void audio_pause(void); void audio_stop(void); const char *audio_wrong(void); int c_volume(int c, char **v); int c_play(int c, char **v); int c_sound(int c, char **v);
 /* menu.c: the menus of the top bar and the power window */
 extern int tray_on; int tray_key(Key k); void tray_draw(void); void power_window(void);
 /* notify.c: messages in the corner. shot.c: pictures of the screen */
