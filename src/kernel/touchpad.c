@@ -984,6 +984,7 @@ static int let_go(void *a) {                                          /* back to
     D = &drv[0]; state = gstate = 3; lines_back(); for (i = 0; i < nms; i++) unmute(i); reconnect(); return 1;
 }
 void touchpad_set(int on) { armed = 0; mark_set(on ? "on" : "off by you"); if (!on) { guarded(let_go, 0, "giving back the touchpad"); state = gstate = 3; strcpy(why, "switched off (mouse touchpad on)"); } else if (state == 1) { drv[0].tries_ = 0; drv[0].lost_ = 1; } else { state = 0; why[0] = 0; ndev = 0; touchpad_start(); } }
+int touchpad_wanted(void) { char m[64]; mark_get(m, sizeof m); return !strstr(m, "off"); }
 void touchpad_log(void) {
     int i, j, len = multi ? ptp_len : rep_len;
     if (tln) con_write(tl, tln); else printf("no touchpad log yet\n");

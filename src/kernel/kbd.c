@@ -275,6 +275,7 @@ void kbd_init(void) {
     if (!sys.readonly) write_file("/silden/keyboard.cfg", "keyboard=own\n", 13);
     klog("keyboard: %s\n", why);
 }
+int kbd_own(void) { return on; }
 int c_keyboard(int c, char **v) {
     if (c > 1) {
         if (strcmp(v[1], "own") && strcmp(v[1], "firmware")) { printf("usage: keyboard [own | firmware]\n"); return 1; }

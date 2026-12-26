@@ -1,5 +1,11 @@
 # What is new
 
+## 1.31
+- SETTINGS in the SYSTEM tab: everything that can be changed while the PC runs, sorted in eight groups: appearance, mouse and touchpad, keyboard, power and cooling, network and updates, browser, user and lock, and which programs start with the PC.
+- Arrow keys choose and change, or the mouse does. Changes work at once and are saved. A new screen resolution goes back by itself after 10 seconds unless you keep it.
+- `settings` opens it, also at a group: `settings mouse`. Start+Space finds it too.
+- The rest of the SYSTEM tab is an overview now: processor, heat, memory, disk, network and battery. The themes and resolutions moved to SETTINGS.
+
 ## 1.30
 - First part of the support for the ThinkPad T14 Gen 1 (AMD): the fan. Its speed is shown, and when the processor gets hot it runs at full speed until it is cool again; `fan max` keeps it there.
 - `hardware` shows on one page what a PC is made of and what SildenOS can use: model, processor, network and Wi-Fi card, touchpad, TrackPoint, fan. A photo of it is what is needed to add support for another laptop.

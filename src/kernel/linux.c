@@ -160,6 +160,7 @@ static int report(void) {
     vmdev_state(t, sizeof t); printf("pictures: %u, %u in the last second;%s\n", vm_frames, vm_frames - f, *t ? t : " nothing waits"); vm_cores(1); reporting = 1; vm_say("report\n"); t0 = ticks_ms(); while (reporting && vm_running() && ticks_ms() - t0 < 12000) getkey(20);
     if (reporting) { reporting = 0; printf(T_BAD "Linux does not answer: it stands still." T_TEXT "\n"); vm_cores(1); } printf("A photo of this helps to find out why something hangs.\n"); return 0;
 }
+const char *browser_get(int what) { static u64 at; static int there; if (!at || ticks_ms() - at > 2000) there = exists("/silden/linux/system.img") == 1, at = ticks_ms(); return !there ? 0 : what == 0 ? firefox_ ? "firefox" : "silden" : what == 1 ? at_boot ? "on" : "off" : shares; }
 int c_browser(int c, char **v) {
     char why[300]; const char *x = c > 1 ? v[1] : "";
     if (!strcmp(x, "firefox") || !strcmp(x, "silden")) { if (*x == 'f' && exists("/silden/linux/system.img") != 1) { printf("%s\n", missing); return 1; } set_mode(*x == 'f'); }

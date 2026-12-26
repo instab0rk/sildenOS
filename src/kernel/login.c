@@ -93,6 +93,7 @@ void user_boot(void) {
 static int want; void lock_soon(void) { want = 1; }
 /* from getkey(): time to lock? */
 void lock_tick(void) { if (locked || !asked || !U.have || screen_hold) { want = 0; return; } if (want || (after > 0 && ticks_ms() - last_key_at > (u64)after * 60000)) { want = 0; form(ENTER_); } }
+int user_have(int *minutes) { *minutes = after; return U.have; }
 int c_lock(int c, char **v) {
     if (c > 2 && !strcmp(v[1], "after")) { after = atoi(v[2]); if (after < 0) after = 0; save(); }
     else if (c > 1) { printf("usage: lock                  now (or Start+L)\n       lock after <minutes>  by itself when nobody uses the PC; lock after off: never\n"); return 1; }

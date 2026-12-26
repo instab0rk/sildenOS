@@ -335,6 +335,7 @@ int pointer_poll(Key *k) {
 int pointer_pending(void) { return tqt != tqh || wheel_left != 0 || zoom_left != 0 || (sys.fh && ascroll / (sys.fh * 256) != 0) || bt != bh; }
 
 /* ---------------------------------------------------------------- the mouse command */
+int mouse_get(int what) { int r[6]; if (!started) start(); r[0] = enabled; r[1] = speed; r[2] = natural; r[3] = scroll_speed; r[4] = gestures; r[5] = fw_on; return r[what]; }      /* for SETTINGS */
 int c_mouse(int c, char **v) {
     if (!started) start();
     if (c > 1) {

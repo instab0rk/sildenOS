@@ -198,6 +198,7 @@ static int fan_test(void) {
     else printf(temp >= HOT ? T_BAD "The fan did not turn although it was hot." T_TEXT "\n" : "The fan stood still, but it did not get hot either: it was not needed.\n");
     return 0;
 }
+int fan_policy(void) { if (!inited) start(); return policy; }
 int c_fan(int c, char **v) {
     if (sys.installer || sys.safemode) { printf("The fan is looked after on the installed system in a normal start. The laptop runs it by itself meanwhile.\n"); return 0; }
     if (!inited) start(); sample();
