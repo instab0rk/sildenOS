@@ -6,7 +6,7 @@ dialout:x:20:
 cdrom:x:24:
 floppy:x:25:
 tape:x:26:
-audio:x:29:
+audio:x:29:silden
 lp:x:7:
 video:x:44:silden
 sgx:x:107:

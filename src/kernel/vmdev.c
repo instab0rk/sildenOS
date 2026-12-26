@@ -5,11 +5,11 @@
  * functions (files, network) may only be called there. */
 #include "vm.h"
 #include "net.h"
-enum { BALLOON, ROOT, DATA, NET, KEYS, PTR, GPU, RNG, SHARE, ND };
+enum { BALLOON, ROOT, DATA, NET, KEYS, PTR, GPU, RNG, SHARE, SOUND, ND };
 u8 *share_in(void); u8 *share_ask(u32 n, u32 room, u32 *len); void share_end(void);
-static const u8 id_[ND] = { 5, 2, 2, 1, 18, 18, 16, 4, 9 }, irq_[ND] = { 5, 9, 10, 11, 12, 14, 3, 6, 15 }, nq_[ND] = { 3, 1, 1, 2, 2, 2, 2, 1, 1 };
+static const u8 id_[ND] = { 5, 2, 2, 1, 18, 18, 16, 4, 9, 25 }, irq_[ND] = { 5, 9, 10, 11, 12, 14, 3, 6, 15, 7 }, nq_[ND] = { 3, 1, 1, 2, 2, 2, 2, 1, 1, 4 };
 typedef struct { u32 num, ready; u64 desc, avail, used; u16 last, done; } Q;
-typedef struct { u32 on, status, fsel, dsel, qsel, gen; volatile u32 isr, kick; u64 drv; Q q[3]; u8 cfg[256]; int sel, sub; } Dev;
+typedef struct { u32 on, status, fsel, dsel, qsel, gen; volatile u32 isr, kick; u64 drv; Q q[4]; u8 cfg[256]; int sel, sub; } Dev;
 static Dev dev[ND]; static int running, scrw, scrh; volatile u32 vm_work; static volatile int ilock;
 typedef struct { u8 *p; u32 n; int w; } Seg;                                 /* a piece of a request; w: Linux wants something written there */
 int xchg_(volatile int *p, int v); void pause_(void); u64 rdtsc_(void); void or_(volatile u32 *p, u32 v);
@@ -26,9 +26,9 @@ void vmdev_mmio(u64 a, int write, int size, u32 *v) {
         case 0x34: *v = q ? 256 : 0; return; case 0x44: *v = q ? q->ready : 0; return; case 0x60: *v = d->isr; return; case 0x70: *v = d->status; return; case 0xFC: *v = d->gen; return; case 0xB0: case 0xB4: case 0xB8: case 0xBC: *v = 0xffffffff; return; default: *v = 0; return; }
     switch (r) {
     case 0x14: d->fsel = *v; return; case 0x24: d->dsel = *v; return; case 0x20: if (d->dsel < 2) d->drv = (d->drv & ~(0xffffffffULL << d->dsel * 32)) | (u64)*v << d->dsel * 32; return; case 0x30: d->qsel = *v; return;
-    case 0x50: if (*v < 3) { or_(&d->kick, 1u << *v); or_(&vm_work, 0); { static volatile int l; while (xchg_(&l, 1)) pause_(); vm_work++; l = 0; } } return;
+    case 0x50: if (*v < 4) { or_(&d->kick, 1u << *v); or_(&vm_work, 0); { static volatile int l; while (xchg_(&l, 1)) pause_(); vm_work++; l = 0; } } return;
     case 0x64: { int none; while (xchg_(&ilock, 1)) pause_(); d->isr &= ~*v; none = !d->isr; if (none) vm_line(irq_[i], 0); ilock = 0; return; }
-    case 0x70: d->status = *v; if (!*v) { u32 k; for (k = 0; k < 3; k++) memset(&d->q[k], 0, sizeof(Q)); d->isr = d->kick = 0; d->drv = 0; vm_line(irq_[i], 0); } return; }
+    case 0x70: d->status = *v; if (!*v) { u32 k; for (k = 0; k < 4; k++) memset(&d->q[k], 0, sizeof(Q)); d->isr = d->kick = 0; d->drv = 0; vm_line(irq_[i], 0); } return; }
     if (!q) return;
     switch (r) { case 0x38: q->num = *v && *v <= 256 && !(*v & (*v - 1)) ? *v : 0; return; case 0x44: q->ready = q->num ? *v & 1 : 0; q->last = q->done = 0; return;
     case 0x80: *(u32 *)&q->desc = *v; return; case 0x84: ((u32 *)&q->desc)[1] = *v; return; case 0x90: *(u32 *)&q->avail = *v; return; case 0x94: ((u32 *)&q->avail)[1] = *v; return; case 0xA0: *(u32 *)&q->used = *v; return; case 0xA4: ((u32 *)&q->used)[1] = *v; return; }
@@ -211,7 +211,7 @@ static void gpu(void) {
 }
 static void gpu_shown(void) { static Seg s[300]; int i; Q *q = &dev[GPU].q[0]; for (i = 0; i < nlate; i++) { u8 *t = vm_mem(q->desc); u32 k = late_[i].head, hops = 0; if (!t) break; for (;;) { u8 *e = t + k * 16; if (*(u16 *)(e + 12) & 2) { u8 *p = vm_mem(*(u64 *)e); if (p) memcpy(p, late_[i].h, 24); break; } if (!(*(u16 *)(e + 12) & 1) || ++hops > 256) break; k = *(u16 *)(e + 14) & 255; } done(GPU, 0, late_[i].head, 24); } if (nlate >= 60) or_(&dev[GPU].kick, 1); nlate = 0; }                         /* 60: gpu() had to stop, there may be more */
 void vmdev_state(char *o, int n) {                                              /* for "browser report": what is waiting where */
-    static const char *nm[] = { "memory", "system", "disk", "network", "keys", "pointer", "screen", "random", "files" }; int i, k, l = 0; o[0] = 0; for (i = 0; i < ND; i++) for (k = 0; k < nq_[i]; k++) { Q *q = &dev[i].q[k]; u16 *av, *us; int asked, shown; if (!dev[i].on || !q->ready || !(av = (u16 *)vm_mem(q->avail)) || !(us = (u16 *)vm_mem(q->used))) continue; asked = (u16)(av[1] - q->last); shown = (u16)(q->last - us[1]); if (i == NET && !k || i == KEYS || i == PTR || i == BALLOON) asked = 0; if (asked || shown || dev[i].isr) l += snprintf(o + l, n - l, "%s %s: %d not looked at, %d not answered%s", l ? "," : "", nm[i], asked, shown, dev[i].isr ? ", interrupt open" : ""); if (l > n - 80) return; }
+    static const char *nm[] = { "memory", "system", "disk", "network", "keys", "pointer", "screen", "random", "files", "sound" }; int i, k, l = 0; o[0] = 0; for (i = 0; i < ND; i++) for (k = 0; k < nq_[i]; k++) { Q *q = &dev[i].q[k]; u16 *av, *us; int asked, shown; if (!dev[i].on || !q->ready || !(av = (u16 *)vm_mem(q->avail)) || !(us = (u16 *)vm_mem(q->used))) continue; asked = (u16)(av[1] - q->last); shown = (u16)(q->last - us[1]); if (i == NET && !k || i == KEYS || i == PTR || i == BALLOON || (i == SOUND && k == 1)) asked = 0; if (asked || shown || dev[i].isr) l += snprintf(o + l, n - l, "%s %s: %d not looked at, %d not answered%s", l ? "," : "", nm[i], asked, shown, dev[i].isr ? ", interrupt open" : ""); if (l > n - 80) return; }
 }
 int vm_every = 15;
 /* new rows to be shown? At most every 15 ms (vm_every, linux.c). Asked by whoever draws, then vm_painted() */
@@ -232,19 +232,44 @@ static void share(void) {
     if (k > 64) or_(&dev[SHARE].kick, 1);
 }
 
+/* ---- sound (5.14 of the standard) ----
+ * One stream that only plays, 48 kHz, 16 bits, two channels: Linux makes everything else into that. The pieces go to audio.c at once, and Linux gets each
+ * one back when it has been heard. That is its clock, so picture and sound stay together. Volume and mute are SildenOS' own. */
+int audio_volume(int *mute); void live_reset(void); void live_play(int on); int live_room(void); void live_put(const i16 *p, int n); i64 live_heard(void); i64 live_written(void);
+enum { NPEND = 64 }; static struct { int head; u8 *st; i64 end; } pend[NPEND]; static int npend;
+static void sound_back(int all) {
+    i64 h = npend ? live_heard() : 0; int i = 0, k; while (i < npend && (all || pend[i].end <= h)) { if (pend[i].st) *(u32 *)pend[i].st = 0x8000, *(u32 *)(pend[i].st + 4) = (u32)(live_written() - h) * 4; done(SOUND, 2, pend[i].head, 8); i++; }
+    if (i) { for (k = i; k < npend; k++) pend[k - i] = pend[k]; npend -= i; }
+}
+static void sound_in(int away) {
+    static Seg s[140]; static i16 b[16384]; int n, head, i; while (npend < NPEND && (away || live_room() >= 8192) && (n = take(&dev[SOUND].q[2], s, 140, &head)) >= 0) { u32 l = gather(s, n, 0, b, 4, sizeof b); if (!away) live_put(b, l / 4); pend[npend].st = 0; for (i = 0; i < n; i++) if (s[i].w && s[i].n >= 8) pend[npend].st = s[i].p; pend[npend].head = head; pend[npend++].end = live_written(); }
+}
+static void sound(void) {
+    Seg s[8]; int n, m, head; u32 h[8], a[10], len;
+    while ((n = take(&dev[SOUND].q[0], s, 8, &head)) >= 0) {
+        memset(h, 0, sizeof h); memset(a, 0, sizeof a); gather(s, n, 0, h, 0, 32); a[0] = 0x8000; len = 4;
+        switch (h[0]) {
+        case 0x100: if (h[1] || h[2] != 1) { a[0] = 0x8001; break; } *(u64 *)(a + 3) = 1 << 5; *(u64 *)(a + 5) = 1 << 7; ((u8 *)(a + 7))[1] = ((u8 *)(a + 7))[2] = 2; len = 36; break;      /* what it can: S16, 48000, out, 2 channels */
+        case 0x101: { u8 *p = (u8 *)(h + 5); if (h[1] || p[0] != 2 || p[1] != 5 || p[2] != 7) a[0] = 0x8002; break; }
+        case 0x102: if (h[1]) { a[0] = 0x8001; break; } sound_back(1); live_reset(); break; case 0x103: live_play(0); do { sound_in(1); m = npend; sound_back(1); } while (m); live_reset(); break;
+        case 0x104: sound_in(0); live_play(1); break; case 0x105: live_play(0); break; default: a[0] = 0x8002; }
+        done(SOUND, 0, head, gather(s, n, 1, a, 0, len)); }
+    sound_in(0);
+}
+
 int vmdev_busy(void) { int i; if (!running) return 0; for (i = 0; i < ND; i++) if (dev[i].kick) return 1; return 0; }
 static u32 grab(volatile u32 *p) { u32 x = (u32)xchg_((volatile int *)p, 0); return x; }
 void vmdev_poll(void) {
     static int in; if (!running || in) return; in = 1;
-    if (grab(&dev[BALLOON].kick)) balloon(); if (grab(&dev[ROOT].kick)) disk(ROOT); if (grab(&dev[DATA].kick)) disk(DATA); if (grab(&dev[NET].kick)) net_out(); if (grab(&dev[RNG].kick)) rng(); if (grab(&dev[GPU].kick)) gpu(); if (grab(&dev[SHARE].kick)) share();
+    if (grab(&dev[BALLOON].kick)) balloon(); if (grab(&dev[ROOT].kick)) disk(ROOT); if (grab(&dev[DATA].kick)) disk(DATA); if (grab(&dev[NET].kick)) net_out(); if (grab(&dev[RNG].kick)) rng(); if (grab(&dev[GPU].kick)) gpu(); if (grab(&dev[SHARE].kick)) share(); if (grab(&dev[SOUND].kick)) sound(); if (npend) sound_back(0), sound_in(0);
     grab(&dev[KEYS].kick); grab(&dev[PTR].kick); if (dev[KEYS].on) input_go(KEYS), input_go(PTR); in = 0;
 }
 void vmdev_start(char *cmd, int cn, const char *root, const char *data, int w, int h) {
     int i, n = (int)strlen(cmd); u64 b[80]; memset(dev, 0, sizeof dev); memset(nat, 0, sizeof nat); memset(res, 0, sizeof res); shown_ = 0; nlate = 0; st_n[0] = st_n[1] = st_miss = 0; st_b = st_ms = 0; evh[0] = evh[1] = evt[0] = evt[1] = 0; vm_y0 = vm_y1 = 0; vm_rx = vm_tx = 0; vm_frames = 0; scrw = w &= ~7; scrh = h; pos[0] = pos[1] = ~0ULL;
-    dev[BALLOON].on = dev[NET].on = dev[RNG].on = 1; if (w) dev[SHARE].on = 1, *(u16 *)dev[SHARE].cfg = 6, memcpy(dev[SHARE].cfg + 2, "silden", 6); if (w) dev[GPU].on = dev[KEYS].on = dev[PTR].on = 1, rowbuf = calloc(w + 16, 4); dev[GPU].cfg[8] = 1; memcpy(dev[NET].cfg, mac_vm, 6); dev[NET].cfg[6] = 1;
+    dev[BALLOON].on = dev[NET].on = dev[RNG].on = 1; if (w) dev[SHARE].on = 1, *(u16 *)dev[SHARE].cfg = 6, memcpy(dev[SHARE].cfg + 2, "silden", 6); if (w) dev[GPU].on = dev[KEYS].on = dev[PTR].on = 1, rowbuf = calloc(w + 16, 4); dev[GPU].cfg[8] = 1; memcpy(dev[NET].cfg, mac_vm, 6); dev[NET].cfg[6] = 1; npend = 0; if (w && audio_volume(0) >= 0) dev[SOUND].on = 1, *(u32 *)(dev[SOUND].cfg + 4) = 1;      /* one stream */
     if (root && (file[0] = file_open(root, 0))) { file_same(0, 0); EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; u64 l = sizeof b; if (!EFI_ERR(file[0]->GetInfo(file[0], &g, &l, f))) { *(u64 *)dev[ROOT].cfg = f->FileSize / 512; dev[ROOT].on = 1; } }
     if (data && (table = calloc(PIECES, 4)) && (file[1] = file_open(data, 1))) { file_same(1, 0); if (!rw(1, 0, (u8 *)table, PIECES * 4, 0)) memset(table, 0, PIECES * 4); for (npiece = 0, i = 0; i < PIECES; i++) if (table[i] > npiece) npiece = table[i]; if (!npiece) rw(1, 0, (u8 *)table, PIECES * 4, 1); *(u64 *)dev[DATA].cfg = (u64)PIECES * PIECE / 512; dev[DATA].on = 1; }
     for (i = ROOT; i <= DATA; i++) *(u32 *)(dev[i].cfg + 12) = 126, *(u32 *)(dev[i].cfg + 20) = 512;
     for (i = 0; i < ND; i++) if (dev[i].on) n += snprintf(cmd + n, cn - n, " virtio_mmio.device=512@0x%x:%d", (u32)VM_MMIO + i * 512, irq_[i]); running = 1;
 }
-void vmdev_stop(void) { int i; if (!running) return; running = 0; share_end(); for (i = 0; i < 2; i++) if (file[i]) { if (i) file[i]->Flush(file[i]); file_same(i, 1); file[i]->Close(file[i]); file[i] = 0; } free(table); table = 0; for (i = 0; i < NRES; i++) free(res[i].e); memset(res, 0, sizeof res); shown_ = 0; free(rowbuf); rowbuf = 0; }
+void vmdev_stop(void) { int i; if (!running) return; running = 0; share_end(); npend = 0; live_play(0); live_reset(); for (i = 0; i < 2; i++) if (file[i]) { if (i) file[i]->Flush(file[i]); file_same(i, 1); file[i]->Close(file[i]); file[i] = 0; } free(table); table = 0; for (i = 0; i < NRES; i++) free(res[i].e); memset(res, 0, sizeof res); shown_ = 0; free(rowbuf); rowbuf = 0; }
