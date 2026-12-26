@@ -22,7 +22,8 @@ if part in ('', 'calendar'):
     keys(('meta_l', 'c')); v.shot('da_cal'); keys('right', 'tab', 'n'); v.type('18:30 dinner with everybody'); time.sleep(.4); v.shot('da_calnew'); has(keys('ret'), 'reminder: 18:30 dinner'); v.shot('da_cal2'); keys('pgdn', 'pgdn', 'down'); v.shot('da_cal3'); keys('home', 'esc'); has(out('cat /home/reminders.txt'), '18:30 dinner with everybody'); ok('the calendar')
     v.wait('notify: ', 90); time.sleep(1); v.shot('da_toast'); assert 'tea is ready' in v.text(); ok('the reminder comes')
 if part in ('', 'look'):
-    for n in ('sunset', 'dunes', 'contours', 'stars'):
+    has(v.text(), 'wallpaper: sunset, '); v.shot('da_sunset'); ok('there from the start')
+    for n in ('highway', 'city', 'peaks', 'ocean', 'pyramid', 'planet', 'tunnel', 'circuit', 'dunes', 'contours', 'stars'):
         m = len(v.text()); v.key('meta_l', 'shift', 'w'); time.sleep(3); r = v.text()[m:]; has(r, f'wallpaper: {n}, '); print('      ', re.search(r'wallpaper: .*', r)[0]); out('ls /src'); v.shot('da_' + n)
     keys(('meta_l', 'ret')); out('ls /'); time.sleep(.5); v.shot('da_tiles'); out('theme paper'); time.sleep(3); v.shot('da_light'); out('theme silden'); out('mkdir /home/pictures/wallpapers'); out('screenshot /home/pictures/wallpapers/mine.png'); time.sleep(1); m = len(v.text()); keys(('meta_l', 'shift', 'w')); time.sleep(3); has(v.text()[m:], 'wallpaper: /home/pictures/wallpapers/mine.png, '); out('clear'); time.sleep(.5); v.shot('da_mine'); has(out('wallpaper nothing.png'), 'no such picture'); out('wallpaper off'); ok('the wallpapers')
     keys(('meta_l', 'a')); v.shot('da_quick'); has(keys('right'), 'settings: '); keys('down', 'right'); time.sleep(2); v.shot('da_quick2'); keys('up', 'up', 'up'); v.shot('da_quick3'); keys('esc'); keys(('meta_l', 'a'), ('meta_l', 'a')); v.shot('da_quick4'); ok('quick settings')
