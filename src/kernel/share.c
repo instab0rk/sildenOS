@@ -1,8 +1,8 @@
-/* A folder of SildenOS inside Linux, and the common clipboard. Linux asks for files over 9P (version 9P2000.L), a small protocol of
+/* A folder of sildenOS inside Linux, and the common clipboard. Linux asks for files over 9P (version 9P2000.L), a small protocol of
  * messages for finding, opening, reading and writing; vmdev.c brings them here, on the main core. Nothing outside the shared folder
  * can be named: paths are put together here, a name at a time, and names with separators do not exist.
  * What Linux mounts has two folders: "home", the shared one, and "clip" with one file, "clipboard": reading it gives what was copied
- * in SildenOS, writing it copies. */
+ * in sildenOS, writing it copies. */
 #include "vm.h"
 #include "net.h"
 int linux_focus(void);
@@ -29,7 +29,7 @@ static int join(const char *dir, const char *n, char *o, int cap) {
     if (!strcmp(n, "..")) { snprintf(o, cap, "%s", dir); if ((int)strlen(o) > l && (c = strrchr(o, '/'))) *c = 0; if ((int)strlen(o) < l) snprintf(o, cap, "%s", shared); return 1; }
     k = (int)strlen(dir); if (k + (int)strlen(n) + 2 > cap || strlen(n) > 250) return 0; snprintf(o, cap, "%s/%s", dir, n); for (c = o + k + 1; *c; c++) if ((u8)*c < 32 || strchr("\\:*?\"<>|", *c)) *c = '_'; for (c--; c > o + k && (*c == '.' || *c == ' '); c--) *c = '_'; return 1;
 }
-/* programs run in SildenOS itself: Linux may read them, not change them */
+/* programs run in sildenOS itself: Linux may read them, not change them */
 static int closed(const char *p) { return sys.readonly || (!strnicmp(p, "/home/programs", 14) && (!p[14] || p[14] == '/')); }
 static i64 unix_(EFI_TIME *t) { int y = t->Year, m = t->Month ? t->Month : 1; if (y < 1980) return 0; y -= m <= 2; { i64 era = y / 400; int yoe = (int)(y - era * 400), doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + (t->Day ? t->Day : 1) - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; return (era * 146097 + doe - 719468) * 86400 + t->Hour * 3600 + t->Minute * 60 + t->Second + clock_skew(); } }
 static EFI_GUID g_info = G_FINFO; static u64 ibuf[160];

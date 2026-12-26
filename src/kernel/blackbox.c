@@ -28,7 +28,7 @@ static int image_name(Img *m, char *o, int n) {
 }
 int code_name(u64 a, char *o, int n) {
     int i; char t[40]; for (i = 0; i < nimg; i++) if (a >= img[i].base && a < img[i].base + img[i].size) {
-        if (a >= (u64)blackbox_init - (1 << 24) && (u64)blackbox_init >= img[i].base && (u64)blackbox_init < img[i].base + img[i].size) strcpy(t, "SildenOS"); else if (!image_name(&img[i], t, sizeof t)) snprintf(t, sizeof t, img[i].id ? "file-%08X" : "driver%d", img[i].id ? img[i].id : i);
+        if (a >= (u64)blackbox_init - (1 << 24) && (u64)blackbox_init >= img[i].base && (u64)blackbox_init < img[i].base + img[i].size) strcpy(t, "sildenOS"); else if (!image_name(&img[i], t, sizeof t)) snprintf(t, sizeof t, img[i].id ? "file-%08X" : "driver%d", img[i].id ? img[i].id : i);
         snprintf(o, n, "%s+%x", t, (u32)(a - img[i].base)); return 1; }
     snprintf(o, n, "%llx", a); return 0;
 }

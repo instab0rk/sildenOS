@@ -1310,7 +1310,7 @@ static lai_api_error_t lai_exec_reduce_op(int opcode, lai_state_t *state,
     return LAI_ERROR_NONE;
 }
 
-// SildenOS: firmware code that waits for hardware in a loop may never finish. When lai_deadline is set
+// sildenOS: firmware code that waits for hardware in a loop may never finish. When lai_deadline is set
 // (laihost_timer() units), running past it stops the evaluation with an error instead of hanging the PC.
 uint64_t lai_deadline;
 static unsigned lai_steps;

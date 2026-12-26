@@ -21,7 +21,7 @@ DefinitionBlock ("", "SSDT", 2, "SILDEN", "BATTEST", 1)
             Name (_UID, Zero)
             Method (_STA, 0, NotSerialized) { Return (0x1F) }
             Name (BIXP, Package (20) { Zero, Zero, 50000, 45000, One, 11550, 2250, 450, 123, 95000, 0xFFFFFFFF, 0xFFFFFFFF,
-                                       0xFFFFFFFF, 0xFFFFFFFF, 100, 100, "SILDEN-TEST", "0042", "LiP", "SildenOS" })
+                                       0xFFFFFFFF, 0xFFFFFFFF, 100, 100, "SILDEN-TEST", "0042", "LiP", "sildenOS" })
             Method (_BIX, 0, NotSerialized) { Return (BIXP) }
             Method (_BST, 0, Serialized)
             {

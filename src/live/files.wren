@@ -232,7 +232,7 @@ class Files {
     }
   }
 
-  report(ok, what) { _message = ok ? what : (Sys.readonly ? "Read-only disc: install SildenOS first" : what + " failed") }
+  report(ok, what) { _message = ok ? what : (Sys.readonly ? "Read-only disc: install sildenOS first" : what + " failed") }
 
   // the mouse: click a row to select it, double-click to open it; the wheel or two fingers scroll the list
   mouse(k) {
@@ -259,7 +259,7 @@ class Files {
       if (k.char == "y" || k.char == "Y") {
         var e = selected
         if (_dir == "/" && ["silden", "efi", "src"].contains(e.name.trim())) {
-          _message = "SildenOS needs that folder"
+          _message = "sildenOS needs that folder"
         } else {
           report(File.remove(path(e.name)), "Deleted for good: " + e.name)
           load(null)

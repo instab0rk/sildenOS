@@ -181,11 +181,10 @@ class UptimeTool is Base {
 class NetworksTool is Base {
   construct new(text, out) {
     super(text, out)
-    var l = File.list(Store.folder + "/Networks")
-    if (l != null) for (e in l) if (e.isDir) {
-      var t = File.read(Store.folder + "/Networks/" + e.name + "/devices.txt")
+    for (e in Store.known) {
+      var t = File.readSealed(e[1] + "/devices.txt")
       var rows = t == null ? [] : t.split("\n").where {|x| x != "" }.map {|x| x.split("\t") }.where {|x| x.count > 6 }.toList
-      say("  " + Text.left(e.name, 32) + Text.left("%(rows.count) devices", 14) + (e.name == Store.network ? "we are here" : (rows.count == 0 ? "" : "last here " + rows.map {|x| x[6] }.reduce {|a, b| later_(a, b) ? a : b })))
+      say("  " + Text.left(e[0], 32) + Text.left("%(rows.count) devices", 14) + (e[0] == Store.network ? "we are here" : (rows.count == 0 ? "" : "last here " + rows.map {|x| x[6] }.reduce {|a, b| later_(a, b) ? a : b })))
     }
   }
   later_(a, b) { (Num.fromString(a.replace("-", "").replace(":", "").replace(" ", "")) || 0) > (Num.fromString(b.replace("-", "").replace(":", "").replace(" ", "")) || 0) }

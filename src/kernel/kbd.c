@@ -287,7 +287,7 @@ int c_keyboard(int c, char **v) {
     printf("built-in keyboard  " T_HI "%s" T_TEXT "\n", why);
     printf("layout             " T_HI "%s" T_TEXT "   (keymap no | us)\n", sys.keymap);
     if (on) printf("bytes read         %d\n", (int)bytes);
-    printf(T_SUB "own: SildenOS reads the PS/2 keyboard itself, so every key of the layout works (also < > |).\n"
+    printf(T_SUB "own: sildenOS reads the PS/2 keyboard itself, so every key of the layout works (also < > |).\n"
            "firmware: the PC's own driver, US keys only. USB keyboards always use the firmware's driver." T_TEXT "\n");
     return 0;
 }

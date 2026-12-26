@@ -12,7 +12,7 @@ def pinch(name, a, b, hold=5000, end=True):
     for i in range(hold // 10): l.append(f'{t} p {int(5000 - b / 2)},3000 {int(5000 + b / 2)},3000'); t += 10
     put(l + [f'{t} p'], name)
 pinch('out', 2000, 2720); pinch('in', 3500, 2700)
-subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); subprocess.run(['cp', str(B/'sildenos.iso'), str(B/'usb.img')], check=True)
+subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); subprocess.run(['cp', str(B/'sildenOS.iso'), str(B/'usb.img')], check=True)
 off = re.search(r'^\s*2\s+(\d+)', subprocess.run(['sgdisk', '-p', str(B/'usb.img')], capture_output=True, text=True).stdout, re.M).group(1)
 subprocess.run(['mcopy', '-o', '-s', '-i', f'{B}/usb.img@@{int(off)*512}', str(B/'fin'), '::/home/'], check=True)
 def im(n): return np.asarray(Image.open(B/f'{n}.png').convert('RGB')).astype(int)
@@ -24,7 +24,7 @@ def start(tag):
         try: a = im(f'b{tag}_{n:03d}')
         except Exception: continue
         if a.shape[1] != 1920: kinds.append('firmware'); continue
-        top, mid = lit(a[25:40, :900]).mean(), lit(a[380:540, 600:1320]).mean(); full = top > .1 and lit(a[1040:1060]).mean() > .001 and lit(a[60:1040, 1555:1560]).any()
+        top, mid = lit(a[25:40, :900]).mean(), lit(a[380:540, 600:1320]).mean(); full = top > .1 and lit(a[1040:1060]).mean() > .001 and lit(a[60:1040, 1905:1920]).any()
         kinds.append('interface' if full else 'splash' if mid > .05 and top < .01 else 'dark' if lit(a).mean() < .0005 else 'other'); n += 1
         if kinds.count('interface') > 3: break
     kinds = ['interface' if k == 'other' and i + 1 < len(kinds) and kinds[i + 1] == 'interface' and kinds[i - 1] == 'splash' else k for i, k in enumerate(kinds)]      # one picture taken in the middle of drawing
@@ -54,7 +54,7 @@ def im_shot(n): v.shot(n); return im(n)
 def pitch(a):                                                          # the height of a line, from the picture: how far one has to move it until it fits again
     r = lit(a[200:900, 10:1100]).sum(1).astype(float); r -= r.mean(); f = np.correlate(r, r, 'full')[len(r) - 1:]; return 12 + int(np.argmax(f[12:60]))
 def pitch(a):                                                          # to a tenth of a pixel, over ten lines
-    r = lit(a[200:900, 10:1100]).sum(1).astype(float); r = np.interp(np.arange(0, 700, .1), np.arange(700), r - r.mean()); best = max(range(140, 480), key=lambda p: sum(float(r[:-p * k] @ r[p * k:]) / (len(r) - p * k) for k in (1, 2, 3, 5, 8))); return best / 10
+    r = lit(a[200:900, 10:1100]).sum(1).astype(float); r = np.interp(np.arange(0, 700, .1), np.arange(700), r - r.mean()); fit = lambda p: sum(float(r[:-p * k] @ r[p * k:]) / (len(r) - p * k) for k in (1, 2, 3, 5, 8)); best = max(range(140, 480), key=fit); half = max(range(best // 2 - 3, best // 2 + 4), key=fit); return (half if half >= 140 and fit(half) > .7 * fit(best) else best) / 10      # two lines fit nearly as well as one
 m, e = play('out'); print('       while pinching', pitch(m), 'pixels a line, after', pitch(e)); assert 24.5 < pitch(m) < 26 and abs(pitch(e) - 24) < .2; ok('fingers apart: 25 pixels, a size that no font has; let go: 24')
 t = v.text(); v.run('font', 'font size'); print('      ', re.findall(r'font size.*', v.text())[-1])
 m, e = play('in'); print('       while pinching', pitch(m), 'pixels a line, after', pitch(e)); assert 18 <= pitch(m) < 20 and pitch(e) == 18          # the fingers go from 35 to 27 mm: 24 * 0.77 = 18.5

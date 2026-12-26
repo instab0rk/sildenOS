@@ -1,4 +1,4 @@
-/* Where the installer finds Linux and Firefox's programs. The ISO has SildenOS twice: complete in a partition, which a USB stick starts
+/* Where the installer finds Linux and Firefox's programs. The ISO has sildenOS twice: complete in a partition, which a USB stick starts
  * from, and small (a disc can only start from an image below 32 MB, and Ventoy shows the ISO as a disc), without Linux. Started from
  * the small one, the complete one is on the same medium but the firmware does not show it. So it is shown to the firmware here: a
  * "disk" that is a window into the medium, on which the firmware's own FAT driver opens the files. Only reading. */

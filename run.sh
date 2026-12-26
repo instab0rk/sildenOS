@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs SildenOS in QEMU.
+# Runs sildenOS in QEMU.
 #   ./run.sh              start from a virtual USB stick, with an empty virtual NVMe disk to install on
 #   ./run.sh disk         start from the virtual disk (after "install")
 #   ./run.sh cd           start from the ISO as a CD (read-only)
@@ -15,7 +15,7 @@ while (($#)); do case $1 in
   --build) ./build.sh;; --serial) serial=(-serial stdio);; --) shift; extra=("$@"); break;; *) sed -n '2,9p' "$0"; exit 1;; esac; shift; done
 [[ $mode == reset ]] && { rm -f $B/disk.img $B/usb.img $B/vars.fd; echo "virtual machine reset"; exit; }
 command -v qemu-system-x86_64 >/dev/null || { echo "Missing QEMU. Run tools/deps.sh"; exit 1; }
-[[ -s $B/sildenos.iso ]] || ./build.sh
+[[ -s $B/sildenOS.iso ]] || ./build.sh
 
 CODE= VARS=
 for p in "/usr/share/edk2/x64/OVMF_CODE.4m.fd /usr/share/edk2/x64/OVMF_VARS.4m.fd" \
@@ -28,7 +28,7 @@ done
 [[ $CODE ]] || { echo "UEFI firmware for QEMU not found. Run: sudo pacman -S edk2-ovmf"; exit 1; }
 [[ -f $B/vars.fd ]] || cp "$VARS" $B/vars.fd; chmod u+w $B/vars.fd
 [[ -f $B/disk.img ]] || truncate -s "$size" $B/disk.img
-[[ -f $B/usb.img ]] || cp $B/sildenos.iso $B/usb.img
+[[ -f $B/usb.img ]] || cp $B/sildenOS.iso $B/usb.img
 if ((full)); then   # --full: this stick starts everything, not just the installer (for tests of the touchpad, lid ...)
   off=$(sgdisk -i 2 $B/usb.img 2>/dev/null | awk '/First sector/{print $3*512}'); printf 'installer=off\n' > $B/installer.cfg
   mcopy -o -i "$B/usb.img@@$off" $B/installer.cfg ::/silden/installer.cfg
@@ -38,7 +38,7 @@ fi
 
 accel=(-accel tcg -cpu "$cpu"); [[ -w /dev/kvm ]] && accel=(-accel kvm -cpu host)
 machine=q35; [[ $mouse == usb-only ]] && { machine=q35,i8042=off; kbd=usb; mouse=usb; }   # a PC with no PS/2 at all
-q=(-name SildenOS -machine $machine "${accel[@]}" -m "$mem" -smp "$smp" -rtc base=localtime
+q=(-name sildenOS -machine $machine "${accel[@]}" -m "$mem" -smp "$smp" -rtc base=localtime
    -drive if=pflash,format=raw,unit=0,readonly=on,file="$CODE" -drive if=pflash,format=raw,unit=1,file=$B/vars.fd
    -vga none -device VGA,edid=on,xres="${res%x*}",yres="${res#*x}",vgamem_mb=128
    -device qemu-xhci "${serial[@]}")
@@ -56,6 +56,6 @@ q+=(-drive if=none,id=hd,format=raw,file=$B/disk.img)
 [[ $bus == nvme ]] && q+=(-device nvme,drive=hd,serial=SILDEN01,bootindex=$di) || q+=(-device ide-hd,bus=ide.0,drive=hd,bootindex=$di)
 case $mode in
   usb) q+=(-drive if=none,id=usb,format=raw,file=$B/usb.img -device usb-storage,drive=usb,removable=on,bootindex=0);;
-  cd)  q+=(-drive if=none,id=cd,media=cdrom,readonly=on,file=$B/sildenos.iso -device ide-cd,bus=ide.1,drive=cd,bootindex=0);;
+  cd)  q+=(-drive if=none,id=cd,media=cdrom,readonly=on,file=$B/sildenOS.iso -device ide-cd,bus=ide.1,drive=cd,bootindex=0);;
 esac
 exec qemu-system-x86_64 "${q[@]}" "${extra[@]}"

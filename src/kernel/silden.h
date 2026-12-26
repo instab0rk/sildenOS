@@ -1,5 +1,5 @@
 /* =====================================================================================
- *  silden.h  -  the SildenOS programming interface.
+ *  silden.h  -  the sildenOS programming interface.
  *
  *  Everything here works in live code: files in /src/live are compiled inside the
  *  running system and take effect the moment you save them.

@@ -1,8 +1,8 @@
-/* A PC inside the PC: runs Linux beside SildenOS, with the processor's own help (AMD-V, also called SVM).
+/* A PC inside the PC: runs Linux beside sildenOS, with the processor's own help (AMD-V, also called SVM).
  *
  * Every processor core that Linux sees is one of the helper threads of smp.c, which does nothing else as long as Linux runs.
  * The main core goes on with the screen, keys and touchpad. Linux only sees memory that was set aside for it: the processor
- * itself translates each of its addresses (nested paging), so nothing it does can touch SildenOS or the disks.
+ * itself translates each of its addresses (nested paging), so nothing it does can touch sildenOS or the disks.
  *
  * The pretended PC has no BIOS and no real devices: memory, processors (each with its interrupt controller, x2APIC, and its
  * timer), the old interrupt controller for devices (two 8259), a clock, and a serial port that carries text.
@@ -319,7 +319,8 @@ void linux_watch(void);
 /* what the main core does for Linux, whenever it waits for something (input.c) */
 void vm_poll(void) { if (!M.on) return; if (M.npool < POOL) M.wants = 0, refill(16); vmdev_poll(); linux_watch(); }
 /* the main core's rest while Linux runs: until a request, an interrupt, or the time is over */
-void vm_rest(int ms) { static int can = -1; u64 end = rdtsc_() + M.tsc_khz * ms; u32 seen = vm_work, c[4]; if (can < 0) { cpuid2(1, 0, c); can = (c[2] >> 3 & 1) && !(c[2] >> 31); } if (vmdev_busy() || M.wants) return; while (vm_work == seen && !M.stop && rdtsc_() < end) { if (can) vm_doze(&vm_work, seen); else BS->Stall(50); } }
+u64 vm_due(void);
+void vm_rest(int ms) { static int can = -1; u64 end = rdtsc_() + M.tsc_khz * ms, due = vm_due(); u32 seen = vm_work, c[4]; if (can < 0) { cpuid2(1, 0, c); can = (c[2] >> 3 & 1) && !(c[2] >> 31); } if (vmdev_busy() || M.wants) return; if (due && due < end) end = due; while (vm_work == seen && !M.stop && rdtsc_() < end) { if (can && (end != due || rdtsc_() + M.tsc_khz < end)) vm_doze(&vm_work, seen); else BS->Stall(50); } }      /* a picture that waits is shown on time: the last millisecond before it without sleep */
 static void vm_stop(void) {                                                   /* all cores back */
     int i; u64 t = ticks_ms(); if (!M.on) return; vmdev_stop(); M.stop = 1; for (i = 0; i < M.n; i++) { while (!task_done(M.v[i].task) && ticks_ms() - t < 3000) { int k; smp_serve(); for (k = 0; k < M.n; k++) kick(&M.v[k]); BS->Stall(200); } if (!task_done(M.v[i].task)) { klog("vm: core %d does not come back\n", i); return; } task_join(M.v[i].task); } M.on = 0; M.ended = ticks_ms();
 }
@@ -361,7 +362,7 @@ int c_linux(int c, char **v) {
     if (c > 1 && !strcmp(v[1], "stop")) { if (!M.on) { printf("Linux is not running.\n"); return 0; } vm_goodbye(); vm_halt(); printf("Linux was switched off.\n"); return 0; }
     if (c > 1 && !strcmp(v[1], "status")) { extern u64 vm_rx, vm_tx; if (!M.on) printf("Linux is not running. %s\n", ended_); else { M.ended = ticks_ms(); report(); { int pw, ph; void vm_picture(int *, int *); vm_picture(&pw, &ph); printf(T_SUB "picture %d x %d, ", pw, ph); } { u32 q[4]; void vm_inputs(u32 *); vm_inputs(q); printf(T_SUB "keys %u, taken by Linux %u; pointer %u, taken %u" T_TEXT "\n", q[0], q[1], q[2], q[3]); } printf(T_SUB "pictures %u, network %d KB in, %d KB out, %d MB ready for it" T_TEXT "\n", vm_frames, (int)(vm_rx >> 10), (int)(vm_tx >> 10), M.npool * 2); } return 0; }
     for (i = 1; i < c; i++) if (!strcmp(v[i], "all")) verbose = 1; else if (!strncmp(v[i], "cores=", 6)) cores = atoi(v[i] + 6); else if (!strncmp(v[i], "mb=", 3)) mb = atoi(v[i] + 3); else if (strcmp(v[i], "test")) { printf("usage: linux start | stop | status | about\n       linux test [all] [cores=n] [mb=n]   a small Linux that measures and ends. all: everything that it writes\n"); return 1; }
-    if (c < 2) { printf("%s\n" T_SUB "linux test starts a small Linux and says how well it runs; linux about" T_TEXT "\n", vm_able(why, sizeof why) ? T_OK "This PC can run Linux beside SildenOS." T_TEXT : why); return 0; }
+    if (c < 2) { printf("%s\n" T_SUB "linux test starts a small Linux and says how well it runs; linux about" T_TEXT "\n", vm_able(why, sizeof why) ? T_OK "This PC can run Linux beside sildenOS." T_TEXT : why); return 0; }
     if (mb < 128) mb = 128; printf("Getting ready ...\n"); redraw(); vm_halt(); ++*nobreak;
     if (!vm_start("/silden/linux/kernel", "/silden/linux/test.img", mb, cores, verbose ? "earlyprintk=serial,ttyS0,115200" : "quiet", 0, 0, 0, 0, why, sizeof why)) {
         printf(T_BAD "Linux cannot run: %s" T_TEXT "\n", why); if (strstr(why, "setup")) printf("Switch the PC off. Switch it on and press F2 again and again (Lenovo: also Fn+F2) until the setup comes. Look for\n" T_HI "AMD V(TM) Technology" T_TEXT ", " T_HI "SVM Mode" T_TEXT " or " T_HI "Virtualization" T_TEXT " (Configuration, or Advanced), set it to " T_HI "Enabled" T_TEXT ", and press F10 to save.\n"); --*nobreak; return 1; }

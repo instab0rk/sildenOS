@@ -51,7 +51,7 @@ static void chrome(void) {
       if (W >= 110) { int m = s->mem_total ? (int)(mem_used() * 100 / s->mem_total) : 0, u = cpu_usage(); text(e -= 9, 0, C_SUB, C_NODE, "MEM %s%3d%%", m > 85 ? T_BAD : T_TEXT, m); text(e -= 10, 0, C_SUB, C_NODE, "CPU %s%3d%%", u > 85 ? T_BAD : T_TEXT, u); hotspot(rect(e, 0, 18, 1), K_BARLOAD); }
       x0 = e; if (pc >= 0) for (i = 0, e -= 5; i < 4; i++) put(e + i, 0, 0x2582 + i * 2 - (i == 3), pc > i * 25 ? C_OK : C_LINE, C_NODE);
       l[W < 110 ? 14 : 30] = 0; e -= 2 + (int)strlen(l); text(e, 0, st == 2 ? C_OK : st ? C_GW : C_SUB, C_NODE, "%s", l); hotspot(rect(e - 1, 0, x0 - e, 1), K_BARNET);
-      if (e > 24 + (int)strlen(user_name)) text(1, 0, C_HI, C_NODE, "SILDEN_OS " T_SUB "//" T_TEXT " %s@sildenOS", user_name); else text(1, 0, C_TEXT, C_NODE, "%.*s", e - 2 > 0 ? e - 2 : 0, user_name); }
+      if (e > 24 + (int)strlen(user_name)) text(1, 0, C_HI, C_NODE, "sildenOS " T_SUB "//" T_TEXT " %s@sildenOS", user_name); else text(1, 0, C_TEXT, C_NODE, "%.*s", e - 2 > 0 ? e - 2 : 0, user_name); }
     r = rect(0, 1, W - side, H - 2);
     if (s->tab) box(r, C_LINE, C_BACK, s->tabs[s->tab].name), s->view = rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
     else s->view = r;                                              /* the desktop: every terminal draws its own frame (term.c) */

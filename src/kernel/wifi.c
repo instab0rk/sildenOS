@@ -499,7 +499,7 @@ void wifi_halt(void) { if (W.up) { halt_dma(); W.up = 0; } }
 static int bring_up(void) {
     EFI_STATUS s; u64 attr = 0;
     memset(&W, 0, sizeof W); wln = 0; dbg_lines = 0;
-    wlog("SildenOS %s Wi-Fi driver, MT7921\n", OS_VERSION);
+    wlog("sildenOS %s Wi-Fi driver, MT7921\n", OS_VERSION);
     if (!find_card()) { strcpy(W.why, "no MediaTek MT7921 Wi-Fi card (14c3:7961) found"); wlog("%s\n", W.why); return 0; }
     wlog("card 14c3:%04x at PCI %02x:%02x.%x\n", pci_dev_id, (int)pci_bus, (int)pci_slot, (int)pci_fn);
     pci->Attributes(pci, 4, 0, &attr);
@@ -813,9 +813,9 @@ static Bss *pick_loose(const char *ssid) {                            /* a typed
     return best;
 }
 static int joinable(Bss *b, char *why, int n) {
-    if (b->rsn && !b->psk && !b->psk256) { snprintf(why, n, "%s", b->sae ? "the network is WPA3-only (SAE), which SildenOS cannot do yet" : "the network does not use a password (enterprise login)"); return 0; }
+    if (b->rsn && !b->psk && !b->psk256) { snprintf(why, n, "%s", b->sae ? "the network is WPA3-only (SAE), which sildenOS cannot do yet" : "the network does not use a password (enterprise login)"); return 0; }
     if (b->rsn && !b->pairwise_ccmp) { snprintf(why, n, "the network only offers TKIP encryption"); return 0; }
-    if (b->rsn && b->mfpr) { snprintf(why, n, "the network requires protected management frames (WPA3), which SildenOS cannot do yet"); return 0; }
+    if (b->rsn && b->mfpr) { snprintf(why, n, "the network requires protected management frames (WPA3), which sildenOS cannot do yet"); return 0; }
     if (!b->rsn && (b->wpa1 || b->privacy)) { snprintf(why, n, "the network uses old WPA1/WEP security"); return 0; }
     return 1;
 }

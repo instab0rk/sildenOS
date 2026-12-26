@@ -8,7 +8,7 @@ extern char user_name[]; int update_notify(void); const char *browser_get(int wh
 enum { LOOK, MOUSE, KEYS, SOUND, POWER, NET, BROWSER, LOCK, START, NCAT };
 static const char *const cat[] = { "Appearance", "Mouse and touchpad", "Keyboard", "Sound", "Power and cooling", "Network and updates", "Browser", "User and lock", "Start with the PC" };
 static const char *const word[] = { "appearance", "mouse", "keyboard", "sound", "power", "network", "browser", "lock", "start" };
-enum { VOLUME, MUTE, BLIPS, THEME, WALL, BRIGHT, SIZE, RES, VIDEO, TOASTS, PTR, SPEED, PAD, GEST, SCROLL, SCRSPEED, FWMOUSE, LAYOUT, KDRIVER, PMODE, FAN, LID, CORES, WIFI, WCONN, LAND, FIREW, NOTIFY, WEBTAB, FFBOOT, SHARE, JS, AFTER, PASSW, NAME, LOCKNOW, PROG };
+enum { VOLUME, MUTE, BLIPS, JINGLE, THEME, WALL, BRIGHT, SIZE, RES, VIDEO, TOASTS, PTR, SPEED, PAD, GEST, SCROLL, SCRSPEED, FWMOUSE, LAYOUT, KDRIVER, PMODE, FAN, LID, CORES, WIFI, WCONN, LAND, FIREW, NOTIFY, WEBTAB, FFBOOT, SHARE, JS, AFTER, PASSW, NAME, LOCKNOW, PROG };
 /* opts: the words for the command, and shown: how they are called here (if that is something else). lo and hi: a number instead. ask: Enter does it, in the terminal */
 typedef struct { int cat, id; const char *name, *cmd, *opts, *shown, *help; int lo, hi; } Set;
 static const Set set[] = {
@@ -22,17 +22,18 @@ static const Set set[] = {
     { SOUND, MUTE, "Sound", "volume %s", "on|mute", "on|off", "Of everything. Also the key for it on the laptop" },
     { SOUND, VOLUME, "Volume", "volume %s", 0, 0, "Also the keys for it on the laptop, and volume in the terminal", 0, 100 },
     { SOUND, BLIPS, "Notifications", "sound blips %s", "on|off", "make a sound|are silent", "The tone when a message comes up in the corner" },
+    { SOUND, JINGLE, "Jingle", "sound jingle %s", "on|off", "plays when sildenOS starts|off", "Four seconds like from a synthesizer of the eighties" },
     { MOUSE, PTR, "Pointer", "mouse %s", "on|off", 0, "Off: no mouse, touchpad or touch at all. The keyboard brings it back" },
     { MOUSE, SPEED, "Pointer speed", "mouse speed %s", 0, 0, "How far the pointer goes, for the mouse and the touchpad", 1, 40 },
     { MOUSE, SCROLL, "Scroll direction", "mouse scroll %s", "natural|classic", "natural: the text follows the fingers|classic: the fingers move the window", "For two fingers on the touchpad" },
     { MOUSE, SCRSPEED, "Scroll speed", "mouse scroll %s", 0, 0, "For two fingers on the touchpad", 1, 40 },
     { MOUSE, GEST, "Gestures", "mouse gestures %s", "on|off", 0, "Two fingers scroll and pinch. Off: the touchpad is a simple mouse" },
-    { MOUSE, PAD, "Touchpad", "mouse touchpad %s", "on|off", 0, "SildenOS's own touchpad driver" },
+    { MOUSE, PAD, "Touchpad", "mouse touchpad %s", "on|off", 0, "sildenOS's own touchpad driver" },
     { MOUSE, FWMOUSE, "Firmware's mice", "mouse firmware %s", "on|off", 0, "Mice that the PC's firmware drives, such as USB mice" },
     { KEYS, LAYOUT, "Layout", "keymap %s", "no|us", "Norwegian|US", "What the keys write" },
-    { KEYS, KDRIVER, "Laptop keyboard", "keyboard %s", "own|firmware", "SildenOS's own driver|the firmware's driver", "The own driver knows every key of the layout and Start. USB keyboards always use the firmware's" },
+    { KEYS, KDRIVER, "Laptop keyboard", "keyboard %s", "own|firmware", "sildenOS's own driver|the firmware's driver", "The own driver knows every key of the layout and Start. USB keyboards always use the firmware's" },
     { POWER, PMODE, "Speed", "power %s", "auto|quiet|full", "auto: quick, but cool|quiet: cool and silent, slower|full: as fast as the heat allows", "What the processor may do" },
-    { POWER, FAN, "Fan", "fan %s", "auto|max|firmware", "auto: extra cooling when hot|max: extra cooling all the time|only the laptop itself", "The laptop runs its fan by itself; SildenOS can ask for more" },
+    { POWER, FAN, "Fan", "fan %s", "auto|max|firmware", "auto: extra cooling when hot|max: extra cooling all the time|only the laptop itself", "The laptop runs its fan by itself; sildenOS can ask for more" },
     { POWER, LID, "Closing the lid", "lid %s", "sleep|nothing", "saves everything and switches off|does nothing", "Opening it starts where you left off, if the firmware has Flip to Start on" },
     { POWER, CORES, "Processor threads", "cores %s", "all|cores|off", "all|one on every core|only the main core", "All is the fastest" },
     { NET, WIFI, "Wi-Fi", "wifi %s", "on|off", 0, "On joins the saved network by itself. Switching it on can take some seconds" },
@@ -71,7 +72,7 @@ static int parts(const char *l) { int n = 1; while ((l = strchr(l, '|'))) l++, n
 static int value(const Set *s, char *o) {
     static const char *const onoff[] = { "off", "on" }; char land[8], name[40]; int m; const char *p; strcpy(o, "");
     switch (s->id) {
-        case VOLUME: case MUTE: case BLIPS: if (sys.safemode || sys.installer) break; { int q, v = audio_volume(&q); if (v < 0) { snprintf(o, 78, "%s", audio_why()); return 0; } if (s->id == VOLUME) sprintf(o, "%d", v); else strcpy(o, s->id == MUTE ? q ? "mute" : "on" : onoff[audio_blips()]); } return 1;
+        case VOLUME: case MUTE: case BLIPS: case JINGLE: if (sys.safemode || sys.installer) break; { int q, v = audio_volume(&q); if (v < 0) { snprintf(o, 78, "%s", audio_why()); return 0; } if (s->id == VOLUME) sprintf(o, "%d", v); else strcpy(o, s->id == MUTE ? q ? "mute" : "on" : onoff[s->id == JINGLE ? audio_jingles() : audio_blips()]); } return 1;
         case THEME: strcpy(o, sys.theme); return 1; case WALL: if (sys.safemode || sys.installer) break; snprintf(o, 40, "%s", wall_name()); return 1; case BRIGHT: if ((m = light_get()) < 0) { strcpy(o, "the firmware does not offer it"); return 0; } sprintf(o, "%d", m); return 1; case SIZE: if (font_choice) sprintf(o, "%d", font_choice); else strcpy(o, "auto"); return 1; case RES: sprintf(o, "%dx%d", sys.xres, sys.yres); return 1; case VIDEO: strcpy(o, video_direct ? "fast" : "safe"); return 1;
         case TOASTS: strcpy(o, onoff[notify_wanted]); return 1;
         case PTR: strcpy(o, onoff[mouse_get(0)]); return 1; case SPEED: sprintf(o, "%d", mouse_get(1)); return 1; case SCROLL: strcpy(o, mouse_get(2) ? "natural" : "classic"); return 1; case SCRSPEED: sprintf(o, "%d", mouse_get(3)); return 1;
@@ -79,7 +80,7 @@ static int value(const Set *s, char *o) {
         case LAYOUT: strcpy(o, sys.keymap); return 1; case KDRIVER: strcpy(o, kbd_own() ? "own" : "firmware"); return 1;
         case PMODE: if (sys.safemode || sys.installer) break; m = power_mode(); strcpy(o, m == 0 ? "quiet" : m == 2 ? "full" : "auto"); return 1; case FAN: if (sys.safemode || sys.installer) break; m = fan_policy(); strcpy(o, m == 2 ? "max" : m ? "auto" : "firmware"); return 1;
         case LID: if (sys.safemode || sys.installer) break; strcpy(o, lid_action() ? "sleep" : "nothing"); return 1; case CORES: if (sys.safemode || sys.installer) break; strcpy(o, cores_mode()); return 1;
-        case WIFI: case WCONN: case LAND: if (sys.safemode || sys.installer) break; if ((m = wifi_wanted(land, name)) < 0) { strcpy(o, "no Wi-Fi card that SildenOS knows"); return 0; } if (s->id == LAND) strcpy(o, land); else if (s->id == WIFI) strcpy(o, onoff[m]); else strcpy(o, name[0] ? name : "not connected"); return 1;
+        case WIFI: case WCONN: case LAND: if (sys.safemode || sys.installer) break; if ((m = wifi_wanted(land, name)) < 0) { strcpy(o, "no Wi-Fi card that sildenOS knows"); return 0; } if (s->id == LAND) strcpy(o, land); else if (s->id == WIFI) strcpy(o, onoff[m]); else strcpy(o, name[0] ? name : "not connected"); return 1;
         case FIREW: strcpy(o, onoff[firewall_on()]); return 1; case NOTIFY: if (sys.safemode || sys.installer) break; strcpy(o, onoff[update_notify()]); return 1;
         case WEBTAB: case FFBOOT: case SHARE: if (sys.safemode || sys.installer) break; if (!(p = browser_get(s->id - WEBTAB))) { strcpy(o, "Firefox is not on this disk"); return 0; } strcpy(o, p); return 1; case JS: strcpy(o, onoff[js_switch(-1)]); return 1;
         case AFTER: case NAME: case LOCKNOW: if (!user_have(&m)) { strcpy(o, "there is no password yet"); return 0; } if (s->id == AFTER) { if (m) sprintf(o, "%d", m); else strcpy(o, "off"); } else if (s->id == NAME) snprintf(o, 40, "%s", user_name); return 1;
@@ -147,7 +148,7 @@ static void overview(Rect v) {
     int x = v.x + 2, y = v.y + 3, p, f, m, fan; char s[60]; u64 up = ticks_ms() / 60000;
     line(x, &y, "SYSTEM", "%s %s, snapshot %s%s", OS_NAME, OS_VERSION, sys.snapshot, sys.safemode ? " (safe mode)" : ""); line(x, &y, "RUNNING", "%d:%02d hours", (int)(up / 60), (int)(up % 60)); y++;
     line(x, &y, "PROCESSOR", "%.60s", sys.cpu); line(x, &y, "LOAD", "%d%% now, %d of %d threads busy", cpu_usage(), sys.busy, sys.cpus); p = temperature(&fan); if (p >= 0) { line(x, &y, "HEAT", fan >= 0 ? "%d\xc2\xb0""C, fan %d turns a minute" : "%d\xc2\xb0""C", p, fan); }
-    line(x, &y, "MEMORY", "%d MB, %d MB in use by SildenOS", (int)(sys.mem_total >> 20), (int)(mem_used() >> 20)); line(x, &y, "DISK", "%d MB free of %d MB%s", (int)(sys.disk_free >> 20), (int)(sys.disk_total >> 20), sys.readonly ? ", read-only" : ""); y++;
+    line(x, &y, "MEMORY", "%d MB, %d MB in use by sildenOS", (int)(sys.mem_total >> 20), (int)(mem_used() >> 20)); line(x, &y, "DISK", "%d MB free of %d MB%s", (int)(sys.disk_free >> 20), (int)(sys.disk_total >> 20), sys.readonly ? ", read-only" : ""); y++;
     line(x, &y, "SCREEN", "%dx%d, %dx%d characters, theme %s", sys.xres, sys.yres, sys.cols, sys.rows, sys.theme); net_status(s, sizeof s); line(x, &y, "NETWORK", "%s", s); p = battery(&f, &m); if (p >= 0) line(x, &y, "BATTERY", "%d%%, %s", p, f & 1 ? "charging" : f & 4 ? "on battery" : "on mains"); line(x, &y, "FIRMWARE", "%.60s", sys.firmware);
     if (y + 1 < v.y + v.h) text(x, y + 1, C_SUB, C_BACK, "Enter or Tab opens SETTINGS: mouse, themes, power and the rest");
 }

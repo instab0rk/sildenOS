@@ -15,8 +15,8 @@ class Lan:
     PAGES = {('192.168.1.66', 80): b'<html><head><title>Hikvision  &amp; login</title></head></html>', ('192.168.1.21', 80): b'<title>Brother HL-L2350DW</title>',
              ('192.168.1.20', 1400): b'<root><device><deviceType>urn:schemas-upnp-org:device:ZonePlayer:1</deviceType><friendlyName>192.168.1.20 - Sonos One - RINCON</friendlyName><manufacturer>Sonos, Inc.</manufacturer><modelNumber>S18</modelNumber><modelName>Sonos One</modelName><softwareVersion>79.1-52020</softwareVersion></device></root>',
              (GW, 5000): b'<root><device><deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType><friendlyName>Archer</friendlyName><manufacturer>TP-Link</manufacturer><modelName>Archer AX55</modelName><presentationURL>http://192.168.1.1/</presentationURL><serviceList><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl/IPConn</controlURL></service></serviceList></device></root>'}
-    ASKED = {b'GetExternalIPAddress': b'<NewExternalIPAddress>81.166.1.2</NewExternalIPAddress>', b'GetStatusInfo': b'<NewConnectionStatus>Connected</NewConnectionStatus><NewUptime>93600</NewUptime>', b'<NewPortMappingIndex>0<': b'<NewExternalPort>25565</NewExternalPort><NewProtocol>TCP</NewProtocol><NewInternalPort>25565</NewInternalPort><NewInternalClient>192.168.1.30</NewInternalClient><NewPortMappingDescription>Minecraft</NewPortMappingDescription>'}
-    HOPS = [GW, '10.20.0.1', '100.72.3.1', '193.156.90.1', '1.1.1.1']
+    ASKED = {b'GetExternalIPAddress': b'<NewExternalIPAddress>203.0.113.2</NewExternalIPAddress>', b'GetStatusInfo': b'<NewConnectionStatus>Connected</NewConnectionStatus><NewUptime>93600</NewUptime>', b'<NewPortMappingIndex>0<': b'<NewExternalPort>25565</NewExternalPort><NewProtocol>TCP</NewProtocol><NewInternalPort>25565</NewInternalPort><NewInternalClient>192.168.1.30</NewInternalClient><NewPortMappingDescription>Minecraft</NewPortMappingDescription>'}
+    HOPS = [GW, '10.20.0.1', '100.72.3.1', '198.51.100.1', '1.1.1.1']
     def __init__(s, port): s.asked = set(); s.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.s.bind(('127.0.0.1', port)); s.to = ('127.0.0.1', port + 1); s.args = ['-netdev', f'dgram,id=lan0,local.type=inet,local.host=127.0.0.1,local.port={port+1},remote.type=inet,remote.host=127.0.0.1,remote.port={port}', '-device', 'virtio-net-pci,netdev=lan0,mac=3C:9C:0F:12:34:56']; s.gone = set(); s.internet = True; s.log = []; s.half = {}; s.spoof = None; s.pc = b'\xff' * 6; threading.Thread(target=s.run, daemon=True).start()
     def mac_of(s, ip): return mac(s.spoof) if ip == s.GW and s.spoof else mac(s.HOSTS[ip]['mac'])
     def out(s, srcmac, src, proto, p, dst=None): d = ip4(dst or s.PC); h = struct.pack('>BBHHHBBH4s4s', 0x45, 0, 20 + len(p), 7, 0, 64, proto, 0, ip4(src), d); h = h[:10] + struct.pack('>H', csum(h)) + h[12:]; s.s.sendto((s.pc if dst is None else b'\xff' * 6) + srcmac + b'\x08\0' + h + p, s.to)
@@ -46,9 +46,9 @@ class Lan:
         while q[i]: parts.append(q[i+1:i+1+q[i]].decode()); i += 1 + q[i]
         n = '.'.join(parts); t = struct.unpack('>H', q[i+1:i+3])[0]; qs = q[12:i+5]; a = []; rc = 0; s.log.append((server, n, t))
         if t == 12 and n.endswith('in-addr.arpa'):
-            ip = '.'.join(reversed(n.split('.')[:4])); nm = s.HOSTS.get(ip, {}).get('name') or {'193.156.90.1': 'core1.osl.example.net'}.get(ip); a = [rr(n, 12, dname(nm))] if nm else []; rc = 0 if nm else 3
+            ip = '.'.join(reversed(n.split('.')[:4])); nm = s.HOSTS.get(ip, {}).get('name') or {'198.51.100.1': 'core1.example.net'}.get(ip); a = [rr(n, 12, dname(nm))] if nm else []; rc = 0 if nm else 3
         elif n == 'one.one.one.one' and t == 1: a = [rr(n, 1, ip4('1.1.1.1'))]
-        elif n == 'example.com': a = {1: [rr(n, 1, ip4('93.184.215.14'))], 15: [rr(n, 15, b'\0\x0a' + dname('mail.example.com'))], 16: [rr(n, 16, b'\x0bv=spf1 -all')]}.get(t, [])
+        elif n == 'example.com': a = {1: [rr(n, 1, ip4('198.51.100.14'))], 15: [rr(n, 15, b'\0\x0a' + dname('mail.example.com'))], 16: [rr(n, 16, b'\x0bv=spf1 -all')]}.get(t, [])
         elif n in ('router.lan', 'example.org'): a = [rr(n, 1, ip4('192.168.1.1'))]
         else: rc = 3
         return q[:2] + bytes([0x81, 0x80 | rc]) + struct.pack('>HHHH', 1, len(a), 0, 0) + qs + b''.join(a)

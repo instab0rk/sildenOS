@@ -1,4 +1,4 @@
-/* "hardware": what this PC is made of and what SildenOS does with it, short enough for one photo. For PCs that it does not know yet.
+/* "hardware": what this PC is made of and what sildenOS does with it, short enough for one photo. For PCs that it does not know yet.
  * Nothing in here is a secret: no serial numbers, no network addresses. */
 #include "kernel.h"
 #include <lai/core.h>
@@ -45,7 +45,7 @@ static void bluetooth(void) {
 }
 int c_hardware(int c, char **v) {
     char b[200]; int bus, d, f, i; u32 r[4]; void cpuid_(u32 leaf, u32 *out);
-    model(b, sizeof b); L("PC"); printf("%s\n", b); cpuid_(1, r); L("processor"); printf("%s (%x), %d MB\n", sys.cpu, r[0], (int)(sys.mem_total >> 20)); L("firmware"); printf("%s, SildenOS %s\n", sys.firmware, OS_VERSION);
+    model(b, sizeof b); L("PC"); printf("%s\n", b); cpuid_(1, r); L("processor"); printf("%s (%x), %d MB\n", sys.cpu, r[0], (int)(sys.mem_total >> 20)); L("firmware"); printf("%s, sildenOS %s\n", sys.firmware, OS_VERSION);
     L("Firefox"); if (vm_able(b, sizeof b)) printf(T_OK "can run" T_TEXT "\n"); else printf(T_GW "%s" T_TEXT "\n", b);
     for (bus = 0; bus < 32; bus++) for (d = 0; d < 32; d++) for (f = 0; f < 8; f++) {
         u32 id = laihost_pci_readd(0, bus, d, f, 0), cl; if (id == 0xffffffff || !id) { if (!f) break; continue; }

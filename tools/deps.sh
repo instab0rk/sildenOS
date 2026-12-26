@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs everything needed to build, emulate and develop SildenOS on Arch Linux.
+# Installs everything needed to build, emulate and develop sildenOS on Arch Linux.
 set -e
 build=(gcc mtools libisoburn)                 # compile, make the FAT image, make the ISO
 emulate=(qemu-desktop edk2-ovmf)              # virtual machine and its UEFI firmware

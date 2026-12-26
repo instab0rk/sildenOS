@@ -1,4 +1,4 @@
-/* The JavaScript engine (QuickJS-ng, see LICENSE) and its mathematics (openlibm, see libm/LICENSE.md) in SildenOS: both are taken
+/* The JavaScript engine (QuickJS-ng, see LICENSE) and its mathematics (openlibm, see libm/LICENSE.md) in sildenOS: both are taken
  * over as they are; this file stands between them and our small C library. The maths functions get names of their own, so
  * that nothing else changes. */
 #ifndef JS_PORT_H

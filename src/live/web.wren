@@ -119,7 +119,7 @@ class Browser {
     if (!Page.ready) {
       Screen.clear(v)
       Screen.text(v.x + 2, v.y + 1, Color.bad, "The letters for web pages are missing (/silden/fonts).")
-      Screen.text(v.x + 2, v.y + 2, Color.sub, "Start the PC from a SildenOS USB stick and type  upgrade  to get them.")
+      Screen.text(v.x + 2, v.y + 2, Color.sub, "Start the PC from a sildenOS USB stick and type  upgrade  to get them.")
       return
     }
     bar(v)

@@ -6,12 +6,12 @@ from PIL import Image
 def ok(s): print('  ok  ', s, flush=True)
 def shot(v, n): v.shot(n); return Image.open(B/f'{n}.png').convert('RGB')
 subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL)
-v = VM('cd', '--sata'); v.wait('READY fresh', 120); assert 'ro=1' in v.text() and 'SildenOS installer' in v.text(); v.wait('$ '); ok('starts from CD, read-only, as the installer')
+v = VM('cd', '--sata'); v.wait('READY fresh', 120); assert 'ro=1' in v.text() and 'sildenOS installer' in v.text(); v.wait('$ '); ok('starts from CD, read-only, as the installer')
 v.run('hello', 'unknown command'); v.wait('$ '); v.run('net', '$ '); assert 'online' not in v.text()[v.mark:]; ok('the installer runs nothing else: no live programs, no network')
 v.run('install', 'cancel): '); nr = re.search(r'^  (\d+)\s+SATA', v.text(), re.M).group(1); v.type(nr+'\n'); v.wait('> '); v.type(f'ERASE {nr}\n'); v.wait('Installed and verified', 240); ok('installs from CD to a SATA disk'); v.wait('$ '); v.run('poweroff'); v.p.wait(30)
 
 v = VM('disk', '--sata'); v.wait('READY fresh', 120); v.wait('$ '); ok('starts from the SATA disk')
-assert 'SildenOS installer' not in v.text(); v.run('matrix'); time.sleep(3); v.shot('x_matrix'); v.key('spc'); v.wait('$ '); v.run('hello', 'running inside'); v.wait('$ '); ok('the installed system runs everything: live programs')
+assert 'sildenOS installer' not in v.text(); v.run('matrix'); time.sleep(3); v.shot('x_matrix'); v.key('spc'); v.wait('$ '); v.run('hello', 'running inside'); v.wait('$ '); ok('the installed system runs everything: live programs')
 # Norwegian layout is the default: US keys ; ' [ and AltGr combinations
 v.run('keymap no', '$ '); v.type('echo '); v.key('semicolon'); v.key('apostrophe'); v.key('bracket_left'); v.type(' '); v.key('alt_r', '7'); v.key('alt_r', '0'); v.key('shift', '7'); v.type('\n'); time.sleep(1); im = shot(v, 'x_no'); ok('Norwegian keys typed (see x_no.png)')
 v.run('keymap us', '$ ')

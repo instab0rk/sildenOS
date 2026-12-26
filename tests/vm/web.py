@@ -47,7 +47,7 @@ class Sv(http.server.ThreadingHTTPServer): request_queue_size = 64; daemon_threa
 def write(name, rec): (B/'fin').mkdir(exist_ok=True); (B/'fin'/name).write_text('\n'.join(rec.l) + '\n')
 if __name__ == '__main__':
     threading.Thread(target=Sv(('0.0.0.0', 8099), S).serve_forever, daemon=True).start()
-    subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); subprocess.run(['cp', str(B/'sildenos.iso'), str(B/'usb.img')], check=True)
+    subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); subprocess.run(['cp', str(B/'sildenOS.iso'), str(B/'usb.img')], check=True)
     write('link', Rec().tap(at(100, 40))); write('form', Rec().tap(at(100, 215)).tap(at(335, 215)).tap(at(500, 215))); write('go', Rec().tap(at(770, 215)))
     write('sel', Rec().move(at(50, 110), at(50, 110), 700).move(at(50, 110), at(190, 110), 300).up()); write('swipe', Rec().move(at(800, 800), at(800, 300), 300).move(at(800, 300), at(800, 300), 200).up())
     write('flick', Rec().move(at(800, 800), at(800, 500), 90).up())

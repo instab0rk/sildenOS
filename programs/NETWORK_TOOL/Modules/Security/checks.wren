@@ -197,9 +197,9 @@ class Checks {
       }
     }
     if (Sys.firewall == "OFF") {
-      add_(2, "SildenOS' own firewall is off", "firewall on  in the terminal switches it on.")
+      add_(2, "sildenOS' own firewall is off", "firewall on  in the terminal switches it on.")
     } else {
-      add_(0, "SildenOS' own firewall is on", "")
+      add_(0, "sildenOS' own firewall is on", "")
     }
     _list.sort {|a, b| a.level > b.level }
     // compared with the last time

@@ -19,7 +19,7 @@ def shot(n): v.shot(n); return np.asarray(Image.open(B/f'{n}.png').convert('RGB'
 def move(dx, dy):
     while dx or dy: a = max(-40, min(40, dx)); b = max(-40, min(40, dy)); v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': 'x', 'value': a}}, {'type': 'rel', 'data': {'axis': 'y', 'value': b}}]); dx -= a; dy -= b; time.sleep(.02)
 def arrow(): a = shot('arrow'); ys, xs = np.where(abs(a - ARROW).sum(2) < 12); return (int(xs.min()), int(ys.min())) if len(xs) else None
-def goto(x, y):                                                       # the arrow's speed is SildenOS' business: look where it is, and go on
+def goto(x, y):                                                       # the arrow's speed is sildenOS' business: look where it is, and go on
     move(3, 3)
     for _ in range(12):
         time.sleep(.25); p = arrow(); assert p, 'no arrow'

@@ -6,7 +6,7 @@ root = pathlib.Path(__file__).resolve().parent.parent.parent; t = pathlib.Path(t
 subprocess.run(['gcc', '-O1', '-w', '-o', str(exe), str(root / 'tests/host/inflate_test.c')], check=True)
 random.seed(7); words = [''.join(random.choice('abcdefghijklmnopqrstuvwxyz') for _ in range(random.randint(2, 9))) for _ in range(500)]
 html = ('<p>' + ' '.join(random.choice(words) for _ in range(300000)) + '</p>').encode()
-cases = {'empty': b'', 'one byte': b'x', 'short text': b'Hello, Hello, Hello SildenOS!\n' * 3, 'web page (2 MB)': html,
+cases = {'empty': b'', 'one byte': b'x', 'short text': b'Hello, Hello, Hello sildenOS!\n' * 3, 'web page (2 MB)': html,
          'random bytes': os.urandom(300000), 'long runs': b'\0' * 1000000 + b'ab' * 50000, 'utf-8': ('æøå €' * 20000).encode()}
 fails = 0
 def check(name, packed, plain, damaged=False):

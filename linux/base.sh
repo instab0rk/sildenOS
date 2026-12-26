@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes linux/system.img, the Linux programs behind the WEB tab: everything Firefox needs, but not Firefox itself, which SildenOS
+# Makes linux/system.img, the Linux programs behind the WEB tab: everything Firefox needs, but not Firefox itself, which sildenOS
 # fetches from Mozilla when the button is pressed. Built from Ubuntu 24.04's packages, with their versions in linux/packages.txt.
 # Needs root, mmdebstrap and squashfs-tools. Only needed to change or renew the image: a finished one is included.
 set -euo pipefail

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The firewall seen from outside: this computer is SildenOS' only neighbour on a real (virtual) cable. It scans, pings and
+"""The firewall seen from outside: this computer is sildenOS' only neighbour on a real (virtual) cable. It scans, pings and
 tries to trick it, and records every packet that leaves it. Needs root (a tap interface, ports 53, 67 and 80)."""
 import atexit, fcntl, http.server, re, struct, sys, threading
 import vm; from vm import *
@@ -33,7 +33,7 @@ def sniff():
 for t in (dhcp, dns, sniff): threading.Thread(target=t, daemon=True).start()
 def csum(b): x = sum(struct.unpack(f'>{len(b)//2}H', b)); x = (x & 65535) + (x >> 16); return ~(x + (x >> 16)) & 65535
 def send(proto, src, body): h = struct.pack('>BBHHHBBH', 0x45, 0, 20 + len(body), 1, 0, 64, proto, 0) + ip(src) + ip(IT); h = h[:10] + struct.pack('>H', csum(h)) + h[12:]; raw.send(mac[0] + b'\2\0\0\0\0\x66' + b'\x08\0' + h + body)
-def pinged(n=4):                                                         # how many of n pings SildenOS answers
+def pinged(n=4):                                                         # how many of n pings sildenOS answers
     got = 0
     for i in range(n): b = b'\x08\0\0\0' + struct.pack('>HH', 7, i) + b'x' * 24; k = out.count(('icmp', ME, 0, 0)); send(1, ME, b[:2] + struct.pack('>H', csum(b)) + b[4:]); time.sleep(.4); got += out.count(('icmp', ME, 0, 0)) > k
     return got

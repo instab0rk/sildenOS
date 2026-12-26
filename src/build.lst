@@ -1,4 +1,4 @@
-# What the kernel is made of. Used by build.sh on Arch and by "build" inside SildenOS.
+# What the kernel is made of. Used by build.sh on Arch and by "build" inside sildenOS.
 -nostdlib -nostdinc
 -Wl,-subsystem=efiapp -Wl,-dynamicbase -Wl,-no-high-entropy-va -Wl,-no-nxcompat -Wl,-no-tsaware
 -Wl,-e=efi_main
@@ -12,6 +12,7 @@ kernel/main.c
 kernel/cpu.c
 kernel/smp.c
 kernel/proc.c
+kernel/vault.c
 kernel/vm.c
 kernel/vmdev.c
 kernel/share.c
@@ -78,6 +79,7 @@ kernel/notify.c
 kernel/shot.c
 kernel/sound.c
 kernel/audio.c
+kernel/jingle.c
 kernel/wpa.c
 kernel/wifi.c
 lib/lib.c

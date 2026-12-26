@@ -14,7 +14,7 @@ rec('down63', 63); rec('up53', -53); rec('up5000', -520, 100, y0=900, ms=200); r
 l = []; t = 300
 for i in range(300): l.append(f'{t} p 4500,{2000 + i * 8} 6500,{2000 + i * 8}'); t += 10
 l.append(f'{t} p'); (B/'fin'/'slow').write_text('\n'.join(l) + '\n')
-subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); subprocess.run(['cp', str(B/'sildenos.iso'), str(B/'usb.img')], check=True)
+subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); subprocess.run(['cp', str(B/'sildenOS.iso'), str(B/'usb.img')], check=True)
 off = re.search(r'^\s*2\s+(\d+)', subprocess.run(['sgdisk', '-p', str(B/'usb.img')], capture_output=True, text=True).stdout, re.M).group(1)
 subprocess.run(['mcopy', '-o', '-s', '-i', f'{B}/usb.img@@{int(off)*512}', str(B/'fin'), '::/home/'], check=True)
 v = VM('usb', '--full'); v.wait('READY', 120); v.wait('$ '); time.sleep(5); v.run('keymap us', '$ '); v.run('theme amber', '$ ')

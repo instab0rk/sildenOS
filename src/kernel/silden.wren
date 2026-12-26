@@ -1,4 +1,4 @@
-// The SildenOS API for Wren. Every live .wren file starts with something like:
+// The sildenOS API for Wren. Every live .wren file starts with something like:
 //   import "silden" for Screen, Sys, Color
 // Methods marked "foreign" are carried out by the system (see kernel/script.c).
 
@@ -236,6 +236,9 @@ class File {
   foreign static read(path)                          // the contents, or null
   foreign static read(path, maxBytes)
   foreign static write(path, data)                   // true when it worked
+  foreign static writeSealed(path, data)             // encrypted, for this PC only; false: it was not written
+  foreign static readSealed(path)                    // the contents (also of a file that is not encrypted); null: none, or not from this PC
+  foreign static sealedName(name)                    // a name that does not tell anything, always the same on this PC, or null
   foreign static remove(path)                        // files and whole folders, for good
   foreign static trash(path)                         // into the trash; its name there, or null: only /home and /src have one
   foreign static untrash(name)                       // out of the trash; where it is now, or null

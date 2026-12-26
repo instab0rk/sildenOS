@@ -1,12 +1,25 @@
 # What is new
 
+## 1.38
+- Sound: Realtek's chips are set up like Linux does it. Among other things, a hidden way from the input for beeps to the speakers is closed, on which noise could be heard.
+- A wrong answer from the sound chip about where it is no longer spoils what is played, there is twice as much in reserve for Firefox, and a gap is a short silence and not a crack.
+- **The volume is 25 at most after this update**, to be careful. Try `sound test` first. `sound` counts gaps and wrong answers.
+- After one long delay Firefox could stay silent until the video was paused. Not any more.
+- A jingle for the start, as from a synthesizer of the eighties. It is off until you want it: `sound jingle on`, or SETTINGS, Sound. `sound jingle` plays it once.
+- HTOP is called SILDSCOPE now, and `sildscope` opens it.
+- NETWORK_TOOL encrypts what it knows about your networks, with a key that only this PC has. What was there is encrypted at its next start. Before, it was plain text on the disk.
+- The name is written sildenOS everywhere, also in the folder that Firefox sees. That is why `update` fetches about 110 MB this once.
+- Videos in Firefox run more smoothly. Firefox draws exactly the pictures that are shown now, 60 a second at an even pace. Before, it drew as many as it could, and it was chance which of them reached the screen.
+- While Firefox plays something, a warm processor no longer halves the number of pictures (only above 85 °C), and it may get 6 °C warmer before it slows down. `power quiet` stays as it was.
+- `browser report` says how evenly the pictures came when you last looked at Firefox.
+
 ## 1.37
-- Firefox has sound. It goes through SildenOS: the volume keys, VOL in the top bar and mute count for Firefox too, and music from `play` can be heard at the same time.
+- Firefox has sound. It goes through sildenOS: the volume keys, VOL in the top bar and mute count for Firefox too, and music from `play` can be heard at the same time.
 - Firefox finds a library for H.264 video and AAC sound now, the kind that most MP4 files and many pages use. This is not tried with a real Firefox yet.
 - The Linux behind Firefox is new for this, so `update` fetches about 110 MB this once. Your Firefox and what is in it stay as they are.
 
 ## 1.36
-- Sound: SildenOS has its own driver for HD Audio. `sound test` plays a tone on every connector, left and then right. It has only been tried in an emulator so far.
+- Sound: sildenOS has its own driver for HD Audio. `sound test` plays a tone on every connector, left and then right. It has only been tried in an emulator so far.
 - `play <file>` plays MP3 and WAV files, also with Enter in FILES. The music goes on while you do something else.
 - The volume: the keys on the laptop, VOL in the top bar, quick settings (Start+A), SETTINGS, Sound, and `volume`.
 - Notifications make a short tone. `sound blips off` keeps them silent.
@@ -30,10 +43,10 @@
 - Wallpaper behind the terminals: Start+Shift+W takes the next one. Four are drawn in the colors of the theme, and pictures in /home/pictures/wallpapers take part. They are darkened (or made pale, with a light theme) so that the text stays readable.
 - A trash: what is deleted in /home or /src, in FILES or with `rm`, can be brought back for 30 days. Ctrl+Z in FILES does it at once, B shows the trash, and `trash` does the same in the terminal.
 - To delete for good: Shift+Del in FILES, `rm -f`, or empty the trash. What Firefox deletes does not go through the trash.
-- The brightness can be set where the PC's firmware offers it (`brightness 60`). Not tried on a real laptop yet; many leave it to the graphics driver, and then SildenOS says so.
+- The brightness can be set where the PC's firmware offers it (`brightness 60`). Not tried on a real laptop yet; many leave it to the graphics driver, and then sildenOS says so.
 
 ## 1.33
-- Notifications: a message in the upper right corner for some seconds, over anything, also Firefox. A finished download, a low battery, too much heat, a network that is gone or back, and a new version of SildenOS use them.
+- Notifications: a message in the upper right corner for some seconds, over anything, also Firefox. A finished download, a low battery, too much heat, a network that is gone or back, and a new version of sildenOS use them.
 - A click on one opens what it is about; the cross closes it. The last ones are in the menu of the clock, where a dot shows that there is something new, and in the list of `notify`.
 - `notify off`, or SETTINGS, Appearance, keeps them out of the corner. Warnings still come up.
 - Pictures of the screen: Print Screen or Start+S takes all of it, Start+Shift+S or Shift+Print Screen a part that you draw a frame around. They are saved as PNG in /home/pictures, and `screenshot` does the same.
@@ -53,7 +66,7 @@
 
 ## 1.30
 - First part of the support for the ThinkPad T14 Gen 1 (AMD): the fan. Its speed is shown, and when the processor gets hot it runs at full speed until it is cool again; `fan max` keeps it there.
-- `hardware` shows on one page what a PC is made of and what SildenOS can use: model, processor, network and Wi-Fi card, touchpad, TrackPoint, fan. A photo of it is what is needed to add support for another laptop.
+- `hardware` shows on one page what a PC is made of and what sildenOS can use: model, processor, network and Wi-Fi card, touchpad, TrackPoint, fan. A photo of it is what is needed to add support for another laptop.
 - Synaptics and Elan touchpads and TrackPoints on the keyboard controller are recognized by name. They work as a simple mouse for now.
 
 ## 1.29
@@ -135,9 +148,9 @@
 - SYSTEM is always the last tab, also while programs are running. PROGRAMS is F6 now, and SYSTEM comes after it.
 
 ## 1.18
-- `update` looks for a newer SildenOS on GitHub, says what is new, and installs it: no USB stick needed. It becomes the next snapshot, so `rollback` brings the old one back.
+- `update` looks for a newer sildenOS on GitHub, says what is new, and installs it: no USB stick needed. It becomes the next snapshot, so `rollback` brings the old one back.
 - The Linux behind Firefox is only fetched when it has changed.
-- Once a day SildenOS looks by itself and says so when there is something new; it never installs by itself. `update notify off` stops that.
+- Once a day sildenOS looks by itself and says so when there is something new; it never installs by itself. `update notify off` stops that.
 - What `update` did before, keeping your own changes in /src as a snapshot, is now called `build`.
 
 ## 1.17

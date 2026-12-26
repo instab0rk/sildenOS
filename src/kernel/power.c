@@ -28,7 +28,9 @@ int power_target(int mode, int battery_) { return mode == FULL ? 85 : (mode == Q
 #endif
 static int past[8], pasti; static int kind, mode = AUTO, inited, limit = 100, lowest, sweet, nominal, highest, pmax, unit, have_e, have_f, soft = -1, ncap; static u64 next_, e_at, f_a, f_m; static u32 e_was; static int mw = -1, mhz = -1, blocked;
 static volatile u64 word; static volatile u32 gen;                              /* what every thread writes into its registers, and the number of this change */
-int power_hot(void) { return mode == QUIET || (soft >= 0 && soft > power_target(mode, 0) * 8 + 40); }      /* pictures of Firefox may come at half the pace */
+int live_on(void);                                                              /* audio.c: Firefox plays something */
+static int target(int battery_) { return power_target(mode, battery_) + (mode == AUTO && live_on() ? 6 : 0); }      /* films are work for the processor, and stutter when it is held back */
+int power_hot(int film) { return mode == QUIET || (soft >= 0 && soft > (film && mode == AUTO ? 85 : power_target(mode, 0) + 5) * 8); }      /* pictures of Firefox may come at half the pace; not in a film, unless it is really hot */
 /* on every processor thread, also those that run Linux: from smp.c and vm.c */
 void power_here(u32 *seen) {
     u32 g = gen; u64 w = word; if (*seen == g) return;
@@ -69,7 +71,7 @@ void power_tick(void) {
     if (have_e) { u32 e = (u32)rdmsr_(M_PKG); u64 n = rdtsc_(); if (e_at) { u64 us = (n - e_at) * 1000 / tsc_ms(); int x = us ? (int)((((u64)(u32)(e - e_was) * 1000000000ULL) >> unit) / us) : 0; mw = mw < 0 ? x : (mw * 3 + x) / 4; } e_at = n; e_was = e; }
     if (have_f) { u64 a = rdmsr_(M_APERF), m = rdmsr_(M_MPERF); if (f_m && m > f_m && a > f_a) mhz = (int)((a - f_a) * (tsc_ms() / 1000) / (m - f_m)); f_a = a; f_m = m; }
     if (proven_at && t > proven_at) { proven_at = 0; cfg_save("ok"); } if (raw < 0) return; if (soft < 0) for (b = 0; b < 8; b++) past[b] = raw * 8; soft = soft < 0 ? raw * 8 : soft + (raw * 8 - soft) / 4; b = past[pasti]; past[pasti] = soft; pasti = (pasti + 1) & 7; if (!kind) return;
-    raw = raw < 0 ? 0 : raw; { int rise = (soft - b) / 8; b = battery(&fl, 0) >= 0 && !(fl & 2); limit = power_step(limit, top_of(), soft / 8, rise, raw, power_target(mode, b)); } if (raw >= 95) ncap++; tell(b);
+    raw = raw < 0 ? 0 : raw; { int rise = (soft - b) / 8; b = battery(&fl, 0) >= 0 && !(fl & 2); limit = power_step(limit, top_of(), soft / 8, rise, raw, target(b)); } if (raw >= 95) ncap++; tell(b);
 }
 int power_watts10(void) { return mw < 0 ? -1 : (mw + 50) / 100; }
 int power_mhz(void) { return mhz; }
@@ -85,6 +87,6 @@ void power_show(void) {
 int c_power(int c, char **v) {
     int i, fl = 0, t; if (sys.installer || sys.safemode) { printf("The speed is looked after on the installed system in a normal start.\n"); return 0; } if (!inited) start();
     if (c > 1) { for (i = 0; i < 3 && strcmp(v[1], mname[i]); i++); if (i == 3) { printf("usage: power [auto | quiet | full]\n"); return 1; } mode = i; if (blocked) { blocked = 0; guarded(find_, 0, "the processor's speed"); if (kind) { cfg_save("trying"); proven_at = ticks_ms() + 15000; smp_nudge(); } } else cfg_save(proven_at ? "trying" : "ok"); if (limit > top_of()) limit = top_of(); if (mode == FULL) limit = 100; next_ = 0; power_tick(); }
-    t = temperature(0); i = battery(&fl, 0) >= 0 && !(fl & 2); printf(T_SUB "%-12s" T_TEXT "%s\n", "mode", mode == QUIET ? "quiet: cool and silent, slower" : mode == FULL ? "full: as fast as the heat allows" : "auto: quick, but cool"); if (t >= 0) printf(T_SUB "%-12s" T_TEXT "%d\xc2\xb0""C; above %d\xc2\xb0""C the limit goes down%s\n", "processor", t, power_target(mode, i), i ? " (on battery)" : ""); power_show(); return 0;
+    t = temperature(0); i = battery(&fl, 0) >= 0 && !(fl & 2); printf(T_SUB "%-12s" T_TEXT "%s\n", "mode", mode == QUIET ? "quiet: cool and silent, slower" : mode == FULL ? "full: as fast as the heat allows" : "auto: quick, but cool"); if (t >= 0) printf(T_SUB "%-12s" T_TEXT "%d\xc2\xb0""C; above %d\xc2\xb0""C the limit goes down%s\n", "processor", t, target(i), i ? " (on battery)" : ""); power_show(); return 0;
 }
 #endif

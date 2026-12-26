@@ -516,7 +516,7 @@ static int bring_up(Dev *d, int screens_too) {
     if (nslot && max_in < ptp_len && ptp_len <= 256) max_in = ptp_len;   /* some devices give a wrong maximum */
     if (!fx.size || !fy.size) {
         if (nslot && gestures_wanted()) { start_multi(); return multi; }
-        tlog("no mouse-mode report found (%s); %s\n", what, seen_screen && !seen_ptp ? "a touch screen, not used" : nslot ? "it only works with mouse gestures on" : "and nothing else SildenOS can use"); return 0;
+        tlog("no mouse-mode report found (%s); %s\n", what, seen_screen && !seen_ptp ? "a touch screen, not used" : nslot ? "it only works with mouse gestures on" : "and nothing else sildenOS can use"); return 0;
     }
     if (nslot && gestures_wanted()) { start_multi(); if (multi) return 1; }
     if (xy_abs) { tlog("its mouse report gives positions, not movement (%s): not used\n", what); return 0; }
@@ -547,13 +547,13 @@ static void mark_set(const char *v) {
 /* ---- the firmware's own driver, muted ----
  * Firmware with a mouse pointer in its setup drives the touchpad and the touch screen itself, and may refuse to stop. It
  * reaches the I2C controllers through a table with three functions (I2C master protocol, PI specification). These are
- * replaced while SildenOS has the bus: whatever the firmware reads is zeros, which means "nothing to report" in HID over
- * I2C (an error could make it reset the device again and again). The address it asks for tells which bus is which. The real functions go back when SildenOS does not get the device going, or lets go of it. */
+ * replaced while sildenOS has the bus: whatever the firmware reads is zeros, which means "nothing to report" in HID over
+ * I2C (an error could make it reset the device again and again). The address it asks for tells which bus is which. The real functions go back when sildenOS does not get the device going, or lets go of it. */
 static void tp_step(const char *s);
 typedef struct Master { EFI_STATUS (*SetFreq)(struct Master *, u64 *); EFI_STATUS (*Reset)(struct Master *); EFI_STATUS (*Start)(struct Master *, u64 addr, void *req, EFI_EVENT ev, EFI_STATUS *st); void *caps; } Master;
 static struct { Master *m, was; volatile int muted, addr, calls, copy; u64 base; EFI_HANDLE h; int stopped; } ms[8];
 /* The firmware may read for as long as a device's signal line says "I have something", and it does so in a timer
- * callback, while SildenOS stands still. (1.6.4 only answered "nothing": it read forever, and the PC froze at the first
+ * callback, while sildenOS stands still. (1.6.4 only answered "nothing": it read forever, and the PC froze at the first
  * touch.) So when the firmware asks, the device is read there and then, into a queue; that makes the line quiet. */
 static struct { u8 r[16][260]; volatile int h, t, got, bad; u64 again; } early[2];
 static int in_use(int which, int k);
@@ -645,7 +645,7 @@ static void watch(u64 now, u64 rip, u64 rsp) {
     static int beat0, st, part; static u64 beat_at, for_, st_at; int k, hog;
     if (for_ != step_at) { for_ = step_at; st = 0; beat_at = now; } if (beats[0] != beat0) { beat0 = beats[0]; beat_at = now; }
     hog = now - beat_at > 1500; if (!hog && now - step_at < (u64)step_ms) { st = 0; return; }
-    if (!st) { st = 1; st_at = now; part = 0; blackbox_begin(); bb("BLACK BOX  SildenOS %s: starting the touchpad stopped at \"%s\", %s\n", OS_VERSION, step_, hog ? "in a callback of the firmware" : "in the main program"); blackbox_where(rip, rsp); box_asks(); blackbox_seen = 1;
+    if (!st) { st = 1; st_at = now; part = 0; blackbox_begin(); bb("BLACK BOX  sildenOS %s: starting the touchpad stopped at \"%s\", %s\n", OS_VERSION, step_, hog ? "in a callback of the firmware" : "in the main program"); blackbox_where(rip, rsp); box_asks(); blackbox_seen = 1;
         if (hog && nask && now - asks_[(nask - 1) % 12].t < 500 && ms[k = asks_[(nask - 1) % 12].k].muted) { evict(k); part = 1; return; } }      /* first only the bus that it asks for: the other device may be fine */
     if (hog && part < 2) { if (part && now - st_at < 800) return; for (k = 0; k < nms; k++) if (ms[k].muted) evict(k); part = 2; hogged = 1; return; }
     if (hog && now - st_at < 2500) return;
@@ -660,7 +660,7 @@ static void lookout(void) {
     if (now - polled_at > 15) { pump(0, 0); pump(1, 0); }
     hog = now - beat_at > 1500 && (armed || nask != ask0); dead = armed && first_at && now - first_at < 10000 && now - polled_at > 1500;       /* a callback that never ends; or the main program stands still just after the first touch */
     if (!hog && !dead) { stage = 0; return; }
-    if (!stage) { stage = 1; blackbox_begin(); bb("BLACK BOX  SildenOS %s: %s at %u ms\n", OS_VERSION, hog ? beats[1] != high0 ? "a callback at level 8 does not end" : "a callback at level 16 does not end" : "the main program does not go on", (u32)now); { char t[60]; code_name(irq_handler, t, sizeof t); bb("       %u interrupts in %u ms, the last one for %s\n", irq_n - irq0, (u32)(now - beat_at), t); } blackbox_where(rip, rsp); box_asks(); blackbox_seen = 1; if (hog) for (k = 0; k < nms; k++) if (ms[k].muted) evict(k); }
+    if (!stage) { stage = 1; blackbox_begin(); bb("BLACK BOX  sildenOS %s: %s at %u ms\n", OS_VERSION, hog ? beats[1] != high0 ? "a callback at level 8 does not end" : "a callback at level 16 does not end" : "the main program does not go on", (u32)now); { char t[60]; code_name(irq_handler, t, sizeof t); bb("       %u interrupts in %u ms, the last one for %s\n", irq_n - irq0, (u32)(now - beat_at), t); } blackbox_where(rip, rsp); box_asks(); blackbox_seen = 1; if (hog) for (k = 0; k < nms; k++) if (ms[k].muted) evict(k); }
     else if (now - (hog ? beat_at : polled_at) > 1500 + stage * 1500 && stage < 4) { stage++; bb("later:\n"); blackbox_where(rip, rsp); if (stage == 3) bb("Please take a photo of this, then hold the power button.\n"); if (stage >= 3) blackbox_show(); }
 }
 static void tp_step(const char *s) { static const char *was; char t[160]; if (starting) return; where = s; if (!armed || !firsttime || have > 40 || s == was) return; was = s; snprintf(t, sizeof t, " first touch: %-60s (this line goes away)", s); raw_text(0, t); }
@@ -758,7 +758,7 @@ static void mute_names(void) {                                                  
 #endif
 }
 /* The firmware's touch drivers sit on top of these buses. Taking the bus away from a driver ends it, timers and all, so
- * that nobody but SildenOS reacts to a finger. Buses known to belong to something else are left alone. */
+ * that nobody but sildenOS reacts to a finger. Buses known to belong to something else are left alone. */
 static int stop_fw(void *a) {
     int k, i; for (k = 0; k < nms; k++) { EFI_STATUS r; if (real_base(k)) { for (i = 0; i < ndev; i++) if (devs[i].i2c_base == real_base(k) && devs[i].addr != 5) break; if (i == ndev) continue; }
         r = BS->DisconnectController(ms[k].h, 0, 0); ms[k].stopped = !EFI_ERR(r); tlog("firmware I2C bus %d: its drivers %s (%x)\n", k, EFI_ERR(r) ? "stay" : "are stopped", (unsigned)r & 0xff); }
@@ -958,7 +958,7 @@ void touchpad_start(void) {
           { char *l = read_file("/silden/touchpad.log", 0); if (l && !tln) tln = snprintf(tl, sizeof tl, "%s", l); if (tln >= (int)sizeof tl) tln = sizeof tl - 1; free(l); }      /* how far it came, for "mouse log" */
           state = gstate = 3; klog("touchpad: %s\n", why); set_status(C_GW, "Touchpad and touch screen are left to the firmware, because the PC did not start properly with them. To try again: mouse touchpad on"); return; } }
     snprintf(old, sizeof old, "%s", sys.status);
-    mark_set("trying"); tln = 0; tlog("SildenOS %s touchpad driver\n", OS_VERSION);
+    mark_set("trying"); tln = 0; tlog("sildenOS %s touchpad driver\n", OS_VERSION);
     blackbox_init(); timers(); ended = hogged = 0; starting = 1; step_ms = 60000; step_at = ticks_ms();
     if (guarded(start_all, 0, "starting the touchpad") == -1000) { lai_deadline = 0; bus_busy = 0; raising = 0; guard_quiet = 0; D = &drv[0]; if (state != 1) strcpy(why, "starting it did not work (see mouse log)"); }
     starting = 0; if (state != 1 && gstate != 1 && !nms) timers_off(); if (blackbox_seen) tlog("%s", blackbox_text());

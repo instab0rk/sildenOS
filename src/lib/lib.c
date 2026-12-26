@@ -1,4 +1,4 @@
-/* SildenOS mini libc: strings, numbers, printf, sort, heap. Shared by boot manager and kernel. */
+/* sildenOS mini libc: strings, numbers, printf, sort, heap. Shared by boot manager and kernel. */
 #include "libc.h"
 
 int errno;
@@ -80,7 +80,7 @@ static double pow10i(int e) {
     return r;
 }
 /* Correctly rounded strtod with big integers. It must agree with the C library on Arch to the last bit,
- * or the kernel SildenOS builds of itself would differ from the one built there. */
+ * or the kernel sildenOS builds of itself would differ from the one built there. */
 #define BN 100
 typedef struct { u32 d[BN]; } Big;
 static void bmul(Big *a, u32 m, u32 add) { u64 c = add; int i; for (i = 0; i < BN; i++) { c += (u64)a->d[i] * m; a->d[i] = (u32)c; c >>= 32; } }

@@ -1,7 +1,7 @@
 /* The mouse pointer.
  *
  * Movement comes from three places: the laptop's touchpad over I2C (touchpad.c), a PS/2 mouse or touchpad (kbd.c,
- * when SildenOS drives the keyboard controller itself), and whatever pointing devices the firmware has drivers for
+ * when sildenOS drives the keyboard controller itself), and whatever pointing devices the firmware has drivers for
  * (USB mice, some touch screens). They all call mouse_input().
  *
  * The pointer is an arrow drawn by flush() on top of the screen (the picture is in screen.c). Programs get clicks and the
@@ -368,7 +368,7 @@ int c_mouse(int c, char **v) {
     else if (!fw_on) printf(T_SUB "%-10s" T_TEXT "switched off (mouse firmware on)\n", "");
     printf(T_SUB "%-10s" T_TEXT "%d reports so far, %d from the touchpad\n", "movement", (int)reports, touchpad_reports());
     printf(T_SUB "%-10s" T_TEXT "%s, speed %d (mouse scroll natural | classic | 1-40)\n", "scrolling", natural ? "natural: the text follows the fingers" : "classic: the fingers move the window", scroll_speed);
-    { u32 q[4]; void vm_inputs(u32 *); vm_inputs(q); printf(T_SUB "%-10s" T_TEXT "%d in SildenOS%s%s; to Firefox %u messages, %u taken\n", "clicks", nclick, nclick ? ", the last " : "", lastclick, q[2], q[3]); }
+    { u32 q[4]; void vm_inputs(u32 *); vm_inputs(q); printf(T_SUB "%-10s" T_TEXT "%d in sildenOS%s%s; to Firefox %u messages, %u taken\n", "clicks", nclick, nclick ? ", the last " : "", lastclick, q[2], q[3]); }
     printf(T_SUB "Two fingers scroll, pinching changes the text size (also Ctrl with +, - and 0). Tap to click, with two fingers for COPY and PASTE.\n"
            "mouse log shows what the touchpad driver found." T_TEXT "\n");
     return 0;

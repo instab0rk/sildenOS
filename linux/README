@@ -1,4 +1,4 @@
-The small Linux that runs beside SildenOS
+The small Linux that runs beside sildenOS
 =========================================
 kernel     Linux 6.12.60, unchanged except for silden.patch, built with silden.config. Linux is free software under the
            GNU General Public License, version 2 (COPYING in its source). The exact source:
@@ -17,5 +17,6 @@ Building both again, on any Linux with gcc, make, flex, bison, bc, patch and pyt
   tar xf linux-6.12.60.tar.xz && linux/build.sh linux-6.12.60
 test.sh alone packs init.c again.
 
-silden.patch only leaves out "objtool", a tool that checks the finished kernel and needs one more library.
+silden.patch leaves out "objtool", a tool that checks the finished kernel and needs one more library, and lets the driver for the screen wait until a
+picture is shown (virtgpu_plane.c), which gives Firefox a steady beat.
 silden.config: no drivers for real devices, because it never sees any: everything it finds is made up by src/kernel/vm.c.

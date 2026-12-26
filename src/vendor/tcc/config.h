@@ -1,4 +1,4 @@
-/* SildenOS configuration for TinyCC: x86_64, EFI/PE output, no host paths. */
+/* sildenOS configuration for TinyCC: x86_64, EFI/PE output, no host paths. */
 #define TCC_VERSION "0.9.28-silden"
 #define CONFIG_TCC_PREDEFS 1
 #define CONFIG_TCC_BACKTRACE 0

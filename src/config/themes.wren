@@ -1,4 +1,4 @@
-// SildenOS themes, in the NETWORK_TOOL colours. Save this file and they apply at once.
+// sildenOS themes, in the NETWORK_TOOL colours. Save this file and they apply at once.
 // scan = strength of the CRT lines, 0 to 255 (0 = flat). Add your own with Themes.add.
 import "silden" for Themes
 

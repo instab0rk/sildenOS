@@ -34,7 +34,7 @@ def get(p): return subprocess.run(['mtype', '-i', disk(), '::' + p], capture_out
 subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL)
 v = VM('usb'); v.wait('READY fresh', 120); v.wait('$ '); v.run('keymap us', '$ '); v.run('update', 'This is the USB stick'); v.wait('$ '); v.run('install', 'cancel): '); nr = re.search(r'^  (\d+)\s+NVMe', v.text(), re.M)[1]; v.type(nr + '\n'); v.wait('ERASE'); time.sleep(.5); v.type(f'ERASE {nr}\n'); v.wait('Installed and verified', 400); v.wait('$ '); v.quit()
 CF = b'from=http://10.0.2.2/releases\nnotify=%s\nlast=%d\n'; put('/silden/update.cfg', CF % (b'off', 0)); sha = lambda d: hashlib.sha256(d).hexdigest()
-def start(name, ver): v = VM('disk', '--mem', '2000'); v.wait('SildenOS ' + ver, 120); v.wait('READY ' + name, 120); v.wait('NET online', 60); v.run('keymap us', '$ '); return v
+def start(name, ver): v = VM('disk', '--mem', '2000'); v.wait('sildenOS ' + ver, 120); v.wait('READY ' + name, 120); v.wait('NET online', 60); v.run('keymap us', '$ '); return v
 def say(line, w='$ ', t=300): m = len(v.text()); v.run(line, w, t); time.sleep(.4); return clean(v.text()[m:])
 v = start('fresh', V); t = say('update'); assert 'there is no release yet' in t, t; ok('no release yet: says so')
 latest = V; (T/'rel'/('v' + V)).mkdir(); (T/'rel'/('v' + V)/'update.txt').write_text((T/'rel'/('v' + V1)/'update.txt').read_text().replace('version=' + V1, 'version=' + V)); t = say('update'); assert 'You have the newest version' in t, t; ok('nothing newer: says so')

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# The mouse pointer in the emulator: QEMU's PS/2 mouse read by SildenOS itself (laptop touchpads often answer on PS/2
+# The mouse pointer in the emulator: QEMU's PS/2 mouse read by sildenOS itself (laptop touchpads often answer on PS/2
 # too), clicks, double clicks, the wheel, clickable tab names, and a USB mouse through the firmware.
 # The I2C touchpad of newer laptops cannot be emulated by QEMU: tests/host/touchpad_test.sh covers it.
 import re

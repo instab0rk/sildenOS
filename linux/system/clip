@@ -1,6 +1,6 @@
 #!/bin/bash
-# The clipboard both have. "watch": from the start, waits for things copied here. "in": something was copied in SildenOS; "out": something was copied here (its text is on standard input).
-# The same text again is not passed on, so it does not go round in circles; SildenOS compares as well.
+# The clipboard both have. "watch": from the start, waits for things copied here. "in": something was copied in sildenOS; "out": something was copied here (its text is on standard input).
+# The same text again is not passed on, so it does not go round in circles; sildenOS compares as well.
 case $1 in
   watch) for i in $(seq 300); do [ -e /run/user/1000/on ] && break; sleep .2; done; $0 in; . /run/env; . /run/user/1000/on; exec wl-paste --no-newline --type text --watch $0 out ;;
   in) . /run/env; . /run/user/1000/on 2>/dev/null || exit; [ -s /run/clip/clipboard ] && exec wl-copy --type text/plain < /run/clip/clipboard ;;

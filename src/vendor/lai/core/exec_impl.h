@@ -6,7 +6,7 @@
 // Internal header file. Do not use outside of LAI.
 
 #pragma once
-/* SildenOS: one thread only, so the atomic builtins become plain operations (TinyCC has no __atomic). */
+/* sildenOS: one thread only, so the atomic builtins become plain operations (TinyCC has no __atomic). */
 static inline unsigned lai_xchg_(unsigned *p, unsigned v) { unsigned o = *p; *p = v; return o; }
 static inline int lai_cas_(unsigned *p, unsigned *e, unsigned d) { if (*p == *e) { *p = d; return 1; } *e = *p; return 0; }
 #define __atomic_load_n(p, o) (*(p))

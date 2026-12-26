@@ -26,7 +26,7 @@ class Presence {
   day(date) {
     if (_days.containsKey(date)) return _days[date]
     var m = {}
-    var t = File.read(folder + "/" + date + ".txt")
+    var t = File.readSealed(folder + "/" + date + ".txt")
     if (t != null) for (l in t.split("\n")) {
       var p = l.split("\t")
       if (p.count == 2 && p[1].bytes.count == Presence.slots) m[p[0]] = p[1].toList
@@ -62,13 +62,13 @@ class Presence {
     save()
   }
   save() {
-    if (_discovery.rounds == 0 || Sys.readonly) return
+    if (_discovery.rounds == 0 || !Store.saves) return
     var date = Sys.time.date
     if (!_days.containsKey(date)) return
     File.makeDir(folder)
     var t = []
     for (e in _days[date]) t.add(e.key + "\t" + e.value.join())
-    File.write(folder + "/" + date + ".txt", t.join("\n") + "\n")
+    File.writeSealed(folder + "/" + date + ".txt", t.join("\n") + "\n")
   }
   tidy_() {
     var l = days

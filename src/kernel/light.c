@@ -14,13 +14,13 @@ static int look(void *a) {
 static int put_(void *a) {
     LAI_CLEANUP_STATE lai_state_t s; lai_variable_t r = LAI_VAR_INITIALIZER, v = LAI_VAR_INITIALIZER; int bad; lai_init_state(&s); v.type = LAI_INTEGER; v.integer = to; lai_deadline = laihost_timer() + 10000000; bad = lai_eval_args(&r, lai_resolve_path(dev, "_BCM"), &s, 1, &v); lai_var_finalize(&r); return !bad;
 }
-/* in percent; -1: this PC has no way for it that SildenOS knows */
+/* in percent; -1: this PC has no way for it that sildenOS knows */
 int light_get(void) { if (!looked) { looked = 1; if (acpi_ready()) { if (guarded(look, 0, "brightness") != 1) dev = 0; lai_deadline = 0; } klog(dev ? "brightness: %d steps, now %d%%\n" : "brightness: no _BCM\n", nstep, level); } return dev ? level : -1; }
 int light_set(int p) {
     int i, b = 0, ok; if (light_get() < 0 || !acpi_ready()) return 0; for (i = 1; i < nstep; i++) if (abs(step[i] - p) < abs(step[b] - p)) b = i; if (step[b] == level && p != level) { if (p > level && b < nstep - 1) b++; else if (p < level && b) b--; }      /* the steps may be larger than what was asked for */
     if (step[b] < 1 && nstep > 1) b = 1; to = step[b]; ok = guarded(put_, 0, "brightness") == 1; lai_deadline = 0; if (ok) level = to; return ok;
 }
 int c_brightness(int c, char **v) {
-    int p = light_get(); if (p < 0) { printf("The firmware of this PC has no way to set the brightness that SildenOS knows.\n"); return 1; }
+    int p = light_get(); if (p < 0) { printf("The firmware of this PC has no way to set the brightness that sildenOS knows.\n"); return 1; }
     if (c > 1) { int n = atoi(v[1]); if (v[1][0] == '+' || v[1][0] == '-') n += p; if (n < 1) n = 1; if (n > 100) n = 100; if (!light_set(n)) { printf(T_BAD "The firmware did not take it." T_TEXT "\n"); return 1; } } printf("The screen is at %d%%. " T_SUB "brightness 60, brightness +10, brightness -10" T_TEXT "\n", light_get()); return 0;
 }

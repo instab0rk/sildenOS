@@ -1,7 +1,7 @@
 { "policies": {
   "DontCheckDefaultBrowser": true, "NoDefaultBookmarks": true, "DisableTelemetry": true, "DisableFirefoxStudies": true, "AppAutoUpdate": true,
   "Homepage": { "URL": "https://claude.ai/", "StartPage": "previous-session" },
-  "DefaultDownloadDirectory": "/home/silden/SildenOS/downloads",
+  "DefaultDownloadDirectory": "/home/silden/sildenOS/downloads",
   "OverrideFirstRunPage": "", "OverridePostUpdatePage": "",
   "Preferences": {
     "gfx.webrender.software": { "Value": true, "Status": "default" },

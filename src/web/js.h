@@ -1,6 +1,6 @@
 /* JavaScript on pages: the engine is QuickJS-ng in src/vendor/js, js.c connects it to the page, dom.js has what browsers offer to scripts.
  * Like the rest of src/web this knows nothing about the network or the screen: whoever shows the page fills in jshost and
- * calls js_step() again and again, always from the same place (in SildenOS: one fiber per page, see page.c). */
+ * calls js_step() again and again, always from the same place (in sildenOS: one fiber per page, see page.c). */
 #ifndef WEB_JS_H
 #define WEB_JS_H
 typedef struct { Node *n; char *url, *text; int len; u8 kind, mode, state, asked; } Script;      /* kind: 0 classic, 1 module. mode: 0 in its place, 1 after the page, 2 whenever it comes. state: 0 to be fetched, 1 there, 2 failed, 3 done */
