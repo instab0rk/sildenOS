@@ -13,12 +13,14 @@ class UI {
     var desktop = active == "TERMINAL"
     var side = (cols >= 120 && !desktop && active != "EDITOR" && active != "WEB") ? (Tabs.panel > 0 ? Tabs.panel : 36) : 0
 
-    // top bar: who, then from the right: power, time, battery, heat, memory, processor, network. A click on a part opens its menu (src/kernel/menu.c)
-    var right = cols - 3
+    // top bar: who, then from the right: power, quick settings, time, battery, heat, memory, processor, network. A click on a part opens its menu (src/kernel/menu.c)
+    var right = cols - 6
     Screen.fill(0, 0, cols, 1, " ", Color.text, Color.node)
     Screen.hotspot(0, 0, cols, 1, "bar")                 // what comes later lies on top
-    Screen.text(right + 1, 0, Color.hi, Color.node, "⏻")
-    Screen.hotspot(right - 1, 0, 4, 1, "power")
+    Screen.text(right + 4, 0, Color.hi, Color.node, "⏻")
+    Screen.hotspot(right + 3, 0, 3, 1, "power")
+    Screen.text(right + 1, 0, Color.hi, Color.node, "≡")
+    Screen.hotspot(right - 1, 0, 4, 1, "quick")
     Screen.text(right - 22, 0, Color.text, Color.node, Sys.time.toString)
     if (Sys.unread > 0) Screen.put(right - 2, 0, "•", Color.gw, Color.node)   // there are notifications: the clock's menu has them
     Screen.hotspot(right - 22, 0, 21, 1, "clock")

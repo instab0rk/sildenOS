@@ -131,7 +131,7 @@ class Screen {
     return p == null ? null : Rect.new(p[0], p[1], p[2], p[3])
   }
   static view=(r) { setView_(r.x, r.y, r.w, r.h) }
-  foreign static hotspot(x, y, w, h, key)           // a click inside gives this key instead ("f2", "enter", "x"; "power", "network", "load", "heat", "battery", "clock" and "bar" open the menus of the top bar); until the next redraw
+  foreign static hotspot(x, y, w, h, key)           // a click inside gives this key instead ("f2", "enter", "x"; "power", "network", "load", "heat", "battery", "clock", "quick" and "bar" open the menus of the top bar); until the next redraw
 }
 
 class Sys {
@@ -233,7 +233,11 @@ class File {
   foreign static read(path)                          // the contents, or null
   foreign static read(path, maxBytes)
   foreign static write(path, data)                   // true when it worked
-  foreign static remove(path)                        // files and whole folders
+  foreign static remove(path)                        // files and whole folders, for good
+  foreign static trash(path)                         // into the trash; its name there, or null: only /home and /src have one
+  foreign static untrash(name)                       // out of the trash; where it is now, or null
+  foreign static trashDrop(name)                     // one of the trash for good; "": all
+  foreign static trashList                           // [[name, where it was, true for a folder], ...], the newest first
   foreign static makeDir(path)
   foreign static exists(path)                        // 0 no, 1 file, 2 folder
   foreign static copy(from, to)

@@ -16,7 +16,7 @@ def px(n): v.shot(n); return Image.open(B/f'{n}.png').convert('RGB')
 t = out('hardware', 'PS/2'); print(t[t.find('sound'):][:700]); assert re.search(r'sound\s+HD Audio\s+8086:2668', t) and 'QEMU (an emulator)' in t and 'line out' in t and 'codecs 1, rings' in t, t; ok('hardware: the sound controller, its codec and the pins')
 out('clear'); time.sleep(.5); a = px('nt_before'); t = out('notify "Hei du, this is a somewhat longer message that needs two lines"'); assert 'notify: root: Hei du' in t, t; time.sleep(.7); b = px('nt_toast')
 box = (1920 - 490, 40, 1910, 140); assert a.crop(box).tobytes() != b.crop(box).tobytes(); ok('comes up in the corner'); time.sleep(8); c = px('nt_after'); assert a.crop(box).tobytes() == c.crop(box).tobytes(); ok('goes away by itself')
-out('clear'); to(170, 0); click(); v.shot('nt_menu'); v.key('esc'); assert 'longer message' in out('notify'); ok('stays in the list')
+out('clear'); to(167, 0); click(); v.shot('nt_menu'); v.key('esc'); assert 'longer message' in out('notify'); ok('stays in the list')
 to(186, 3); out('notify again'); time.sleep(.7); v.shot('nt_again'); rel(1, 0); click(); out('clear'); time.sleep(.5); d = px('nt_cross'); assert d.crop((1440, 60, 1800, 120)).tobytes() == a.crop((1440, 60, 1800, 120)).tobytes(); ok('the cross closes it')
 out('notify off'); out('notify silent'); out('clear'); time.sleep(.7); assert px('nt_off').crop((1440, 60, 1800, 120)).tobytes() == a.crop((1440, 60, 1800, 120)).tobytes(); out('notify on'); out('notify clear'); assert 'No notifications' in out('notify'); ok('off, on, clear')
 

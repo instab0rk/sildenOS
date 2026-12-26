@@ -1,5 +1,14 @@
 # What is new
 
+## 1.34
+- Quick settings: Start+A, or the new button beside the power button, opens one window with Wi-Fi, brightness, theme, wallpaper, text size, speed, fan, notifications and firewall. Lock, power, calendar and all settings are one click further.
+- A calendar: Start+C, or the menu of the clock. A month with week numbers; N writes a reminder for the day that is chosen, D deletes one.
+- Reminders come up in the corner when it is time, or after the next start if the PC was off. In the terminal: `remind 18:30 dinner`, `remind friday 9:00 every week meeting`, `remind in 10 minutes tea`. They are lines in /home/reminders.txt.
+- Wallpaper behind the terminals: Start+Shift+W takes the next one. Four are drawn in the colors of the theme, and pictures in /home/pictures/wallpapers take part. They are darkened (or made pale, with a light theme) so that the text stays readable.
+- A trash: what is deleted in /home or /src, in FILES or with `rm`, can be brought back for 30 days. Ctrl+Z in FILES does it at once, B shows the trash, and `trash` does the same in the terminal.
+- To delete for good: Shift+Del in FILES, `rm -f`, or empty the trash. What Firefox deletes does not go through the trash.
+- The brightness can be set where the PC's firmware offers it (`brightness 60`). Not tried on a real laptop yet; many leave it to the graphics driver, and then SildenOS says so.
+
 ## 1.33
 - Notifications: a message in the upper right corner for some seconds, over anything, also Firefox. A finished download, a low battery, too much heat, a network that is gone or back, and a new version of SildenOS use them.
 - A click on one opens what it is about; the cross closes it. The last ones are in the menu of the clock, where a dot shows that there is something new, and in the list of `notify`.

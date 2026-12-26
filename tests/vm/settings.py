@@ -28,7 +28,7 @@ v.key('f7'); time.sleep(.6); v.shot('set_over'); is_(click(16, 3)); r = keys('ta
 v.key('esc'); is_(click(81, 6, 'ret'), 'mouse speed 11: 0'); v.key('esc'); is_(click(55, 6, 'ret'), 'mouse speed 10: 0'); v.key('esc'); is_(click(8, 7, 'ret')); is_(keys('down', 'right'), 'keyboard firmware: 0'); is_(keys('right'), 'keyboard own: 0'); ok('clicks: the page, a group, the arrows beside a value')
 keys('tab', 'tab', 'tab', 'tab', 'tab', 'tab'); time.sleep(.3); v.key('esc'); v.key('ret'); time.sleep(.6); v.shot('set_look')
 r = keys('right'); assert re.fullmatch(r'theme \w+: 0', r[0]), r; theme = r[0].split()[1][:-1]; ok('another theme: ' + theme)
-is_(keys('down', 'right', 'right'), 'font 14: 0', 'font 16: 0'); is_(keys('left', 'left'), 'font 14: 0', 'font auto: 0')
+is_(keys('down', 'down', 'right', 'right'), 'font 14: 0', 'font 16: 0'); is_(keys('left', 'left'), 'font 14: 0', 'font auto: 0')
 keys('down', 'right'); v.shot('set_res'); m = len(v.text()); v.key('ret'); time.sleep(2); v.shot('set_keep'); time.sleep(10); assert 'settings: resolution' not in v.text()[m:]; v.shot('set_back'); ok('a new resolution goes back by itself')
 keys('right'); v.key('ret'); time.sleep(1); r = keys('y'); assert re.match(r'resolution \d+x\d+', r[0]), r; res = r[0].split()[1]; ok('and stays with Y: ' + res)
 is_(keys('tab', 'down', 'right', 'right', 'right', 'left'), *[f'mouse speed {n}: 0' for n in (11, 12, 13, 12)]); v.shot('set_mouse')

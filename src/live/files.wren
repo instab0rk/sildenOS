@@ -13,6 +13,8 @@ class Files {
     _input = ""
     _message = ""
     _before = []        // earlier states of _input, for Ctrl+Z
+    _bin = null         // what is in the trash, while that is shown
+    _binSel = 0
     _undo = null        // [text, function] that takes back the last thing done here
     _entries = []
     _checked = 0
@@ -56,6 +58,7 @@ class Files {
   selected { _entries.count > 0 ? _entries[_sel] : null }
 
   draw(v) {
+    if (_bin != null) return binDraw(v)
     if (_mode == null && Sys.ticks - _checked > 2000) load(selected == null ? null : selected.name)   // notice changes made elsewhere
     var listWidth = v.w > 100 ? (v.w / 2).floor : v.w
     var nameWidth = listWidth - 34
@@ -88,15 +91,107 @@ class Files {
     for (x in 0...v.w) Screen.put(v.x + x, v.y + v.h - 3, "─", Color.line, Color.back)
     var y = v.y + v.h - 2
     if (_mode == "delete") {
-      Screen.text(v.x + 1, y, Color.bad, "Delete %(selected.name)%(selected.isDir ? " and everything in it" : "")? Press Y")
+      Screen.text(v.x + 1, y, Color.bad, "Delete for good: %(selected.name)%(selected.isDir ? " and everything in it" : "")? Press Y")
     } else if (_mode != null) {
       var question = {"folder": "New folder:", "file": "New text file:", "rename": "New name:"}[_mode]
       Screen.text(v.x + 1, y, Color.hi, question + " " + Color.ink(Color.text) + _input + "_")
     } else {
       Screen.text(v.x + 1, y, Color.gw, _message)
     }
-    var keys = [["Enter", "open"], ["Backspace", "up"], ["N", "folder"], ["T", "text file"], ["R", "rename"], ["C", "copy"], ["X", "cut"], ["V", "paste"], ["Del", "delete"], ["^Z", "undo"], ["H", "home"]]
+    var keys = [["Enter", "open"], ["Backspace", "up"], ["N", "folder"], ["T", "text file"], ["R", "rename"], ["C", "copy"], ["X", "cut"], ["V", "paste"], ["Del", "delete"], ["^Z", "undo"], ["B", "trash"], ["H", "home"]]
     Screen.text(v.x + 1, y + 1, Color.sub, keys.map {|k| Color.ink(Color.hi) + k[0] + Color.ink(Color.sub) + " " + k[1] }.join(" "))
+  }
+
+  // Del: /home and /src have a trash, so nobody has to be asked. Elsewhere, and with Shift, it is for good
+  discard(good) {
+    var e = selected
+    var p = path(e.name)
+    var id = good ? null : File.trash(p)
+    if (id == null) {
+      _mode = "delete"
+      return
+    }
+    _undo = ["delete", Fn.new { File.untrash(id) != null }]
+    _message = "In the trash: %(e.name). Ctrl+Z brings it back"
+    load(null)
+  }
+
+  // the trash: Enter puts back, Del and E delete for good
+  binDraw(v) {
+    var h = v.h - 5
+    Screen.clear(v)
+    Screen.text(v.x + 1, v.y, Color.hi, "TRASH" + Color.ink(Color.sub) + "   %(_bin.count) in it. They go by themselves after 30 days")
+    Screen.text(v.x + 1, v.y + 1, Color.sub, "  DELETED           WHERE IT WAS")
+    if (_bin.count == 0) Screen.text(v.x + 3, v.y + 3, Color.sub, "empty")
+    var top = (_binSel - h + 1).max(0)
+    for (i in top...(top + h).min(_bin.count)) {
+      var b = _bin[i]
+      var on = i == _binSel
+      var id = b[0]
+      var bg = on ? Color.input : Color.back
+      Screen.fill(v.x + 1, v.y + 2 + i - top, v.w - 2, 1, " ", Color.text, bg)
+      Screen.text(v.x + 1, v.y + 2 + i - top, on ? Color.hi : Color.text, bg, (on ? "> " : "  ") + "%(id[0..3])-%(id[4..5])-%(id[6..7]) %(id[9..10]):%(id[11..12])  " + Text.cut(b[1] + (b[2] ? "/" : ""), v.w - 24))
+    }
+    for (x in 0...v.w) Screen.put(v.x + x, v.y + v.h - 3, "─", Color.line, Color.back)
+    if (_mode == "drop") {
+      Screen.text(v.x + 1, v.y + v.h - 2, Color.bad, "Delete %(_bin[_binSel][1]) for good? Press Y")
+    } else if (_mode == "empty") {
+      Screen.text(v.x + 1, v.y + v.h - 2, Color.bad, "Delete everything in the trash for good? Press Y")
+    } else {
+      Screen.text(v.x + 1, v.y + v.h - 2, Color.gw, _message)
+    }
+    var keys = [["Enter", "put back"], ["Del", "delete for good"], ["E", "empty the trash"], ["Esc", "to the files"]]
+    Screen.text(v.x + 1, v.y + v.h - 1, Color.sub, keys.map {|k| Color.ink(Color.hi) + k[0] + Color.ink(Color.sub) + " " + k[1] }.join("  "))
+  }
+
+  binKey(k) {
+    var last = (_bin.count - 1).max(0)
+    var y = k.char == "y" || k.char == "Y"
+    if (_mode != null) {
+      if (k.isMouse) return true
+      if (y) {
+        report(File.trashDrop(_mode == "empty" ? "" : _bin[_binSel][0]), "Deleted for good")
+        _bin = File.trashList
+        _binSel = _binSel.min((_bin.count - 1).max(0))
+        _undo = null
+      }
+      _mode = null
+      return true
+    }
+    var enter = k.name == "enter"
+    if (k.name == "click" || k.name == "doubleclick") {
+      var v = Screen.view
+      var i = (_binSel - v.h + 6).max(0) + Sys.mouseY - v.y - 2
+      if (Sys.mouseY < v.y + 2 || Sys.mouseY >= v.y + v.h - 3 || i < 0 || i >= _bin.count) return true
+      enter = k.name == "doubleclick"
+      _binSel = i
+      if (!enter) return true
+    }
+    if (k.name == "up" || k.name == "wheelup") {
+      _binSel = (_binSel - 1).max(0)
+    } else if (k.name == "down" || k.name == "wheeldown") {
+      _binSel = (_binSel + 1).min(last)
+    } else if (k.name == "home") {
+      _binSel = 0
+    } else if (k.name == "end") {
+      _binSel = last
+    } else if (enter && _bin.count > 0) {
+      var to = File.untrash(_bin[_binSel][0])
+      report(to != null, to == null ? "Putting it back" : "Back again: " + to)
+      _bin = File.trashList
+      _binSel = _binSel.min((_bin.count - 1).max(0))
+      _undo = null
+    } else if (k.name == "delete" && _bin.count > 0) {
+      _mode = "drop"
+    } else if ((k.char == "e" || k.char == "E") && !k.ctrl && _bin.count > 0) {
+      _mode = "empty"
+    } else if (k.name == "escape" || k.name == "backspace" || k.name == "left" || k.char == "b" || k.char == "B") {
+      _bin = null
+      load(null)
+    } else {
+      return false
+    }
+    return true
   }
 
   preview(r) {
@@ -166,12 +261,13 @@ class Files {
         if (_dir == "/" && ["silden", "efi", "src"].contains(e.name.trim())) {
           _message = "SildenOS needs that folder"
         } else {
-          report(File.remove(path(e.name)), "Deleted " + e.name)
+          report(File.remove(path(e.name)), "Deleted for good: " + e.name)
           load(null)
         }
       }
       return true
     }
+    if (_bin != null) return binKey(k)
     if (_mode != null) return k.isMouse || askKey(k)
     if (k.isMouse) return mouse(k)
 
@@ -192,7 +288,11 @@ class Files {
     } else if (k.name == "left" || k.name == "backspace") {
       up()
     } else if (k.name == "delete") {
-      if (selected != null) _mode = "delete"
+      if (selected != null) discard(k.shift)
+    } else if (k.char == "b" || k.char == "B") {
+      _message = ""
+      _binSel = 0
+      _bin = File.trashList
     } else if (k.name == "enter" || k.name == "right") {
       var e = selected
       if (e == null) return true

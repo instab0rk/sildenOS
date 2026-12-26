@@ -8,15 +8,17 @@ extern char user_name[]; int update_notify(void); const char *browser_get(int wh
 enum { LOOK, MOUSE, KEYS, POWER, NET, BROWSER, LOCK, START, NCAT };
 static const char *const cat[] = { "Appearance", "Mouse and touchpad", "Keyboard", "Power and cooling", "Network and updates", "Browser", "User and lock", "Start with the PC" };
 static const char *const word[] = { "appearance", "mouse", "keyboard", "power", "network", "browser", "lock", "start" };
-enum { THEME, SIZE, RES, VIDEO, TOASTS, PTR, SPEED, PAD, GEST, SCROLL, SCRSPEED, FWMOUSE, LAYOUT, KDRIVER, PMODE, FAN, LID, CORES, WIFI, WCONN, LAND, FIREW, NOTIFY, WEBTAB, FFBOOT, SHARE, JS, AFTER, PASSW, NAME, LOCKNOW, PROG };
+enum { THEME, WALL, BRIGHT, SIZE, RES, VIDEO, TOASTS, PTR, SPEED, PAD, GEST, SCROLL, SCRSPEED, FWMOUSE, LAYOUT, KDRIVER, PMODE, FAN, LID, CORES, WIFI, WCONN, LAND, FIREW, NOTIFY, WEBTAB, FFBOOT, SHARE, JS, AFTER, PASSW, NAME, LOCKNOW, PROG };
 /* opts: the words for the command, and shown: how they are called here (if that is something else). lo and hi: a number instead. ask: Enter does it, in the terminal */
 typedef struct { int cat, id; const char *name, *cmd, *opts, *shown, *help; int lo, hi; } Set;
 static const Set set[] = {
     { LOOK, THEME, "Theme", "theme %s", 0, 0, "The colors of everything. F12 takes the next one; E here opens themes.wren, where you can make your own" },
+    { LOOK, WALL, "Wallpaper", "wallpaper %s", 0, 0, "Behind the terminals. Start+Shift+W takes the next one; your pictures go into /home/pictures/wallpapers" },
     { LOOK, SIZE, "Text size", "font %s", "auto|14|16|18|20|22|24|28|32|36|40|48", 0, "In pixels; auto fits it to the screen. Also Ctrl with + - and 0, or two fingers" },
     { LOOK, RES, "Resolution", 0, 0, 0, "Choose with the arrows, then press Enter. It goes back by itself if the screen stays dark" },
     { LOOK, VIDEO, "Drawing", "video %s", "fast|safe", "fast|safe, through the firmware", "Safe is slower. Only for a screen that shows rubbish" },
     { LOOK, TOASTS, "Notifications", "notify %s", "on|off", "come up in the corner|only go into the list", "The list is in the menu of the clock. Warnings always come up" },
+    { LOOK, BRIGHT, "Brightness", "brightness %s", 0, 0, "Of the screen, if the firmware of the PC offers it", 1, 100 },
     { MOUSE, PTR, "Pointer", "mouse %s", "on|off", 0, "Off: no mouse, touchpad or touch at all. The keyboard brings it back" },
     { MOUSE, SPEED, "Pointer speed", "mouse speed %s", 0, 0, "How far the pointer goes, for the mouse and the touchpad", 1, 40 },
     { MOUSE, SCROLL, "Scroll direction", "mouse scroll %s", "natural|classic", "natural: the text follows the fingers|classic: the fingers move the window", "For two fingers on the touchpad" },
@@ -66,7 +68,7 @@ static int parts(const char *l) { int n = 1; while ((l = strchr(l, '|'))) l++, n
 static int value(const Set *s, char *o) {
     static const char *const onoff[] = { "off", "on" }; char land[8], name[40]; int m; const char *p; strcpy(o, "");
     switch (s->id) {
-        case THEME: strcpy(o, sys.theme); return 1; case SIZE: if (font_choice) sprintf(o, "%d", font_choice); else strcpy(o, "auto"); return 1; case RES: sprintf(o, "%dx%d", sys.xres, sys.yres); return 1; case VIDEO: strcpy(o, video_direct ? "fast" : "safe"); return 1;
+        case THEME: strcpy(o, sys.theme); return 1; case WALL: if (sys.safemode || sys.installer) break; snprintf(o, 40, "%s", wall_name()); return 1; case BRIGHT: if ((m = light_get()) < 0) { strcpy(o, "the firmware does not offer it"); return 0; } sprintf(o, "%d", m); return 1; case SIZE: if (font_choice) sprintf(o, "%d", font_choice); else strcpy(o, "auto"); return 1; case RES: sprintf(o, "%dx%d", sys.xres, sys.yres); return 1; case VIDEO: strcpy(o, video_direct ? "fast" : "safe"); return 1;
         case TOASTS: strcpy(o, onoff[notify_wanted]); return 1;
         case PTR: strcpy(o, onoff[mouse_get(0)]); return 1; case SPEED: sprintf(o, "%d", mouse_get(1)); return 1; case SCROLL: strcpy(o, mouse_get(2) ? "natural" : "classic"); return 1; case SCRSPEED: sprintf(o, "%d", mouse_get(3)); return 1;
         case GEST: strcpy(o, onoff[mouse_get(4)]); return 1; case FWMOUSE: strcpy(o, onoff[mouse_get(5)]); return 1; case PAD: if (sys.safemode || sys.installer) break; strcpy(o, onoff[touchpad_wanted()]); return 1;
@@ -105,18 +107,19 @@ static void res_use(void) {                                        /* back again
     for (t = ticks_ms(); ticks_ms() - t < 10000; ) { say(C_HI, "Keep %dx%d? Press Y or Enter. It goes back in %d", w, h, 10 - (int)((ticks_ms() - t) / 1000)); redraw(); k = getkey(500); if (k.ch == 'y' || k.ch == 'Y' || k.ch == '\n') { settings_save(); klog("settings: resolution %dx%d\n", w, h); say(C_OK, "Saved: %dx%d", w, h); return; } if (k.key == K_ESC || k.ch == 'n' || k.ch == 'N') break; }
     set_resolution(ow, oh); say(C_TEXT, "Went back to %dx%d", ow, oh);
 }
-static void change(int d) {
-    Set s = at(row); char v[80], t[80], c[200]; int i, n; if (s.id < 0) return; if (!value(&s, v)) { say(C_GW, "%s", v); return; } msg[0] = 0;
+static void change_(Set s, int d) {
+    char v[80], t[80], c[200]; int i, n; if (s.id < 0) return; if (!value(&s, v)) { say(C_GW, "%s", v); return; } msg[0] = 0;
     if (s.id == RES) { int w, h; i = want_res < 0 ? res_now() : want_res; for (n = 0; n < mode_count(); n++) { i = (i + d + mode_count()) % mode_count(); if (res_ok(i, &w, &h)) break; } want_res = i; return; }
     if (s.id == THEME) { n = theme_count(); for (i = 0; i < n && strcmp(theme_name(i), v); i++); if (!n) return; snprintf(t, sizeof t, "%s", theme_name(i == n ? 0 : (i + d + n) % n)); }
-    else if (number(&s)) { i = atoi(v) + d; if (i < s.lo || i > s.hi) return; sprintf(t, "%d", i); }
+    else if (s.id == WALL) strcpy(t, d > 0 ? "next" : "back"); else if (s.id == BRIGHT) { i = atoi(v) + d * 5; sprintf(t, "%d", i < 1 ? 1 : i > 100 ? 100 : i); } else if (number(&s)) { i = atoi(v) + d; if (i < s.lo || i > s.hi) return; sprintf(t, "%d", i); }
     else if (s.opts) { n = parts(s.opts); for (i = 0; i < n && strcmp(part(s.opts, i, t, 80), v); i++); if (i == n) i = d > 0 ? -1 : n; do { i = (i + d + n) % n; part(s.opts, i, t, 80); } while (s.id == SIZE && atoi(t) && sys.xres / (atoi(t) / 2) < 86); }      /* all tab names need 86 columns */
     else return;
     if (s.id == WIFI || s.id == CORES || s.id == KDRIVER || s.id == WEBTAB) { say(C_SUB, "One moment ..."); redraw(); }
     snprintf(c, sizeof c, s.cmd, t); does(c);
 }
+static void change(int d) { change_(at(row), d); }
 static void enter(void) {
-    Set s = at(row); char v[80]; int m; if (s.id < 0) return; if (s.id == RES) { res_use(); return; } if (number(&s)) return; if (s.opts || s.id == THEME) { change(1); return; } if (!value(&s, v)) { say(C_GW, "%s", v); return; }
+    Set s = at(row); char v[80]; int m; if (s.id < 0) return; if (s.id == RES) { res_use(); return; } if (number(&s)) return; if (s.opts || s.id == THEME || s.id == WALL) { change(1); return; } if (!value(&s, v)) { say(C_GW, "%s", v); return; }
     if (s.cmd[0] == '!') in_terminal(s.cmd + 1); else does(s.id == PASSW && !user_have(&m) ? "user new" : s.cmd);
 }
 static void go_cat(int c) { cur_cat = (c + NCAT) % NCAT; row = top = 0; want_res = -1; msg[0] = 0; if (cur_cat == START) programs(); }
@@ -125,6 +128,14 @@ int c_settings(int c, char **v) {
     int i, n = 0; if (c < 2) { settings_open(-1); return 0; } while (v[1][n]) n++; if (!strcmp(v[1], "overview")) { go_tab("SYSTEM"); page = 0; return 0; }
     for (i = 0; i < NCAT; i++) if (!strnicmp(v[1], word[i], n)) { settings_open(i); return 0; } printf("usage: settings ["); for (i = 0; i < NCAT; i++) printf("%s%s", i ? " | " : "", word[i]); printf("]\n"); return 1;
 }
+
+/* ---- for quick settings (quick.c): number i of the short list. -1: there are no more, 0: not on this PC. num and most: a number; onoff: 0 or 1, else -1 ---- */
+static const int quick[] = { BRIGHT, WIFI, THEME, WALL, SIZE, PMODE, FAN, TOASTS, FIREW };
+static int quick_at(int i, Set *s) { int k; if (i >= (int)(sizeof quick / sizeof *quick)) return -1; for (k = 0; k < NSET && set[k].id != quick[i]; k++); *s = set[k]; return 1; }
+int quick_get(int i, char *name, char *val, int *num, int *most, int *onoff) {
+    Set s; char v[80], o[160]; const char *q; if (quick_at(i, &s) < 0) return -1; if (!value(&s, v)) return 0; snprintf(name, 60, "%s", s.name); q = shown(&s, v, o); snprintf(val, 100, "%s", q); if (s.id != WALL && strchr(val, ':')) *strchr(val, ':') = 0; *num = atoi(v); *most = number(&s) ? s.hi : 0; *onoff = s.opts && !strcmp(s.opts, "on|off") ? !strcmp(v, "on") : -1; return 1;
+}
+void quick_change(int i, int d) { Set s; char o[160]; int k = msg_col; if (quick_at(i, &s) < 0) return; strcpy(o, msg); change_(s, d); if (msg[0]) set_status(msg_col, "%s", msg); strcpy(msg, o); msg_col = k; }
 
 /* ---- drawing ---- */
 static void line(int x, int *y, const char *n, const char *f, ...) { char t[200]; va_list ap; va_start(ap, f); vsnprintf(t, sizeof t, f, ap); va_end(ap); text(x, (*y)++, C_TEXT, C_BACK, T_SUB "%-11s" T_TEXT "%s", n, t); }
@@ -146,7 +157,7 @@ static void settings(Rect v) {
         text(ox + 1, yy, on ? C_HI : C_TEXT, bg, "%.*s", vx - ox - 2, s.name); if (s.id == RES && want_res >= 0) { int w, h; mode_info(want_res, &w, &h); sprintf(b, "%dx%d", w, h); t = b; k = 1; }
         if (ok && s.id == LOCKNOW) t = "Enter"; e = text(vx + 2, yy, !ok ? C_SUB : on ? C_HI : C_GW, bg, "%.*s", end - vx - 4 > 0 ? end - vx - 4 : 0, t);
         if (ok && number(&s) && end - vx > 32) { int q = atoi(a) * 20 / s.hi, j; for (j = 0; j < 20; j++) put(vx + 5 + j, yy, j < q || !j ? 0x2588 : 0x2591, on ? C_HI : C_GW, bg); e = vx + 25; }
-        if (k) e = text(e, yy, C_SUB, bg, "  Enter uses it"); if (on && ok && (s.opts || s.id == THEME || s.id == RES || number(&s))) { put(vx, yy, 0x25C4, C_HI, bg); put(e + 1, yy, 0x25BA, C_HI, bg); more_x = e + 1; }
+        if (k) e = text(e, yy, C_SUB, bg, "  Enter uses it"); if (on && ok && (s.opts || s.id == THEME || s.id == WALL || s.id == RES || number(&s))) { put(vx, yy, 0x25C4, C_HI, bg); put(e + 1, yy, 0x25BA, C_HI, bg); more_x = e + 1; }
     }
     if (!n) text(ox + 1, y, C_SUB, C_BACK, "There are no programs in /home/programs");
     { Set s = at(row); int hy = v.y + v.h - 4; if (hy > y + NCAT - 1) { text(x, hy, C_SUB, C_BACK, "%.*s", end - x, s.help); if (msg[0]) text(x, hy + 1, msg_col, C_BACK, "%.*s", end - x, msg); } else if (msg[0]) text(ox + 1, v.y + v.h - 2, msg_col, C_BACK, "%.*s", end - ox - 1, msg); }

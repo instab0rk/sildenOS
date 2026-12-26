@@ -28,9 +28,9 @@ def keys(*k):
     time.sleep(.5); return re.findall(r'(?:menu|settings): (.+)', v.text()[m:])
 def is_(got, *want): assert got == list(want), (got, want); print('  ok  ', '; '.join(want), flush=True)
 to(191 - 1, 0); is_(btn('left'), 'the power window'); v.shot('tb_power'); is_(keys('right', 'right', 'esc')); is_(btn('right'), 'the power window'); is_(keys('l', 'esc'))
-to(170, 0); r = btn(); assert re.match(r'\w+day \d+ \w+ 20\d\d', r[0]), r; ok('clock: ' + r[0]); v.shot('tb_clock'); is_(btn())                                 # again: closes it
-to(134, 0); r = btn(); assert r[0].startswith('Processor'), r; v.shot('tb_load'); is_(keys('down', 'down', 'ret'), 'picks Speed: quiet and cool', 'power quiet: 0'); btn(); v.shot('tb_load2'); is_(keys('esc'))
-to(123, 0); is_(btn(), 'CABLE'); v.shot('tb_net'); is_(keys('down', 'ret'), 'picks Firewall', 'firewall off: 0'); btn(); is_(keys('down', 'ret'), 'picks Firewall', 'firewall on: 0')
+to(167, 0); r = btn(); assert re.match(r'\w+day \d+ \w+ 20\d\d', r[0]), r; ok('clock: ' + r[0]); v.shot('tb_clock'); is_(btn())                                 # again: closes it
+to(131, 0); r = btn(); assert r[0].startswith('Processor'), r; v.shot('tb_load'); is_(keys('down', 'down', 'ret'), 'picks Speed: quiet and cool', 'power quiet: 0'); btn(); v.shot('tb_load2'); is_(keys('esc'))
+to(120, 0); is_(btn(), 'CABLE'); v.shot('tb_net'); is_(keys('down', 'ret'), 'picks Firewall', 'firewall off: 0'); btn(); is_(keys('down', 'ret'), 'picks Firewall', 'firewall on: 0')
 btn(); m = len(v.text()); keys('ret'); time.sleep(1); assert 'gateway' in v.text()[m:]; ok('details, in the terminal'); btn(); is_(keys('up', 'down', 'down', 'down', 'down', 'ret'), 'picks Network settings ...'); time.sleep(.4); v.shot('tb_settings'); v.key('f1')
 to(60, 0); is_(btn(), 'New terminal'); v.shot('tb_bar'); to(62, 5); btn('left'); time.sleep(.3); v.shot('tb_picked')
 to(60, 0); btn(); to(100, 30); is_(btn('left')); v.key('f1'); ok('a click beside it closes it'); v.key('f3'); time.sleep(.4); to(60, 0); btn(); v.shot('tb_edit'); is_(keys('esc'))

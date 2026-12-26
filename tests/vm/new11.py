@@ -19,5 +19,5 @@ v.type('r'); [v.key('backspace') for _ in range(8)]; v.type('renamed.txt\n'); ti
 for _ in range(9):
     pass
 v.type('v'); time.sleep(.5); v.key('f1'); v.run('ls /home', 'copy of renamed.txt'); v.wait('renamed.txt'); v.wait('$ '); v.run('cat /home/renamed.txt', 'hello file'); v.wait('$ '); ok('FILES: folder, new file, edit, rename, copy')
-v.key('f2'); time.sleep(.5); v.key('delete'); v.type('y'); time.sleep(.6); v.key('f1'); v.run('ls /home', '$ '); x = v.text(); x = x[x.rfind('ls /home'):]; assert 'copy of' not in x and 'renamed.txt' in x, x; ok('FILES: delete')
+v.key('f2'); time.sleep(.5); v.key('delete'); time.sleep(.6); v.key('f1'); v.run('ls /home', '$ '); x = v.text(); x = x[x.rfind('ls /home'):]; assert 'copy of' not in x and 'renamed.txt' in x, x; ok('FILES: delete')
 v.run('rollback update1', 'Rolled back', 60); v.wait('$ '); v.run('reboot'); v.wait('READY update1', 120); v.wait('$ '); ok('can still go back to the old version'); v.quit(); print('ALL PASSED')
