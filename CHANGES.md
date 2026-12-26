@@ -1,5 +1,10 @@
 # What is new
 
+## 1.37
+- Firefox has sound. It goes through SildenOS: the volume keys, VOL in the top bar and mute count for Firefox too, and music from `play` can be heard at the same time.
+- Firefox finds a library for H.264 video and AAC sound now, the kind that most MP4 files and many pages use. This is not tried with a real Firefox yet.
+- The Linux behind Firefox is new for this, so `update` fetches about 110 MB this once. Your Firefox and what is in it stay as they are.
+
 ## 1.36
 - Sound: SildenOS has its own driver for HD Audio. `sound test` plays a tone on every connector, left and then right. It has only been tried in an emulator so far.
 - `play <file>` plays MP3 and WAV files, also with Enter in FILES. The music goes on while you do something else.

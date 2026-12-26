@@ -1,0 +1,11 @@
+#!/bin/bash
+# tests/vm/ffsound.py starts this instead of Firefox (append=app=/silden/soundtest): tones through the same way that Firefox uses
+say() { echo "soundtest: $*"; }
+for i in $(seq 50); do pactl info >/dev/null 2>&1 && break; sleep .1; done
+ls /dev/snd; cat /proc/asound/cards; pgrep -a pulseaudio
+say "server $(pactl info 2>&1 | sed -n 's/^Default Sink: //p'), $(pactl list short sinks 2>&1 | tr '\t' ' ')"
+tone() { mawk -v f="$1" -v r="$2" -v s="$3" 'BEGIN { for (i = 0; i < r * s; i++) { v = int(12000 * sin(6.283185307 * f * i / r)); if (v < 0) v += 65536; printf "%c%c", v % 256, int(v / 256) } }'; }
+export LC_ALL=C; tone 1000 44100 6 > /tmp/a; tone 500 48000 4 > /tmp/b
+say "plays 1000"; a=$(date +%s%N); pacat --raw --format=s16le --rate=44100 --channels=1 /tmp/a 2>/tmp/err; say "played $(( ($(date +%s%N) - a) / 1000000 )) ms, $? $(head -c 200 /tmp/err)"
+sleep 5; say "idle $(pactl list short sinks | tr '\t' ' ')"
+say "plays 500"; pacat --raw --format=s16le --rate=48000 --channels=1 /tmp/b; say "end"; sleep 3

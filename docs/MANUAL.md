@@ -346,7 +346,7 @@ processor's virtualization (AMD-V, so AMD processors only for now).
   Technology", "SVM Mode" or "Virtualization" to Enabled and save with F10.
 - `browser silden` gives the tab to SildenWeb, the small built-in browser; `browser firefox` changes back.
 - `/silden/linux/linux.cfg` may hold `mb=4000`, `cores=6` and `append=scale=2` (larger pages).
-- No sound yet, no graphics acceleration, no camera.
+- No graphics acceleration, no camera.
 - How it is made: `src/kernel/vm.c` (processors, memory), `vmdev.c` (disks, network, screen, keys), `share.c` (shared folder, clipboard), `linux.c`
   (the tab), and `linux/`: the
   kernel, `base.sh` for the image with the programs, `system/` with the start program and the installer. See `linux/README`.
@@ -626,9 +626,10 @@ SildenOS has its own driver for HD Audio, the kind of sound controller that near
 | `sound test` | a tone on every connector, left and then right. `sound test 21` only on connector 21 |
 | `sound blips off` | notifications make no tone |
 
-Firefox has no sound yet. Some laptops have an amplifier for the speakers that needs a driver of its own; then the headphones work and the speakers stay
+Firefox is heard too, with the same volume. Its Linux sees a sound card that is made up by `src/kernel/vmdev.c` (virtio), and PulseAudio there plays to it. Without a
+sound chip that SildenOS knows there is no such card. Some laptops have an amplifier for the speakers that needs a driver of its own; then the headphones work and the speakers stay
 quiet. `hardware` says whether the ACPI tables name one. The driver is `src/kernel/audio.c`, `src/kernel/sound.c` is the look at the chip for `hardware`, and MP3
-files are read by minimp3. Test: `tests/vm/sound.py`, which listens to what the emulator's sound chip gets.
+files are read by minimp3. Test: `tests/vm/sound.py`, which listens to what the emulator's sound chip gets, and `tests/vm/ffsound.py` for the sound from Linux.
 
 ## Settings
 
@@ -666,8 +667,8 @@ GitHub does the rest (`.github/workflows/release.yml`): it builds the ISO, start
 - `src/kernel/silden.h`: the interface for your own programs. `src/kernel/exports.c`: the functions they may call.
 - `src/build.lst`: the file list used both by `build.sh` and by `build`; both give a byte-identical kernel.
 - The kernel stays in UEFI boot services and uses the firmware's drivers for keyboard, disks and screen. That is what
-  makes it work on ordinary PCs. The price: one program on the screen at a time (its helpers run beside it, `src/kernel/smp.c`), no memory protection between programs,
-  and no sound in Firefox yet. The Wi-Fi driver (`src/kernel/wifi.c`) is ported from Linux mt76.
+  makes it work on ordinary PCs. The price: one program on the screen at a time (its helpers run beside it, `src/kernel/smp.c`), no memory protection between programs.
+  The Wi-Fi driver (`src/kernel/wifi.c`) is ported from Linux mt76.
 
 Tests: `tests/vm/web.py` (the browser), `tests/vm/js.py` (JavaScript; `tests/data/js/*.txt` are Chrome's answers), `tests/vm/linux.py`, `tests/vm/e2e.py`, `tests/vm/extra.py`, `tests/vm/net.py` (needs root and openssl), `tests/vm/firewall.py` (needs root), `tests/vm/new11.py`, `tests/vm/sleep.py`, `tests/vm/kbd.py`, `tests/vm/mouse.py`, `tests/vm/hang.py`, `tests/vm/battery.py`, `tests/vm/fan.py`, `tests/vm/cores.py`, `tests/vm/lag.py`, `tests/vm/zoom.py`, `tests/vm/select.py`, `tests/vm/touch.py`, `tests/vm/takeover.py`. They reset the virtual machine.
 Without the emulator: `tests/host/web_fuzz.py` (damaged pages for the page engine), `tests/host/js_fuzz.sh` (random changes by scripts), `tests/host/brotli_test.py`, `tests/host/touchpad_test.sh`, `tests/host/tls13_test.sh` (against OpenSSL's and, if installed, GnuTLS's
