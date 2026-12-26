@@ -376,10 +376,24 @@ int canvas_shown(void) { int x, y; if (!cv_on) return 0; for (y = cvr.y; y < cvr
 void canvas_place(int *x, int *y) { *x = cvr.x * sys.fw; *y = cvr.y * sys.fh; }                     /* its left upper corner, in the pixels of the grid */
 /* its rows y0 to y1 have new pixels */
 void canvas_dirty(int y0, int y1) { int x, y; if (!cv_on || !shown) return; for (y = cvr.y + y0 / sys.fh; y <= cvr.y + (y1 - 1) / sys.fh && y < cvr.y + cvr.h && y < sys.rows; y++) if (y >= 0) for (x = cvr.x; x < cvr.x + cvr.w && x < sys.cols; x++) *(u32 *)(shown + y * sys.cols + x) = 0xffffffff; }
+/* ---- the wallpaper (wall.c), as large as the screen: behind the terminals, where a cell has the ordinary background ---- */
+u32 *wall_px; int wall_w, wall_h; extern int locked; static int walled(void) { return wall_px && !sys.tab && !locked && wall_w == sys.xres && wall_h == sys.yres; }
+static void glyph_wall(u32 *d, int w, const Cell *a, int x, int y, int y0) {
+    int ch = a->ch, r, i, fw = sys.fw, fh = sys.fh, per = fh >= 36 ? 6 : fh >= 24 ? 4 : 3; const u8 *g0 = font + (ch < 0x2800 ? gmap[ch] : 0) * (fh / mag) * bpr, *g; const u32 *s = wall_px + (size_t)y * fh * wall_w + x * fw; u32 ink = themes[cur].c[a->fg];
+    for (r = 0; r < fh; r++, d += w, s += wall_w) {
+        int dk = y0 >= 0 && scan && (y0 + r) % per == per - 1, bits; u32 f = dk ? dark[a->fg] : ink; g = g0 + r / mag * bpr; bits = g[0] << 8; if (bpr == 2) bits |= g[1];
+        if (!dk) { copy8(d, s, fw >> 1); if (fw & 1) d[fw - 1] = s[fw - 1]; } else for (i = 0; i < fw; i++) d[i] = (s[i] >> 1 & 0x7f7f7f) + (s[i] >> 2 & 0x3f3f3f);
+        if (bits) for (i = 0; i < fw; i++) if (bits >> (15 - i / mag) & 1) d[i] = f;
+    }
+}
+/* n pixels that are k become what is in s; n is a multiple of 4 */
+void wall_mix(u32 *d, const u32 *s, u64 n, u32 k);
+asm(".text\n.globl wall_mix\nwall_mix:\n movd %r9d,%xmm3\n punpckldq %xmm3,%xmm3\n punpckldq %xmm3,%xmm3\n shr $2,%r8\n1:\n test %r8,%r8\n je 2f\n movups (%rcx),%xmm0\n movups (%rdx),%xmm1\n movups (%rcx),%xmm2\n pcmpeqd %xmm3,%xmm2\n pand %xmm2,%xmm1\n pandn %xmm0,%xmm2\n por %xmm2,%xmm1\n movups %xmm1,(%rcx)\n add $16,%rcx\n add $16,%rdx\n dec %r8\n jmp 1b\n2:\n ret\n");
 /* the cells a[0..n) of row y, from column x on, into pixels: d, w numbers to a row. y0 as for glyph() */
 static void cells(u32 *d, int w, const Cell *a, int x, int n, int y, int y0) {
-    int i, j, r, fw = sys.fw, fh = sys.fh;
+    int i, j, r, fw = sys.fw, fh = sys.fh, back = walled();
     for (i = 0; i < n; i = j) {
+        if (back && a[i].bg == C_BACK && a[i].ch != CV) { glyph_wall(d + i * fw, w, a + i, x + i, y, y0); j = i + 1; continue; }
         if (a[i].ch != CV) { glyph(d + i * fw, w, a + i, y0); j = i + 1; continue; }
         for (j = i + 1; j < n && a[j].ch == CV; j++);
         for (r = 0; r < fh; r++) { int py_ = (y - cvr.y) * fh + r, px_ = (x + i - cvr.x) * fw, k = (j - i) * fw; u32 *s = cv_on && px_ >= 0 ? page_row(py_) : 0, *q = d + r * w + i * fw; if (s) { copy8(q, s + px_, k >> 1); if (k & 1) q[k - 1] = s[px_ + k - 1]; page_over(q, px_, py_, k); } else { int c = themes[cur].c[C_BACK]; while (k--) *q++ = c; } }
@@ -396,8 +410,9 @@ static void pane_check(void) {
     if (want == pane) return; pane = want;
     for (y = sa.r.y; y < sa.r.y + sa.r.h && y < sys.rows; y++) for (x = sa.r.x; x < sa.r.x + sa.r.w && x < sys.cols; x++) *(u32 *)(shown + y * sys.cols + x) = 0xffffffff;
 }
+static u32 wline[8192];
 static void pane_show(void) {
-    int i, x, y, j, fw = sys.fw, fh = sys.fh, w = sa.r.w * fw, rw = sa.r.w, off = sa.s >> 8, per = fh >= 36 ? 6 : fh >= 24 ? 4 : 3; u64 t0 = rdtsc_(); u32 us;
+    int back = walled(), i, x, y, j, fw = sys.fw, fh = sys.fh, w = sa.r.w * fw, rw = sa.r.w, off = sa.s >> 8, per = fh >= 36 ? 6 : fh >= 24 ? 4 : 3; u64 t0 = rdtsc_(); u32 us;
     for (i = 0; i < sa.r.h + 2; i++) {                             /* the lines that changed, or came in */
         Cell *a = sa.mv + i * rw, *b = pc + i * rw;
         for (x = 0; x < rw; x++) if (*(u32 *)(a + x) != *(u32 *)(b + x)) { b[x] = a[x]; glyph(pr[i].px + x * fw, w, a + x, -1); if (scan) glyph(pr[i].dk + x * fw, w, a + x, -2); }
@@ -407,8 +422,9 @@ static void pane_show(void) {
         for (j = 0; j < fh; j++) {
             int t = y * fh + j + off + fh, row = t / fh, r = t % fh, dk = scan && ((sa.r.y + y) * fh + j) % per == per - 1; u32 *q = (dk ? pr[row].dk : pr[row].px) + (u64)r * w, *d = line + j * w;
             copy8(d, q, w >> 1); if (w & 1) d[w - 1] = q[w - 1];
+            if (back) { const u32 *p = wall_px + (size_t)((sa.r.y + y) * fh + j) * wall_w + sa.r.x * fw; u32 k = dk ? dark[C_BACK] : themes[cur].c[C_BACK]; int e = w & ~3; if (dk) { for (x = 0; x < w; x++) wline[x] = (p[x] >> 1 & 0x7f7f7f) + (p[x] >> 2 & 0x3f3f3f); p = wline; } wall_mix(d, p, e, k); for (; e < w; e++) if (d[e] == k) d[e] = p[e]; }
         }
-        for (x = 0; x < rw; x++) if (*(u32 *)(a + x) != *(u32 *)(b + x)) glyph(line + x * fw, w, a + x, (sa.r.y + y) * fh);                       /* drawn on top: it stays */
+        for (x = 0; x < rw; x++) if (*(u32 *)(a + x) != *(u32 *)(b + x)) { if (back && a[x].bg == C_BACK) glyph_wall(line + x * fw, w, a + x, sa.r.x + x, sa.r.y + y, (sa.r.y + y) * fh); else glyph(line + x * fw, w, a + x, (sa.r.y + y) * fh); }                       /* drawn on top: it stays */
         arrow_over(line, sa.r.x * fw, (sa.r.y + y) * fh, w, fh, themes[cur].c);
         blt(line, 2, ox + sa.r.x * fw, oy + (sa.r.y + y) * fh, w, fh);
     }
@@ -420,6 +436,7 @@ void flush(void) {
     int y, x, cols = sys.cols, fw = sys.fw, fh = sys.fh;
     u32 *pal = themes[cur].c;
 #ifndef BOOTMGR
+    { static int was; int is = walled(); if (is != was) was = is, memset(shown, 0xff, (size_t)cols * sys.rows * sizeof *shown); }      /* the same letters look different now */
     arrow_place(); pane_check();
 #endif
     for (y = 0; y < sys.rows; y++) {

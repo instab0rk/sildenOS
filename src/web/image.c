@@ -59,6 +59,13 @@ u32 *image_scaled(Image *i, int w, int h) {
 }
 
 /* ---- <svg> in the page: its own text again, with the colours that CSS gives it, and with <use> filled in ---- */
+/* for the wallpaper (kernel/wall.c), on another thread: a picture that fills w x h, cut at the sides or at the top and bottom */
+int image_cover(const u8 *d, int n, int w, int h, u32 *o) {
+    Image im; int W, H, x, y; u32 *s; memset(&im, 0, sizeof im); if (!image_decode(&im, d, n) || im.w < 1 || im.h < 1) return 0; if (!im.px) im.vector = 1;
+    if ((i64)im.w * h > (i64)im.h * w) H = h, W = (int)((i64)im.w * h / im.h); else W = w, H = (int)((i64)im.h * w / im.w); if (W < w) W = w; if (H < h) H = h;
+    if ((s = image_scaled(&im, W, H))) for (y = 0; y < h; y++) for (x = 0; x < w; x++) o[(size_t)y * w + x] = s[(size_t)(y + (H - h) / 2) * W + x + (W - w) / 2] & 0xffffff;
+    free(im.px); if (im.cache != im.px) free(im.cache); free(im.src); return s != 0;
+}
 static const char *find_id(Page *p, const char *id, int n, int *len, char *vb, Node **who) {      /* the inside of the element with that id, in any <svg> of the page */
     Node *q; char pat[2][140]; int k; if (n > 120) return 0; snprintf(pat[0], 140, "id=\"%.*s\"", n, id); snprintf(pat[1], 140, "id='%.*s'", n, id);
     for (q = p->doc; q; q = next_node(q, p->doc)) if (q->type == N_ELEM && q->tag == T_svg && q->text) for (k = 0; k < 2; k++) { const char *s = strstr(q->text, pat[k]), *a, *e, *z; char nm[24], end[30]; int i = 0, d = 1; if (!s) continue; for (a = s; a > q->text && *a != '<'; a--); for (e = a + 1; isalnum((u8)*e) && i < 20; e++) nm[i++] = *e; nm[i] = 0; for (e = s; *e && *e != '>'; e++); if (!*e) return 0;

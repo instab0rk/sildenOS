@@ -94,7 +94,7 @@ static void y_run(WrenVM *vm) { ret_num(vm, run_command(STR(1))); }
 static void y_procs(WrenVM *vm); static void y_threads(WrenVM *vm);
 static const char *kn[] = { "", "up", "down", "right", "left", "home", "end", "insert", "delete", "pageup", "pagedown", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "escape",
     "click", "rightclick", "wheelup", "wheeldown", "doubleclick", "zoomin", "zoomout", "drag", "drop", "hold", "copy", "paste", "search",
-    "power", "network", "load", "heat", "battery", "clock", "bar", "print", "toast" };
+    "power", "network", "load", "heat", "battery", "clock", "quick", "bar", "print", "toast" };
 static const char *kname(Key k) {
     if (k.key) return k.key < (int)(sizeof kn / sizeof *kn) ? kn[k.key] : ""; if (k.ch == '\n') return "enter"; if (k.ch == 8) return "backspace"; if (k.ch == 9) return "tab"; return "";
 }
@@ -133,7 +133,15 @@ static void f_read(WrenVM *vm) {
     wrenSetSlotBytes(vm, 0, t, n); free(t);
 }
 static void f_write(WrenVM *vm) { int n; const char *d = wrenGetSlotType(vm, 2) == WREN_TYPE_STRING ? wrenGetSlotBytes(vm, 2, &n) : (n = 0, ""); ret_bool(vm, write_file(STR(1), d, n)); }
-static void f_remove(WrenVM *vm) { ret_bool(vm, remove_path(STR(1))); } static void f_mkdir(WrenVM *vm) { ret_bool(vm, make_dir(STR(1))); }
+static void f_remove(WrenVM *vm) { ret_bool(vm, remove_path(STR(1))); }
+static void f_trash(WrenVM *vm) { char id[40]; if (trash_put(STR(1), id, sizeof id)) ret_str(vm, id); else wrenSetSlotNull(vm, 0); }
+static void f_back(WrenVM *vm) { char to[600]; if (trash_back(STR(1), to, sizeof to)) ret_str(vm, to); else wrenSetSlotNull(vm, 0); }
+static void f_drop(WrenVM *vm) { int all = !*STR(1); ret_bool(vm, trash_drop(all ? 0 : STR(1))); fs_stat(); }
+static void f_bin(WrenVM *vm) {                                   /* [[id, where it was, folder or not], ...], the newest first */
+    char id[40], from[512]; int i, dir, n = trash_list(); wrenEnsureSlots(vm, 3); wrenSetSlotNewList(vm, 0);
+    for (i = 0; i < n && trash_get(i, id, from, &dir); i++) { wrenSetSlotNewList(vm, 1); wrenSetSlotString(vm, 2, id); wrenInsertInList(vm, 1, -1, 2); wrenSetSlotString(vm, 2, from); wrenInsertInList(vm, 1, -1, 2); wrenSetSlotBool(vm, 2, dir); wrenInsertInList(vm, 1, -1, 2); wrenInsertInList(vm, 0, -1, 1); }
+}
+ static void f_mkdir(WrenVM *vm) { ret_bool(vm, make_dir(STR(1))); }
 static void f_exists(WrenVM *vm) { ret_num(vm, exists(STR(1))); } static void f_copy(WrenVM *vm) { ret_bool(vm, copy_path(STR(1), STR(2))); }
 static void f_list(WrenVM *vm) {
     Entry *e; int n = list_dir(STR(1), &e), i; char d[24];
@@ -210,7 +218,7 @@ static const struct { const char *cls, *sig; WrenForeignMethodFn fn; } binds[] =
     { "Sys", "clock_", y_clock }, { "Sys", "status(_,_)", y_status }, { "Sys", "notify(_,_)", y_notify }, { "Sys", "unread", y_unread }, { "Sys", "statusText", y_stext }, { "Sys", "statusColor", y_scol }, { "Sys", "run(_)", y_run }, { "Sys", "key_(_)", y_key }, { "Sys", "sleep(_)", y_sleep }, { "Sys", "interrupted", y_intr },
     { "Sys", "tab", y_tab }, { "Sys", "tabs", y_tabs }, { "Sys", "goTab(_)", y_gotab }, { "Sys", "edit(_)", y_edit }, { "Sys", "themes", y_themes }, { "Sys", "setTheme(_)", y_settheme }, { "Sys", "themeColor(_)", y_themecolor },
     { "Term", "write(_)", t_write }, { "Term", "clear()", t_clear },
-    { "File", "read(_)", f_read }, { "File", "read(_,_)", f_read }, { "File", "write(_,_)", f_write }, { "File", "remove(_)", f_remove }, { "File", "makeDir(_)", f_mkdir }, { "File", "exists(_)", f_exists }, { "File", "copy(_,_)", f_copy }, { "File", "list_(_)", f_list },
+    { "File", "read(_)", f_read }, { "File", "read(_,_)", f_read }, { "File", "write(_,_)", f_write }, { "File", "remove(_)", f_remove }, { "File", "trash(_)", f_trash }, { "File", "untrash(_)", f_back }, { "File", "trashDrop(_)", f_drop }, { "File", "trashList", f_bin }, { "File", "makeDir(_)", f_mkdir }, { "File", "exists(_)", f_exists }, { "File", "copy(_,_)", f_copy }, { "File", "list_(_)", f_list },
     { "Web", "fetch_(_,_)", w_fetch }, { "Web", "fetch_(_,_,_)", w_fetch }, { "Web", "join(_,_)", w_join }, { "Web", "network", y_net },
     { "Page", "open(_)", p_open }, { "Page", "show(_,_,_,_)", p_show }, { "Page", "move(_)", p_move }, { "Page", "past(_)", p_past }, { "Page", "stop()", p_stop }, { "Page", "view(_,_,_,_)", p_view }, { "Page", "click()", p_click }, { "Page", "key()", p_key }, { "Page", "next(_)", p_next }, { "Page", "enter()", p_enter },
     { "Page", "glide(_)", p_glide }, { "Page", "side(_)", p_side }, { "Page", "find(_,_)", p_find }, { "Page", "info_(_)", p_info }, { "Page", "state_(_)", p_state }, { "Page", "reader_(_)", p_reader }, { "Page", "scripts_(_)", p_scripts }, { "Page", "save(_)", p_save },

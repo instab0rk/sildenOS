@@ -372,7 +372,7 @@ the edge of the screen, the other tabs what is on the screen.
 | Ctrl+C | copies what is highlighted. With nothing highlighted: stops a program (terminal), copies the line (editor) or the file (FILES) |
 | Ctrl+X | cuts (editor, FILES, and the command line after Ctrl+A) |
 | Ctrl+V | pastes: into the command line, the editor, the address bar or a field, or the copied file into the folder |
-| Ctrl+Z | takes back the last change: command line, editor, address bar and fields; in FILES a rename, copy, move or new folder (a deletion is final) |
+| Ctrl+Z | takes back the last change: command line, editor, address bar and fields; in FILES a rename, copy, move or new folder, and a deletion in /home or /src |
 | right click, two-finger tap | a menu with COPY and PASTE |
 
 Several lines pasted into the command line become commands separated by `;`, and nothing runs before you press Enter.
@@ -530,6 +530,40 @@ Every terminal has its own text, folder and line; the commands typed before (arr
 does, the other terminals wait. The top bar shows the network, processor, memory, temperature, battery and time. It is drawn by `/src/live/ui.wren`,
 the tiles by `src/kernel/term.c`.
 
+### The trash
+
+What you delete in `/home` or `/src`, with Del in FILES or with `rm`, goes to the trash and stays there for 30 days. In FILES, Ctrl+Z brings the last one back
+and B shows the trash: Enter puts a file back where it was, Del deletes it for good, E empties the trash. `trash`, `trash back 2`, `trash back a.txt`,
+`trash delete 2` and `trash empty` do the same. If the old name is taken, the file comes back as `name-2`. Shift+Del and `rm -f` delete for good, and
+elsewhere on the disk there is no trash. What Firefox and Linux delete does not go through it either. The files are in `/silden/trash`; they
+take up space until they are gone. The code is in `src/kernel/trash.c`.
+
+## Quick settings
+
+**Start+A**, or the button with the three sliders in the top bar. Up and Down choose, Left and Right change, the mouse and a finger do both. What the PC does not
+have is not shown. The rows are settings of SETTINGS: `quick[]` in `src/kernel/settings.c` says which, `src/kernel/quick.c` draws them.
+
+The brightness works through the ACPI tables (`_BCM`), so only where the firmware offers it; `brightness` says whether it does. See `src/kernel/light.c`.
+
+## Calendar and reminders
+
+**Start+C**, or "Calendar and reminders" in the menu of the clock. Arrows choose a day, PgUp and PgDn a month, Home goes to today. N, Enter or a double click
+writes a reminder for that day: `18:30 dinner`, or `9:00 every week meeting`. Without a time it is 9:00. D deletes the one that is chosen, Tab goes to the next.
+
+In the terminal, `remind` lists what is coming, and `remind delete 2` deletes. A new one starts with when it is: `remind 18:30 dinner` (tomorrow, if it is later
+than that already), `remind tomorrow 8:15 call home`, `remind friday 9:00 every week meeting`, `remind 24.12 every year presents`, `remind 2027-01-31 9:00 tax`,
+`remind in 2 hours bread`. "every" can be day, week, month or year.
+
+A reminder is a notification in the corner; what was due while the PC was off comes up after the start. The PC does not wake up for one. They are lines such as
+`2026-12-27 09:00 every week text` in `/home/reminders.txt`, which you can edit. The code is in `src/kernel/cal.c`.
+
+## Wallpaper
+
+**Start+Shift+W** puts the next picture behind the terminals: `sunset`, `dunes`, `contours` and `stars`, which are drawn in the colors of the theme, then the
+pictures (PNG, JPEG, WebP, BMP, GIF) in `/home/pictures/wallpapers`, then none. Also in SETTINGS, quick settings and `wallpaper <name | picture | next | off>`.
+Pictures fill the screen and are darkened, or made pale with a light theme, so that the text stays readable. The code is in `src/kernel/wall.c`; `src/kernel/screen.c`
+puts it where a cell of the terminals has the ordinary background. Test for this and the three before it: `tests/vm/daily.py`.
+
 ## Top bar and power button
 
 Right-click, click or tap on a part of the top bar for its menu: the network (Wi-Fi on and off, the networks heard at the last search, details, firewall),
@@ -576,7 +610,7 @@ Test: `tests/vm/settings.py`.
 
 ## Keys
 
-Start+Space searches. Start+S takes a picture of the screen. F1-F7 open a tab, Start+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the open ones, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
+Start+Space searches. Start+A opens quick settings, Start+C the calendar, Start+Shift+W changes the wallpaper. Start+S takes a picture of the screen. F1-F7 open a tab, Start+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the open ones, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
 Norwegian layout is the default (`keymap us` for US). A laptop's built-in keyboard is read by SildenOS itself, so
 every key works, including `<` `>` `|` next to left Shift. `keyboard` shows the driver; `keyboard firmware` goes back
 to the PC's own driver (US keys only), `keyboard own` returns. Safe mode and a start that stopped while switching use

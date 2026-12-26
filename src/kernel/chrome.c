@@ -40,10 +40,10 @@ static void stats(Rect r) {
 }
 
 static void chrome(void) {
-    Sys *s = os(); int i, x, W = s->cols, H = s->rows, R = W - 3, side = W >= 120 && s->tab && strcmp(s->tabs[s->tab].name, "EDITOR") && strcmp(s->tabs[s->tab].name, "WEB")  ? s->tabs[s->tab].panel ? s->tabs[s->tab].panel : 36 : 0; Clock c = now(); Rect r;
+    Sys *s = os(); int i, x, W = s->cols, H = s->rows, R = W - 6, side = W >= 120 && s->tab && strcmp(s->tabs[s->tab].name, "EDITOR") && strcmp(s->tabs[s->tab].name, "WEB")  ? s->tabs[s->tab].panel ? s->tabs[s->tab].panel : 36 : 0; Clock c = now(); Rect r;
     fill(rect(0, 0, W, 1), ' ', C_TEXT, C_NODE);
     hotspot(rect(0, 0, W, 1), K_BAR);                              /* right-click, click or tap: menu.c; what comes later lies on top */
-    text(R + 1, 0, C_HI, C_NODE, "\xe2\x8f\xbb"); hotspot(rect(R - 1, 0, W - R + 1, 1), K_POWER);
+    text(R + 4, 0, C_HI, C_NODE, "\xe2\x8f\xbb"); hotspot(rect(R + 3, 0, 3, 1), K_POWER); text(R + 1, 0, C_HI, C_NODE, "\xe2\x89\xa1"); hotspot(rect(R - 1, 0, 4, 1), K_BARQUICK);
     text(R - 22, 0, C_TEXT, C_NODE, "%04d-%02d-%02d  %02d:%02d:%02d", c.year, c.month, c.day, c.hour, c.min, c.sec); hotspot(rect(R - 22, 0, 21, 1), K_BARCLOCK); if (notify_new) put(R - 1, 0, 0x2022, C_GW, C_NODE);
     { int t = temperature(0); if (t >= 0) text(R - 40, 0, t >= 90 ? C_BAD : t >= 70 ? C_GW : C_TEXT, C_NODE, "%3d\xc2\xb0""C", t), hotspot(rect(R - 40, 0, 6, 1), K_BARHEAT); }
     { int f, m, p = battery(&f, &m); if (p >= 0) text(R - 33, 0, f & 8 ? C_BAD : f & 1 ? C_OK : p <= 25 ? C_GW : C_TEXT, C_NODE, "BAT %3d%% %s", p, f & 1 ? "\xe2\x86\x91" : f & 4 ? "\xe2\x86\x93" : " "), hotspot(rect(R - 33, 0, 11, 1), K_BARBAT); }

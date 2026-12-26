@@ -33,6 +33,8 @@ Later versions come with `update`.
 | Start+Space | search: programs, files and folders |
 | Start+Enter, Start+Q | one more terminal, close it; Start+arrows go from one to the next |
 | Start+P | lock, sleep, restart or power off (also the button at the top right) |
+| Start+A, Start+C | quick settings, the calendar with your reminders (also in the top bar) |
+| Start+Shift+W | the next wallpaper |
 | Start+S, Start+Shift+S | a picture of the screen, or of a part of it, in /home/pictures (also Print Screen) |
 | Start+B, Start+D | Firefox, back to the terminals |
 | Start+Shift+arrows | from one workspace to the next: terminals, Firefox, then what you opened |
@@ -41,6 +43,8 @@ Later versions come with `update`.
 | `build [note]` | keeps your changes as the next snapshot, and rebuilds the kernel if needed |
 | `snap`, `rollback <name>` | list the snapshots, go back to one |
 | `update` | is there a new version? Installs it as a snapshot if you say yes |
+| `trash`, `trash back` | what was deleted, and bring it back |
+| `remind 18:30 dinner` | a reminder |
 | `wifi`, `net` | connect, and what is connected |
 | `power`, `temp`, `fan` | speed, heat and cooling: `power quiet`, `power auto`, `power full` |
 | `programs` | what is in `/home/programs`; `programs new <name>` starts one of your own |

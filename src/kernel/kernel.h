@@ -4,7 +4,7 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "SildenOS"
-#define OS_VERSION "1.33"
+#define OS_VERSION "1.34"
 
 extern Sys sys;
 void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
@@ -35,6 +35,10 @@ int smp_ready(void); int smp_active(void); int waiting(int id); void smp_sample(
 void udelay(u64 us); int tick_fine(int on); int mapped(u64 a); extern int screen_hold, screen_held; void screen_keep(void); void splash_draw(void); void splash_go_on(int percent); void splash_step(int percent, const char *what); void splash_hint(const char *s); void splash_end(void); int zoom_show(int scale); void zoom_done(void); int zoom_on(void); int font_steps(int scale, int *exact, int *lo, int *hi); void pointer_early(void); extern void (*load_step)(int i, int n, const char *name); void scroll_off(void); void scroll_still(void); int scroll_in(int x, int y); int scroll_feed(int d); int scroll_settle(void); int scroll_row(int x, int y, int py_); void gesture_halt(void); void blackbox_init(void); void blackbox_begin(void); void blackbox_where(u64 rip, u64 rsp); void blackbox_show(void); const char *blackbox_text(void); void bb(const char *f, ...); int code_name(u64 a, char *o, int n); void raw_text(int row, const char *s); extern volatile u64 irq_rip, irq_rsp, irq_handler; extern volatile u32 irq_n; extern volatile int in_irq; extern void (*irq_lookout)(void); extern const char *volatile where; extern int blackbox_seen; void acpi_wait(void); void acpi_now(int w); int thermal_due(void); void thermal_read(void); void thermal_apply(void); int thermal_cool(int on); int pointer_busy(void);
 /* spot.c: the search window */
 extern int spot_on; int spot_key(Key k); void spot_draw(void); void spot_command(const char *c, int show);
+/* light.c: the brightness. wall.c: the picture behind the terminals. trash.c, cal.c: the calendar and reminders. quick.c: quick settings */
+int light_get(void); int light_set(int p); int c_brightness(int c, char **v); const char *wall_name(void); void wall_tick(void); int wall_set(const char *n); void wall_next(int d); int c_wallpaper(int c, char **v);
+int trash_wants(const char *p); int trash_put(const char *path, char *id, int n); int trash_list(void); int trash_get(int i, char *id, char *from, int *dir); int trash_back(const char *id, char *to, int n); int trash_drop(const char *id); void trash_tick(void); int c_trash(int c, char **v);
+void cal_tick(void); void cal_open(void); void cal_draw(void); int cal_key(Key k); int c_calendar(int c, char **v); int c_remind(int c, char **v); void quick_open(void); void quick_draw(void); int quick_key(Key k);
 /* menu.c: the menus of the top bar and the power window */
 extern int tray_on; int tray_key(Key k); void tray_draw(void); void power_window(void);
 /* notify.c: messages in the corner. shot.c: pictures of the screen */
