@@ -1105,6 +1105,9 @@ int wifi_seen(int i, char *ssid, u8 *bssid, int *chan, int *rssi, const char **s
     Bss *b = sorted(i + 1); if (!b) return 0; memcpy(ssid, b->ssid, 33); ssid[32] = 0; memcpy(bssid, b->bssid, 6); *chan = b->chan; *rssi = b->rssi; *sec = sec_name(b); *ours = W.state == 3 && !memcmp(b->bssid, W.bssid, 6); *age = (int)((ticks_ms() - b->seen) / 1000); return 1;
 }
 int wifi_look(void) { if (!W.up) return 0; if (!job) begin(J_LOOK); return 1; }
+/* the i-th network of the last search, strongest first; 0: no more. now: it is the one in use */
+static Bss *sorted(int pos);
+const char *wifi_heard(int i, int *percent, int *now) { Bss *b = sorted(i + 1); if (!b) return 0; *percent = b->rssi >= -50 ? 100 : b->rssi <= -100 ? 0 : 2 * (b->rssi + 100); *now = W.state == 3 && !memcmp(b->bssid, W.bssid, 6); return b->ssid_len ? b->ssid : ""; }
 /* 1 on, 0 off, -1 there is no card for it */
 int wifi_wanted(char *land, char *name) { static int looked = -1; if (looked < 0) looked = !sys.installer && !sys.safemode && (pci || find_card()); if (!looked) return -1; if (!W.up && looked == 1) cfg_load(); looked = 2; strcpy(land, country); sprintf(name, "%s", W.state == 3 ? W.ssid : ""); return S.auto_on; }
 int c_wifi(int argc, char **argv) {

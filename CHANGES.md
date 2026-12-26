@@ -1,5 +1,11 @@
 # What is new
 
+## 1.32
+- The top bar has menus: right-click, click or tap on the network, the processor and memory, the heat, the battery, the clock or anywhere else on the bar.
+- Network: Wi-Fi on and off, the networks that were heard, details of the connection, the firewall. The others: speed, fan, what closing the lid does, HTOP, themes, a new terminal and more.
+- A power button at the right end of the bar opens a window in the middle of the screen: LOCK, SLEEP, RESTART and POWER OFF. Start+P opens it too, and Start+Space finds it.
+- It asks again before it restarts or switches off with unsaved changes in the editor.
+
 ## 1.31
 - SETTINGS in the SYSTEM tab: everything that can be changed while the PC runs, sorted in eight groups: appearance, mouse and touchpad, keyboard, power and cooling, network and updates, browser, user and lock, and which programs start with the PC.
 - Arrow keys choose and change, or the mouse does. Changes work at once and are saved. A new screen resolution goes back by itself after 10 seconds unless you keep it.

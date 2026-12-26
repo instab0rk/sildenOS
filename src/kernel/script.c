@@ -91,7 +91,8 @@ static void y_stext(WrenVM *vm) { ret_str(vm, sys.status); } static void y_scol(
 static void y_run(WrenVM *vm) { ret_num(vm, run_command(STR(1))); }
 static void y_procs(WrenVM *vm); static void y_threads(WrenVM *vm);
 static const char *kn[] = { "", "up", "down", "right", "left", "home", "end", "insert", "delete", "pageup", "pagedown", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "escape",
-    "click", "rightclick", "wheelup", "wheeldown", "doubleclick", "zoomin", "zoomout", "drag", "drop", "hold", "copy", "paste", "search" };
+    "click", "rightclick", "wheelup", "wheeldown", "doubleclick", "zoomin", "zoomout", "drag", "drop", "hold", "copy", "paste", "search",
+    "power", "network", "load", "heat", "battery", "clock", "bar" };
 static const char *kname(Key k) {
     if (k.key) return k.key < (int)(sizeof kn / sizeof *kn) ? kn[k.key] : ""; if (k.ch == '\n') return "enter"; if (k.ch == 8) return "backspace"; if (k.ch == 9) return "tab"; return "";
 }
