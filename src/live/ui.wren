@@ -13,33 +13,50 @@ class UI {
     var desktop = active == "TERMINAL"
     var side = (cols >= 120 && !desktop && active != "EDITOR" && active != "WEB") ? (Tabs.panel > 0 ? Tabs.panel : 36) : 0
 
-    // top bar: who, then from the right: time, battery, heat, memory, processor, network
+    // top bar: who, then from the right: power, time, battery, heat, memory, processor, network. A click on a part opens its menu (src/kernel/menu.c)
+    var right = cols - 3
     Screen.fill(0, 0, cols, 1, " ", Color.text, Color.node)
-    Screen.text(1, 0, Color.hi, Color.node, "SILDEN_OS " + Color.ink(Color.sub) + "//" + Color.ink(Color.text) + " %(Sys.user)@sildenOS")
-    Screen.text(cols - 20, 0, Color.text, Color.node, Sys.time.toString)
+    Screen.hotspot(0, 0, cols, 1, "bar")                 // what comes later lies on top
+    Screen.text(right + 1, 0, Color.hi, Color.node, "⏻")
+    Screen.hotspot(right - 1, 0, 4, 1, "power")
+    Screen.text(right - 20, 0, Color.text, Color.node, Sys.time.toString)
+    Screen.hotspot(right - 20, 0, 19, 1, "clock")
     var heat = Sys.temperature                           // null without a sensor
-    if (heat != null) Screen.text(cols - 40, 0, heat >= 90 ? Color.bad : (heat >= 70 ? Color.gw : Color.text), Color.node, Text.right("%(heat)", 3) + "°C")
+    if (heat != null) {
+      Screen.text(right - 40, 0, heat >= 90 ? Color.bad : (heat >= 70 ? Color.gw : Color.text), Color.node, Text.right("%(heat)", 3) + "°C")
+      Screen.hotspot(right - 40, 0, 6, 1, "heat")
+    }
     var bat = Sys.battery                                // null on a PC without a battery
     if (bat != null) {
       var c = bat.low ? Color.bad : (bat.charging ? Color.ok : (bat.percent <= 25 ? Color.gw : Color.text))
-      Screen.text(cols - 33, 0, c, Color.node, "BAT " + Text.right("%(bat.percent)\%", 4) + (bat.charging ? " ↑" : (bat.onMains ? "" : " ↓")))
+      Screen.text(right - 33, 0, c, Color.node, "BAT " + Text.right("%(bat.percent)\%", 4) + (bat.charging ? " ↑" : (bat.onMains ? "" : " ↓")))
+      Screen.hotspot(right - 33, 0, 11, 1, "battery")
     }
 
-    var end = cols - 42
+    var end = right - 42
     if (cols >= 110) {
       var mem = Sys.memTotal > 0 ? (Sys.memUsed * 100 / Sys.memTotal).floor : 0
       var cpu = Sys.cpuUsage
       Screen.text(end - 9, 0, Color.sub, Color.node, "MEM " + Color.ink(mem > 85 ? Color.bad : Color.text) + Text.right("%(mem)\%", 4))
       Screen.text(end - 19, 0, Color.sub, Color.node, "CPU " + Color.ink(cpu > 85 ? Color.bad : Color.text) + Text.right("%(cpu)\%", 4))
       end = end - 19
+      Screen.hotspot(end, 0, 18, 1, "load")
     }
+    var from = end
     var link = Sys.link
     if (link[2] >= 0) {                                  // Wi-Fi: how strong the signal is
       end = end - 5
       for (i in 0..3) Screen.put(end + i, 0, "▂▄▆▇"[i * 3], link[2] > i * 25 ? Color.ok : Color.line, Color.node)
     }
     var name = Text.cut(link[1], cols < 110 ? 14 : 30)
-    Screen.text(end - 2 - name.count, 0, [Color.sub, Color.gw, Color.ok][link[0]], Color.node, name)
+    end = end - 2 - name.count
+    Screen.text(end, 0, [Color.sub, Color.gw, Color.ok][link[0]], Color.node, name)
+    Screen.hotspot(end - 1, 0, from - end, 1, "network")
+    if (end > 24 + Sys.user.count) {                     // a small screen has only room for the name
+      Screen.text(1, 0, Color.hi, Color.node, "SILDEN_OS " + Color.ink(Color.sub) + "//" + Color.ink(Color.text) + " %(Sys.user)@sildenOS")
+    } else {
+      Screen.text(1, 0, Color.text, Color.node, Text.cut(Sys.user, (end - 2).max(1)))
+    }
 
     // the frame the active tab draws in
     var main = Rect.new(0, 1, cols - side, rows - 2)

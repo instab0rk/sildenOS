@@ -61,7 +61,7 @@ static void open_menu(void) {
     if (!pop_copy && !pop_paste) return;
     pop = 1; pop_x = sys.mx; pop_y = sys.my;
 }
-static Rect pop_r; void popup_close(void) { pop = 0; }
+static Rect pop_r; void popup_close(void) { pop = tray_on = 0; }
 int popup_at(int x, int y) { return pop && in(pop_r, x, y); }
 void popup_draw(void) {                                                     /* at the end of redraw() */
     int w = (pop_copy ? 8 : 0) + (pop_paste ? 9 : 0), x, y; if (!pop) return;

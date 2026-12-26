@@ -530,6 +530,17 @@ Every terminal has its own text, folder and line; the commands typed before (arr
 does, the other terminals wait. The top bar shows the network, processor, memory, temperature, battery and time. It is drawn by `/src/live/ui.wren`,
 the tiles by `src/kernel/term.c`.
 
+## Top bar and power button
+
+Right-click, click or tap on a part of the top bar for its menu: the network (Wi-Fi on and off, the networks heard at the last search, details, firewall),
+processor and memory, heat, battery, the clock, and the rest of the bar (new terminal, search, settings). A dot marks what is in force now. The arrow keys
+and Enter work in a menu too; Esc or a click beside it closes it.
+
+The power symbol at the right end, or **Start+P**, opens a window in the middle: LOCK, SLEEP, RESTART and POWER OFF, with the arrow keys and Enter, their
+first letters (L, S, R, P) or a click. With unsaved changes in the editor, restarting and switching off ask once more; sleep keeps them.
+
+The menus are in `src/kernel/menu.c`. `ui.wren` says where the parts of the bar are, with `Screen.hotspot(x, y, w, h, "network")`. Test: `tests/vm/topbar.py`.
+
 ## Settings
 
 The SYSTEM tab has two pages: OVERVIEW and SETTINGS. Enter or Tab goes to SETTINGS, Esc goes back; `settings` in a terminal opens it from anywhere,

@@ -196,6 +196,8 @@ void pointer_typed(void) { gesture_typed(ticks_ms()); touch_stop(); ascroll = ts
 static int nclick; static char lastclick[90];                                        /* for "mouse": where the last click went */
 void hotspot_clear(void) { nhs = 0; }
 void hotspot(Rect r, int key) { if (nhs < 48) { hs[nhs].r = r; hs[nhs].key = key; nhs++; } }
+/* a menu lies on top: only the top bar can still be pressed; all: not even that */
+void hotspot_only_bar(int all) { int i, n = 0; for (i = 0; i < nhs && !all; i++) if (!hs[i].r.y && hs[i].key >= K_POWER) hs[n++] = hs[i]; nhs = n; }
 static int hit(int x, int y) { int i; for (i = nhs - 1; i >= 0; i--) if (x >= hs[i].r.x && y >= hs[i].r.y && x < hs[i].r.x + hs[i].r.w && y < hs[i].r.y + hs[i].r.h) return hs[i].key; return 0; }
 /* mouse play <file>: finger movements from a file, as if they came from the touchpad (p) or the touch screen (s). A line is
  * "milliseconds p|s x,y x,y ..." with a position in 1/100 mm for every finger; none: all lifted. For tests. */
@@ -213,7 +215,8 @@ static void play_step(void) {
     }
 }
 /* a finger is less exact than an arrow: something to press in the row above or below counts too */
-static int hit_near(int x, int y) { int n = hit(x, y), i, d; if (n) return n; for (d = 1; d <= 2; d++) for (i = -1; i <= 1; i++) { if ((n = hit(x + i * d, y - 1))) return n; if ((n = hit(x + i * d, y + 1))) return n; } return 0; }
+int hotspot_at(int x, int y) { return hit(x, y); }
+static int hit_near(int x, int y) { int n = hit(x, y), i, d; if (n) return n; if (y == 1 && (n = hit(x, 0)) >= K_POWER) return n; for (d = 1; d <= 2; d++) for (i = -1; i <= 1; i++) { if ((n = hit(x + i * d, y - 1)) && n < K_POWER) return n; if ((n = hit(x + i * d, y + 1))) return n; } return 0; }
 static int zoom_left, held, drag, hx, hy, hcx, hcy; static u64 drag_at; int kbd_ctrl(void);
 static int clicked(Key *k, int touch) {                             /* a click or tap at sys.mx, sys.my */
     u64 t = ticks_ms(); int n, near = touch ? 2 : 0, dbl = t - last_click < 450 && abs(sys.mx - lcx) <= near && abs(sys.my - lcy) <= near / 2;

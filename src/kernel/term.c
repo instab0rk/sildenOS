@@ -189,7 +189,7 @@ static void draw(Rect v, int mine) {
             TC *l = L(i);
             for (x = 0; x < LEN(i); x++, o++) if (y + o / w >= -mine && y + o / w < v.h + mine) { int h = s_on && s_in(i, x); put(v.x + o % w, v.y + y + o / w, l[x].ch, h ? C_BACK : l[x].fg, h ? C_HI : C_BACK); }
         }
-        if (cur_on && !spot_on && !top_off && cuy >= a && cuy <= e && cursor_shown()) {
+        if (cur_on && !spot_on && !tray_on && !top_off && cuy >= a && cuy <= e && cursor_shown()) {
             o = size(a, cuy - 1) + cux;
             if (y + o / w >= 0 && y + o / w < v.h) put(v.x + o % w, v.y + y + o / w, cux < LEN(cuy) ? L(cuy)[cux].ch : ' ', C_BACK, C_TEXT);
         }

@@ -10,7 +10,7 @@ static const char CFG[] = "/silden/browser.cfg", HAVE[] = "/silden/linux/firefox
 static u8 down[256]; static char shares[20] = "home"; static int firefox_, at_boot = 1, patience, buttons, wheel_rest, percent, installing, seen_it; static char note[300], version[40], doing[120], address[400];
 static void ldraw(Rect v); static void lkey(Key k);
 extern int locked; int linux_tab(void) { return !locked && firefox_ && sys.tabs[sys.tab].draw == ldraw; }
-int linux_focus(void) { return !spot_on && linux_tab() && vm_running() && seen_it; }
+extern int tray_on; int linux_focus(void) { return !spot_on && !tray_on && linux_tab() && vm_running() && seen_it; }
 int firefox_tab(void) { return firefox_; }
 /* ---- keys ---- */
 static void key(int code, int on) { if (code <= 0 || code > 255 || down[code] == on) return; down[code] = on; vm_input(0, 1, code, on); vm_input(0, 0, 0, 0); }

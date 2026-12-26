@@ -57,7 +57,7 @@ void redraw(void) {
     else if (guarded(do_chrome, 0, "interface (chrome)") == -1000) { sys.chrome = safe_chrome; sys.chrome(); prompt_again = 1; set_status(C_BAD, "Live interface crashed: using the built-in one"); }
     t = &sys.tabs[sys.tab]; scroll_off();
     if (!t->owner) t->draw(sys.view); else if (guarded(do_draw, t, t->name) == -1000) { t->draw = 0; sys.tab = 0; set_status(C_BAD, "Tab %s crashed and was switched off", t->name); }
-    scroll_end(); spot_draw(); popup_draw();
+    scroll_end(); spot_draw(); popup_draw(); tray_draw();
     if (way) slide_to(way);
     (*nobreak)--; busy = 0;
     flush();
@@ -80,6 +80,7 @@ static int desktop_key(Key k) {
     int c = k.ch < 128 ? tolower(k.ch) : 0; Tab *t = &sys.tabs[sys.tab];
     if (!k.logo || k.ctrl || k.alt) return 0;
     if (c == 'd') { home(); return 1; }
+    if (c == 'p') { power_window(); return 1; }
     if (c == '\n') { if (sys.tab) home(); else term_new(); return 1; }
     if (c == 'b') { for (int i = 0; i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, "WEB")) { firefox_open(0); return 1; } set_status(C_GW, "There is no browser in this start of SildenOS"); return 1; }
     if (c == 'q') { if (!sys.tab) term_close(); else { char name[16]; strcpy(name, t->name); if (linux_tab()) firefox_rest(); else if (t->owner && is_program(t->owner)) program_close(t->owner); space_drop(name); home(); } return 1; }
@@ -89,7 +90,7 @@ static int desktop_key(Key k) {
 int handle_global_key(Key k) {
     int i;
     if (k.logo && k.ch == 'l') { void lock_soon(void); lock_soon(); return 1; }
-    if (spot_key(k) || desktop_key(k)) return 1;
+    if (tray_key(k) || spot_key(k) || desktop_key(k)) return 1;
     if (select_key(k)) return 1;
     if (k.key == K_ZOOMIN || k.key == K_ZOOMOUT) return zoom(k.key == K_ZOOMIN ? 1 : -1);
     if (k.ctrl && !k.alt && (k.ch == '+' || k.ch == '=' || k.ch == '-' || k.ch == '0')) return zoom(k.ch == '0' ? 0 : k.ch == '-' ? -1 : 1);

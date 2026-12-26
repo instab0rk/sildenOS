@@ -131,7 +131,7 @@ class Screen {
     return p == null ? null : Rect.new(p[0], p[1], p[2], p[3])
   }
   static view=(r) { setView_(r.x, r.y, r.w, r.h) }
-  foreign static hotspot(x, y, w, h, key)           // a click inside gives this key instead ("f2", "enter", "x"); until the next redraw
+  foreign static hotspot(x, y, w, h, key)           // a click inside gives this key instead ("f2", "enter", "x"; "power", "network", "load", "heat", "battery", "clock" and "bar" open the menus of the top bar); until the next redraw
 }
 
 class Sys {

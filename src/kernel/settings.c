@@ -89,10 +89,11 @@ static const char *shown(const Set *s, char *v, char *o) {
 static void say(int c, const char *f, ...) { va_list ap; va_start(ap, f); vsnprintf(msg, sizeof msg, f, ap); va_end(ap); msg_col = c; }
 /* does the command, and keeps the one line of its answer that matters: what went wrong, or that something waits for a restart */
 static void does(const char *c) {
-    char *t = 0, *p, *z, *last = ""; size_t n; int r, tab = sys.tab; msg[0] = 0; capture(0, 0); r = run_command(c); capture(&t, &n); klog("settings: %s: %d\n", c, r); if (sys.tab != tab) go_tab("SYSTEM");
+    char *t = 0, *p, *z, *last = ""; size_t n; int r; char tab[16]; strcpy(tab, sys.tabs[sys.tab].name); msg[0] = 0; capture(0, 0); r = run_command(c); capture(&t, &n); klog("settings: %s: %d\n", c, r); go_tab(tab);
     for (p = t; p && *p; p = z) { if ((z = strchr(p, '\n'))) *z++ = 0; else z = p + strlen(p); while (*p == ' ') p++; if (*p && strncmp(p, "usage", 5)) last = p; if (*p && !r && (strstr(p, "estart") || strstr(p, "next start") || strstr(p, "Read-only"))) say(C_GW, "%.150s", p); }
     if (r) say(C_BAD, "%.150s", *last ? last : "That did not work"); free(t); if (cur_cat == START) programs();
 }
+void setting_do(const char *c, const char *name) { char o[160]; int k; strcpy(o, msg); k = msg_col; does(c); if (msg[0]) set_status(msg_col, "%s", msg); else set_status(C_TEXT, "%s", name); strcpy(msg, o); msg_col = k; }      /* from the menus of the top bar (menu.c) */
 static void in_terminal(const char *c) { u32 o = term_out; go_tab("TERMINAL"); redraw(); printf("\n" T_SUB "> %s" T_TEXT "\n", c); run_command(c); if (term_out != o) prompt_again = 1; }
 static int res_ok(int i, int *w, int *h) { int k, a, b; mode_info(i, w, h); if (!*w) return 0; for (k = 0; k < i; k++) { mode_info(k, &a, &b); if (a == *w && b == *h) return 0; } return 1; }
 static int res_now(void) { int i, w, h; for (i = 0; i < mode_count(); i++) if (res_ok(i, &w, &h) && w == sys.xres && h == sys.yres) return i; return 0; }
@@ -119,7 +120,7 @@ static void enter(void) {
 static void go_cat(int c) { cur_cat = (c + NCAT) % NCAT; row = top = 0; want_res = -1; msg[0] = 0; if (cur_cat == START) programs(); }
 void settings_open(int c) { go_tab("SYSTEM"); page = 1; if (c >= 0) go_cat(c); else if (cur_cat == START) programs(); }
 int c_settings(int c, char **v) {
-    int i, n = 0; if (c < 2) { settings_open(-1); return 0; } while (v[1][n]) n++;
+    int i, n = 0; if (c < 2) { settings_open(-1); return 0; } while (v[1][n]) n++; if (!strcmp(v[1], "overview")) { go_tab("SYSTEM"); page = 0; return 0; }
     for (i = 0; i < NCAT; i++) if (!strnicmp(v[1], word[i], n)) { settings_open(i); return 0; } printf("usage: settings ["); for (i = 0; i < NCAT; i++) printf("%s%s", i ? " | " : "", word[i]); printf("]\n"); return 1;
 }
 
