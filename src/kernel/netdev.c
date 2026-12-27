@@ -199,6 +199,17 @@ void nic_connect(void) {
     for (i = 0; i < n; i++) if (pci_id(h[i], &c) && (c >> 24 == 2 || c >> 16 == 0x0C03)) BS->ConnectController(h[i], 0, 0, 1);
     BS->FreePool(h);
 }
+/* A PC that starts fast leaves its USB ports asleep when nothing on them is needed for that (the Yoga 6 does): then the firmware knows no USB device at all, not
+ * even the ones inside. This lets it start its drivers for them. The answer is how many controllers there are; *ms is how long it took */
+int usb_wake(int *ms) {
+    EFI_GUID g = G_PCIIO; EFI_HANDLE *h; u64 n = 0, i, t = ticks_ms(); u32 c; int k = 0; if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) return 0;
+    for (i = 0; i < n; i++) if (pci_id(h[i], &c) && c >> 16 == 0x0C03 && (c >> 8 & 0xff) <= 0x30) {
+#ifdef USB_ASLEEP                                                              /* for a test: as such a PC would */
+        BS->DisconnectController(h[i], 0, 0); { EFI_GUID gu = G_USBIO; u64 m = 0; EFI_HANDLE *x = 0; if (!EFI_ERR(BS->LocateHandleBuffer(2, &gu, 0, &m, &x))) BS->FreePool(x); klog("usb: asleep, %d devices\n", (int)m); }
+#endif
+        k++; BS->ConnectController(h[i], 0, 0, 1); }
+    BS->FreePool(h); *ms = (int)(ticks_ms() - t); return k;
+}
 static Nic one;
 Nic *nic_find(void) {
     EFI_GUID gu = G_USBIO, gs = G_SNP; EFI_HANDLE *h; u64 n = 0; int i, again;

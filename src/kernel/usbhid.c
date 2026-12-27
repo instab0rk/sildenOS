@@ -96,9 +96,15 @@ static int take(EFI_HANDLE h, Io *u, Iface *f) {
     d->u = u; i = e.MaxLo | (e.MaxHi & 7) << 8; if (EFI_ERR(u->Async(u, d->ep, 1, e.Interval < 1 ? 8 : e.Interval > 16 ? 16 : e.Interval, i, heard, d))) { leave(d); klog("usb: %s does not start\n", d->name); refuse(h); return 1; }
     klog("usb: %s %04x:%04x (%s)\n", kind == KEYS ? "keyboard" : "mouse", d->vid, d->pid, d->name); return 1;
 }
+/* Once, behind the splash screen. A firmware that never comes back from it would keep the PC from starting: so there is a note on the disk meanwhile, and the start after that leaves it out */
+static int ctls = -1, woke; static const char TRY[] = "/silden/usb.try"; int usb_wake(int *ms);
+static void wake(void) {
+    if (exists(TRY)) { klog("usb: the last start stopped while the USB ports were started, so they are left alone (keyboard usb own: once more)\n"); ctls = -2; return; }
+    if (!sys.readonly) write_file(TRY, "1\n", 2); ctls = usb_wake(&woke); if (!sys.readonly) remove_path(TRY); klog("usb: %d controllers, %d ms\n", ctls, woke);
+}
 /* from the main loop, and once before the first prompt */
 void usbhid_tick(void) {
-    static u64 at; u64 t = ticks_ms(), n = 0, i; EFI_HANDLE *h; EFI_GUID g = G_USBIO; int k; static int asked; if (sys.installer || sys.safemode) return; if (!asked) { char *c = read_file("/silden/usb.cfg", 0); asked = 1; if (c && strstr(c, "firmware")) off_ = 1; free(c); } if (off_) return;
+    static u64 at; u64 t = ticks_ms(), n = 0, i; EFI_HANDLE *h; EFI_GUID g = G_USBIO; int k; static int asked; if (sys.installer || sys.safemode) return; if (!asked) { char *c = read_file("/silden/usb.cfg", 0); asked = 1; if (c && strstr(c, "firmware")) off_ = 1; free(c); if (!off_) wake(); } if (off_) return;
     for (k = 0; k < MOST; k++) if (hid[k].u && hid[k].kind == KEYS && hid[k].lit != (kbd_caps != 0) && proto(hid[k].h, g) == hid[k].u) { u8 l = kbd_caps ? 2 : 0; hid[k].lit = kbd_caps != 0; ctl(hid[k].u, 0x21, 9, 0x200, hid[k].ifn, &l, 1); }
     if (at && t - at < 1000) return; at = t; if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) n = 0, h = 0;
     for (k = 0; k < MOST; k++) if (hid[k].u) { Hid *d = &hid[k]; for (i = 0; i < n && h[i] != d->h; i++); if (i == n || proto(h[i], g) != d->u) { let_up(d); d->u = 0; } else if (d->broken) { Io *u = d->u; d->broken = 0; leave(d); ctl(u, 2, 1, 0, d->ep, 0, 0); } }      /* it stumbled: from the start */
@@ -108,10 +114,11 @@ void usbhid_tick(void) {
 }
 /* own 0: the firmware's drivers get them all back */
 int usbhid_own(int own) {
-    int k; if (own < 0) return !off_; off_ = !own; nno = 0; if (own) return 1;
+    int k; if (own < 0) return !off_; off_ = !own; nno = 0; if (own) { if (ctls < 0) { remove_path(TRY); wake(); } return 1; }
     for (k = 0; k < MOST; k++) if (hid[k].u) { Hid *d = &hid[k]; leave(d); BS->ConnectController(d->h, 0, 0, 1); } return 0;
 }
 void usbhid_show(void) {
     int k, n = 0; for (k = 0; k < MOST; k++) if (hid[k].u) printf("%-19s" T_HI "%s" T_TEXT ", %s, %04x:%04x, %u reports\n", n++ ? "" : "USB", hid[k].name, hid[k].kind == KEYS ? "keyboard" : hid[k].wheel.size ? "mouse with a wheel" : "mouse", hid[k].vid, hid[k].pid, hid[k].n);
     if (off_) printf("%-19s%s\n", "USB", "the firmware's drivers (keyboard usb firmware)"); else if (!n) printf("%-19s%s\n", "USB", "no keyboard and no mouse");
+    if (ctls == -2) printf("%-19s%s\n", "", "the ports are asleep: starting them stopped the PC last time"); else if (ctls >= 0) { EFI_GUID g = G_USBIO; u64 m = 0; EFI_HANDLE *h = 0; if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &m, &h))) m = 0; if (h) BS->FreePool(h); printf("%-19s%d controllers started in %d ms, %d devices\n", "", ctls, woke, (int)m); }
 }

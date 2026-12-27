@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Keyboards and mice on USB, read by src/kernel/usbhid.c: a PC without any PS/2; every key of the Norwegian layout, the wheel, plugging in and out while it runs, a hub, two mice at once, and giving it all back to the firmware."""
+"""Keyboards and mice on USB, read by src/kernel/usbhid.c: a PC without any PS/2; every key of the Norwegian layout, the wheel, plugging in and out while it runs, a hub, two mice at once, and giving it all back to the firmware.
+With "disk" it uses the installed disk of an earlier test. Then, with -DUSB_ASLEEP in src/build.lst, the ports are asleep at first, as on the Yoga 6 (from the stick
+that cannot work: it is on such a port itself)."""
 import re
 from vm import *
 def ok(s): print('  ok  ', s, flush=True)
@@ -9,8 +11,12 @@ def press(b): ev({'type':'btn','data':{'down':True,'button':b}}); ev({'type':'bt
 def where(): v.run('mouse', 'movement'); v.wait('$ '); return tuple(map(int, re.findall(r'at column (\d+) row (\d+)', v.text())[-1]))
 def said(cmd, end='$ '): n = len(v.text()); v.run(cmd); time.sleep(1.2); v.mark = n; v.wait(end); return v.text()[n:]
 def add(**a): r = v.cmd('device_add', **a); assert 'return' in r, r
-subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL)
-v = VM('usb', '--full', '--mouse', 'usb-only'); v.wait('READY', 120); v.wait('$ ')
+if 'disk' in sys.argv:
+    from ffdisk import disk, put
+    for f in ('kernel.efi', 'meta.txt'): put('/silden/snap/fresh/' + f, subprocess.run(['mtype', '-i', str(B/'esp.img'), '::/silden/snap/fresh/' + f], capture_output=True, check=True).stdout)
+    subprocess.run(['mdel', '-i', disk(), '::/silden/browser.cfg'], capture_output=True); put('/silden/browser.cfg', b'web=silden\nboot=off\n'); v = VM('disk', '--mouse', 'usb-only')
+else: subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); v = VM('usb', '--full', '--mouse', 'usb-only')
+v.wait('READY', 120); v.wait('$ ')
 v.wait('usb: keyboard', 20) if 'usb: keyboard' not in v.text() else None; v.wait('usb: mouse', 20) if 'usb: mouse' not in v.text() else None
 print('      ', *re.findall('usb: .*', v.text()), sep='\n       '); ok('the keyboard and the mouse are taken over'); time.sleep(1); v.mark = len(v.text())
 v.run('keymap us', '$ '); v.run('echo still typing', 'still typing'); v.wait('$ '); ok('typing, each key once')
@@ -22,7 +28,7 @@ assert want in v.text()[m0:], v.text()[m0:][-300:]; ok('the Norwegian keys: ' + 
 v.type('echo '); v.mark = len(v.text()); v.key('caps_lock'); v.type('abc'); v.key('caps_lock'); v.type('d'); v.key('ret'); v.wait('ABCd'); v.wait('$ '); ok('Caps Lock')
 v.type('echo '); v.key('x', hold=900); v.key('ret'); time.sleep(1); n = max(len(x) for x in re.findall('x{3,}', v.text())); assert 8 < n < 40, n; ok(f'a key that is held comes again ({n} times in 0.9 s)'); v.wait('$ ')
 v.run('keymap us', '$ '); v.run('echo a', 'a'); v.wait('$ ')
-v.key('meta_l', 'spc'); time.sleep(1); n = len(v.text()); v.type('files\n'); time.sleep(1.5); assert 'opens FILES' in v.text()[n:], v.text()[n:]; v.key('meta_l', 'd'); time.sleep(.5); ok('the Start key')
+v.key('meta_l', 'spc'); time.sleep(1); v.mark = len(v.text()); v.type('files'); time.sleep(.5); v.key('ret'); v.wait('opens FILES', 20); time.sleep(.5); v.key('meta_l', 'd'); time.sleep(.5); ok('the Start key')
 for i in range(12): rel(-120, -120)
 a = where(); [rel(4, 4) for i in range(60)]; b = where(); assert b[0] > a[0] + 5 and b[1] > a[1] + 3, (a, b); ok(f'the mouse moves the pointer: {a} to {b}')
 v.run('help', '$ '); time.sleep(.5); v.shot('u0'); [press('wheel-up') for i in range(3)]; time.sleep(.7); v.shot('u1'); assert (B/'u0.png').read_bytes() != (B/'u1.png').read_bytes(); [press('wheel-down') for i in range(3)]; ok('the wheel')

@@ -78,12 +78,25 @@ void lock_tick(void); void log_tick(void); void vm_poll(void); int vm_running(vo
 #endif
 #ifndef BOOTMGR
 /* into the log (the command log): what kept the main core from keys and the screen */
-static struct { const char *what; u32 now, was; } steps[12]; static u64 steps_at;
-void slow_step(const char *what, u64 since) { static int n; u64 t = ticks_ms(); int i; if (t - steps_at > 30000) { for (i = 0; i < 12; i++) steps[i].was = steps[i].now, steps[i].now = 0; steps_at = t; } if (t - since >= 3) for (i = 0; i < 12; i++) { if (!steps[i].what) steps[i].what = what; if (steps[i].what == what) { if (t - since > steps[i].now) steps[i].now = (u32)(t - since); break; } }
-    if (t - since >= 100 && n < 60) { n++; klog("slow: %s took %d ms\n", what, (int)(t - since)); } }
-void steps_line(char *o, int n) { int i, l = 0; snprintf(o, n, "nothing took long"); for (i = 0; i < 12 && steps[i].what && l < n - 60; i++) { u32 k = steps[i].now > steps[i].was ? steps[i].now : steps[i].was; if (k) l += snprintf(o + l, n - l, "%s%s %u ms", l ? ", " : "", steps[i].what, k); } }      /* the longest of each in the last half minute or two */
+static struct { const char *what; u32 now, was; u64 sum, then; } steps[16]; static u64 steps_at;
+void slow_step(const char *what, u64 since) {
+    static int n; u64 t = ticks_us(); u32 ms; int i; since = t > since ? t - since : 0; ms = (u32)(since / 1000); t /= 1000; if (t - steps_at > 30000) { for (i = 0; i < 16; i++) steps[i].was = steps[i].now, steps[i].now = 0; steps_at = t; }
+    for (i = 0; i < 16; i++) { if (!steps[i].what) steps[i].what = what; if (steps[i].what == what || !strcmp(steps[i].what, what)) { steps[i].sum += since; if (ms > steps[i].now) steps[i].now = ms; break; } }
+    if (ms >= 100 && n < 60) { n++; klog("slow: %s took %d ms\n", what, (int)ms); }
+}
+void steps_line(char *o, int n) { int i, l = 0; snprintf(o, n, "nothing took long"); for (i = 0; i < 16 && steps[i].what && l < n - 60; i++) { u32 k = steps[i].now > steps[i].was ? steps[i].now : steps[i].was; if (k >= 3) l += snprintf(o + l, n - l, "%s%s %u ms", l ? ", " : "", steps[i].what, k); } }      /* the longest of each in the last half minute or two */
+/* the first two minutes after the start, for the command lag: how busy the main core was, and with what; the other threads; the heat */
+static char lags[5][420]; static u64 lag_at, lag_busy, lag_t; static int nlag; static const u8 lag_s[] = { 5, 15, 30, 60, 120 };
+void lag_start(void) { int i; lag_at = lag_t = ticks_ms(); lag_busy = main_busy_ms(); for (i = 0; i < 16; i++) steps[i].then = steps[i].sum; }
+static void lag_tick(void) {
+    static u64 at; static u32 load, n; u64 t = ticks_ms(), b; int i, j, l, others = 0, any = 0; char *o; if (!lag_at || nlag >= 5) return; if (t - at > 500) { at = t; for (i = 1; i <= smp_count(); i++) others += smp_load(i); load += others; n++; } if (t - lag_at < lag_s[nlag] * 1000) return;
+    o = lags[nlag]; b = main_busy_ms(); l = snprintf(o, 420, "%d to %d s: main core busy %d%%, the others together %d%%, %d\xc2\xb0""C.", nlag ? lag_s[nlag - 1] : 0, lag_s[nlag], (int)((b - lag_busy) * 100 / (t - lag_t + 1)), n ? (int)(load / n) : 0, temperature(0));
+    for (j = 0; j < 5; j++) { int best = -1; u64 most = (t - lag_t) * 10; for (i = 0; i < 16 && steps[i].what; i++) if (steps[i].sum - steps[i].then > most) most = steps[i].sum - steps[i].then, best = i; if (best < 0) break; l += snprintf(o + l, 420 - l, "%s %s %d%%", any++ ? "," : "", steps[best].what, (int)(most / 10 / (t - lag_t + 1))); steps[best].then = steps[best].sum; }
+    klog("lag: %s\n", o); nlag++; lag_t = t; lag_busy = b; load = n = 0; for (i = 0; i < 16; i++) steps[i].then = steps[i].sum;
+}
+int c_lag(int c, char **v) { int i; char t[700]; printf("Since the start, and what the main core did (it also draws and answers keys):\n"); for (i = 0; i < nlag; i++) printf("%s\n", lags[i]); if (nlag < 5) printf(T_SUB "%s" T_TEXT "\n", "More comes within two minutes after the start."); steps_line(t, sizeof t); printf("The longest just now: %s\n", t); return 0; }
 void usbhid_tick(void);
-#define STEP(what, x) { u64 t0_ = ticks_ms(); x; slow_step(what, t0_); }
+#define STEP(what, x) { u64 t0_ = ticks_us(); x; slow_step(what, t0_); }
 #else
 #define STEP(what, x) { x; }
 #endif
@@ -103,7 +116,7 @@ Key getkey(int ms) {
         check_break(); STEP("the network", net_tick());
 #ifndef BOOTMGR
         STEP("the log", lock_tick(); log_tick(); update_tick(); notify_tick(); audio_tick(); cal_tick(); trash_tick(); wall_tick()); STEP("Linux' disk and network", vm_poll()); STEP("Linux' picture", linux_tick()); STEP("battery and temperature", smp_serve(); thermal_tick()); STEP("USB", usbhid_tick());                            /* lid, battery and temperature: acpi.c */
-        { int f = 0; u64 t0 = ticks_ms(); due = 1000; if (!sys.safemode) { page_tick(); http_go(); if (http_active() || probe_active()) net_poll(), f = fib_run() + probe_active(); else fib_run(); due = fib_due(); } if (audio_busy() && due > 200) due = 200; loading = f > 0; slow_step("pages and Wi-Fi", t0); }      /* web pages on their way, and their scripts */
+        lag_tick(); { int f = 0; u64 t0 = ticks_us(); due = 1000; if (!sys.safemode) { page_tick(); http_go(); if (http_active() || probe_active()) net_poll(), f = fib_run() + probe_active(); else fib_run(); due = fib_due(); } if (audio_busy() && due > 200) due = 200; loading = f > 0; slow_step("pages and Wi-Fi", t0); }      /* web pages on their way, and their scripts */
 #endif
         if (try_key(&k)) { last_key_at = ticks_ms(); POINTER_TYPED(k); return k; }
 #ifndef BOOTMGR
