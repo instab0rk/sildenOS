@@ -161,10 +161,11 @@ char *cfg_get(const char *t, const char *key, char *out, int n) {
 #ifdef BOOTMGR
 static int notify_wanted = 1;                                      /* the boot manager has no notifications */
 #endif
+const char *res_word(void); int res_load(int w, int h);
 void settings_save(void) {
     char b[300]; int n;
     if (sys.readonly || sys.safemode) return;
-    n = snprintf(b, sizeof b, "theme=%s\nresolution=%dx%d\nfont=%d\nkeymap=%s\nnotify=%s\n", sys.theme, sys.xres, sys.yres, font_choice, sys.keymap, notify_wanted ? "on" : "off");
+    n = snprintf(b, sizeof b, "theme=%s\nresolution=%s\nfont=%d\nkeymap=%s\nnotify=%s\n", sys.theme, res_word(), font_choice, sys.keymap, notify_wanted ? "on" : "off");
     write_file("/silden/settings.cfg", b, n);
 }
 void settings_load(void) {
@@ -172,7 +173,7 @@ void settings_load(void) {
     if (!t) t = read_file("/src/config/settings.cfg", 0);
     if (!t) return;
     if (cfg_get(t, "font", v, 40)) font_choice = atoi(v);
-    if (cfg_get(t, "resolution", v, 40) && (x = strchr(v, 'x'))) { if (!set_resolution(atoi(v), atoi(x + 1))) set_font(font_choice); } else set_font(font_choice);
+    if (cfg_get(t, "resolution", v, 40) && (x = strchr(v, 'x'))) { if (!res_load(atoi(v), atoi(x + 1))) set_font(font_choice); } else set_font(font_choice);
     if (cfg_get(t, "theme", v, 40) && !set_theme(v)) strncpy(sys.theme, v, 15);       /* themes.wren may not have run yet */
     if (cfg_get(t, "keymap", v, 40)) set_keymap(v);
     if (cfg_get(t, "notify", v, 40)) notify_wanted = strcmp(v, "off") != 0;

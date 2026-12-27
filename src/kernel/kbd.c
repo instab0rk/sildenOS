@@ -1,7 +1,7 @@
 /* Built-in (PS/2) keyboard, read directly.
    The firmware's PS/2 driver only knows a US keyboard: the extra key next to left Shift (< > on a Norwegian
    keyboard) never arrives through it. So we stop that driver and read the keyboard controller ourselves, with the
-   real layout. USB keyboards still come through the firmware (input.c).
+   real layout. Keyboards on USB: usbhid.c.
    Everything that touches the controller runs in one timer callback, every 10 ms, so nothing reads it twice. */
 #include "kernel.h"
 
@@ -40,7 +40,7 @@ static int special(int sc) {
 int linux_scan(int sc, int e0, int up); int linux_focus(void);
 static EFI_HANDLE fw;                          /* the firmware driver's keyboard, to give it back */
 static EFI_EVENT tick, ready;
-static int on; static char why[80] = "not started";
+static int on, fed; static char why[80] = "not started";
 static Key q[64]; static volatile int qh, qt;
 int kbd_caps; static int e0, e1, lsh, rsh, lct, rct, lal, ral, lwin, rwin, num = 1, led;
 static u64 bytes;
@@ -144,13 +144,16 @@ static void kpoll(EFI_EVENT e, void *ctx) {
 
 int kbd_get(Key *k) {
     u64 t; int r = 0;
-    if (!on) return 0;
+    if (!on && !fed) return 0;
     t = BS->RaiseTPL(16);
     if (qt != qh) { *k = q[qt]; qt = (qt + 1) & 63; r = 1; }
     BS->RestoreTPL(t);
     return r;
 }
-EFI_EVENT kbd_event(void) { return on ? ready : 0; }
+EFI_EVENT kbd_event(void) { return on || fed ? ready : 0; }
+/* keys from USB (usbhid.c), as the scan codes of the built-in keyboard. 1: they may come */
+int kbd_ready(void) { if (!ready && EFI_ERR(BS->CreateEvent(0, 0, 0, 0, &ready))) { ready = 0; return 0; } fed = 1; return 1; }
+void kbd_feed(int b) { scan(b); }
 
 /* controller helpers, used only while our timer is not running */
 static int wait_in(void) { int i; for (i = 0; i < 100000; i++) if (!(inb_(0x64) & 2)) return 1; return 0; }
@@ -252,8 +255,8 @@ static int start(void) {
     if (v && sys.installer) strcpy(aux_why, "off when started from a USB stick (installer mode)");
     else if (v) { u64 t; take_mouse(); t = BS->RaiseTPL(31); aux_start(); BS->RestoreTPL(t); klog("keyboard: PS/2 mouse: %s; %s\n", aux_why, aux_who); }
     if (!v) { give_back(); strcpy(why, "the keyboard did not answer; using the firmware's driver"); return 0; }
-    qh = qt = 0; e0 = e1 = lsh = rsh = lct = rct = lal = ral = lwin = rwin = 0;
-    if (EFI_ERR(BS->CreateEvent(0, 0, 0, 0, &ready)) || EFI_ERR(BS->CreateEvent(0x80000200, 16, kpoll, 0, &tick))) { give_back(); strcpy(why, "no timer"); return 0; }
+    qh = qt = 0; if (!ready && EFI_ERR(BS->CreateEvent(0, 0, 0, 0, &ready))) ready = 0; e0 = e1 = lsh = rsh = lct = rct = lal = ral = lwin = rwin = 0;
+    if (!ready || EFI_ERR(BS->CreateEvent(0x80000200, 16, kpoll, 0, &tick))) { give_back(); strcpy(why, "no timer"); return 0; }
     BS->SetTimer(tick, 1, 100000);                               /* every 10 ms */
     on = 1; strcpy(why, "own driver");
     return 1;
@@ -262,7 +265,7 @@ static void stop(void) {
     if (!on) return;
     BS->SetTimer(tick, 0, 0); BS->CloseEvent(tick); on = 0;
     if (aux_on) { u64 t = BS->RaiseTPL(31); aux_cmd(0xF5); BS->RestoreTPL(t); aux_on = 0; strcpy(aux_why, "not started (needs: keyboard own)"); }
-    BS->CloseEvent(ready); give_back(); strcpy(why, "firmware driver (keyboard firmware)");
+    give_back(); strcpy(why, "firmware driver (keyboard firmware)");
 }
 void kbd_init(void) {
     char *t = sys.safemode ? 0 : read_file("/silden/keyboard.cfg", 0), v[16] = "own";
@@ -278,16 +281,18 @@ void kbd_init(void) {
     klog("keyboard: %s\n", why);
 }
 int kbd_own(void) { return on; }
+int usbhid_own(int own); void usbhid_show(void);
 int c_keyboard(int c, char **v) {
+    if (c > 2 && !strcmp(v[1], "usb") && (!strcmp(v[2], "own") || !strcmp(v[2], "firmware"))) { usbhid_own(v[2][0] == 'o'); if (!write_file("/silden/usb.cfg", v[2], strlen(v[2]))) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n"); return 0; }
     if (c > 1) {
-        if (strcmp(v[1], "own") && strcmp(v[1], "firmware")) { printf("usage: keyboard [own | firmware]\n"); return 1; }
+        if (strcmp(v[1], "own") && strcmp(v[1], "firmware")) { printf("usage: keyboard [own | firmware]        the laptop's own\n       keyboard usb own | firmware     keyboards and mice on USB\n"); return 1; }
         if (v[1][0] == 'o') { if (!start()) { printf(T_BAD "%s" T_TEXT "\n", why); return 1; } } else stop();
         if (!write_file("/silden/keyboard.cfg", v[1][0] == 'o' ? "keyboard=own\n" : "keyboard=firmware\n", v[1][0] == 'o' ? 13 : 18)) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n");
     }
     printf("built-in keyboard  " T_HI "%s" T_TEXT "\n", why);
     printf("layout             " T_HI "%s" T_TEXT "   (keymap no | us)\n", sys.keymap);
-    if (on) printf("bytes read         %d\n", (int)bytes);
+    if (on || fed) printf("bytes read         %d\n", (int)bytes); usbhid_show();
     printf(T_SUB "own: sildenOS reads the PS/2 keyboard itself, so every key of the layout works (also < > |).\n"
-           "firmware: the PC's own driver, US keys only. USB keyboards always use the firmware's driver." T_TEXT "\n");
+           "firmware: the PC's own driver, US keys only. For USB: keyboard usb own | firmware." T_TEXT "\n");
     return 0;
 }

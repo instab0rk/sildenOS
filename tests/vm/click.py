@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Clicks: in the login form, on the buttons of the WEB tab, and inside Firefox, with a mouse, with taps on the touchpad and on the screen; then a restart
-with a password, typed quickly and slowly. Run it after tests/vm/firefox.py, which leaves a disk with Firefox on it. Needs root for port 80."""
+with a password, typed quickly and slowly. Run it after tests/vm/firefox.py, which leaves a disk with Firefox on it. Both were written for a
+stand-in: a new Firefox covers the page with its welcome, and they stop there. Clicks in the real one: tests/vm/ffvideo.py. Needs root for port 80."""
 import http.server, threading, re
 from vm import *
 import numpy as np

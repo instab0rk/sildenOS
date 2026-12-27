@@ -25,6 +25,7 @@ static void draw(int left) {
     flush();
 }
 static void menu_on(void) { if (!screen_hold) return; screen_hold = 0; invalidate(); }                     /* from the splash screen to the list */
+extern int monitor_show; void monitor_load(void);
 /* load, check and start a snapshot; only returns when that failed */
 static void start(int i, int safe) {
     if (!safe && !screen_hold) { screen_hold = 1; splash_draw(); } if (!safe) { splash_step(15, ""); splash_hint("                                                         "); } else menu_on();
@@ -36,7 +37,7 @@ static void start(int i, int safe) {
     st = BS->LoadImage(0, IH, 0, k, len, &img);
     if (EFI_ERR(st)) { snprintf(msg, sizeof msg, "%s: the firmware refused it (%llx). Is Secure Boot off?", s[i].name, st); return; }
     li = proto(img, (EFI_GUID)G_LOADED); li->Device = me->Device;
-    li->OptSize = snprintf(opt, sizeof opt, "slot=%s\nsafe=%d\nsplash=%d\n", s[i].name, safe, screen_hold) + 1; li->Opt = opt;
+    li->OptSize = snprintf(opt, sizeof opt, "slot=%s\nsafe=%d\nsplash=%d\nmonitor=%d\n", s[i].name, safe, screen_hold, monitor_show) + 1; li->Opt = opt;
     BS->SetWatchdogTimer(90, 0x10000, 0, 0);                     /* a kernel that hangs while starting gets reset */
     st = BS->StartImage(img, 0, 0); BS->SetWatchdogTimer(0, 0, 0, 0);
     snprintf(msg, sizeof msg, "%s stopped by itself (%llx)", s[i].name, st);
@@ -46,11 +47,11 @@ u64 efi_main(EFI_HANDLE h, EFI_ST *st) {
     IH = h; ST = st; BS = st->BS; t0 = rdtsc_(); BS->Stall(20000); per = (rdtsc_() - t0) / 20; if (!per) per = 1;
     BS->SetWatchdogTimer(0, 0, 0, 0);
     li = proto(IH, (EFI_GUID)G_LOADED); input_init();
-    ST->ConOut->OutputString(ST->ConOut, L"\r\nsildenOS boot manager: version 1.41, starting graphics ...\r\n");
+    ST->ConOut->OutputString(ST->ConOut, L"\r\nsildenOS boot manager: version 1.42, starting graphics ...\r\n");
     screen_hold = 1;                                              /* nothing is drawn before the splash screen */
     if (!screen_init()) { ST->ConOut->OutputString(ST->ConOut, L"sildenOS: this machine has no UEFI graphics output.\r\n"); BS->Stall(10000000); return 1; }
     if (!fs_init(li->Device)) { menu_on(); text(2, 2, C_BAD, C_BACK, "sildenOS: cannot read the disk it was started from."); flush(); BS->Stall(10000000); return 1; }
-    load_themes(); settings_load();
+    load_themes(); monitor_load(); settings_load();
     { char *t = read_file("/silden/video.cfg", 0); if (t && strstr(t, "fast")) video_wc(); free(t); }      /* the kernel found out that this works here; without it a full screen takes most of a second */
     splash_draw(); splash_step(0, ""); splash_hint("press any key for the list of snapshots, and safe mode");
     n = snap_list(&s);
