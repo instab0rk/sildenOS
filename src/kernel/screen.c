@@ -265,11 +265,29 @@ void screen_turn(int on) { screen_turned = on < 0 ? !screen_turned : on; if (!sy
 int monitor_use(int s) { if (ndisp < 2) return 0; if (s < 0) s = monitor_show == 0 ? 2 : monitor_show == 2 ? 1 : 0; if (!monitor_set(s)) return -1; if (!sys.readonly) write_file("/silden/monitor.cfg", shows[s], strlen(shows[s])); return 1; }
 /* The firmware only looks for screens when its driver starts, so one that was plugged in later is found by starting the driver again.
  * Nobody can see what goes wrong meanwhile: a clock restarts the PC when this does not come back (EFI_BOOT_SERVICES.SetWatchdogTimer) */
+static char found_[2000]; static void note(const char *f, ...) { va_list a; int n = (int)strlen(found_); va_start(a, f); vsnprintf(found_ + n, sizeof found_ - n, f, a); va_end(a); }
+void monitor_lines(int *in, int *lit); int monitor_wake(int i, char *o);
+/* the driver again, for the outputs in a[] (EFI_ACPI_ADR_DEVICE_PATH, UEFI 2.10, 10.3.3.8 and 12.10: a graphics driver lights what the path after its own names), or for those it chooses. dark: the connectors
+ * that should come on. Back: which of them did */
+static int light(EFI_HANDLE c, u32 *a, int n, int dark) {
+    static u8 p[32]; int i, in, lit; char o[60]; EFI_STATUS r; u64 t = ticks_ms(); BS->SetWatchdogTimer(60, 0x10001, 0, 0); BS->DisconnectController(c, 0, 0); for (i = 0; i < 5; i++) if (dark >> i & 1) monitor_wake(i, o);
+    p[0] = 2; p[1] = 3; p[2] = 4 + n * 4; p[3] = 0; memcpy(p + 4, a, n * 4); p[4 + n * 4] = 0x7F; p[5 + n * 4] = 0xFF; p[6 + n * 4] = 4; p[7 + n * 4] = 0; r = BS->ConnectController(c, 0, n ? (EFI_DP *)p : 0, 1); screens_find(); monitor_lines(&in, &lit);
+    { static char was[300]; char now_[300]; int k = snprintf(now_, 300, "answer %llx, %d screens, lines on %02x", r & 0xffff, gop ? ndisp : 0, lit); for (i = 0; i < 5; i++) if (dark >> i & 1) monitor_wake(i, o), k += snprintf(now_ + k, 300 - k, "; %d: %s", i, o);
+      if (n && !strcmp(was, now_)) return 0; strcpy(was, now_); note(n ? "asked for" : "asked for nothing special"); for (i = 0; i < n; i++) note(" %08x", a[i]); note(" (%d ms): %s\n", (int)(ticks_ms() - t), now_); }      /* the same answer again is not told again */
+    return gop ? lit & dark : 0;
+}
 static int look_again(void) {
     EFI_GUID gp = {0x4cf5b200,0x68b8,0x4ca5,{0x9e,0xec,0xb2,0x3e,0x3f,0x50,0x02,0x9a}}; EFI_DP *p = proto(disp[lead].h, (EFI_GUID)G_DP); EFI_HANDLE c = 0; int i, w = sys.xres, h = sys.yres;
     if (!disp[lead].h || !p || EFI_ERR(BS->LocateDevicePath(&gp, &p, &c)) || !c) return 0; klog("monitor: starting the graphics driver again, %d screens before\n", ndisp);
+    int in, lit, dark, got = 0, k, solo, tries = 0, refused = 0; u32 own = 0, a[2]; u64 t0; char o[60]; found_[0] = 0; monitor_lines(&in, &lit); dark = in & ~lit;
+    { u8 *q = proto(disp[lead].h, (EFI_GUID)G_DP); for (; q[0] != 0x7f && (q[2] | q[3] << 8) >= 4; q += q[2] | q[3] << 8) if (q[0] == 2 && q[1] == 3) { own = *(u32 *)(q + 4); note("this screen is %08x", own); for (i = 8; i < (q[2] | q[3] << 8); i += 4) note(" %08x", *(u32 *)(q + i)); } }
+    note("; plugged in %02x, lines on %02x", in, lit); for (i = 0; i < 5; i++) if (dark >> i & 1) { if (monitor_wake(i, o) < 0) dark &= ~(1 << i); note("; %d: %s", i, o); } note("\n");
     BS->SetWatchdogTimer(60, 0x10001, 0, 0); if (EFI_ERR(BS->DisconnectController(c, 0, 0))) { klog("monitor: the driver does not stop\n"); BS->SetWatchdogTimer(0, 0, 0, 0); return 0; }
-    for (i = 0; i < 3; i++) { BS->ConnectController(c, 0, 0, 1); screens_find(); if (gop) break; BS->Stall(500000); } if (!gop) reboot(0);
+    k = ndisp; if (dark) got = light(c, a, 0, dark);
+    if (dark && !got && gop && own >> 31 && ndisp <= 1) for (solo = 0; solo < 2 && !got; solo++) for (t0 = ticks_ms(), k = 0; k < 64 && !got && ticks_ms() - t0 < 25000; k++) {      /* by name: first beside the laptop's screen, then alone. ACPI 6.5, B.3.2: kind 3 is an outside digital one, bits 4 to 7 the port, 0 to 3 which one there */
+        int port = k < 8 ? k : k < 15 ? 0 : (k - 15) % 7 + 1, no = k < 8 ? 0 : k < 15 ? k - 7 : (k - 15) / 7 + 1; a[0] = own; a[solo ? 0 : 1] = (own & 0xFFFF0000) | 0x300 | port << 4 | no; got = light(c, a, 2 - solo, dark); tries++; if (!gop) refused++; }
+    if (dark) note("%d names tried, %d refused: %s\n", tries, refused, got ? "it is on" : "none of them lights it"); if (dark && !got) { BS->DisconnectController(c, 0, 0); gop = 0; }
+    BS->SetWatchdogTimer(60, 0x10001, 0, 0); for (i = 0; i < 3 && !(got && gop); i++) { BS->ConnectController(c, 0, 0, 1); screens_find(); if (gop) break; BS->Stall(500000); } if (!gop) reboot(0); { char *q = found_, *e; klog("monitor find:\n"); for (; *q; q = e) { e = strchr(q, '\n'); e = e ? e + 1 : q + strlen(q); klog("%.*s", (int)(e - q), q); } }
     mode_known = 0; if (!use_mode(best_mode())) use_mode(gop->Mode->Mode); if (wc_on) video_wc(); redraw(); BS->SetWatchdogTimer(0, 0, 0, 0); klog("monitor: %d screens now, %dx%d before, %dx%d now\n", ndisp, w, h, sys.xres, sys.yres); return 1;
 }
 void monitor_report(void);
@@ -278,9 +296,9 @@ int c_monitor(int c, char **v) {
     if (c > 1 && !strcmp(v[1], "report")) monitor_report(), c = 1;
     if (c > 1 && !strcmp(v[1], "turn")) { int on = c < 3 ? -1 : !strcmp(v[2], "on") ? 1 : !strcmp(v[2], "off") ? 0 : -2; if (on == -2) { printf("usage: monitor turn [on | off]\n"); return 1; } screen_turn(on); printf("The laptop's screen is %s.\n", screen_turned ? "turned upside down" : "the usual way up"); return 0; }
     if (c > 1 && !strcmp(v[1], "find")) {
-        printf(T_HI "Every screen goes dark for a moment. Press Enter when you can read this again; without it the PC restarts after 20 seconds." T_TEXT "\n" "Save your work first. Go on? (y/n) "); redraw(); { Key k = getkey(-1); printf("\n"); if (k.ch != 'y' && k.ch != 'Y') return 0; }
+        printf(T_HI "Every screen goes dark, for up to a minute. Press Enter when you can read this again; without it the PC restarts after 20 seconds." T_TEXT "\n" "Save your work first. Go on? (y/n) "); redraw(); { Key k = getkey(-1); printf("\n"); if (k.ch != 'y' && k.ch != 'Y') return 0; }
         if (!look_again()) { printf(T_BAD "The firmware does not let its graphics driver start again. Plug the monitor in, then restart the PC." T_TEXT "\n"); return 1; }
-        printf(T_HI "Can you read this? Press Enter within 20 seconds." T_TEXT "\n"); redraw(); { u64 e = ticks_ms() + 20000; for (;;) { Key k = getkey(1000); if (k.ch == '\n') break; if (ticks_ms() > e) reboot(0); } }
+        printf("%s" T_HI "Can you read this? Press Enter within 20 seconds." T_TEXT "\n", found_); redraw(); { u64 e = ticks_ms() + 20000; for (;;) { Key k = getkey(1000); if (k.ch == '\n') break; if (ticks_ms() > e) reboot(0); } }
     } else if (c > 1) { for (i = 0; i < 3 && strcmp(v[1], shows[i]); i++); if (i == 3) { printf("usage: monitor [both | only | laptop | turn | find | report]\n"); return 1; } r = monitor_use(i); if (r <= 0) { printf(r ? T_BAD "That screen does not take a picture." T_TEXT "\n" : T_GW "There is only one screen. After plugging one in: monitor find, or restart the PC." T_TEXT "\n"); return 1; } }
     for (i = 0; i < ndisp; i++) { Disp *d = &disp[i]; int w = 0, h = 0; screen_name(d, n); size_of(d, native_of(d), &w, &h); printf("%s%-17s" T_TEXT "%-9s made for %dx%d, ", i == lead ? T_HI "> " : "  ", n, d->in ? "built in" : "monitor", w, h); if (i == lead) printf("shows %dx%d\n", sys.xres, sys.yres); else if (d->w) printf(d->w == sys.xres && d->ht == sys.yres ? "shows the same\n" : "shows the same as %dx%d\n", d->w, d->ht); else printf("dark\n"); }
     printf(T_SUB "monitor both | only | laptop    Start+M takes the next one\nmonitor turn    the laptop's screen upside down, and back: Start+T\nmonitor find    one that was plugged in after the start\nmonitor report  what the graphics chip says about its connectors" T_TEXT "\n"); return 0;

@@ -44,17 +44,32 @@ static void graphics_firmware(void) {                                 /* the fir
     v = t + at + 28; m = *(u32 *)(t + at + 24); if (m > n - at - 28 || m < 0x4A || v[0] != 0x55 || (h = *(u16 *)(v + 0x48)) + 40 > m || (at = *(u16 *)(v + h + 30)) + 4 + 160 > m) { printf("%u bytes, not to be read\n", m); return; }
     printf("%u KB", m / 1024); for (i = 0; i < 6; i++) { o = *(u16 *)(v + at + 4 + f[i].n * 2); if (o && o + 4 <= m) printf(", %s %d.%d", f[i].name, v[o + 2], v[o + 3]); else printf(", %s -", f[i].name); } printf("; helper %08x %08x\n", dc(0x32A0), dc(0x328D));
 }
-void monitor_report(void) {
-    int b, d, i, any = 0; u32 id = 0, bar = 0, v; dcn = 0;
+static int dcn_open(int say) {
+    int b, d, any = 0; u32 id = 0, bar = 0; dcn = 0;
     for (b = 0; b < 256 && !dcn; b++) for (d = 0; d < 32 && !dcn; d++) { id = laihost_pci_readd(0, b, d, 0, 0); if ((id & 0xffff) != 0x1002 || laihost_pci_readd(0, b, d, 0, 8) >> 24 != 3) continue;
-        id >>= 16; bar = laihost_pci_readd(0, b, d, 0, 0x24) & ~15u; printf("graphics 1002:%04x, registers at %08x\n", id, bar); any = 1; if ((id == 0x15E7 || id == 0x1636 || id == 0x1638 || id == 0x164C) && bar && laihost_pci_readd(0, b, d, 0, 4) & 2 && mapped(bar) && mapped(bar + 0x19000) && mapped(bar + 0x1A000)) dcn = (void *)(u64)bar; }
+        id >>= 16; bar = laihost_pci_readd(0, b, d, 0, 0x24) & ~15u; if (say) printf("graphics 1002:%04x, registers at %08x\n", id, bar); any = 1; if ((id == 0x15E7 || id == 0x1636 || id == 0x1638 || id == 0x164C) && bar && laihost_pci_readd(0, b, d, 0, 4) & 2 && mapped(bar) && mapped(bar + 0x19000) && mapped(bar + 0x1A000)) dcn = (void *)(u64)bar; }
+    return any;
+}
+/* for "monitor find" (screen.c): bit i: connector i has something plugged in, and a line to it is on. Both 0 on other graphics */
+void monitor_lines(int *in, int *lit) { int i; *in = *lit = 0; if (!dcn) dcn_open(0); if (!dcn || dc(0x1F14) == 0xffffffff) return; for (i = 0; i < 5; i++) { if (dc(0x1F14 + i * 8) & 2) *in |= 1 << i; if (dc(0x20B0 + i * 0x100) & 1) *lit |= 1 << (dc(0x20AF + i * 0x100) >> 28 & 7); } }
+int dock_wake(volatile u32 *regs, int i, char *o);
+int monitor_wake(int i, char *o) { return dcn ? dock_wake(dcn, i, o) : -1; }
+/* what is needed to light a line without the firmware: which connector hangs on which transmitter (the display table of the graphics firmware), and how the chip is set up now */
+static void graphics_plan(void) {
+    static const u16 seg1[] = { 0x64, 0x80, 0x81, 0x82, 0x84, 0x88, 0x99, 0x9A, 0xB6 }, seg2[] = { 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x493, 0x495, 0x509, 0x50B, 0x5E5, 0x607, 0x60A, 0x60B, 0x2BCE, 0x2CA6 };
+    u8 *t = laihost_scan("VFCT", 0), *v, *p; u32 at, n, h, m, i, o; if (!t || (n = *(u32 *)(t + 4)) < 84 || (at = *(u32 *)(t + 52)) + 28 > n) return; v = t + at + 28; m = *(u32 *)(t + at + 24); if (m > n - at - 28 || m < 0x4A || (h = *(u16 *)(v + 0x48)) + 40 > m || (at = *(u16 *)(v + h + 32)) + 60 > m) return;
+    o = *(u16 *)(v + at + 4 + 22 * 2); if (o && o + 8 <= m) { p = v + o; printf("connectors %d.%d:", p[2], p[3]); for (i = 0; i < p[6] && i < 8 && o + 8 + i * 16 + 16 <= m; i++) { u16 *q = (u16 *)(p + 8 + i * 16); u32 r = o + q[1]; int k; printf(" %04x-%04x-%04x", q[0], q[2], q[6]); for (k = 0; k < 8 && q[1] && r + 4 <= m && v[r] != 255 && v[r + 1]; k++, r += v[r + 1]) if (v[r] == 1 || v[r] == 2) printf(" %s%02x", v[r] == 1 ? "aux" : "hpd", v[r + 2]); printf(i + 1 < p[6] ? "," : ""); } printf("\n"); }
+    printf("set up"); for (i = 0; i < sizeof seg1 / 2; i++) printf(" %x", dcn[0xC0 + seg1[i]]); printf(" |"); for (i = 0; i < sizeof seg2 / 2; i++) printf(" %x", dc(seg2[i])); printf("\n");
+}
+void monitor_report(void) {
+    int i, any = dcn_open(1); u32 v;
     if (!dcn) { printf(any ? "Its connectors cannot be read by this version.\n" : "No AMD graphics in this PC.\n"); return; }
     for (i = 0; i < 5; i++) { static const char *const mode[] = { "DisplayPort", "LVDS", "DVI", "HDMI", "SDVO", "DisplayPort MST", "6", "7" }; u32 h = dc(0x1F14 + i * 8), be = dc(0x20AF + i * 0x100), en = dc(0x20B0 + i * 0x100), ln = dc(0x2108 + i * 0x100), vs = dc(0x210C + i * 0x100);
         printf("connector %d: %s" T_TEXT "  %08x aux %08x\n", i, h & 2 ? T_OK "something is plugged in" : T_SUB "nothing plugged in", h, dc(0x1F50 + i * 0x1C));
         printf("     link %d: %s, %s, at connector %d, from picture %02x, %s, %s  %08x %08x %08x %08x\n", i, en & 1 ? "on" : "off", mode[be >> 16 & 7], be >> 28 & 7, be >> 8 & 0x7F, ln & 16 ? "trained" : "not trained", vs & 1 ? "sending" : "not sending", be, en, ln, vs);
         if (h & 2) { int k, lit = 0; for (k = 0; k < 5; k++) lit |= dc(0x20B0 + k * 0x100) & 1 && (int)(dc(0x20AF + k * 0x100) >> 28 & 7) == i; if (!lit) dock_say(dcn, i); } }
     for (i = 0; i < 4; i++) { v = dc(0x1B41 + i * 0x80); printf("picture %d: %s, %u x %u with borders  %08x\n", i, v & 0x10000 ? "runs" : "off", (dc(0x1B2A + i * 0x80) & 0x7FFF) + 1, (dc(0x1B2F + i * 0x80) & 0x7FFF) + 1, v); }
-    graphics_firmware();
+    graphics_firmware(); graphics_plan();
 }
 /* Bluetooth sits on the USB inside the laptop. The firmware's USB driver says what is there (UEFI 2.10, 17.2.4: EFI_USB_IO_PROTOCOL); nothing is sent to it but the question who it is */
 typedef struct { void *control, *bulk, *async, *sync, *iso, *asyncIso; EFI_STATUS (*Device)(void *, u8 *); void *config; EFI_STATUS (*Interface)(void *, u8 *); EFI_STATUS (*Endpoint)(void *, u8, u8 *); EFI_STATUS (*String)(void *, u16 lang, u8 id, u16 **s); } UsbIo;
@@ -65,6 +80,15 @@ static u8 usb_d[512], usb_f[512], usb_e[512];
 static UsbIo *usb_at(EFI_HANDLE h, EFI_GUID g) {
     UsbIo *u = proto(h, g); memset(usb_d, 0, 512); memset(usb_f, 0, 512); if (!u || !leads(u) || !leads((void *)u->Device) || !leads((void *)u->Interface)) return 0;
     if (EFI_ERR(u->Interface(u, usb_f)) || !leads((void *)u->Device) || EFI_ERR(u->Device(u, usb_d)) || usb_d[1] != 1) return 0; return u;
+}
+/* The ports of the USB controllers, asked from the controllers themselves (xHCI 1.2, 5.3 and 5.4.8): the firmware leaves out some that are inside the laptop. Only read */
+static void usb_ports(void) {
+    int b, d, f, i, n; static const char *const fast[] = { "?", "full", "low", "high", "super", "super+" };
+    for (b = 0; b < 32; b++) for (d = 0; d < 32; d++) for (f = 0; f < 8; f++) { u32 id = laihost_pci_readd(0, b, d, f, 0), cmd, s; u64 bar; volatile u32 *c, *p; if (id == 0xffffffff || !id) { if (!f) break; continue; }
+        if (laihost_pci_readd(0, b, d, f, 8) >> 8 == 0x0C0330) { bar = laihost_pci_readd(0, b, d, f, 0x10); if (bar & 4) bar |= (u64)laihost_pci_readd(0, b, d, f, 0x14) << 32; bar &= ~15ULL; cmd = laihost_pci_readd(0, b, d, f, 4);
+            printf(T_SUB "%-12s" T_TEXT "%02x:%02x.%d %04x:%04x", "USB ports", b, d, f, id & 0xffff, id >> 16); if (!(cmd & 2) || !bar || !mapped(bar) || !mapped(bar + 0x1000)) { printf(", asleep\n"); } else {
+                c = (void *)bar; p = (void *)(bar + (c[0] & 255)); n = c[1] >> 24; printf(", %d ports, %s:", n, p[1] & 1 ? "stopped" : "runs"); for (i = 0; i < n && i < 32; i++) { s = p[0x100 + i * 4]; if (s & 1) printf(" %d %s%s", i + 1, fast[(s >> 10 & 15) < 6 ? s >> 10 & 15 : 0], s & 2 ? "" : " (not in use)"); } printf(" | power"); for (i = 0; i < n && i < 32; i++) printf(" %x", p[0x100 + i * 4]); printf("\n"); } }
+        if (!f && !(laihost_pci_readd(0, b, d, 0, 0x0C) >> 16 & 0x80)) break; }
 }
 static int bluetooth(void *a_) {
     static const EFI_GUID g = { 0x2B2F68D6, 0x0CD2, 0x44CF, { 0x8E, 0x8B, 0xBB, 0xA2, 0x0B, 0x1B, 0x5B, 0x75 } }; static u8 was[18]; static char s[60]; u64 n = 0, i; EFI_HANDLE *h = 0; int found = 0, k, x, first = 1, dumb = 0; EFI_GUID a = g; u8 *d = usb_d, *f = usb_f, *e = usb_e;
@@ -90,7 +114,7 @@ int c_hardware(int c, char **v) {
         if (!f && !(laihost_pci_readd(0, bus, d, 0, 0x0C) >> 16 & 0x80)) break;
     }
     if (sys.installer || sys.safemode) { printf(T_GW "This start only runs the basics. For the rest type installer off, then reboot, and hardware again." T_TEXT "\n"); return 0; }
-    { void usbhid_show(void); usbhid_show(); } guarded(bluetooth, 0, "the list of USB devices"); L("touchpad"); printf("%s\n", touchpad_status()); L("screen"); printf("%s\n", touchscreen_status() ? touchscreen_status() : "no touch screen on I2C");
+    { void usbhid_show(void); usbhid_show(); } guarded(bluetooth, 0, "the list of USB devices"); usb_ports(); L("touchpad"); printf("%s\n", touchpad_status()); L("screen"); printf("%s\n", touchscreen_status() ? touchscreen_status() : "no touch screen on I2C"); { const char *touch_seen(void); if (touch_seen()[0]) printf("%-12s%s\n", "", touch_seen()); }
     L("PS/2"); printf("%s\n", kbd_mouse_status()); if (kbd_aux_name()[0]) { L(""); printf("%s\n", kbd_aux_name()); }
     { int fan, t = temperature(&fan); L("heat"); if (t >= 0) printf("%d\xc2\xb0""C, ", t); else printf("no sensor, "); if (fan >= 0) printf("fan %d, ", fan); printf("%s\n", fan_kind()); }
     if (acpi_ready()) { guarded(listed, 0, "hardware"); lai_deadline = 0; } return 0;

@@ -147,6 +147,7 @@ static int tell_os(void *arg) {
     acpi_wait(); limit(1500); r = !lai_eval(&v, h, &s); lai_deadline = 0; if (r) lai_obj_get_integer(&v, &x); lai_var_finalize(&v);
     tlog("told ACPI that a modern system is running (OSTP: %s, %x)\n", r ? "done" : "failed", (unsigned)x); return r;
 }
+static char seen_[200]; const char *touch_seen(void) { return seen_; }      /* which ones ACPI has, for "hardware" */
 static int find_one(void *arg) {
     lai_nsnode_t *n = arg; lai_variable_t eisa = LAI_VAR_INITIALIZER;
     lai_eisaid(&eisa, "PNP0C50");
@@ -161,6 +162,7 @@ static int find_one(void *arg) {
         seen_n++; if (!present(n)) d->off = 1;
         parse_crs(n, d, 0);
         d->desc_reg = dsm_desc_addr(n);
+        { int k = (int)strlen(seen_); if (!strstr(seen_, d->path)) snprintf(seen_ + k, sizeof seen_ - k, "%s%s %s%s, address %02x", k ? "; " : "in ACPI: ", d->path, d->hid, d->off ? " switched off" : "", d->addr); }
         if (d->off) tlog("%s (%s): switched off in ACPI (address %02x on %s, register %d)\n", d->path, d->hid, d->addr, d->i2c_path, d->desc_reg);
         else tlog("%s %s (%s): I2C address %02x at %d kHz on %s, %s %d%s, HID descriptor at register %d\n", "HID-over-I2C device", d->path, d->hid, d->addr, d->speed / 1000,
              d->i2c_path, d->have_gpio ? "GPIO" : "no GPIO", d->pin, d->active_low ? " (low = report waiting)" : "", d->desc_reg);
