@@ -35,6 +35,8 @@ static int ch_of(WrenVM *vm, int slot) { const char *s; if (wrenGetSlotType(vm, 
 /* Screen */
 static void s_cols(WrenVM *vm) { ret_num(vm, sys.cols); } static void s_rows(WrenVM *vm) { ret_num(vm, sys.rows); }
 static void s_width(WrenVM *vm) { ret_num(vm, sys.xres); } static void s_height(WrenVM *vm) { ret_num(vm, sys.yres); }
+static void s_pic(WrenVM *vm) { const char *s = pic_show(rect(NUM(1), NUM(2), NUM(3), NUM(4)), STR(5), STR(6)); if (s) ret_str(vm, s); else wrenSetSlotNull(vm, 0); }
+static void s_ispic(WrenVM *vm) { ret_bool(vm, is_picture(STR(1))); }
 static void s_put(WrenVM *vm) { put(NUM(1), NUM(2), ch_of(vm, 3), NUM(4), NUM(5)); }
 static void s_text(WrenVM *vm) {
     const char *s = STR(5); int x = NUM(1), y = NUM(2), fg = NUM(3), bg = NUM(4), c;
@@ -216,7 +218,7 @@ static void th_add(WrenVM *vm) { u32 c[C_COUNT]; int i; wrenEnsureSlots(vm, 5); 
 static void k_cores(WrenVM *vm); static void k_start(WrenVM *vm); static void k_done(WrenVM *vm); static void k_result(WrenVM *vm); static void k_stop(WrenVM *vm);
 static const struct { const char *cls, *sig; WrenForeignMethodFn fn; } binds[] = {
     { "Screen", "cols", s_cols }, { "Screen", "rows", s_rows }, { "Screen", "width", s_width }, { "Screen", "height", s_height },
-    { "Screen", "put(_,_,_,_,_)", s_put }, { "Screen", "scrollBegin(_,_,_,_,_,_)", s_sbegin }, { "Screen", "scrollEnd()", s_send }, { "Screen", "scrollTo(_)", s_sto }, { "Screen", "panel_", s_panel }, { "Screen", "text(_,_,_,_,_)", s_text }, { "Screen", "fill(_,_,_,_,_,_,_)", s_fill }, { "Screen", "box(_,_,_,_,_,_,_)", s_box },
+    { "Screen", "put(_,_,_,_,_)", s_put }, { "Screen", "picture(_,_,_,_,_,_)", s_pic }, { "Screen", "isPicture(_)", s_ispic }, { "Screen", "scrollBegin(_,_,_,_,_,_)", s_sbegin }, { "Screen", "scrollEnd()", s_send }, { "Screen", "scrollTo(_)", s_sto }, { "Screen", "panel_", s_panel }, { "Screen", "text(_,_,_,_,_)", s_text }, { "Screen", "fill(_,_,_,_,_,_,_)", s_fill }, { "Screen", "box(_,_,_,_,_,_,_)", s_box },
     { "Screen", "flush()", s_flush }, { "Screen", "redraw()", s_redraw }, { "Screen", "pixels(_,_,_,_,_)", s_pixels }, { "Screen", "view_", s_view }, { "Screen", "setView_(_,_,_,_)", s_setview }, { "Screen", "hotspot(_,_,_,_,_)", s_hotspot },
     { "Sys", "firefoxTab", y_firefox }, { "Sys", "version", y_version }, { "Sys", "snapshot", y_snap }, { "Sys", "user", y_user }, { "Sys", "theme", y_theme }, { "Sys", "keymap", y_keymap }, { "Sys", "cpu", y_cpu }, { "Sys", "cpus", y_cpus }, { "Sys", "cpusBusy", y_busy }, { "Sys", "scrollLines", y_lines }, { "Sys", "touch", y_touch }, { "Sys", "clipboard", y_clip }, { "Sys", "copy(_)", y_copy }, { "Sys", "cores", k_cores },
     { "Task", "start_(_,_)", k_start }, { "Task", "done_(_)", k_done }, { "Task", "result_(_)", k_result }, { "Task", "stop_(_)", k_stop },

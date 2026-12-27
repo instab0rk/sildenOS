@@ -6,7 +6,9 @@ int vm_net_in(const u8 *ip, const u8 *p, int len);
 struct Net net; static u64 next_scan, next_dhcp, lease_end; static int tries, in_poll, scanned; static u32 xid;
 void net_poll(void);
 /* waiting: in a fiber the others get their turn, elsewhere the network is looked after here */
-static void net_idle(int us) { if (fib_on()) { fib_yield(); return; } net_poll(); check_break(); BS->Stall(us); }
+static u32 frames;                                               /* how many have come in */
+/* Waiting for the network: a short moment while something comes in, a millisecond of sleep when nothing does */
+static void net_idle(int us) { static u32 was; static int none; if (fib_on()) { fib_rest(ticks_ms() + 2); return; } net_poll(); check_break(); none = was == frames ? none + 1 : 0; was = frames; drowse(none > 5 ? 1000 : us); }
 /* After unplugging, the firmware frees the driver at once: always check before touching the adapter. */
 static int nic_ok(void) {
     if (!net.nic) return 0;
@@ -182,7 +184,7 @@ static void rx_frame(u8 *f, int n) {
     }
 }
 static int lossy;                                                 /* net lossy 20: loses every 20th packet, for tests */
-void net_poll(void) { static u8 f[2048]; int n, k; if (in_poll || !nic_ok()) return; in_poll = 1; for (k = 0; k < 64 && nic_ok() && (n = net.nic->recv(net.nic, f, 2048)) > 0; k++) if (n >= 14 && !(lossy && rand() % lossy == 0)) rx_frame(f, n); tcp_timers(); probe_tick(); in_poll = 0; }
+void net_poll(void) { static u8 f[2048]; int n, k; if (in_poll || !nic_ok()) return; in_poll = 1; for (k = 0; k < 64 && nic_ok() && (n = net.nic->recv(net.nic, f, 2048)) > 0; k++) if (n >= 14 && !(lossy && rand() % lossy == 0)) rx_frame(f, n); if (k) frames += k, fib_poke(); tcp_timers(); probe_tick(); in_poll = 0; }
 
 static int is_wifi(void) { return net.nic && !strcmp(net.nic->kind, "MT7921 driver"); }
 static char passed[64]; static u64 taken, link_at;                  /* an adapter that was given up; since when this one is in use, and when it last had a cable in it */
@@ -216,8 +218,8 @@ void net_tick(void) {
 int net_wait(int (*done)(void *), void *a, int ms) { u64 e = ticks_ms() + ms; if (!fib_on()) net_poll(); for (;;) { if (done(a)) return 1; if (ticks_ms() >= e || !net.nic || fib_cancelled()) return 0; net_idle(200); } }
 int net_up(int ms) {
     u64 e = ticks_ms() + ms; if (!fib_on()) in_poll = 0;
-    while (net.state != 2 && fib_on()) { if (ticks_ms() >= e || fib_cancelled()) { strcpy(net.why, !net.nic ? "no network adapter found (type: net)" : "the network did not hand out an address"); return 0; } fib_yield(); }
-    while (net.state != 2) { check_break(); net_tick(); if (ticks_ms() >= e) { strcpy(net.why, !net.nic ? "no network adapter found (type: net)" : "the network did not hand out an address"); return 0; } if (!net.nic && ticks_ms() + 1000 < e) next_scan = next_scan > ticks_ms() + 1000 ? ticks_ms() + 1000 : next_scan; BS->Stall(2000); }
+    while (net.state != 2 && fib_on()) { if (ticks_ms() >= e || fib_cancelled()) { strcpy(net.why, !net.nic ? "no network adapter found (type: net)" : "the network did not hand out an address"); return 0; } fib_sleep(ticks_ms() + 5); }
+    while (net.state != 2) { check_break(); net_tick(); if (ticks_ms() >= e) { strcpy(net.why, !net.nic ? "no network adapter found (type: net)" : "the network did not hand out an address"); return 0; } if (!net.nic && ticks_ms() + 1000 < e) next_scan = next_scan > ticks_ms() + 1000 ? ticks_ms() + 1000 : next_scan; drowse(2000); }
     return 1;
 }
 /* for the top bar: 0 offline, 1 on the way, 2 online; what it goes through, and how strong the Wi-Fi signal is (-1: no Wi-Fi) */

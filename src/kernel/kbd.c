@@ -272,12 +272,12 @@ void kbd_init(void) {
     if (t) { cfg_get(t, "keyboard", v, 16); free(t); }
     if (sys.installer) { strcpy(why, "firmware driver (installer)"); strcpy(aux_why, "off when started from a USB stick (installer mode)"); return; }
     if (sys.safemode) { strcpy(why, "firmware driver (safe mode)"); return; }
-    if (!strcmp(v, "trying")) { if (!sys.readonly) write_file("/silden/keyboard.cfg", "keyboard=firmware\n", 18); strcpy(why, "firmware driver (the last start stopped while switching)"); return; }
+    if (!strcmp(v, "trying")) { if (!sys.readonly) write_note("/silden/keyboard.cfg", "keyboard=firmware\n"); strcpy(why, "firmware driver (the last start stopped while switching)"); return; }
     if (strcmp(v, "own")) { strcpy(why, "firmware driver (keyboard firmware)"); return; }
     void kbd_fast_repeat(void); kbd_fast_repeat();
-    if (!sys.readonly) write_file("/silden/keyboard.cfg", "keyboard=trying\n", 16);
+    if (!sys.readonly) write_note("/silden/keyboard.cfg", "keyboard=trying\n");
     start();
-    if (!sys.readonly) write_file("/silden/keyboard.cfg", "keyboard=own\n", 13);
+    if (!sys.readonly) write_note("/silden/keyboard.cfg", "keyboard=own\n");
     klog("keyboard: %s\n", why);
 }
 int kbd_own(void) { return on; }

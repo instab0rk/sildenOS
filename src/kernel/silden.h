@@ -97,8 +97,8 @@ int  cursor_shown(void);                                     /* for text cursors
 /* input and time */
 Key  getkey(int timeout_ms);                                 /* -1 waits forever; ch and key are 0 on timeout */
 int  interrupted(void);                                      /* 1 after Ctrl+C */
-void sleep_ms(int ms);
-u64  ticks_ms(void);                                         /* since boot */
+void sleep_ms(int ms); void drowse(int us);
+u64  ticks_ms(void); u64 ticks_us(void);                                         /* since boot */
 typedef struct { int year, month, day, hour, min, sec; } Clock;
 Clock now(void);
 

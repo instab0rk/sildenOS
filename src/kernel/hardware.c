@@ -34,14 +34,31 @@ static int listed(void *a) {                                          /* the dev
 }
 #define L(name) printf(T_SUB "%-12s" T_TEXT, name)
 void sound_line(int b, int d, int f, int ask_it);
+/* "monitor report": what AMD's display engine (DCN 2.1: Ryzen 4000 to 7030 with Vega graphics) says about its connectors. It is only read, nothing is changed. Numbers of the
+ * registers: Linux, dcn_2_1_0_offset.h and dcn_2_1_0_sh_mask.h, all in the part that starts at 0x34C0 */
+static volatile u32 *dcn; static u32 dc(u32 r) { return dcn[0x34C0 + r]; }
+void monitor_report(void) {
+    int b, d, i, any = 0; u32 id = 0, bar = 0, v; dcn = 0;
+    for (b = 0; b < 256 && !dcn; b++) for (d = 0; d < 32 && !dcn; d++) { id = laihost_pci_readd(0, b, d, 0, 0); if ((id & 0xffff) != 0x1002 || laihost_pci_readd(0, b, d, 0, 8) >> 24 != 3) continue;
+        id >>= 16; bar = laihost_pci_readd(0, b, d, 0, 0x24) & ~15u; printf("graphics 1002:%04x, registers at %08x\n", id, bar); any = 1; if ((id == 0x15E7 || id == 0x1636 || id == 0x1638 || id == 0x164C) && bar && laihost_pci_readd(0, b, d, 0, 4) & 2 && mapped(bar) && mapped(bar + 0x17000)) dcn = (void *)(u64)bar; }
+    if (!dcn) { printf(any ? "Its connectors cannot be read by this version.\n" : "No AMD graphics in this PC.\n"); return; }
+    for (i = 0; i < 5; i++) { static const char *const mode[] = { "DisplayPort", "LVDS", "DVI", "HDMI", "SDVO", "DisplayPort MST", "6", "7" }; u32 h = dc(0x1F14 + i * 8), be = dc(0x20AF + i * 0x100), en = dc(0x20B0 + i * 0x100), ln = dc(0x2108 + i * 0x100), vs = dc(0x210C + i * 0x100);
+        printf("connector %d: %s" T_TEXT "  %08x aux %08x\n", i, h & 2 ? T_OK "something is plugged in" : T_SUB "nothing plugged in", h, dc(0x1F50 + i * 0x1C));
+        printf("     link %d: %s, %s, at connector %d, from picture %02x, %s, %s  %08x %08x %08x %08x\n", i, en & 1 ? "on" : "off", mode[be >> 16 & 7], be >> 28 & 7, be >> 8 & 0x7F, ln & 16 ? "trained" : "not trained", vs & 1 ? "sending" : "not sending", be, en, ln, vs); }
+    for (i = 0; i < 4; i++) { v = dc(0x1B41 + i * 0x80); printf("picture %d: %s, %u x %u with borders  %08x\n", i, v & 0x10000 ? "runs" : "off", (dc(0x1B2A + i * 0x80) & 0x7FFF) + 1, (dc(0x1B2F + i * 0x80) & 0x7FFF) + 1, v); }
+}
 /* Bluetooth sits on the USB inside the laptop. The firmware's USB driver says what is there (UEFI 2.10, 17.2.4: EFI_USB_IO_PROTOCOL); nothing is sent to it but the question who it is */
-typedef struct { void *control, *bulk, *async, *sync, *iso, *asyncIso; EFI_STATUS (*Device)(void *, u8 *); void *config; EFI_STATUS (*Interface)(void *, u8 *); EFI_STATUS (*Endpoint)(void *, u8, u8 *); } UsbIo;
+typedef struct { void *control, *bulk, *async, *sync, *iso, *asyncIso; EFI_STATUS (*Device)(void *, u8 *); void *config; EFI_STATUS (*Interface)(void *, u8 *); EFI_STATUS (*Endpoint)(void *, u8, u8 *); EFI_STATUS (*String)(void *, u16 lang, u8 id, u16 **s); } UsbIo;
+static void usb_name(UsbIo *u, int id, char *o, int n) { u16 *w = 0; int i = 0; o[0] = 0; if (!id || EFI_ERR(u->String(u, 0x409, (u8)id, &w)) || !w) return; for (; w[i] && i < n - 1; i++) o[i] = w[i] > 31 && w[i] < 127 ? (char)w[i] : '?'; o[i] = 0; BS->FreePool(w); }
 static void bluetooth(void) {
     static const EFI_GUID g = { 0x2B2F68D6, 0x0CD2, 0x44CF, { 0x8E, 0x8B, 0xBB, 0xA2, 0x0B, 0x1B, 0x5B, 0x75 } }; u64 n = 0, i; EFI_HANDLE *h; int found = 0, k, x; EFI_GUID a = g;
     if (!EFI_ERR(BS->LocateHandleBuffer(2, &a, 0, &n, &h))) { for (i = 0; i < n; i++) {
         UsbIo *u; u8 d[18], f[9], e[7]; if (EFI_ERR(BS->HandleProtocol(h[i], &a, (void **)&u)) || EFI_ERR(u->Device(u, d)) || EFI_ERR(u->Interface(u, f)) || f[5] != 0xE0 || f[6] != 1 || f[7] != 1 || f[2]) continue; found++;
         printf(T_SUB "%-12s" T_TEXT "%04x:%04x, revision %x, ends", "Bluetooth", d[8] | d[9] << 8, d[10] | d[11] << 8, d[12] | d[13] << 8); for (k = 0; k < f[4]; k++) if (!EFI_ERR(u->Endpoint(u, (u8)k, e))) { x = e[3] & 3; printf(" %02x %s", e[2], x == 2 ? "bulk" : x == 3 ? "interrupt" : "other"); } printf("\n"); } BS->FreePool(h); }
-    if (!found) printf(T_SUB "%-12s" T_TEXT "the firmware shows none (it knows %d USB devices)\n", "Bluetooth", (int)n);
+    if (!found) printf(T_SUB "%-12s" T_TEXT "the firmware shows none; all that it knows at the USB ports (number, class of each part):\n", "Bluetooth");
+    if (!found && !EFI_ERR(BS->LocateHandleBuffer(2, &a, 0, &n, &h))) { u8 was[18]; int first = 1; memset(was, 0, 18); for (i = 0; i < n; i++) { UsbIo *u; u8 d[18], f[9]; char s[60]; memset(d, 0, 18); memset(f, 0, 9);
+        if (EFI_ERR(BS->HandleProtocol(h[i], &a, (void **)&u)) || EFI_ERR(u->Device(u, d))) { printf("%s%-12s gives no answer", first ? "" : "\n", ""); first = 0; continue; } u->Interface(u, f);
+        if (first || memcmp(was, d, 18)) { usb_name(u, d[15], s, sizeof s); printf("%s%-12s %04x:%04x %s%s", first ? "" : "\n", "", d[8] | d[9] << 8, d[10] | d[11] << 8, s, *s ? " " : ""); } printf(" %02x/%02x/%02x", f[5], f[6], f[7]); first = 0; memcpy(was, d, 18); } printf("\n"); BS->FreePool(h); }
 }
 int c_hardware(int c, char **v) {
     char b[200]; int bus, d, f, i; u32 r[4]; void cpuid_(u32 leaf, u32 *out);

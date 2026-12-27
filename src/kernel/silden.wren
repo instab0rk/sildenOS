@@ -122,6 +122,9 @@ class Screen {
   foreign static scrollEnd()                          // Draw from the line above the area to the line below it, both included
   foreign static scrollTo(line)                       // glides there, by way of "wheelup" and "wheeldown"; false when it cannot: then go there at once
   foreign static pixels(x, y, w, h, list)           // raw pixels, 0xRRGGBB numbers
+  foreign static picture(x, y, w, h, path, stamp)   // a picture file, as large as fits: gives its size as text, "" while it is still being read, null when it is
+                                                    // not one that can be shown. stamp: any text that changes with the file
+  foreign static isPicture(path)                    // by its name
   foreign static view_
   static view { Rect.new(view_[0], view_[1], view_[2], view_[3]) }   // where the active tab draws
   foreign static setView_(x, y, w, h)

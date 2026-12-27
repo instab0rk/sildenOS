@@ -748,7 +748,7 @@ static void give_back(int pad, int screen) {                                    
 static int nheld, fw_left, gave_pad, gave_screen, gave; static void give_back(int pad, int screen) { gave++; gave_pad = pad; gave_screen = screen; } static void free_pointers(void) {} void pointer_rescan(int usb_only) {}
 static char test_mark[32];
 static void mark_get(char *out, int n) { char *t = read_file("/silden/touchpad.cfg", 0); if (t) { snprintf(out, n, "%s", t); free(t); } else snprintf(out, n, "%s", test_mark); }
-static void mark_set(const char *v) { char b[64]; int n = snprintf(b, sizeof b, "touchpad=%s\n", v); if (!sys.readonly) write_file("/silden/touchpad.cfg", b, n); else snprintf(test_mark, sizeof test_mark, "%s", strncmp(v, "on", 2) ? b : ""); }
+static void mark_set(const char *v) { char b[64]; snprintf(b, sizeof b, "touchpad=%s\n", v); if (!sys.readonly) write_note("/silden/touchpad.cfg", b); else snprintf(test_mark, sizeof test_mark, "%s", strncmp(v, "on", 2) ? b : ""); }
 #endif
 static void mute_names(void) {                                                    /* the bus is often named in the device's path */
 #ifndef TP_TEST

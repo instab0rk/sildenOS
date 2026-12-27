@@ -173,7 +173,7 @@ void http_drop(HReq *q) {                                           /* finished,
 int http_fetch_h(const char *url, const char *post, const char *extra, Http *r) {
     static HReq *mine; HReq *q; int ok; if (mine) { http_drop(mine); mine = 0; }                    /* the last one was interrupted */
     q = mine = http_start(url, post, extra, 0, 0);
-    while (q->state != 2) { int k; net_tick(); net_poll(); k = fib_run(); http_go(); smp_serve(); check_break(); if (!k || smp_active()) BS->Stall(150); }
+    while (q->state != 2) { int k; net_tick(); net_poll(); k = fib_run(); http_go(); smp_serve(); check_break(); if (!k || smp_active()) drowse(k ? 150 : 1000); }
     ok = q->ok; *r = q->r; q->r.data = 0; q->r.len = 0; mine = 0; http_drop(q); cookies_save();
     if (!ok) set_status(C_BAD, "%s", r->error); else set_status(r->error[0] ? C_GW : C_OK, r->error[0] ? r->error : "Done: %d KB", (int)(r->len >> 10)); return ok;
 }

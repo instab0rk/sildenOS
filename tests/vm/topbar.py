@@ -8,12 +8,12 @@ subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); v = VM
 def ev(*e): v.cmd('input-send-event', events=list(e))
 def rel(dx, dy):
     while dx or dy: a = max(-6, min(6, dx)); b = max(-6, min(6, dy)); ev(*[{'type': 'rel', 'data': {'axis': x, 'value': n}} for x, n in (('x', a), ('y', b))]); dx -= a; dy -= b; time.sleep(.02)
-def arrow(): v.shot('tb_arrow'); p = Image.open(B/'tb_arrow.png').convert('RGB').load(); xs = [(x, y) for y in range(0, 1040) for x in range(0, 1920) if p[x, y] == (0xff, 0x6a, 0x1a)]; return min(xs, key=lambda q: q[0] + q[1]) if len(xs) > 60 else None
+def arrow(): v.shot('tb_arrow'); p = Image.open(B/'tb_arrow.png').convert('RGB').load(); xs = [(x, y) for y in range(0, 1040) for x in range(0, 1920) if p[x, y] == (0xff, 0x6a, 0x1a) and not (y < 20 and 1620 <= x < 1630)]; return min(xs, key=lambda q: q[0] + q[1]) if len(xs) > 60 else None
 def to(col, row):
     rel(1, 1); rel(-1, -1)
     for _ in range(20):
         time.sleep(.2); a = arrow()
-        if not a: rel(3, 3); continue
+        if not a: rel(-40, 3); continue
         dx, dy = col * 10 + 5 - a[0], row * 20 + 8 - a[1]
         if abs(dx) <= 4 and abs(dy) <= 7: return
         rel(dx if abs(dx) > 40 else int(dx / 1.4) or (dx > 0) - (dx < 0), dy if abs(dy) > 40 else int(dy / 1.4) or (dy > 0) - (dy < 0))
@@ -29,8 +29,8 @@ def keys(*k):
 def is_(got, *want): assert got == list(want), (got, want); print('  ok  ', '; '.join(want), flush=True)
 to(191 - 1, 0); is_(btn('left'), 'the power window'); v.shot('tb_power'); is_(keys('right', 'right', 'esc')); is_(btn('right'), 'the power window'); is_(keys('l', 'esc'))
 to(167, 0); r = btn(); assert re.match(r'\w+day \d+ \w+ 20\d\d', r[0]), r; ok('clock: ' + r[0]); v.shot('tb_clock'); is_(btn())                                 # again: closes it
-to(131, 0); r = btn(); assert r[0].startswith('Processor'), r; v.shot('tb_load'); is_(keys('down', 'down', 'ret'), 'picks Speed: quiet and cool', 'power quiet: 0'); btn(); v.shot('tb_load2'); is_(keys('esc'))
-to(120, 0); is_(btn(), 'CABLE'); v.shot('tb_net'); is_(keys('down', 'ret'), 'picks Firewall', 'firewall off: 0'); btn(); is_(keys('down', 'ret'), 'picks Firewall', 'firewall on: 0')
+to(145, 0); r = btn(); assert r[0].startswith('Processor'), r; v.shot('tb_load'); is_(keys('down', 'down', 'ret'), 'picks Speed: quiet and cool', 'power quiet: 0'); btn(); v.shot('tb_load2'); is_(keys('esc'))
+to(136, 0); is_(btn(), 'CABLE'); v.shot('tb_net'); is_(keys('down', 'ret'), 'picks Firewall', 'firewall off: 0'); btn(); is_(keys('down', 'ret'), 'picks Firewall', 'firewall on: 0')
 btn(); m = len(v.text()); keys('ret'); time.sleep(1); assert 'gateway' in v.text()[m:]; ok('details, in the terminal'); btn(); is_(keys('up', 'down', 'down', 'down', 'down', 'ret'), 'picks Network settings ...'); time.sleep(.4); v.shot('tb_settings'); v.key('f1')
 to(60, 0); is_(btn(), 'New terminal'); v.shot('tb_bar'); to(62, 5); btn('left'); time.sleep(.3); v.shot('tb_picked')
 to(60, 0); btn(); to(100, 30); is_(btn('left')); v.key('f1'); ok('a click beside it closes it'); v.key('f3'); time.sleep(.4); to(60, 0); btn(); v.shot('tb_edit'); is_(keys('esc'))

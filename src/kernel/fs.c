@@ -27,10 +27,12 @@ void abs_path(char *out, const char *p) {
 }
 EFI_FILE *open_root(EFI_HANDLE h) { EFI_SFS *v = proto(h, (EFI_GUID)G_SFS); EFI_FILE *r; return v && !EFI_ERR(v->OpenVolume(v, &r)) ? r : 0; }
 int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst, int depth); int remove_path(const char *path);
+char file_locked[2][64];                                        /* the disk of Linux (vmdev.c) and the log (cpu.c) are written without the firmware: nobody may change or delete them meanwhile */
 static EFI_FILE *fopen_in(EFI_FILE *r, const char *path, u64 mode, u64 attr) {
     u16 w[600]; EFI_FILE *f; const char *p = path;
     while (*p == '/') p++;
     to16(w, *p ? p : "\\", 1);
+    if (r == root && mode & 2 && ((file_locked[0][0] && !stricmp(p, file_locked[0] + 1)) || (file_locked[1][0] && !stricmp(p, file_locked[1] + 1)))) return 0;
     if (!r || EFI_ERR(r->Open(r, &f, w, mode, attr))) return 0;
     return f;
 }
@@ -56,10 +58,11 @@ int file_rename(const char *from, const char *to) {
       /* for vmdev.c, which reads and writes pieces */
 char *read_file(const char *path, size_t *len) { EFI_FILE *f = fo(path, 1, 0); return f ? slurp(f, len) : 0; }
 
+static int many;                                                  /* one of many files: the disk is not asked to confirm each */
 static int spill(EFI_FILE *f, const char *d, size_t len) {
     u64 n; int ok = 1;
     while (len && ok) { n = len > 1 << 20 ? 1 << 20 : len; ok = !EFI_ERR(f->Write(f, &n, (void *)d)) && n; d += n; len -= n; }
-    if (EFI_ERR(f->Flush(f))) ok = 0;
+    if (!many && EFI_ERR(f->Flush(f))) ok = 0;
     if (EFI_ERR(f->Close(f))) ok = 0;
     return ok;
 }
@@ -69,12 +72,16 @@ static int write_in(EFI_FILE *r, const char *path, const void *d, size_t len) {
     f = fopen_in(r, path, 0x8000000000000003ULL, 0);
     return f ? spill(f, d, len) : 0;
 }
-int write_file_raw(const char *path, const void *d, size_t len) { char a[512]; abs_path(a, path); return write_in(root, a, d, len); }
+int write_file_raw(const char *path, const void *d, size_t len) { char a[512]; int ok; abs_path(a, path); many++; ok = write_in(root, a, d, len); many--; return ok; }
+static int over(const char *a, const void *d, size_t len) { EFI_FILE *f = fo(a, 3, 0); u64 n = len; int ok; if (!f) return 0; ok = !EFI_ERR(f->Write(f, &n, (void *)d)) && n == len && !EFI_ERR(f->Flush(f)); if (EFI_ERR(f->Close(f))) ok = 0; return ok; }
+/* a note that changes at every start ("trying", "ok"): empty lines make it always as long */
+int write_note(const char *path, const char *t) { char b[640]; int n = (int)strlen(t), k = (n + 63) & ~63; if (n > 512) return write_file(path, t, n); memset(b, '\n', k); memcpy(b, t, n); return write_file(path, b, k); }
 /* write to a temporary name first, so a power cut never leaves half a file under the real name */
 int write_file(const char *path, const void *d, size_t len) {
     char a[512], t[520]; u64 b[160]; EFI_FILE_INFO *i = (void *)b; EFI_FILE *f; int ok = 0;
     abs_path(a, path); snprintf(t, sizeof t, "%s~", a);
-    if (sys.readonly || exists(a) == 2) return 0;
+    if (sys.readonly || exists(a) == 2) return 0; if (len <= 65536) { size_t n; char *o = read_file(a, &n); int same = o && n == len; if (same) same += !memcmp(o, d, len); free(o); if (same == 2 || (same && len <= 4096 && over(a, d, len))) return 1; }      /* nothing new: the disk is left alone. As long as before, and short: right over it, which is one step for the disk; everything else takes a dozen */
+    if (len <= 4096 && !exists(a)) return write_in(root, a, d, len);      /* nothing to lose */
     if (!write_in(root, t, d, len)) { remove_path(t); return 0; }
     if ((f = fo(a, 3, 0))) f->Delete(f);
     if ((f = fo(t, 3, 0))) {
@@ -131,7 +138,7 @@ int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst,
         while (left && ok) { u64 m = 1 << 20; if (EFI_ERR(f->Read(f, &m, p)) || !m) ok = 0; else { u64 w = m; if (EFI_ERR(d->Write(d, &w, p)) || w != m) ok = 0; left -= m; } }
         free(p); f->Close(f); if (EFI_ERR(d->Flush(d))) ok = 0; if (EFI_ERR(d->Close(d))) ok = 0; return ok;
     }
-    { size_t len; char *p = slurp(f, &len); if (!p) return 0; ok = write_in(to, dst, p, len); free(p); }
+    { size_t len; char *p = slurp(f, &len); if (!p) return 0; many++; ok = write_in(to, dst, p, len); many--; free(p); }
     return ok;
 }
 int copy_tree(const char *a, const char *b, int quiet) { char x[512], y[512]; abs_path(x, a); abs_path(y, b); return copy_between(root, x, root, y, 0); }

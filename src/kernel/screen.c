@@ -142,11 +142,11 @@ static int wc_on;
 void video_init(void) {
     char *t = read_file("/silden/video.cfg", 0), v[16] = "fast";
     if (t) { cfg_get(t, "video", v, 16); free(t); }
-    if (!strcmp(v, "trying")) { write_file("/silden/video.cfg", "video=safe\n", 11); klog("video: last start failed while switching, staying safe\n"); }
+    if (!strcmp(v, "trying")) { write_note("/silden/video.cfg", "video=safe\n"); klog("video: last start failed while switching, staying safe\n"); }
     if (strcmp(v, "fast") || sys.safemode) { video_direct = 0; return; }
-    if (!sys.readonly) write_file("/silden/video.cfg", "video=trying\n", 13);
+    if (!sys.readonly) write_note("/silden/video.cfg", "video=trying\n");
     wc_on = video_wc(); invalidate(); flush();
-    if (!sys.readonly) write_file("/silden/video.cfg", "video=fast\n", 11);
+    if (!sys.readonly) write_note("/silden/video.cfg", "video=fast\n");
 }
 void scroll_stats(void); void slide_stats(void);
 int c_video(int c, char **v) {
@@ -256,15 +256,17 @@ static int look_again(void) {
     for (i = 0; i < 3; i++) { BS->ConnectController(c, 0, 0, 1); screens_find(); if (gop) break; BS->Stall(500000); } if (!gop) reboot(0);
     mode_known = 0; if (!use_mode(best_mode())) use_mode(gop->Mode->Mode); if (wc_on) video_wc(); redraw(); BS->SetWatchdogTimer(0, 0, 0, 0); klog("monitor: %d screens now, %dx%d before, %dx%d now\n", ndisp, w, h, sys.xres, sys.yres); return 1;
 }
+void monitor_report(void);
 int c_monitor(int c, char **v) {
     int i, r; char n[40];
+    if (c > 1 && !strcmp(v[1], "report")) monitor_report(), c = 1;
     if (c > 1 && !strcmp(v[1], "find")) {
         printf(T_HI "Every screen goes dark for a moment. Press Enter when you can read this again; without it the PC restarts after 20 seconds." T_TEXT "\n" "Save your work first. Go on? (y/n) "); redraw(); { Key k = getkey(-1); printf("\n"); if (k.ch != 'y' && k.ch != 'Y') return 0; }
         if (!look_again()) { printf(T_BAD "The firmware does not let its graphics driver start again. Plug the monitor in, then restart the PC." T_TEXT "\n"); return 1; }
         printf(T_HI "Can you read this? Press Enter within 20 seconds." T_TEXT "\n"); redraw(); { u64 e = ticks_ms() + 20000; for (;;) { Key k = getkey(1000); if (k.ch == '\n') break; if (ticks_ms() > e) reboot(0); } }
-    } else if (c > 1) { for (i = 0; i < 3 && strcmp(v[1], shows[i]); i++); if (i == 3) { printf("usage: monitor [both | only | laptop | find]\n"); return 1; } r = monitor_use(i); if (r <= 0) { printf(r ? T_BAD "That screen does not take a picture." T_TEXT "\n" : T_GW "There is only one screen. After plugging one in: monitor find, or restart the PC." T_TEXT "\n"); return 1; } }
+    } else if (c > 1) { for (i = 0; i < 3 && strcmp(v[1], shows[i]); i++); if (i == 3) { printf("usage: monitor [both | only | laptop | find | report]\n"); return 1; } r = monitor_use(i); if (r <= 0) { printf(r ? T_BAD "That screen does not take a picture." T_TEXT "\n" : T_GW "There is only one screen. After plugging one in: monitor find, or restart the PC." T_TEXT "\n"); return 1; } }
     for (i = 0; i < ndisp; i++) { Disp *d = &disp[i]; int w = 0, h = 0; screen_name(d, n); size_of(d, native_of(d), &w, &h); printf("%s%-16s" T_TEXT "%-9s made for %dx%d, ", i == lead ? T_HI "> " : "  ", n, d->in ? "built in" : "monitor", w, h); if (i == lead) printf("shows %dx%d\n", sys.xres, sys.yres); else if (d->w) printf(d->w == sys.xres && d->ht == sys.yres ? "shows the same\n" : "shows the same as %dx%d\n", d->w, d->ht); else printf("dark\n"); }
-    printf(T_SUB "monitor both | only | laptop    Start+M takes the next one\nmonitor find    one that was plugged in after the start" T_TEXT "\n"); return 0;
+    printf(T_SUB "monitor both | only | laptop    Start+M takes the next one\nmonitor find    one that was plugged in after the start\nmonitor report  what the graphics chip says about its connectors" T_TEXT "\n"); return 0;
 }
 #endif
 
@@ -433,10 +435,11 @@ static void glyph(u32 *d, int w, const Cell *a, int y0) {
  * Its cells hold the sign CV; flush() takes their pixels from page_row(). Whatever is drawn on top of it with letters, such as
  * a menu, simply replaces the sign in its cells. */
 #define CV 0xFFFE
-static Rect cvr; static int cv_on; u32 *page_row(int y); void page_over(u32 *d, int x0, int y, int n);
-void canvas_set(Rect r) { cvr = r; cv_on = 1; fill(r, CV, C_TEXT, C_BACK); }
-int canvas_at(int x, int y) { return cv_on && x >= cvr.x && x < cvr.x + cvr.w && y >= cvr.y && y < cvr.y + cvr.h && cell_at(x, y) == CV; }
-int canvas_shown(void) { int x, y; if (!cv_on) return 0; for (y = cvr.y; y < cvr.y + cvr.h; y += cvr.h > 1 ? cvr.h - 1 : 1) for (x = cvr.x; x < cvr.x + cvr.w; x += cvr.w > 1 ? cvr.w - 1 : 1) if (cell_at(x, y) == CV) return 1; return 0; }
+static Rect cvr; static int cv_on, cv_pic; u32 *page_row(int y); u32 *pic_row(int y); void page_over(u32 *d, int x0, int y, int n);
+void canvas_set(Rect r) { cvr = r; cv_on = 1; cv_pic = 0; fill(r, CV, C_TEXT, C_BACK); }
+void canvas_pic(Rect r) { canvas_set(r); cv_pic = 1; }              /* a picture in FILES (preview.c), which is not a page: nothing in it can be clicked */
+int canvas_at(int x, int y) { return cv_on && !cv_pic && x >= cvr.x && x < cvr.x + cvr.w && y >= cvr.y && y < cvr.y + cvr.h && cell_at(x, y) == CV; }
+int canvas_shown(void) { int x, y; if (!cv_on || cv_pic) return 0; for (y = cvr.y; y < cvr.y + cvr.h; y += cvr.h > 1 ? cvr.h - 1 : 1) for (x = cvr.x; x < cvr.x + cvr.w; x += cvr.w > 1 ? cvr.w - 1 : 1) if (cell_at(x, y) == CV) return 1; return 0; }
 void canvas_place(int *x, int *y) { *x = cvr.x * sys.fw; *y = cvr.y * sys.fh; }                     /* its left upper corner, in the pixels of the grid */
 /* its rows y0 to y1 have new pixels */
 void canvas_dirty(int y0, int y1) { int x, y; if (!cv_on || !shown) return; for (y = cvr.y + y0 / sys.fh; y <= cvr.y + (y1 - 1) / sys.fh && y < cvr.y + cvr.h && y < sys.rows; y++) if (y >= 0) for (x = cvr.x; x < cvr.x + cvr.w && x < sys.cols; x++) *(u32 *)(shown + y * sys.cols + x) = 0xffffffff; }
@@ -460,7 +463,7 @@ static void cells(u32 *d, int w, const Cell *a, int x, int n, int y, int y0) {
         if (back && a[i].bg == C_BACK && a[i].ch != CV) { glyph_wall(d + i * fw, w, a + i, x + i, y, y0); j = i + 1; continue; }
         if (a[i].ch != CV) { glyph(d + i * fw, w, a + i, y0); j = i + 1; continue; }
         for (j = i + 1; j < n && a[j].ch == CV; j++);
-        for (r = 0; r < fh; r++) { int py_ = (y - cvr.y) * fh + r, px_ = (x + i - cvr.x) * fw, k = (j - i) * fw; u32 *s = cv_on && px_ >= 0 ? page_row(py_) : 0, *q = d + r * w + i * fw; if (s) { copy8(q, s + px_, k >> 1); if (k & 1) q[k - 1] = s[px_ + k - 1]; page_over(q, px_, py_, k); } else { int c = themes[cur].c[C_BACK]; while (k--) *q++ = c; } }
+        for (r = 0; r < fh; r++) { int py_ = (y - cvr.y) * fh + r, px_ = (x + i - cvr.x) * fw, k = (j - i) * fw; u32 *s = cv_on && px_ >= 0 ? cv_pic ? pic_row(py_) : page_row(py_) : 0, *q = d + r * w + i * fw; if (s) { copy8(q, s + px_, k >> 1); if (k & 1) q[k - 1] = s[px_ + k - 1]; if (!cv_pic) page_over(q, px_, py_, k); } else { int c = themes[cur].c[C_BACK]; while (k--) *q++ = c; } }
     }
 }
 static int pane_row(int y) { return pane && y >= sa.r.y && y < sa.r.y + sa.r.h; }

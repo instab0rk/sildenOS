@@ -39,19 +39,22 @@ static void stats(Rect r) {
                     y = row(x, y, "BATTERY", f & 8 ? C_BAD : f & 1 ? C_OK : C_TEXT, b); } }
 }
 
+/* one part of the top bar, w wide, to the left of the one before, with a line between them; gives its first column */
+static int at; static int part(int w, int key) { if (at < os()->cols) put(at - 2, 0, 0x2502, C_LINE, C_NODE); at -= 3 + w; hotspot(rect(at - 1, 0, w + 2, 1), key); return at; }
+
 static void chrome(void) {
-    Sys *s = os(); int i, x, W = s->cols, H = s->rows, R = W - 6, side = W >= 120 && s->tab && strcmp(s->tabs[s->tab].name, "EDITOR") && strcmp(s->tabs[s->tab].name, "WEB")  ? s->tabs[s->tab].panel ? s->tabs[s->tab].panel : 36 : 0; Clock c = now(); Rect r;
+    Sys *s = os(); int i, x, W = s->cols, H = s->rows, side = W >= 120 && s->tab && strcmp(s->tabs[s->tab].name, "EDITOR") && strcmp(s->tabs[s->tab].name, "WEB")  ? s->tabs[s->tab].panel ? s->tabs[s->tab].panel : 36 : 0; Clock c = now(); Rect r;
     fill(rect(0, 0, W, 1), ' ', C_TEXT, C_NODE);
     hotspot(rect(0, 0, W, 1), K_BAR);                              /* right-click, click or tap: menu.c; what comes later lies on top */
-    text(R + 4, 0, C_HI, C_NODE, "\xe2\x8f\xbb"); hotspot(rect(R + 3, 0, 3, 1), K_POWER); text(R + 1, 0, C_HI, C_NODE, "\xe2\x89\xa1"); hotspot(rect(R - 1, 0, 4, 1), K_BARQUICK);
-    text(R - 22, 0, C_TEXT, C_NODE, "%04d-%02d-%02d  %02d:%02d:%02d", c.year, c.month, c.day, c.hour, c.min, c.sec); hotspot(rect(R - 22, 0, 21, 1), K_BARCLOCK); if (notify_new) put(R - 1, 0, 0x2022, C_GW, C_NODE);
-    { int t = temperature(0); if (t >= 0) text(R - 40, 0, t >= 90 ? C_BAD : t >= 70 ? C_GW : C_TEXT, C_NODE, "%3d\xc2\xb0""C", t), hotspot(rect(R - 40, 0, 6, 1), K_BARHEAT); }
-    { int f, m, p = battery(&f, &m); if (p >= 0) text(R - 33, 0, f & 8 ? C_BAD : f & 1 ? C_OK : p <= 25 ? C_GW : C_TEXT, C_NODE, "BAT %3d%% %s", p, f & 1 ? "\xe2\x86\x91" : f & 4 ? "\xe2\x86\x93" : " "), hotspot(rect(R - 33, 0, 11, 1), K_BARBAT); }
-    { char l[80]; int pc, st = net_link(l, sizeof l, &pc), e = R - 42, x0;
-      if (W >= 110) { int m = s->mem_total ? (int)(mem_used() * 100 / s->mem_total) : 0, u = cpu_usage(); text(e -= 9, 0, C_SUB, C_NODE, "MEM %s%3d%%", m > 85 ? T_BAD : T_TEXT, m); text(e -= 10, 0, C_SUB, C_NODE, "CPU %s%3d%%", u > 85 ? T_BAD : T_TEXT, u); hotspot(rect(e, 0, 18, 1), K_BARLOAD); }
-      x0 = e; if (pc >= 0) for (i = 0, e -= 5; i < 4; i++) put(e + i, 0, 0x2582 + i * 2 - (i == 3), pc > i * 25 ? C_OK : C_LINE, C_NODE);
-      l[W < 110 ? 14 : 30] = 0; e -= 2 + (int)strlen(l); text(e, 0, st == 2 ? C_OK : st ? C_GW : C_SUB, C_NODE, "%s", l); hotspot(rect(e - 1, 0, x0 - e, 1), K_BARNET);
-      if (e > 24 + (int)strlen(user_name)) text(1, 0, C_HI, C_NODE, "sildenOS " T_SUB "//" T_TEXT " %s@sildenOS", user_name); else text(1, 0, C_TEXT, C_NODE, "%.*s", e - 2 > 0 ? e - 2 : 0, user_name); }
+    at = W + 2; text(part(1, K_POWER), 0, C_HI, C_NODE, "\xe2\x8f\xbb"); text(part(1, K_BARQUICK), 0, C_HI, C_NODE, "\xe2\x89\xa1");
+    text(part(notify_new ? 22 : 20, K_BARCLOCK), 0, C_TEXT, C_NODE, "%s%04d-%02d-%02d  %02d:%02d:%02d", notify_new ? T_GW "\xe2\x80\xa2 " T_TEXT : "", c.year, c.month, c.day, c.hour, c.min, c.sec);
+    { int f, m, p = battery(&f, &m); if (p >= 0) text(part(f & 5 ? 10 : 8, K_BARBAT), 0, f & 8 ? C_BAD : f & 1 ? C_OK : p <= 25 ? C_GW : C_TEXT, C_NODE, "BAT %3d%%%s", p, f & 1 ? " \xe2\x86\x91" : f & 4 ? " \xe2\x86\x93" : ""); }
+    { int t = temperature(0); if (t >= 0) text(part(5, K_BARHEAT), 0, t >= 90 ? C_BAD : t >= 70 ? C_GW : C_TEXT, C_NODE, "%3d\xc2\xb0""C", t); }
+    { char l[80]; int pc, st = net_link(l, sizeof l, &pc), n;
+      if (W >= 110) { int m = s->mem_total ? (int)(mem_used() * 100 / s->mem_total) : 0, u = cpu_usage(); text(part(8, K_BARLOAD), 0, C_SUB, C_NODE, "MEM %s%3d%%", m > 85 ? T_BAD : T_TEXT, m); text(part(8, K_BARLOAD), 0, C_SUB, C_NODE, "CPU %s%3d%%", u > 85 ? T_BAD : T_TEXT, u); }
+      l[W < 110 ? 14 : 30] = 0; n = (int)strlen(l); x = part(n + (pc >= 0 ? 5 : 0), K_BARNET); text(x, 0, st == 2 ? C_OK : st ? C_GW : C_SUB, C_NODE, "%s", l);
+      if (pc >= 0) for (i = 0; i < 4; i++) put(x + n + 1 + i, 0, 0x2582 + i * 2 - (i == 3), pc > i * 25 ? C_OK : C_LINE, C_NODE);
+      if (x > 24 + (int)strlen(user_name)) text(1, 0, C_HI, C_NODE, "sildenOS " T_SUB "//" T_TEXT " %s@sildenOS", user_name); else text(1, 0, C_TEXT, C_NODE, "%.*s", x - 2 > 0 ? x - 2 : 0, user_name); }
     r = rect(0, 1, W - side, H - 2);
     if (s->tab) box(r, C_LINE, C_BACK, s->tabs[s->tab].name), s->view = rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
     else s->view = r;                                              /* the desktop: every terminal draws its own frame (term.c) */
