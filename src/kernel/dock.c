@@ -51,12 +51,22 @@ static void dock_ask(int i) {
 /* wakes what hangs there and looks whether a monitor is behind it. o: how the line stands. 1: a monitor, 0: none, -1: no answer */
 static int dock_wake_(char *o) { u8 x = 0, s[8], e[128]; int r = -1; memset(s, 0, 8); if (get(0, s, 1) == 1) { ask(NATIVE, 0x111, &x, 1); x = 1; ask(NATIVE, 0x600, &x, 1); udelay(20000); r = edid(e) == 1; get(0x100, s, 2); get(0x202, s + 2, 3); }
     snprintf(o, 60, "%s, set to %02x %02x, line %02x %02x %02x", r < 0 ? "no answer" : r ? "a monitor" : "no monitor", s[0], s[1], s[2], s[3], s[4]); return r; }
+static u32 pad_; static int eng_;
+static int hold(int i) {                                              /* the engine that belongs to connector i, switched on and ours */
+    int k; for (k = 0; k < 5; k++) { A = 0x1F50 + k * 0x1C; if (rd(A) & 1 && (int)(rd(A) >> 20 & 7) == i) break; } if (k == 5) k = i, A = 0x1F50 + k * 0x1C;
+    eng_ = k; pad_ = rd(0x28D0 + k * 4); if (!(pad_ & 0x10000)) wr(0x28D0 + k * 4, pad_ | 0x10000); return take();
+}
+static void let(void) { give(); if (!(pad_ & 0x10000)) wr(0x28D0 + eng_ * 4, pad_); }
 static int with(int i, char *o) {                                     /* o: 0 a report on the screen, else dock_wake_ */
-    int k, r = -1; u32 pad; for (k = 0; k < 5; k++) { A = 0x1F50 + k * 0x1C; if (rd(A) & 1 && (int)(rd(A) >> 20 & 7) == i) break; } if (k == 5) k = i, A = 0x1F50 + k * 0x1C;
-    pad = rd(0x28D0 + k * 4); if (!(pad & 0x10000)) wr(0x28D0 + k * 4, pad | 0x10000);
-    if (take()) { if (o) r = dock_wake_(o); else dock_ask(k), r = 0; } else if (o) strcpy(o, "in use"); else printf(T_BAD "     its side channel is in use by the graphics chip  %08x" T_TEXT "\n", rd(A + A_ARB)); give(); if (!(pad & 0x10000)) wr(0x28D0 + k * 4, pad); return r; }
+    int r = -1; if (hold(i)) { if (o) r = dock_wake_(o); else dock_ask(eng_), r = 0; } else if (o) strcpy(o, "in use"); else printf(T_BAD "     its side channel is in use by the graphics chip  %08x" T_TEXT "\n", rd(A + A_ARB)); let(); return r; }
 static void dock_say_(int i) { with(i, 0); }
 #ifndef DOCK_TEST
 void dock_say(volatile u32 *r, int i) { regs = r; dock_say_(i); }
 int dock_wake(volatile u32 *r, int i, char *o) { regs = r; return with(i, o); }
+/* for dcn.c: the side channel for as long as it takes */
+int dock_hold(volatile u32 *r, int i) { if (r) regs = r; return hold(i); }
+void dock_let(void) { let(); }
+int dock_get(u32 at, u8 *b, int n) { return get(at, b, n); }
+int dock_put(u32 at, u8 *b, int n) { return ask(NATIVE, at, b, n); }
+int dock_edid(u8 *e) { return edid(e); }
 #endif
