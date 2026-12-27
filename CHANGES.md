@@ -1,5 +1,8 @@
 # What is new
 
+## 1.52
+- **`monitor report` talks to a dock.** When something is plugged in at USB-C but stays dark, sildenOS asks it over DisplayPort's side channel: which dock it is, how fast the line may be, and which monitor is behind it. The second step to monitors at USB-C.
+
 ## 1.51
 - **Installing Firefox no longer freezes the system.** The disk was the reason: every small file that sildenOS wrote made the disk finish everything first, a dozen times over, and all of the PC waited for it. What Linux stores now goes straight to its place on the disk, in larger pieces, and the disk gets a rest in between.
 - **Far less work after the start.** The log of the start was written anew every two seconds in the first three minutes. Now it only adds to its place on the disk, and settings that have not changed are not written at all.

@@ -34,18 +34,27 @@ static int listed(void *a) {                                          /* the dev
 }
 #define L(name) printf(T_SUB "%-12s" T_TEXT, name)
 void sound_line(int b, int d, int f, int ask_it);
-/* "monitor report": what AMD's display engine (DCN 2.1: Ryzen 4000 to 7030 with Vega graphics) says about its connectors. It is only read, nothing is changed. Numbers of the
+/* "monitor report": what AMD's display engine (DCN 2.1: Ryzen 4000 to 7030 with Vega graphics) says about its connectors. The chip is only read; a monitor or dock that stays dark is asked too (dock.c). Numbers of the
  * registers: Linux, dcn_2_1_0_offset.h and dcn_2_1_0_sh_mask.h, all in the part that starts at 0x34C0 */
 static volatile u32 *dcn; static u32 dc(u32 r) { return dcn[0x34C0 + r]; }
+void dock_say(volatile u32 *regs, int i);
+static void graphics_firmware(void) {                                 /* the firmware of the graphics chip lies in the ACPI table VFCT. Its little programs switch a line on: which versions are there? */
+    static const struct { u8 n; const char *name; } f[] = { { 4, "encoder" }, { 12, "clock" }, { 42, "source" }, { 46, "main clock" }, { 49, "timing" }, { 76, "transmitter" } }; u8 *t = laihost_scan("VFCT", 0), *v; u32 at, n, h, m, i, o;
+    printf("firmware of the graphics chip: "); if (!t || (n = *(u32 *)(t + 4)) < 84 || (at = *(u32 *)(t + 52)) + 28 > n) { printf("not found\n"); return; }
+    v = t + at + 28; m = *(u32 *)(t + at + 24); if (m > n - at - 28 || m < 0x4A || v[0] != 0x55 || (h = *(u16 *)(v + 0x48)) + 40 > m || (at = *(u16 *)(v + h + 30)) + 4 + 160 > m) { printf("%u bytes, not to be read\n", m); return; }
+    printf("%u KB", m / 1024); for (i = 0; i < 6; i++) { o = *(u16 *)(v + at + 4 + f[i].n * 2); if (o && o + 4 <= m) printf(", %s %d.%d", f[i].name, v[o + 2], v[o + 3]); else printf(", %s -", f[i].name); } printf("; helper %08x %08x\n", dc(0x32A0), dc(0x328D));
+}
 void monitor_report(void) {
     int b, d, i, any = 0; u32 id = 0, bar = 0, v; dcn = 0;
     for (b = 0; b < 256 && !dcn; b++) for (d = 0; d < 32 && !dcn; d++) { id = laihost_pci_readd(0, b, d, 0, 0); if ((id & 0xffff) != 0x1002 || laihost_pci_readd(0, b, d, 0, 8) >> 24 != 3) continue;
-        id >>= 16; bar = laihost_pci_readd(0, b, d, 0, 0x24) & ~15u; printf("graphics 1002:%04x, registers at %08x\n", id, bar); any = 1; if ((id == 0x15E7 || id == 0x1636 || id == 0x1638 || id == 0x164C) && bar && laihost_pci_readd(0, b, d, 0, 4) & 2 && mapped(bar) && mapped(bar + 0x17000)) dcn = (void *)(u64)bar; }
+        id >>= 16; bar = laihost_pci_readd(0, b, d, 0, 0x24) & ~15u; printf("graphics 1002:%04x, registers at %08x\n", id, bar); any = 1; if ((id == 0x15E7 || id == 0x1636 || id == 0x1638 || id == 0x164C) && bar && laihost_pci_readd(0, b, d, 0, 4) & 2 && mapped(bar) && mapped(bar + 0x19000) && mapped(bar + 0x1A000)) dcn = (void *)(u64)bar; }
     if (!dcn) { printf(any ? "Its connectors cannot be read by this version.\n" : "No AMD graphics in this PC.\n"); return; }
     for (i = 0; i < 5; i++) { static const char *const mode[] = { "DisplayPort", "LVDS", "DVI", "HDMI", "SDVO", "DisplayPort MST", "6", "7" }; u32 h = dc(0x1F14 + i * 8), be = dc(0x20AF + i * 0x100), en = dc(0x20B0 + i * 0x100), ln = dc(0x2108 + i * 0x100), vs = dc(0x210C + i * 0x100);
         printf("connector %d: %s" T_TEXT "  %08x aux %08x\n", i, h & 2 ? T_OK "something is plugged in" : T_SUB "nothing plugged in", h, dc(0x1F50 + i * 0x1C));
-        printf("     link %d: %s, %s, at connector %d, from picture %02x, %s, %s  %08x %08x %08x %08x\n", i, en & 1 ? "on" : "off", mode[be >> 16 & 7], be >> 28 & 7, be >> 8 & 0x7F, ln & 16 ? "trained" : "not trained", vs & 1 ? "sending" : "not sending", be, en, ln, vs); }
+        printf("     link %d: %s, %s, at connector %d, from picture %02x, %s, %s  %08x %08x %08x %08x\n", i, en & 1 ? "on" : "off", mode[be >> 16 & 7], be >> 28 & 7, be >> 8 & 0x7F, ln & 16 ? "trained" : "not trained", vs & 1 ? "sending" : "not sending", be, en, ln, vs);
+        if (h & 2) { int k, lit = 0; for (k = 0; k < 5; k++) lit |= dc(0x20B0 + k * 0x100) & 1 && (int)(dc(0x20AF + k * 0x100) >> 28 & 7) == i; if (!lit) dock_say(dcn, i); } }
     for (i = 0; i < 4; i++) { v = dc(0x1B41 + i * 0x80); printf("picture %d: %s, %u x %u with borders  %08x\n", i, v & 0x10000 ? "runs" : "off", (dc(0x1B2A + i * 0x80) & 0x7FFF) + 1, (dc(0x1B2F + i * 0x80) & 0x7FFF) + 1, v); }
+    graphics_firmware();
 }
 /* Bluetooth sits on the USB inside the laptop. The firmware's USB driver says what is there (UEFI 2.10, 17.2.4: EFI_USB_IO_PROTOCOL); nothing is sent to it but the question who it is */
 typedef struct { void *control, *bulk, *async, *sync, *iso, *asyncIso; EFI_STATUS (*Device)(void *, u8 *); void *config; EFI_STATUS (*Interface)(void *, u8 *); EFI_STATUS (*Endpoint)(void *, u8, u8 *); EFI_STATUS (*String)(void *, u16 lang, u8 id, u16 **s); } UsbIo;
