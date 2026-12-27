@@ -77,6 +77,8 @@ kernel/blackbox.c
 kernel/touchpad.c
 kernel/hardware.c
 kernel/dock.c
+kernel/atom.c
+kernel/dcn.c
 kernel/settings.c
 kernel/menu.c
 kernel/notify.c

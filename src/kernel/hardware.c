@@ -54,6 +54,16 @@ static int dcn_open(int say) {
 void monitor_lines(int *in, int *lit) { int i; *in = *lit = 0; if (!dcn) dcn_open(0); if (!dcn || dc(0x1F14) == 0xffffffff) return; for (i = 0; i < 5; i++) { if (dc(0x1F14 + i * 8) & 2) *in |= 1 << i; if (dc(0x20B0 + i * 0x100) & 1) *lit |= 1 << (dc(0x20AF + i * 0x100) >> 28 & 7); } }
 int dock_wake(volatile u32 *regs, int i, char *o);
 int monitor_wake(int i, char *o) { return dcn ? dock_wake(dcn, i, o) : -1; }
+/* Lights the monitor at connector i without the firmware (dcn.c), with a picture of its own behind the laptop's in the chip's memory. fb, size: the laptop's picture. Back: its place, 0: it did not work, and why is in say */
+int dcn_light(volatile u32 *r, u32 nregs, u8 *bios, u32 nb, int c, u64 at, u8 *e, char *say, int n, int *w, int *h); void dcn_dark(void);
+static struct { int i, n, *w, *h, ok; u64 at; u8 *e, *v; u32 m; char *say; } li_;
+static int light_(void *a) { li_.ok = dcn_light(dcn, 0x20000, li_.v, li_.m, li_.i, li_.at, li_.e, li_.say, li_.n, li_.w, li_.h); return li_.ok; }
+u64 monitor_light(int i, u64 fb, u64 size, u8 *e, char *say, int n, int *w, int *h) {
+    u8 *t = laihost_scan("VFCT", 0); u32 at, len, m; u64 off = (size + 0x1FFFFF) & ~0xFFFFFULL, end = off + 1920 * 1200 * 4; volatile u32 *a = (void *)fb, *b = (void *)(fb + off); say[0] = 0;
+    if (!dcn || !fb || !mapped((u64)dcn + 0x7FFFC)) { snprintf(say, n, "not a graphics chip that sildenOS can drive itself\n"); return 0; } if (!t || (len = *(u32 *)(t + 4)) < 84 || (at = *(u32 *)(t + 52)) + 28 > len || (m = *(u32 *)(t + at + 24)) > len - at - 28 || m < 0x4A) { snprintf(say, n, "the graphics firmware is not to be found\n"); return 0; }
+    if (!mapped(fb + off) || !mapped(fb + end)) { snprintf(say, n, "no room for a second picture\n"); return 0; } { u32 x = a[0]; b[0] = 0x123456; b[1] = 0x654321; if (b[0] != 0x123456 || b[1] != 0x654321 || a[0] != x) { snprintf(say, n, "the memory for a second picture does not hold it\n"); return 0; } } for (at = 0; at < 1920 * 1200; at++) b[at] = 0;
+    at = *(u32 *)(t + 52); li_.v = t + at + 28; li_.m = m; li_.i = i; li_.at = ((u64)dc(0x60B) << 32 | dc(0x60A)) + off; li_.e = e; li_.say = say; li_.n = n; li_.w = w; li_.h = h; li_.ok = 0; if (guarded(light_, 0, "lighting the monitor") == -1000) snprintf(say + strlen(say), n - strlen(say), "it stopped on the way\n"); return li_.ok ? fb + off : 0;
+}
 /* what is needed to light a line without the firmware: which connector hangs on which transmitter (the display table of the graphics firmware), and how the chip is set up now */
 static void graphics_plan(void) {
     static const u16 seg1[] = { 0x64, 0x80, 0x81, 0x82, 0x84, 0x88, 0x99, 0x9A, 0xB6 }, seg2[] = { 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x493, 0x495, 0x509, 0x50B, 0x5E5, 0x607, 0x60A, 0x60B, 0x2BCE, 0x2CA6 };

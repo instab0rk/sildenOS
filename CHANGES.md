@@ -1,5 +1,9 @@
 # What is new
 
+## 1.55
+- **sildenOS lights a monitor at USB-C itself** (AMD Ryzen 4000 to 7030), when the firmware shows its picture on the laptop only: `monitor find`. It sets up the line to the dock, a second picture and the monitor's resolution, Full HD at 60 pictures a second at most for now. The laptop's screen stays as it is meanwhile. New, and so far only tried against a pretend chip: it says what happened at every step.
+- When that does not work, `monitor find` offers the firmware's way, now cleaner and in half a minute at most.
+
 ## 1.54
 - **`monitor find` tries harder** for a monitor at a USB-C dock (AMD Ryzen 4000 to 7030): it wakes the dock, starts the firmware's graphics driver again, and when that lights only the laptop, asks it for every other connector by name. It says what came of each try.
 - `hardware` shows the ports of the USB controllers, also those inside the laptop that the firmware leaves out (that is where Bluetooth is), and which touch devices ACPI has.
