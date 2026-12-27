@@ -248,7 +248,7 @@ again:
         /* Keys that are already waiting are handled before the screen is drawn again, so a held arrow key
            never falls behind; the screen still updates at least every 40 ms. */
         if (ticks_ms() - drawn < 40 && ((k = getkey(0)).ch || k.key)) ;
-        else { int w; u64 t0 = ticks_ms(); redraw(); slow_step("drawing", t0); t0 = drawn = ticks_ms(); w = wren_tick(); slow_step("a program's timer", t0); out = term_out; at_prompt = 1; k = getkey(w); at_prompt = 0; if (term_out != out && !k.ch && !k.key) goto again; }      /* a message came: the prompt goes below it */
+        else { int w; u64 t0 = ticks_us(); redraw(); slow_step("drawing", t0); t0 = ticks_us(); drawn = ticks_ms(); w = wren_tick(); slow_step("a program's timer", t0); out = term_out; at_prompt = 1; k = getkey(w); at_prompt = 0; if (term_out != out && !k.ch && !k.key) goto again; }      /* a message came: the prompt goes below it */
         cur_on = 0;
         if (!k.ch && !k.key) { zoom_tick(); if (sys.tick) sys.tick(); continue; }
         if (!sys.confirmed) snap_confirm();

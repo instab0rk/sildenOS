@@ -75,7 +75,8 @@ static int linux_get(int done, int all, char *why) {
     if (EFI_ERR(f->Flush(f)) && ok) ok = 0, strcpy(why, "the disk is full"); if (EFI_ERR(f->Close(f)) && ok) ok = 0, strcpy(why, "the disk is full");
     if (ok) { set_status(C_TEXT, "Checking Linux ..."); redraw(); if (!file_sum("/silden/linux/system.new", s) || strcmp(s, R.linux_)) ok = 0, strcpy(why, "Linux could not be read back from the disk"); } if (!ok) remove_path("/silden/linux/system.new"); return ok;
 }
-static int linux_swap(void) { char b[70]; if (exists("/silden/linux/system.ok") != 1) return 0; if (exists(IMG) == 1 && !remove_path(IMG)) return 0; if (!file_rename("/silden/linux/system.ok", IMG)) return 0; { char *t = read_file("/silden/linux/id.ok", 0); if (t) { snprintf(b, sizeof b, "%s", t); write_file(ID, b, strlen(b)); free(t); remove_path("/silden/linux/id.ok"); } } return 1; }
+int vm_running(void);
+static int linux_swap(void) { char b[70]; if (vm_running()) return 0; if (exists("/silden/linux/system.ok") != 1) return 0; if (exists(IMG) == 1 && !remove_path(IMG)) return 0; if (!file_rename("/silden/linux/system.ok", IMG)) return 0; { char *t = read_file("/silden/linux/id.ok", 0); if (t) { snprintf(b, sizeof b, "%s", t); write_file(ID, b, strlen(b)); free(t); remove_path("/silden/linux/id.ok"); } } return 1; }
 void update_boot(void) { if (sys.readonly) return; if (linux_swap()) klog("update: Linux put in its place\n"); if (exists("/silden/linux/system.new") == 1) remove_path("/silden/linux/system.new"); }
 
 static int install(void) {

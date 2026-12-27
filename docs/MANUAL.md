@@ -285,6 +285,7 @@ draws a page into a picture, to compare with another browser.
 
 ## When something goes wrong at the start
 
+- `lag` shows how busy the PC was in the first two minutes after the start, and with what (`tests/vm/bootlag.py` measures the same).
 - `log` shows what has happened since the start, with seconds, also what Linux said; `log last` the start before this one. It is saved every two
   seconds while the PC starts, so after a freeze it tells how far it came. `log last LINUX` shows only lines with that word.
 - When the PC stops while Firefox starts with it, the next start leaves Firefox out. F5 opens it; `browser boot off` leaves it out always.
@@ -668,6 +669,9 @@ quiet. `hardware` says whether the ACPI tables name one. The driver is `src/kern
 files are read by minimp3. Test: `tests/vm/sound.py`, which listens to what the emulator's sound chip gets, and `tests/vm/ffsound.py` for the sound from Linux. `tests/vm/tone.py` looks
 for damage in a plain tone; with `-DAUDIO_ODD` in `src/build.lst` the chip says wrong things about where it is, as some do. `tests/vm/ffvideo.py`: the real Firefox with a video.
 
+If Linux "crashed so badly" in the emulator, that is QEMU (seen in 11.1.2): it gives Linux an interrupt twice. In `target/i386/tcg/system/svm_helper.c`,
+`helper_vmrun`, add `cs->exception_index = -1;` after `do_interrupt_x86_hardirq(env, vector, 1);`. Real processors do not have this.
+
 ## Settings
 
 The SYSTEM tab has two pages: OVERVIEW and SETTINGS. Enter or Tab goes to SETTINGS, Esc goes back; `settings` in a terminal opens it from anywhere,
@@ -689,7 +693,8 @@ the firmware's driver.
 
 Keyboards and mice on USB are read by `src/kernel/usbhid.c`, at any port, behind a hub or a dock, and plugged in at any time; it takes about a
 second to notice them. `keyboard` lists them. `keyboard usb firmware` leaves them to the PC's own driver (US keys only, and not every PC has one for
-mice), `keyboard usb own` takes them back. The installer and safe mode always use the firmware's: there the key next to Z types `'` and `*`, so use
+mice), `keyboard usb own` takes them back. A PC
+that starts fast may leave its USB ports asleep; they are woken behind the splash screen, and left alone after a start that stopped there. The installer and safe mode always use the firmware's: there the key next to Z types `'` and `*`, so use
 AltGr+, and AltGr+. for `<` and `>`. Keys for the volume on a USB keyboard, and tablets, do not work yet. Test: `tests/vm/usb.py`.
 
 ## Making a release

@@ -1,0 +1,43 @@
+/* Where a large file is on the disk. The firmware looks for every place in a file from the file's start, cluster by cluster, and the whole PC waits for it.
+ * So for the files that Linux reads (vmdev.c) that is looked up once, and then they are read straight from the disk. FAT32 only, reading only; everything
+ * that does not look right means "no map", and then the firmware reads as before. (Microsoft's FAT specification of 2000: chapters 3 to 7) */
+#include "kernel.h"
+typedef struct { u32 at; u64 lba; } Run;                                       /* from which cluster of the file on, and where that is */
+typedef struct { EFI_BLK *b; Run *r; int n; u32 clusters, per; u64 size; } Map; enum { MAPS = 2, RUNS = 60000 };
+static Map map[MAPS]; static EFI_BLK *bk; static u32 bs, spc, fat0, data0, nclus; static u8 *fb; static u64 fb_at; enum { FB = 65536 };
+static int get(u64 lba, void *to, u64 n) { return !EFI_ERR(bk->Read(bk, bk->Media->MediaId, lba, n, to)); }
+static u32 next(u32 c) { u64 s = fat0 + (u64)c * 4 / FB * (FB / bs), left; if (fb_at != s) { left = data0 - s; fb_at = 0; if (!get(s, fb, left * bs < FB ? left * bs : FB)) return 0; fb_at = s; } return *(u32 *)(fb + (u64)c * 4 % FB) & 0x0FFFFFFF; }
+static u64 lba_of(u32 c) { return data0 + (u64)(c - 2) * spc; }
+/* the first cluster of a name in the folder that starts at cluster c. 0: not there */
+static u32 look(u32 c, const char *name, int len, u8 *buf, u64 *size) {
+    char l[264]; int i, k, seen = 0, turns = 0; u32 cb = spc * bs; l[0] = 0;
+    for (; c >= 2 && c < nclus + 2 && turns < 4096; c = next(c), turns++) { if (!get(lba_of(c), buf, cb)) return 0;
+        for (i = 0; i < (int)cb; i += 32) { u8 *e = buf + i; if (!e[0]) return 0; if (e[0] == 0xE5) { seen = 0; continue; }
+            if (e[11] == 15) { static const u8 pos[] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 }; int o = ((e[0] & 31) - 1) * 13; if (o < 0 || o > 247) { seen = 0; continue; } if (e[0] & 0x40) memset(l, 0, sizeof l), seen = 1; for (k = 0; k < 13; k++) { u16 x = *(u16 *)(e + pos[k]); l[o + k] = x == 0xFFFF ? 0 : x > 126 ? '?' : (char)x; } continue; }
+            if (e[11] & 8) { seen = 0; continue; }
+            if (!seen) { int o = 0; for (k = 0; k < 8 && e[k] != ' '; k++) l[o++] = e[k]; if (e[8] != ' ') { l[o++] = '.'; for (k = 8; k < 11 && e[k] != ' '; k++) l[o++] = e[k]; } l[o] = 0; } seen = 0;
+            if ((int)strlen(l) == len && !strnicmp(l, name, len)) { *size = *(u32 *)(e + 28); return *(u16 *)(e + 20) << 16 | *(u16 *)(e + 26); } } }
+    return 0;
+}
+void fat_unmap(int m) { free(map[m].r); memset(&map[m], 0, sizeof map[m]); }
+/* 1: from now on fat_read(m, ...) can read it */
+int fat_map(int m, const char *path) {
+    EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED); u8 *b = 0, *dir = 0; Map *d = &map[m]; u32 c, k = 0, last = 0; u64 size = 0; int ok = 0, max = 256; Run *r = 0; fat_unmap(m);
+    if (!li || !(bk = proto(li->Device, (EFI_GUID)G_BLK)) || !bk->Media || !bk->Media->Present) return 0; bs = bk->Media->BlockSize; if (bs != 512 && bs != 4096) return 0; if (!(b = page_alloc(4096)) || (!fb && !(fb = page_alloc(FB)))) goto out; fb_at = 0;
+    if (!get(0, b, bs) || b[510] != 0x55 || b[511] != 0xAA || *(u16 *)(b + 11) != bs || *(u16 *)(b + 17) || *(u16 *)(b + 22) || !b[13] || !*(u32 *)(b + 36)) goto out;
+    spc = b[13]; fat0 = *(u16 *)(b + 14); data0 = fat0 + b[16] * *(u32 *)(b + 36); if (*(u32 *)(b + 32) <= data0 || spc * bs > 65536) goto out; nclus = (*(u32 *)(b + 32) - data0) / spc; c = *(u32 *)(b + 44); if (!(dir = page_alloc(65536))) goto out;
+    while (*path) { const char *e; while (*path == '/') path++; for (e = path; *e && *e != '/'; e++); if (e == path) break; if (!(c = look(c, path, (int)(e - path), dir, &size))) goto out; path = e; }
+    if (!size || !(r = malloc(max * sizeof *r))) goto out;
+    for (; c >= 2 && c < nclus + 2; k++, last = c, c = next(c)) { if (k > nclus) goto out; if (!k || c != last + 1) { if (d->n == max) { Run *q; if (max >= RUNS || !(q = realloc(r, max * 4 * sizeof *r))) goto out; r = q; max *= 4; } r[d->n].at = k; r[d->n++].lba = lba_of(c); } }
+    if (c < 0x0FFFFFF8 || (u64)k * spc * bs < size) goto out;                  /* it has to end as a file ends, and be long enough */
+    d->b = bk; d->r = r; d->clusters = k; d->per = spc; d->size = size; r = 0; ok = 1; klog("disk: %d MB in %d pieces\n", (int)(size >> 20), d->n);
+out: if (!ok) d->n = 0; free(r); if (b) page_free(b, 4096); if (dir) page_free(dir, 65536); return ok;
+}
+/* p and n: whole clusters are not needed, whole blocks of the disk are. 1: read; 0: not here, ask the firmware */
+int fat_read(int m, u64 p, void *to, u64 n) {
+    Map *d = &map[m]; u32 b, cb; u8 *t = to; if (!d->n) return 0; b = d->b->Media->BlockSize; cb = d->per * b; if (p + n > d->size || p % b || n % b || (d->b->Media->IoAlign > 1 && (u64)to % d->b->Media->IoAlign)) return 0;
+    while (n) { u32 c = (u32)(p / cb); int lo = 0, hi = d->n - 1; u64 end, l; while (lo < hi) { int k = (lo + hi + 1) / 2; if (d->r[k].at <= c) lo = k; else hi = k - 1; }
+        end = (u64)(lo + 1 < d->n ? d->r[lo + 1].at : d->clusters) * cb; l = end - p; if (l > n) l = n;
+        if (EFI_ERR(d->b->Read(d->b, d->b->Media->MediaId, d->r[lo].lba + (p - (u64)d->r[lo].at * cb) / b, l, t))) return 0; p += l; t += l; n -= l; }
+    return 1;
+}

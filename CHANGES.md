@@ -1,5 +1,11 @@
 # What is new
 
+## 1.43
+- **USB on laptops that start fast**: the Yoga 6 leaves its USB ports asleep at the start, so no keyboard or mouse was found there. sildenOS wakes them now, behind the splash screen. `keyboard` shows how many devices there are.
+- If waking them ever stops the PC, the next start leaves them alone; `keyboard usb own` tries again.
+- **Less work after the start**: what Firefox reads from the disk while it starts no longer goes through the firmware, which looked for every piece from the beginning of the file while everything else waited. In the emulator that took 6 seconds of the main core, now less than 1.
+- `lag` shows what kept the PC busy in the first two minutes after the start.
+
 ## 1.42
 - **Keyboards and mice on USB**, at USB-A and USB-C, also behind a hub or a dock, plugged in at any time. sildenOS reads them itself now: every key of the layout, the Start key, keys that are held, the wheel. Before, the PC's firmware did, with American keys only and often without mice.
 - `keyboard` lists them. If one makes trouble: `keyboard usb firmware` gives them back.

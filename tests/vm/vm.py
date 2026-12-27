@@ -10,7 +10,7 @@ class VM:
         s.log = B/'serial.txt'; s.sock = str(B/'qmp.sock')
         for p in (s.log, B/'qmp.sock'): p.unlink(missing_ok=True)
         s.p = subprocess.Popen([str(ROOT/'run.sh'), mode, *opts, '--', '-display','none','-serial',f'file:{s.log}','-qmp',f'unix:{s.sock},server,nowait', *VM.more], stderr=subprocess.PIPE); atexit.register(s.p.kill)
-        for _ in range(100):
+        for _ in range(400):
             try: s.c = socket.socket(socket.AF_UNIX); s.c.connect(s.sock); break
             except OSError: time.sleep(.1)
         s.f = s.c.makefile('rw'); s.f.readline(); s.cmd('qmp_capabilities'); s.mark = 0; s.skip = True; s.skipped = 0

@@ -14,6 +14,7 @@ kernel/smp.c
 kernel/proc.c
 kernel/vault.c
 kernel/vm.c
+kernel/fatmap.c
 kernel/vmdev.c
 kernel/share.c
 kernel/linux.c
