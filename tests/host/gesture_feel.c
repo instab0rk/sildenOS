@@ -14,7 +14,7 @@ typedef uint64_t u64; typedef int64_t i64;
 static double sum, trem, steps[4000]; static int ns, clicks, pin, reversals, lastdir;
 void pad_move(int x, int y) {} void pad_buttons(int b) { if (b == 2) clicks++; }
 void pad_scroll(int dy, int v) { int a = abs(v) / 100, m = a <= 40 ? 256 : a >= 250 ? 640 : 256 + (a - 40) * 384 / 210; double p = dy * m / 25600.; sum += p; trem += fabs(p); if (ns < 4000) steps[ns++] = p; if (dy) { int d = dy > 0 ? 1 : -1; if (lastdir && d != lastdir) reversals++; lastdir = d; } }
-void pad_pinch(int r) { if (r) pin++; }
+void pad_pinch(int r) { if (r) pin++; } void pad_swipe(int w) {}
 void scr_contact(void) {} void scr_tap(int x, int y) {} void scr_hold(int x, int y) {} void scr_drag(int x, int y) {} void scr_drop(void) {} void scr_scroll(int a, int b, int c) {} void scr_pinch(int r, int x, int y) {}
 enum { LAG = 25 };
 static double R(double a, double b) { return a + (b - a) * (rand() % 10000) / 10000.; }
@@ -22,7 +22,7 @@ static u64 T = 100000; static void clr(void) { sum = trem = 0; ns = clicks = pin
 static void idle(int ms) { int i; for (i = 0; i < ms; i += 8) gesture_tick(T += 8); }
 /* two fingers go len mm in ms, then rest hold ms; they land and lift up to stag ms apart. ease: slow at both ends, otherwise still fast when they leave */
 static void go(double len, double ms, double hold, int ease, double stag) {
-    double land = R(0, stag), l1 = R(0, stag), l2 = R(0, stag), t, x1 = R(45, 50), x2 = x1 + R(14, 28), y1 = R(30, 38), y2 = y1 + R(-6, 6), sh = R(.95, 1.05); u64 t0 = T; Touch c[2];
+    double land = R(0, stag), l1 = R(0, stag), l2 = R(0, stag), t, x1 = R(45, 50), x2 = x1 + R(14, 28), y1 = R(30, 38), y2 = y1 + R(-6, 6), sh = R(.95, 1.05); u64 t0 = T; Touch c[2] = {{0}};
     for (t = 0; t < land + ms + hold + stag + 8; t += 7.3) {
         double p = (t - land) / ms, e; int n = 0; u64 now; if (p < 0) p = 0; if (p > 1) p = 1; e = ease ? p * p * (3 - 2 * p) : p * p; 
         if (!ease && t > land + ms) e = 1 + 2 * (t - land - ms) / ms;

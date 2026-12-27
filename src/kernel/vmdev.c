@@ -185,7 +185,7 @@ static void input_cfg(int i) {
     Dev *d = &dev[i]; u8 *b = d->cfg + 8; int sel = d->cfg[0], sub = d->cfg[1], n = 0, k; memset(b, 0, 128);
     if (sel == 1 && !sub) { strcpy((char *)b, i == KEYS ? "sildenOS keyboard" : "sildenOS pointer"); n = (int)strlen((char *)b); } else if (sel == 3 && !sub) { b[0] = 6; b[2] = 0x27; b[3] = 6; b[4] = i; n = 8; }
     else if (sel == 0x11 && i == KEYS) { if (sub == 1) { for (k = 1; k < 128; k++) bit(b, k); n = 16; } else if (sub == 0x14) { b[0] = 3; n = 1; } }
-    else if (sel == 0x11) { if (sub == 1) { for (k = 0x110; k < 0x115; k++) bit(b, k); n = 0x24; } else if (sub == 2) { bit(b, 8); bit(b, 11); bit(b, 6); bit(b, 12); n = 2; } else if (sub == 3) { b[0] = 3; n = 1; } }
+    else if (sel == 0x11) { if (sub == 1) { for (k = 0x110; k < 0x115; k++) bit(b, k); bit(b, 125); n = 0x24;      /* and the Start key: linux_pinch() */ } else if (sub == 2) { bit(b, 8); bit(b, 11); bit(b, 6); bit(b, 12); n = 2; } else if (sub == 3) { b[0] = 3; n = 1; } }
     else if (sel == 0x12 && i == PTR && sub < 2) { *(u32 *)(b + 4) = 32767; n = 20; }
     d->cfg[2] = n;
 }

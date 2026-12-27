@@ -22,6 +22,7 @@ int linux_scan(int sc, int e0, int up) {
     static int logo; int i, c = 0; if (e0 && (sc == 0x5B || sc == 0x5C)) { logo = !up; if (logo && linux_focus()) all_up(); return 0; }
     if (!linux_focus() || screen_hold) return 0; if (sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45) ; else if (logo || (!e0 && ((sc >= 0x3B && sc <= 0x44) || sc == 0x57 || sc == 0x58))) return 0;      /* the Start key and F1 to F12 stay with sildenOS */
     if (e0) { if (sc == 0x2A || sc == 0x36) return 1; for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) c = ext[i][1]; } else if (sc <= 0x58) c = sc;
+    if (c && !up && c != 42 && c != 54 && c != 29 && c != 97 && c != 56 && c != 100 && c != 58 && c != 69 && !down[29] && !down[97] && !down[56]) { void gesture_typed(u64 t); gesture_typed(ticks_ms()); }      /* hands on the touchpad while typing */
     if (c) key(c, !up); return !(sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45);                          /* sildenOS keeps an eye on Shift and Ctrl too */
 }
 /* from other keyboards sildenOS only hears characters: the key is pressed and let go for Linux */
@@ -32,9 +33,18 @@ static void typed(Key k) {
 }
 /* ---- pointer ---- */
 static void place(int x, int y) { int cx, cy, w, h; canvas_place(&cx, &cy); vm_screen(&w, &h); x -= cx; y -= cy; if (x < 0) x = 0; if (y < 0) y = 0; if (x >= w) x = w - 1; if (y >= h) y = h - 1; vm_input(1, 3, 0, (int)((i64)x * 32767 / (w > 1 ? w - 1 : 1))); vm_input(1, 3, 1, (int)((i64)y * 32767 / (h > 1 ? h - 1 : 1))); }
+enum { PINCH = 2100 };
 static void press(int b) { int i; for (i = 0; i < 3; i++) if ((b ^ buttons) >> i & 1) vm_input(1, 1, 0x110 + i, b >> i & 1); buttons = b; }
 /* d: 1/256 pixels, positive shows what is further down. 120 is one notch, which browsers take for about 53 pixels ... */
 static void wheel(int d) { int n; wheel_rest += d; n = wheel_rest / 256 * 120 / 53; if (!n) return; wheel_rest -= n * 53 * 256 / 120; vm_input(1, 2, 11, -n); { static int whole; whole += n; while (whole >= 120) vm_input(1, 2, 8, -1), whole -= 120; while (whole <= -120) vm_input(1, 2, 8, 1), whole += 120; } }
+/* Two fingers that go apart or together: Firefox zooms smoothly when the wheel turns while the Start key is down (linux/system/firefox.cfg).
+ * r: 1000 when it began; 0: they let go. The key is one of the pointer's own (vmdev.c): Linux looks at one device after the other, and so what was sent
+ * by two of them can change places when it has much to do */
+double log(double);
+void linux_pinch(int r, int x, int y) {
+    static int last; int n; if (!r) { if (last) vm_input(1, 1, 125, 0), vm_input(1, 0, 0, 0); last = 0; return; } if (!linux_focus()) return; if (!last) { place(x, y); vm_input(1, 1, 125, 1); vm_input(1, 0, 0, 0); last = 1000; }
+    n = (int)(log((double)r / last) * PINCH); if (!n) return; last = r; vm_input(1, 2, 11, n); { static int whole; whole += n; while (whole >= 120) vm_input(1, 2, 8, 1), whole -= 120; while (whole <= -120) vm_input(1, 2, 8, -1), whole += 120; } vm_input(1, 0, 0, 0);
+}
 int linux_wheel(int d) { if (!linux_focus()) return 0; wheel(d); vm_input(1, 0, 0, 0); return 1; }
 int linux_pointer(int x, int y, int moved, int b, int notches, int smooth, int touch) {
     if (touch || !linux_focus() || (!buttons && !canvas_at(x / sys.fw, y / sys.fh))) return 0;

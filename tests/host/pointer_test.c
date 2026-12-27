@@ -12,7 +12,7 @@ void gesture_typed(u64 t); int kc; int kbd_ctrl(void) { return kc; } void touchp
 void touchpad_start(void) {} void touchpad_log(void) {} void touchpad_set(int on) {} int touchpad_polled(void) { return pad_on; } const char *touchpad_status(void) { return ""; } int touchpad_reports(void) { return 0; } const char *kbd_mouse_status(void) { return ""; }
 void touchpad_input(int dx, int dy, int w, int b); static int tdx, tdy, tb; void touchpad_poll(void) { if (pad_on && (tdx || tdy || tb)) touchpad_input(tdx, tdy, 0, tb); }
 void *proto(EFI_HANDLE h, EFI_GUID g);
-int is_usb(void *h) { return 0; } int page_busy(void) { return 0; } int canvas_at(int x, int y) { return 0; } int page_scroll(int d) { return 1; }
+int is_usb(void *h) { return 0; } int linux_focus(void) { return 0; } void linux_pinch(int r, int x, int y) {} int page_busy(void) { return 0; } int canvas_at(int x, int y) { return 0; } int page_scroll(int d) { return 1; }
 int screen_held, shown_at, shows, dones; void gesture_halt(void) {} int scroll_in(int x, int y) { return 0; } int scroll_feed(int d) { return 0; } int scroll_settle(void) { return 0; } int scroll_row(int x, int y, int p) { return y; } void scroll_still(void) {}
 int zoom_show(int s) { shown_at = s; shows++; return 1; } void zoom_done(void) { dones++; }
 int font_steps(int s, int *e, int *lo, int *hi) { *lo = 128; *hi = 640; *e = (s + 32) / 64 * 64; return *e / 64 - 4; }       /* pretend sizes, a quarter apart */

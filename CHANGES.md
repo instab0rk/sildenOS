@@ -1,5 +1,14 @@
 # What is new
 
+## 1.41
+- **The crackling and the loud noise: a mistake in sildenOS, there since 1.36, is most likely the reason.** It asked the sound chip where it was, and wiped what had been heard right up to that place. When a chip says that a little too early, it fetches the wiped parts instead of the sound, thousands of times a second. Now nothing near that place is touched, and sildenOS' own clock says where it is.
+- **Videos that stop after a picture or two** probably come from the same place: a few wrong answers from the chip made the sound jump ahead by more than a second, and a video follows its sound. With a pretended chip that counts like that, 1.40 spoils all of a plain tone, and 1.41 nothing.
+- Keep the volume low for the first try all the same: this is not tested on a laptop yet. `sound test chip` plays one tone from the chip alone, and says how it counts.
+- **Zooming in Firefox** with two fingers, on the touchpad and on the screen, smoothly and around the place where the fingers are.
+- **Three fingers to the side** go to the next workspace or the one before, on the touchpad and on the screen.
+- **The palm of your hand** on the touchpad does nothing now: not while you type (in Firefox too, where sildenOS did not notice typing before), not at the edges, and not when the touchpad itself says that it is no finger. Pressing the pad down always clicks.
+- The Linux behind Firefox is new, so `update` fetches about 110 MB this once.
+
 ## 1.40
 - **sildenOS stays quick while a video plays.** A warm laptop slows down its processor cores, and until now that included the one core that the keys, the pointer, the screen and the sound wait for. That one keeps its speed now.
 - **The sound of Firefox no longer depends on that core.** Linux' own cores keep the sound chip supplied too, there is twice as much in reserve, and what makes sound goes first when a film keeps everything busy. In a test that stops the main core for 0.7 seconds, again and again, 1.39 had gaps and 1.40 has none.
