@@ -175,6 +175,8 @@ Tests: `tests/vm/power.py` (a laptop made of numbers, then a pretend Ryzen), `te
 - **a built-in network port** that the PC's firmware has a driver for
 - **Wi-Fi** with a MediaTek MT7921 card (PCI 14c3:7961, also sold as AMD RZ608; in the Lenovo Yoga 6 13ABR8)
 
+A cable comes before Wi-Fi. When it gives no address within 6 seconds, or is pulled, Wi-Fi takes over; `net` then says what was left out. Test: `tests/vm/twonets.py`.
+
 iPhone tethering does not work. Commands: `web`, `get`, `ping`, `dns`, `net`, `firewall`, `cookies`.
 
 ### Firewall

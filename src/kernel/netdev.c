@@ -29,7 +29,7 @@ got:
 }
 static int snp_recv(Nic *n, u8 *f, int cap) { u64 l = cap; return EFI_ERR(snp->Receive(snp, 0, &l, f, 0, 0, 0)) ? 0 : (int)l; }
 static int snp_alive(Nic *n) { return proto(n->h, (EFI_GUID)G_SNP) == snp; }
-static int snp_link(Nic *n) { snp->GetStatus(snp, 0, 0); return !snp->Mode->MediaSup || snp->Mode->Media; }
+static int snp_link(Nic *n) { u32 irq = 0; snp->GetStatus(snp, &irq, 0); return !snp->Mode->MediaSup || snp->Mode->Media; }
 static int snp_open(EFI_HANDLE h, Nic *n) {
     EFI_GUID g = G_SNP; SNP *s = 0; int i;
     if (!proto(h, g)) return 0;
@@ -211,8 +211,20 @@ int usb_wake(int *ms) {
     BS->FreePool(h); *ms = (int)(ticks_ms() - t); return k;
 }
 static Nic one;
+#ifdef NET_TESTWIFI                                                 /* tests/vm/twonets.py: the first network card plays the Wi-Fi, connected 12 s after the start */
+#define FIRST 1
+static Nic *wifi_nic_(void) { static Nic w; static SNP *mine; EFI_GUID g = G_SNP; EFI_HANDLE *h; u64 n = 0; if (!mine && !EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) { if (n > 1 && snp_open(h[0], &w)) mine = snp, snp = 0; BS->FreePool(h); strcpy(w.kind, "MT7921 driver"); strcpy(w.name, "Wi-Fi test"); } if (!mine || ticks_ms() < 12000) return 0; if (snp != mine) snp = mine, txbusy = 0; return &w; }
+#define wifi_nic wifi_nic_
+#else
+#define FIRST 0
+#endif
+/* the Wi-Fi card in place of the adapter in use; 0: it is not connected */
+Nic *nic_wifi(void) { Nic *w = wifi_nic(); if (!w) return 0; one = *w; return &one; }
 Nic *nic_find(void) {
     EFI_GUID gu = G_USBIO, gs = G_SNP; EFI_HANDLE *h; u64 n = 0; int i, again;
+#ifdef NET_TESTWIFI
+    wifi_nic();
+#endif
     for (again = 0; again < 2; again++) {
         if (!EFI_ERR(BS->LocateHandleBuffer(2, &gu, 0, &n, &h))) {
             for (i = 0; i < (int)n; i++) { memset(&one, 0, sizeof one); if (usb_open(h, (int)n, i, &one)) { BS->FreePool(h); return &one; } }
@@ -222,11 +234,10 @@ Nic *nic_find(void) {
         break;
     }
     if (!EFI_ERR(BS->LocateHandleBuffer(2, &gs, 0, &n, &h))) {
-        int pass; for (pass = 0; pass < 2; pass++) for (i = 0; i < (int)n; i++) { memset(&one, 0, sizeof one); if (snp_open(h[i], &one) && (pass || snp_link(&one))) { BS->FreePool(h); return &one; } }
+        int pass; for (pass = 0; pass < (wifi_nic() ? 1 : 2); pass++) for (i = FIRST; i < (int)n; i++) { memset(&one, 0, sizeof one); if (snp_open(h[i], &one) && (pass || snp_link(&one))) { BS->FreePool(h); return &one; } }
         BS->FreePool(h);
     }
-    { Nic *w = wifi_nic(); if (w) { one = *w; return &one; } }
-    return 0;
+    return nic_wifi();
 }
 void nic_report(void) {
     EFI_GUID g = G_PCIIO, gu = G_USBIO, gw = G_WIFI2; EFI_HANDLE *h; u64 n = 0, i; u32 c, id; int k = 0;

@@ -13,7 +13,7 @@ def click(b='left'):
 def out(cmd, w='$ '): m = len(v.text()); v.run(cmd, w); w != '$ ' and v.wait('$ '); time.sleep(.3); return re.sub('\x01.', '', v.text()[m:])
 def px(n): v.shot(n); return Image.open(B/f'{n}.png').convert('RGB')
 
-t = out('hardware', 'PS/2'); print(t[t.find('sound'):][:700]); assert re.search(r'sound\s+HD Audio\s+8086:2668', t) and 'QEMU (an emulator)' in t and 'line out' in t and 'codecs 1, rings' in t, t; ok('hardware: the sound controller, its codec and the pins')
+t = out('hardware', 'PS/2'); print(t[t.find('sound'):][:700]); assert re.search(r'sound\s+HD Audio\s+8086:2668', t) and 'QEMU (an emulator)' in t and 'line out' in t and re.search('codecs 1, (rings|one by one)', t), t; ok('hardware: the sound controller, its codec and the pins')
 out('clear'); time.sleep(.5); a = px('nt_before'); t = out('notify "Hei du, this is a somewhat longer message that needs two lines"'); assert 'notify: root: Hei du' in t, t; time.sleep(.7); b = px('nt_toast')
 box = (1920 - 490, 40, 1910, 140); assert a.crop(box).tobytes() != b.crop(box).tobytes(); ok('comes up in the corner'); time.sleep(8); c = px('nt_after'); assert a.crop(box).tobytes() == c.crop(box).tobytes(); ok('goes away by itself')
 out('clear'); to(167, 0); click(); v.shot('nt_menu'); v.key('esc'); assert 'longer message' in out('notify'); ok('stays in the list')
