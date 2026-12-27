@@ -285,7 +285,7 @@ draws a page into a picture, to compare with another browser.
 
 ## When something goes wrong at the start
 
-- `lag` shows how busy the PC was in the first two minutes after the start, and with what (`tests/vm/bootlag.py` measures the same).
+- `lag` shows how busy the PC was in the first two minutes after the start, and with what (`tests/vm/bootlag.py` measures the same). It ends with how far apart the clocks of the processor's cores were; `cores` and `browser report` say so too.
 - `log` shows what has happened since the start, with seconds, also what Linux said; `log last` the start before this one. It is saved every two
   seconds while the PC starts, so after a freeze it tells how far it came. `log last LINUX` shows only lines with that word.
 - When the PC stops while Firefox starts with it, the next start leaves Firefox out. F5 opens it; `browser boot off` leaves it out always.
@@ -671,6 +671,8 @@ for damage in a plain tone; with `-DAUDIO_ODD` in `src/build.lst` the chip says 
 
 If Linux "crashed so badly" in the emulator, that is QEMU (seen in 11.1.2): it gives Linux an interrupt twice. In `target/i386/tcg/system/svm_helper.c`,
 `helper_vmrun`, add `cs->exception_index = -1;` after `do_interrupt_x86_hardirq(env, vector, 1);`. Real processors do not have this.
+QEMU also gives all cores one clock, which laptops may not. To pretend otherwise, take `skew * env_cpu(env)->cpu_index` off what `cpu_get_tsc` in `hw/i386/x86-cpu.c` returns:
+with a skew of 200000 the video in `tests/vm/ffvideo.py` ran at half speed up to 1.43.
 
 ## Settings
 

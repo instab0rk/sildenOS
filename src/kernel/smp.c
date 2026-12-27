@@ -37,7 +37,7 @@ asm(".text\n"
 
 enum { STACK = 256 << 10, MAXT = 64, MAXTASK = 128 };
 enum { FREE, QUEUED, RUNNING, DONE, CRASHED };                              /* tasks */
-enum { OFF, STARTING, READY, STUCK, GOING };                                       /* threads */
+enum { OFF, STARTING, READY, STUCK, GOING, SYNC };                                       /* threads */
 enum { R_NONE, R_CALL, R_READY, R_PAGES, R_WORKING };                        /* requests to the main core */
 typedef struct Task { int (*fn)(void *); void *arg; volatile int state, kill, par; int result, gen; u32 order; } Task;
 typedef struct Thr {
@@ -46,7 +46,7 @@ typedef struct Thr {
     volatile u64 busy, since; u64 seen, before; int load, runs;
     jmp_buf jb; volatile int req; int (*rfn)(void *); void *rarg; int rret; void *rptr; size_t rsize;
     int nout; char out[1024]; EFI_EVENT ev; u64 idt[64]; struct { u16 lim; u16 b[4]; } r, old;
-    u64 vec, rip, addr;
+    u64 vec, rip, addr; volatile int ping, pong; volatile u64 told;
 } Thr;
 static Thr *thr; static int nt, started, use_hlt, smt = 1, off, shift, main_load; static u32 main_apic, main_core; static u8 *stacks; static u64 stacks_n, main_cr[5], main_pat;
 static Task task[MAXTASK]; static volatile int qlock, hlock, nreq, nqueued; static int howner; static u32 order; static char why[120];
@@ -204,6 +204,16 @@ int smp_guarded(int (*fn)(void *), void *arg, const char *what) {
 static volatile int all_quiet; void power_here(u32 *seen);
 /* idle threads look up once, so that none of them keeps the speed that the firmware has left it with */
 void smp_nudge(void) { int i; for (i = 0; i < nt; i++) if (thr[i].state == READY && !thr[i].job) { ++*(volatile char *)thr[i].pad; if (use_hlt) nmi(&thr[i]); } }
+/* The clocks of two cores (tsc_off in cpu.c): the main core asks, the other one answers with its time. The quickest answer of many is the best one, and what is less than half the
+ * way there and back cannot be told from 0 */
+extern i64 tsc_off[]; u64 tsc_here(void); static u32 apart, apart_of;        /* the worst of them, in ns, and how exact that is */
+static void clock_ask(Thr *t) {
+    u64 a, b, x, best = ~(u64)0; i64 o = 0; int i, id = (int)(t - thr) + 1; tsc_off[id] = 0;
+    for (i = 1; i <= 300; i++) { a = tsc_here(); t->ping = i; do b = tsc_here(); while (t->pong != i && b - a < tsc_ms() * 2); if (t->pong != i) { while (t->pong != i && tsc_here() - a < tsc_ms() * 20) pause_(); continue; } b = tsc_here(); x = t->told; if (b - a < best) best = b - a, o = (i64)(a + (b - a) / 2 - x); }
+    if (best != ~(u64)0) { u64 far = o < 0 ? -o : o, ns = far * 1000000 / tsc_ms(); if (far > best / 2) { tsc_off[id] = o; if (ns > apart) apart = ns > 0xffffffff ? 0xffffffff : (u32)ns; } ns = best / 2 * 1000000 / tsc_ms(); if (ns > apart_of) apart_of = (u32)ns; } t->state = READY;
+}
+static void clock_tell(Thr *t) { u64 a = tsc_here(); int i; t->ping = t->pong = 0; if (t->state != STARTING) return; t->state = SYNC; while (t->state == SYNC && tsc_here() - a < tsc_ms() * 1500) if ((i = t->ping) != t->pong) t->told = tsc_here(), t->pong = i; }
+u32 clock_first(void); void clocks_line(char *o, int n) { if (apart) snprintf(o, n, "up to %u.%03u us apart (put right)", apart / 1000, apart % 1000); else snprintf(o, n, "agree within %u ns", apart_of); snprintf(o + strlen(o), n - strlen(o), "; %u MHz, measured %u.%u", (u32)(tsc_ms() / 1000), clock_first() / 1000, clock_first() / 100 % 10); }
 static void ap_loop(void) {
     Thr *t = me(); u64 isr[32], c0 = cr0_(), c4 = cr4_(), fl = flags_(), sel; int i;
     cli_(); sidt_(&t->old); sel = cs_();
@@ -211,7 +221,7 @@ static void ap_loop(void) {
     memset(isr, 0, sizeof isr); isr_table(isr); isr[2] = (u64)isr2;
     for (i = 0; i < 32; i++) { u64 h = isr[i] ? isr[i] : isr[13]; t->idt[i * 2] = (h & 0xffff) | sel << 16 | 0x8E00ULL << 32 | (h >> 16 & 0xffff) << 48; t->idt[i * 2 + 1] = h >> 32; }
     t->r.lim = sizeof t->idt - 1; *(void **)t->r.b = t->idt; lidt_(&t->r);
-    t->state = READY;
+    clock_tell(t); t->state = READY;
     while (!t->leave) {
         Task *k; power_here(&t->pw); k = t->job;
         if (!k) { if (use_hlt) idle_hlt(t); else idle_mwait(t); continue; }
@@ -259,7 +269,7 @@ static int start(void) {
         k++;
     }
     if (!k) { strcpy(why, "no other processor thread to use"); return 0; }
-    cfg_write("trying");
+    cfg_write("trying"); apart = apart_of = 0;
     stacks_n = all * STACK;
     for (i = 0; i < k; i++) {
         Thr *t = &thr[i]; EFI_STATUS s; t->state = STARTING;
@@ -267,11 +277,11 @@ static int start(void) {
         for (t0 = ticks_ms(); (s = mp->This(mp, ap_main, t->num, t->ev, 0, t, 0)) == (0x8000000000000000ULL | 6) && ticks_ms() - t0 < 500; ) BS->Stall(1000);   /* not ready: still on its way out */
         if (EFI_ERR(s)) { t->state = STUCK; klog("cores: thread %d refused: %llx\n", t->num, s); }
     }
-    for (t0 = ticks_ms(), j = 0; ticks_ms() - t0 < 1000; pause_()) { for (i = j = 0; i < k; i++) j += thr[i].state == STARTING; if (!j) break; }
+    for (t0 = ticks_ms(), j = 0; ticks_ms() - t0 < 1000; pause_()) { for (i = j = 0; i < k; i++) { if (thr[i].state == SYNC) clock_ask(&thr[i]); j += thr[i].state == STARTING; } if (!j) break; }
     for (i = j = 0; i < k; i++) { if (thr[i].state == READY) j++; else thr[i].state = STUCK; }
     heap_guard = heap_hold; nt = k; cfg_write("ok");
     if (!j) { nt = 0; strcpy(why, "the other processor threads did not answer"); }
-    klog("cores: %d of %d helper threads ready, %d threads a core, idle with %s\n", j, k, 1 << shift, use_hlt ? "hlt" : "mwait");
+    klog("cores: %d of %d helper threads ready, %d threads a core, idle with %s\n", j, k, 1 << shift, use_hlt ? "hlt" : "mwait"); { char w[120]; clocks_line(w, sizeof w); klog("cores: their clocks %s\n", w); }
     return nt;
 }
 static void kill_tasks(int par, u64 lo, u64 hi) {                            /* par: those of parallel(); else code in lo..hi */
@@ -398,6 +408,7 @@ int c_cores(int c, char **v) {
     printf(T_SUB "%-12s" T_TEXT "%s\n", "processor", sys.cpu);
     if (!nt) { printf(T_SUB "%-12s" T_TEXT "1 of %d threads: %s\n", "in use", sys.cpus, why); return 0; }
     printf(T_SUB "%-12s" T_TEXT "%d of %d threads, on %d core%s%s\n", "in use", nt + 1, sys.cpus, n, n == 1 ? "" : "s", !smt ? " (one on every core)" : shift ? " (hyperthreading)" : "");
+    { char w[120]; clocks_line(w, sizeof w); printf(T_SUB "%-12s" T_TEXT "%s\n", "clocks", w); }
     for (i = -1; i < nt; i++) {
         u32 core = i < 0 ? main_core : thr[i].core; Thr *s = 0;
         if (i >= 0 && thr[i].second) continue;

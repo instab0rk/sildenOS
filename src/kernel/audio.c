@@ -144,7 +144,7 @@ static i64 until_(void) { i64 e = now_ + AHEAD, h; if (song && !song->done && !p
 /* Where the chip is now. Our own clock says it; what the chip says only corrects that, a little at a time. Chips fetch in bursts, some are ahead of what they
  * really have, some give a wrong number now and then: up to 1.40 all of that was believed, and what had been heard was wiped right up to there. So on some
  * laptops the chip fetched zeros in between, thousands of times a second, which is a loud buzz. Now nothing nearer than BEHIND is touched. Only while it runs */
-enum { BEHIND = 4000, NEAR = 480 }; static i64 base, wiped; static u64 base_at, off_at; static int off_by, early, late; static u32 jumps;      /* base: the frame at the time base_at. off_by, off_at: how far the chip is away from that, and since when */
+enum { BEHIND = 4000, NEAR = 480 }; static i64 base, wiped; static u64 base_at, off_at; static u64 backs; static int off_by, early, late; static u32 jumps;      /* base: the frame at the time base_at. off_by, off_at: how far the chip is away from that, and since when */
 #ifdef AUDIO_ODD                                                     /* tests/vm/tone.py: a chip that is ahead, and wrong now and then */
 static u32 chip_at(void) { static u32 n; u32 p = R32(sd + 4) + 96 * 4; if (++n % 3000 == 0) p += 2000 * 4; if (n % 1777 == 0) p = 0; return p / 4 % RING; }
 #else
@@ -152,7 +152,7 @@ static u32 chip_at(void) { return R32(sd + 4) / 4 % RING; }
 #endif
 static void begins(void) { base = wiped = now_; base_at = last_at = rdtsc_(); off_by = 0; off_at = 0; }      /* the chip starts at frame now_, a multiple of the ring */
 static void follow(void) {
-    u64 t = rdtsc_(), ms = (t - last_at) / tsc_ms(); i64 n, w; int e; if (ms > slowest) slowest = (u32)ms; last_at = t;
+    u64 t = rdtsc_(), ms; i64 n, w; int e; if (t < last_at) { if (last_at - t > backs) backs = last_at - t; t = last_at; } ms = (t - last_at) / tsc_ms(); if (ms > slowest) slowest = (u32)ms; last_at = t;
     n = base + (i64)((t - base_at) * 48 / tsc_ms()); e = (int)(((i64)chip_at() - n) % RING); if (e < 0) e += RING; if (e >= RING / 2) e -= RING;
     if (e > early) early = e; if (e < late) late = e;
     if (e < NEAR && e > -NEAR) { off_at = 0; if (t - base_at > tsc_ms() * 20) n += e / 8, base = n, base_at = t; }
@@ -263,7 +263,7 @@ int c_play(int c, char **v) {
     int at, all, stop; const char *s = audio_song(&at, &all, &stop); if (c < 2) { if (s) printf("%s  %d:%02d%s\n" T_SUB "play pause | stop" T_TEXT "\n", s, at / 60, at % 60, stop ? "  paused" : ""); else printf("usage: play <file.mp3 or .wav> | pause | stop\n"); return 0; }
     if (!strcmp(v[1], "stop")) { audio_stop(); return 0; } if (!strcmp(v[1], "pause")) { audio_pause(); return 0; } if (exists(v[1]) != 1) { printf("%s: there is no such file\n", v[1]); return 1; } if (!audio_file(v[1])) { printf(T_BAD "%s: %s" T_TEXT "\n", v[1], bad); return 1; } printf("Playing " T_HI "%s" T_TEXT ". " T_SUB "play pause, play stop" T_TEXT "\n", song->name); return 0;
 }
-static void odd_line(char *o, int n) { snprintf(o, n, "%u holes, %u odd positions, %u jumps, chip %d to %d us from the clock, longest wait %u ms", holes, odd, jumps, (int)((i64)late * 1000 / 48), (int)((i64)early * 1000 / 48), slowest); }
+static void odd_line(char *o, int n) { snprintf(o, n, "%u holes, %u odd positions, %u jumps, chip %d to %d us from the clock, longest wait %u ms, %u ns back", holes, odd, jumps, (int)((i64)late * 1000 / 48), (int)((i64)early * 1000 / 48), slowest, (u32)(backs * 1000000 / tsc_ms())); }
 void audio_line(char *o, int n) { snprintf(o, n, "%s, ", state == 1 ? running ? "plays" : "quiet" : why); odd_line(o + strlen(o), n - (int)strlen(o)); }
 /* the chip all by itself: a ring full of one tone, which nobody touches while it plays. When this is not clean either, the reason is behind the ring: the codec, the amplifier. Says how the chip counts */
 static void alone(void) {

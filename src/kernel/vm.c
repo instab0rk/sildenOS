@@ -8,7 +8,7 @@
  * timer), the old interrupt controller for devices (two 8259), a clock, and a serial port that carries text.
  * AMD's manual, volume 2, chapter 15 and appendix B, describes what the numbers in here mean. */
 #include "vm.h"
-u64 rdmsr_(u32 m); void wrmsr_(u32 m, u64 v); u64 rdtsc_(void); u64 cr4_(void); void cr4_set(u64); void sidt_(void *p); void lidt_(void *p); u64 cs_(void); void pause_(void); void fpu_(void); int xchg_(volatile int *p, int v); long long js_wall_ms(void);
+u64 rdmsr_(u32 m); void wrmsr_(u32 m, u64 v); u64 rdtsc_(void); extern i64 tsc_off[]; int thread_id(void); u64 cr4_(void); void cr4_set(u64); void sidt_(void *p); void lidt_(void *p); u64 cs_(void); void pause_(void); void fpu_(void); int xchg_(volatile int *p, int v); long long js_wall_ms(void);
 void vm_doze(volatile u32 *p, u32 seen); void vm_enter(u64 vmcb, u64 *regs, u64 host); void vm_hlt(void); void vm_window(void); void vm_irq(void); void cpuid2(u32 leaf, u32 sub, u32 *out); void or_(volatile u32 *p, u32 bits); void clr_(volatile u32 *p, u32 bits); u64 xgetbv_(void); void xsetbv_(u64 v); int smp_threads(void); extern int *nobreak; extern volatile int brk_flag; extern u32 vm_frames; void vm_rest(int ms);
 void power_here(u32 *seen);                                                  /* power.c: how fast this core may run */
 u64 vm_lapic;                                                                /* where the real interrupt controller is */
@@ -224,6 +224,7 @@ static void deliver(Vcpu *v) {                                                /*
 }
 static void start_ap(Vcpu *v, int vec) { core_reset(v); seg(v, 0x10, (u16)(vec << 8), 0x9B, 0xFFFF, (u64)vec << 12); VQ(0x578) = 0; v->state = RUNS; }
 static int vcpu_main(void *arg) {
+    i64 skew = tsc_off[thread_id()];                                         /* Linux gets the clock that all cores share */
     Vcpu *v = arg; struct { u16 lim; u16 b[4]; } old, mine; u64 *idt = (u64 *)(v->host + 8192), efer = rdmsr_(0xC0000080), c4 = cr4_(), x0 = 0, sel = cs_(), h = (u64)vm_irq, code; u32 c[4], lvtt, svr, tdcr, lvt0; int i;
     /* this core for us alone: a table of interrupts of its own, the timer, AMD-V on */
     sidt_(&old); memset(idt, 0, 4096); memcpy(idt, *(void **)old.b, old.lim + 1 > 512 ? 512 : old.lim + 1); for (i = 32; i < 256; i++) { idt[i * 2] = (h & 0xffff) | sel << 16 | 0x8E00ULL << 32 | (h >> 16 & 0xffff) << 48; idt[i * 2 + 1] = h >> 32; } mine.lim = 4095; *(void **)mine.b = idt; lidt_(&mine);
@@ -237,7 +238,7 @@ static int vcpu_main(void *arg) {
         if (M.frozen && !M.stop) { la_w(0x380, 0); v->armed = 0; smp_asleep(1); vm_hlt(); smp_asleep(0); v->inside = 0; continue; }      /* Linux is held: until a kick */
         if (v->state != RUNS) { if (!v->init && !v->sipi && !M.stop) smp_asleep(1), vm_hlt(), smp_asleep(0); v->inside = 0; continue; }
         power_here(&v->pw); vmdev_sound(); deliver(v); if (v->init || M.stop) { v->inside = 0; continue; }
-        xchg_(&v->within, 1); { u32 g = M.tlb; VB(0x05C) = g != v->tlb; v->tlb = g; } vm_enter(v->cbp, v->r, v->host + 4096); v->exits++; v->within = 0; v->inside = 0; code = VQ(0x070);
+        xchg_(&v->within, 1); VQ(0x050) = (u64)skew; { u32 g = M.tlb; VB(0x05C) = g != v->tlb; v->tlb = g; } vm_enter(v->cbp, v->r, v->host + 4096); v->exits++; v->within = 0; v->inside = 0; code = VQ(0x070);
         VQ(0x0A8) = 0; if (VQ(0x088) >> 31 & 1) { u32 e = (u32)VQ(0x088); int ty = e >> 8 & 7; if (ty != 4) VQ(0x0A8) = VQ(0x088); }      /* it was just about to handle an interrupt: again */
         switch (code) {
         case 0x60: v->count[0]++; vm_window(); timer_early(v); break;

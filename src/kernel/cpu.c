@@ -11,14 +11,14 @@ void *locate(EFI_GUID g) { void *p = 0; if (EFI_ERR(BS->LocateProtocol(&g, 0, &p
 
 /* ---- assembly: port I/O, cpuid, tsc, interrupt table ---- */
 void outb_(int port, int v); int inb_(int port);
-void cpuid_(u32 leaf, u32 *out); u64 rdtsc_(void);
+void cpuid_(u32 leaf, u32 *out); u64 rdtsc_(void); u64 tsc_here(void); u64 rdmsr_(u32 m); int thread_id(void);
 void sidt_(void *p); void lidt_(void *p);
 void on_stack(void *top, void (*fn)(void));
 asm(".text\n"
 ".globl outb_\noutb_:\n mov %edx,%eax\n mov %ecx,%edx\n outb %al,%dx\n ret\n"
 ".globl inb_\ninb_:\n mov %ecx,%edx\n xor %eax,%eax\n inb %dx,%al\n ret\n"
 ".globl cpuid_\ncpuid_:\n push %rbx\n mov %rdx,%r8\n mov %ecx,%eax\n xor %ecx,%ecx\n cpuid\n mov %eax,(%r8)\n mov %ebx,4(%r8)\n mov %ecx,8(%r8)\n mov %edx,12(%r8)\n pop %rbx\n ret\n"
-".globl rdtsc_\nrdtsc_:\n rdtsc\n shl $32,%rdx\n or %rdx,%rax\n ret\n"
+".globl tsc_here\ntsc_here:\n .byte 0x0f,0xae,0xe8\n rdtsc\n shl $32,%rdx\n or %rdx,%rax\n ret\n"
 ".globl sidt_\nsidt_:\n sidt (%rcx)\n ret\n"
 ".globl lidt_\nlidt_:\n lidt (%rcx)\n ret\n"
 ".globl on_stack\non_stack:\n push %rbp\n mov %rsp,%rbp\n mov %rcx,%rsp\n sub $32,%rsp\n call *%rdx\n mov %rbp,%rsp\n pop %rbp\n ret\n"
@@ -241,9 +241,20 @@ void touchpad_bye(void);
 void vm_goodbye(void);
 void reboot(int type) { if (!in_panic) vm_goodbye(), touchpad_bye(), audio_off(); acpi_wait(); fan_release(); wifi_halt(); smp_stop(); tick_fine(0); ST->RT->ResetSystem(type, 0, 0, 0); for (;;) BS->Stall(1000000); }
 
+/* Every core has a clock of its own, and they need not agree: smp.c measures how far each is from the main core's when it starts them. Only then may a time that one core
+ * wrote down be compared with another core's. (The lfence: not read before what stands in front of it, such as taking a lock) */
+i64 tsc_off[65]; u64 rdtsc_(void) { return tsc_here() + tsc_off[thread_id()]; }
+static u32 clock_seen; u32 clock_first(void) { return clock_seen; }             /* kHz, as it was measured */
+/* how fast it runs: the shortest of five waits, for the firmware may do something else meanwhile, which only ever makes one longer. AMD's processors since Zen tell it as well */
+static void clock_speed(void) {
+    u64 best = 0, a, d, v; int i; u32 c[4], fam, p; for (i = 0; i < 5; i++) { a = tsc_here(); BS->Stall(10000); d = tsc_here() - a; if (!best || d < best) best = d; } tsc_per_ms = best / 10; clock_seen = (u32)tsc_per_ms;
+    cpuid_(0, c); if (c[1] == 0x68747541) { cpuid_(1, c); fam = (c[0] >> 8 & 15) + (c[0] >> 20 & 255); if (!(c[2] >> 31) && (fam == 0x17 || fam == 0x19)) { v = rdmsr_(0xC0010064); p = v >> 8 & 63 ? (u32)((v & 255) * 200000 / (v >> 8 & 63)) : 0; if (v >> 63 && tsc_per_ms > (u64)p * 101 / 100 && tsc_per_ms < (u64)p * 3 / 2) tsc_per_ms = p; } }
+    if (!tsc_per_ms) tsc_per_ms = 1;
+}
+
 void cpu_init(void) {
-    u64 t, isr[32]; struct { u16 lim; u16 b[4]; } r; u8 *idt; int i; u32 c[4]; EFI_EVENT e; EFI_CONINEX *ex;
-    tsc0 = rdtsc_(); BS->Stall(50000); t = rdtsc_(); tsc_per_ms = (t - tsc0) / 50; if (!tsc_per_ms) tsc_per_ms = 1;
+    u64 isr[32]; struct { u16 lim; u16 b[4]; } r; u8 *idt; int i; u32 c[4]; EFI_EVENT e; EFI_CONINEX *ex;
+    tsc0 = rdtsc_(); clock_speed();
     memset(isr, 0, sizeof isr); isr_table(isr);
     sidt_(&r); idt = page_alloc(4096); memset(idt, 0, 4096);
     memcpy(idt, *(void **)r.b, r.lim + 1);

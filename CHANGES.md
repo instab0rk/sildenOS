@@ -1,5 +1,11 @@
 # What is new
 
+## 1.44
+- **Crackling, videos that stop, and a slow PC while a video plays: a mistake in sildenOS that no test could show until now.** Every processor core has a clock of its own, and sildenOS compared times from different cores as if they were one clock. If one is behind by next to nothing, the sound jumps far ahead: the sound chip then plays leftovers, and the video, which follows the sound, runs wrong too.
+- The clocks are measured now when the cores start, and what they differ is put right, for Linux behind Firefox as well. In an emulator with clocks 0.1 ms apart, a YouTube-like video had 62 holes in its sound and ran at half speed; now it has none and runs at full speed.
+- The speed of the clock is measured more carefully: a firmware that was busy at that moment made it wrong.
+- `browser report` and `lag` say how far apart the clocks are.
+
 ## 1.43
 - **USB on laptops that start fast**: the Yoga 6 leaves its USB ports asleep at the start, so no keyboard or mouse was found there. sildenOS wakes them now, behind the splash screen. `keyboard` shows how many devices there are.
 - If waking them ever stops the PC, the next start leaves them alone; `keyboard usb own` tries again.
