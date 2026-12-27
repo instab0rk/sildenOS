@@ -289,7 +289,7 @@ draws a page into a picture, to compare with another browser.
 
 - `lag` shows how busy the PC was in the first two minutes after the start, and with what (`tests/vm/bootlag.py` measures the same). It ends with how far apart the clocks of the processor's cores were; `cores` and `browser report` say so too.
 - `log` shows what has happened since the start, with seconds, also what Linux said; `log last` the start before this one. It is saved every two
-  seconds while the PC starts, so after a freeze it tells how far it came. `log last LINUX` shows only lines with that word.
+  seconds while the PC starts and every fifteen later, so after a freeze it tells how far it came. When a start did not end with a proper restart or switching off, the next one says so, and `log crash` shows its last lines (test: `tests/vm/crash.py`). `log last LINUX` shows only lines with that word.
 - When the PC stops while Firefox starts with it, the next start leaves Firefox out. F5 opens it; `browser boot off` leaves it out always.
 - `browser report` shows what Firefox and its Linux are doing at the moment, for when the WEB tab hangs, how evenly the pictures came when you last looked at it, what kept sildenOS waiting in the last minute, gaps in the sound, and heat and speed; it is also written to the log 40 seconds
   after Firefox has appeared.
@@ -545,6 +545,7 @@ snapshots stay, and the old source is copied to `/home/before-upgrade`.
 | `monitor both` | the same picture on all of them. In a resolution that they share, if there is a good one; otherwise it is made larger or smaller for the monitor |
 | `monitor only` | only the monitor, in its own resolution; the laptop's screen is dark |
 | `monitor laptop` | only the laptop's own |
+| `monitor turn` | the laptop's own screen upside down, and back: for standing it up like a tent, or folded as a tablet. Touch turns with it, a monitor stays as it is. Also **Start+T**, quick settings (Start+A, or a finger on its button) and SETTINGS; it stays that way after a restart. There is no keyboard on the screen yet. Test: `tests/vm/turn.py` |
 | `monitor find` | looks for one that was plugged in after the start: the firmware's graphics driver is started again. Without Enter within 20 seconds the PC restarts |
 | `monitor report` | what the graphics chip says about its connectors: what is plugged in, and where a picture goes (AMD Ryzen 4000 to 7030). A monitor or dock that stays dark is asked what it is. For a photo |
 

@@ -59,15 +59,23 @@ void monitor_report(void) {
 /* Bluetooth sits on the USB inside the laptop. The firmware's USB driver says what is there (UEFI 2.10, 17.2.4: EFI_USB_IO_PROTOCOL); nothing is sent to it but the question who it is */
 typedef struct { void *control, *bulk, *async, *sync, *iso, *asyncIso; EFI_STATUS (*Device)(void *, u8 *); void *config; EFI_STATUS (*Interface)(void *, u8 *); EFI_STATUS (*Endpoint)(void *, u8, u8 *); EFI_STATUS (*String)(void *, u16 lang, u8 id, u16 **s); } UsbIo;
 static void usb_name(UsbIo *u, int id, char *o, int n) { u16 *w = 0; int i = 0; o[0] = 0; if (!id || EFI_ERR(u->String(u, 0x409, (u8)id, &w)) || !w) return; for (; w[i] && i < n - 1; i++) o[i] = w[i] > 31 && w[i] < 127 ? (char)w[i] : '?'; o[i] = 0; BS->FreePool(w); }
-static void bluetooth(void) {
-    static const EFI_GUID g = { 0x2B2F68D6, 0x0CD2, 0x44CF, { 0x8E, 0x8B, 0xBB, 0xA2, 0x0B, 0x1B, 0x5B, 0x75 } }; u64 n = 0, i; EFI_HANDLE *h; int found = 0, k, x; EFI_GUID a = g;
-    if (!EFI_ERR(BS->LocateHandleBuffer(2, &a, 0, &n, &h))) { for (i = 0; i < n; i++) {
-        UsbIo *u; u8 d[18], f[9], e[7]; if (EFI_ERR(BS->HandleProtocol(h[i], &a, (void **)&u)) || EFI_ERR(u->Device(u, d)) || EFI_ERR(u->Interface(u, f)) || f[5] != 0xE0 || f[6] != 1 || f[7] != 1 || f[2]) continue; found++;
-        printf(T_SUB "%-12s" T_TEXT "%04x:%04x, revision %x, ends", "Bluetooth", d[8] | d[9] << 8, d[10] | d[11] << 8, d[12] | d[13] << 8); for (k = 0; k < f[4]; k++) if (!EFI_ERR(u->Endpoint(u, (u8)k, e))) { x = e[3] & 3; printf(" %02x %s", e[2], x == 2 ? "bulk" : x == 3 ? "interrupt" : "other"); } printf("\n"); } BS->FreePool(h); }
-    if (!found) printf(T_SUB "%-12s" T_TEXT "the firmware shows none; all that it knows at the USB ports (number, class of each part):\n", "Bluetooth");
-    if (!found && !EFI_ERR(BS->LocateHandleBuffer(2, &a, 0, &n, &h))) { u8 was[18]; int first = 1; memset(was, 0, 18); for (i = 0; i < n; i++) { UsbIo *u; u8 d[18], f[9]; char s[60]; memset(d, 0, 18); memset(f, 0, 9);
-        if (EFI_ERR(BS->HandleProtocol(h[i], &a, (void **)&u)) || EFI_ERR(u->Device(u, d))) { printf("%s%-12s gives no answer", first ? "" : "\n", ""); first = 0; continue; } u->Interface(u, f);
-        if (first || memcmp(was, d, 18)) { usb_name(u, d[15], s, sizeof s); printf("%s%-12s %04x:%04x %s%s", first ? "" : "\n", "", d[8] | d[9] << 8, d[10] | d[11] << 8, s, *s ? " " : ""); } printf(" %02x/%02x/%02x", f[5], f[6], f[7]); first = 0; memcpy(was, d, 18); } printf("\n"); BS->FreePool(h); }
+/* Some firmware writes more than a description is long, and leaves entries behind that lead nowhere: so there is plenty of room, away from everything else, and each step is looked at first */
+static int leads(void *f) { u64 a = (u64)f; return a > 0x100000 && a < 1ULL << 46 && mapped(a); }
+static u8 usb_d[512], usb_f[512], usb_e[512];
+static UsbIo *usb_at(EFI_HANDLE h, EFI_GUID g) {
+    UsbIo *u = proto(h, g); memset(usb_d, 0, 512); memset(usb_f, 0, 512); if (!u || !leads(u) || !leads((void *)u->Device) || !leads((void *)u->Interface)) return 0;
+    if (EFI_ERR(u->Interface(u, usb_f)) || !leads((void *)u->Device) || EFI_ERR(u->Device(u, usb_d)) || usb_d[1] != 1) return 0; return u;
+}
+static int bluetooth(void *a_) {
+    static const EFI_GUID g = { 0x2B2F68D6, 0x0CD2, 0x44CF, { 0x8E, 0x8B, 0xBB, 0xA2, 0x0B, 0x1B, 0x5B, 0x75 } }; static u8 was[18]; static char s[60]; u64 n = 0, i; EFI_HANDLE *h = 0; int found = 0, k, x, first = 1, dumb = 0; EFI_GUID a = g; u8 *d = usb_d, *f = usb_f, *e = usb_e;
+    if (EFI_ERR(BS->LocateHandleBuffer(2, &a, 0, &n, &h)) || !h) n = 0, h = 0;
+    for (i = 0; i < n; i++) { UsbIo *u = usb_at(h[i], g); if (!u || f[5] != 0xE0 || f[6] != 1 || f[7] != 1 || f[2]) continue; found++;
+        printf(T_SUB "%-12s" T_TEXT "%04x:%04x, revision %x, ends", "Bluetooth", d[8] | d[9] << 8, d[10] | d[11] << 8, d[12] | d[13] << 8); for (k = 0; k < f[4] && k < 8; k++) if (leads((void *)u->Endpoint) && !EFI_ERR(u->Endpoint(u, (u8)k, e))) { x = e[3] & 3; printf(" %02x %s", e[2], x == 2 ? "bulk" : x == 3 ? "interrupt" : "other"); } printf("\n"); }
+    if (!found) { printf(T_SUB "%-12s" T_TEXT "the firmware shows none; all that it knows at the USB ports (number, class of each part):", "Bluetooth"); memset(was, 0, 18);
+        for (i = 0; i < n; i++) { UsbIo *u = usb_at(h[i], g); if (!u) { dumb++; continue; }
+            if (first || memcmp(was, d, 18)) { printf("\n%-12s%04x:%04x", "", d[8] | d[9] << 8, d[10] | d[11] << 8); memcpy(was, d, 18); s[0] = 0; if (leads((void *)u->String)) usb_name(u, was[15], s, sizeof s); if (*s) printf(" %s", s); } printf(" %02x/%02x/%02x", f[5], f[6], f[7]); first = 0; }
+        if (dumb) printf("\n%-12s%d more that give no answer", "", dumb); printf("\n"); }
+    if (h) BS->FreePool(h); return 1;
 }
 int c_hardware(int c, char **v) {
     char b[200]; int bus, d, f, i; u32 r[4]; void cpuid_(u32 leaf, u32 *out);
@@ -82,7 +90,7 @@ int c_hardware(int c, char **v) {
         if (!f && !(laihost_pci_readd(0, bus, d, 0, 0x0C) >> 16 & 0x80)) break;
     }
     if (sys.installer || sys.safemode) { printf(T_GW "This start only runs the basics. For the rest type installer off, then reboot, and hardware again." T_TEXT "\n"); return 0; }
-    { void usbhid_show(void); usbhid_show(); } bluetooth(); L("touchpad"); printf("%s\n", touchpad_status()); L("screen"); printf("%s\n", touchscreen_status() ? touchscreen_status() : "no touch screen on I2C");
+    { void usbhid_show(void); usbhid_show(); } guarded(bluetooth, 0, "the list of USB devices"); L("touchpad"); printf("%s\n", touchpad_status()); L("screen"); printf("%s\n", touchscreen_status() ? touchscreen_status() : "no touch screen on I2C");
     L("PS/2"); printf("%s\n", kbd_mouse_status()); if (kbd_aux_name()[0]) { L(""); printf("%s\n", kbd_aux_name()); }
     { int fan, t = temperature(&fan); L("heat"); if (t >= 0) printf("%d\xc2\xb0""C, ", t); else printf("no sensor, "); if (fan >= 0) printf("fan %d, ", fan); printf("%s\n", fan_kind()); }
     if (acpi_ready()) { guarded(listed, 0, "hardware"); lai_deadline = 0; } return 0;

@@ -8,7 +8,7 @@ extern char user_name[]; int update_notify(void); const char *browser_get(int wh
 enum { LOOK, MOUSE, KEYS, SOUND, POWER, NET, BROWSER, LOCK, START, NCAT };
 static const char *const cat[] = { "Appearance", "Mouse and touchpad", "Keyboard", "Sound", "Power and cooling", "Network and updates", "Browser", "User and lock", "Start with the PC" };
 static const char *const word[] = { "appearance", "mouse", "keyboard", "sound", "power", "network", "browser", "lock", "start" };
-enum { VOLUME, MUTE, BLIPS, JINGLE, THEME, WALL, BRIGHT, SIZE, RES, MONITOR, VIDEO, TOASTS, PTR, SPEED, PAD, GEST, SCROLL, SCRSPEED, FWMOUSE, LAYOUT, KDRIVER, PMODE, FAN, LID, CORES, WIFI, WCONN, LAND, FIREW, NOTIFY, WEBTAB, FFBOOT, SHARE, JS, AFTER, PASSW, NAME, LOCKNOW, PROG };
+enum { VOLUME, MUTE, BLIPS, JINGLE, THEME, WALL, BRIGHT, SIZE, RES, MONITOR, TURN, VIDEO, TOASTS, PTR, SPEED, PAD, GEST, SCROLL, SCRSPEED, FWMOUSE, LAYOUT, KDRIVER, PMODE, FAN, LID, CORES, WIFI, WCONN, LAND, FIREW, NOTIFY, WEBTAB, FFBOOT, SHARE, JS, AFTER, PASSW, NAME, LOCKNOW, PROG };
 /* opts: the words for the command, and shown: how they are called here (if that is something else). lo and hi: a number instead. ask: Enter does it, in the terminal */
 typedef struct { int cat, id; const char *name, *cmd, *opts, *shown, *help; int lo, hi; } Set;
 static const Set set[] = {
@@ -17,6 +17,7 @@ static const Set set[] = {
     { LOOK, SIZE, "Text size", "font %s", "auto|14|16|18|20|22|24|28|32|36|40|48", 0, "In pixels; auto fits it to the screen. Also Ctrl with + - and 0, or two fingers" },
     { LOOK, RES, "Resolution", 0, 0, 0, "Choose with the arrows, then press Enter. It goes back by itself if the screen stays dark" },
     { LOOK, MONITOR, "Monitor", "monitor %s", "both|only|laptop", "the same on every screen|only the monitor|only the laptop", "A second screen, at USB-C or HDMI. Also Start+M. One that was plugged in after the start: monitor find, in the terminal" },
+    { LOOK, TURN, "Upside down", "monitor turn %s", "on|off", 0, "The laptop's own screen, for standing it up like a tent or folding it. Touch turns with it. Also Start+T, and quick settings" },
     { LOOK, VIDEO, "Drawing", "video %s", "fast|safe", "fast|safe, through the firmware", "Safe is slower. Only for a screen that shows rubbish" },
     { LOOK, TOASTS, "Notifications", "notify %s", "on|off", "come up in the corner|only go into the list", "The list is in the menu of the clock. Warnings always come up" },
     { LOOK, BRIGHT, "Brightness", "brightness %s", 0, 0, "Of the screen, if the firmware of the PC offers it", 1, 100 },
@@ -74,7 +75,7 @@ static int value(const Set *s, char *o) {
     static const char *const onoff[] = { "off", "on" }; char land[8], name[40]; int m; const char *p; strcpy(o, "");
     switch (s->id) {
         case VOLUME: case MUTE: case BLIPS: case JINGLE: if (sys.safemode || sys.installer) break; { int q, v = audio_volume(&q); if (v < 0) { snprintf(o, 78, "%s", audio_why()); return 0; } if (s->id == VOLUME) sprintf(o, "%d", v); else strcpy(o, s->id == MUTE ? q ? "mute" : "on" : onoff[s->id == JINGLE ? audio_jingles() : audio_blips()]); } return 1;
-        case THEME: strcpy(o, sys.theme); return 1; case WALL: if (sys.safemode || sys.installer) break; snprintf(o, 40, "%s", wall_name()); return 1; case BRIGHT: if ((m = light_get()) < 0) { strcpy(o, "the firmware does not offer it"); return 0; } sprintf(o, "%d", m); return 1; case SIZE: if (font_choice) sprintf(o, "%d", font_choice); else strcpy(o, "auto"); return 1; case RES: sprintf(o, "%dx%d", sys.xres, sys.yres); return 1; case MONITOR: { const char *monitor_get(void); if (!monitor_get()) { strcpy(o, "there is only one screen"); return 0; } strcpy(o, monitor_get()); return 1; } case VIDEO: strcpy(o, video_direct ? "fast" : "safe"); return 1;
+        case THEME: strcpy(o, sys.theme); return 1; case WALL: if (sys.safemode || sys.installer) break; snprintf(o, 40, "%s", wall_name()); return 1; case BRIGHT: if ((m = light_get()) < 0) { strcpy(o, "the firmware does not offer it"); return 0; } sprintf(o, "%d", m); return 1; case SIZE: if (font_choice) sprintf(o, "%d", font_choice); else strcpy(o, "auto"); return 1; case RES: sprintf(o, "%dx%d", sys.xres, sys.yres); return 1; case MONITOR: { const char *monitor_get(void); if (!monitor_get()) { strcpy(o, "there is only one screen"); return 0; } strcpy(o, monitor_get()); return 1; } case TURN: { extern int screen_turned; strcpy(o, onoff[screen_turned != 0]); return 1; } case VIDEO: strcpy(o, video_direct ? "fast" : "safe"); return 1;
         case TOASTS: strcpy(o, onoff[notify_wanted]); return 1;
         case PTR: strcpy(o, onoff[mouse_get(0)]); return 1; case SPEED: sprintf(o, "%d", mouse_get(1)); return 1; case SCROLL: strcpy(o, mouse_get(2) ? "natural" : "classic"); return 1; case SCRSPEED: sprintf(o, "%d", mouse_get(3)); return 1;
         case GEST: strcpy(o, onoff[mouse_get(4)]); return 1; case FWMOUSE: strcpy(o, onoff[mouse_get(5)]); return 1; case PAD: if (sys.safemode || sys.installer) break; strcpy(o, onoff[touchpad_wanted()]); return 1;
@@ -136,7 +137,7 @@ int c_settings(int c, char **v) {
 }
 
 /* ---- for quick settings (quick.c): number i of the short list. -1: there are no more, 0: not on this PC. num and most: a number; onoff: 0 or 1, else -1 ---- */
-static const int quick[] = { MUTE, VOLUME, BRIGHT, WIFI, THEME, WALL, SIZE, PMODE, FAN, TOASTS, FIREW };
+static const int quick[] = { MUTE, VOLUME, BRIGHT, TURN, WIFI, THEME, WALL, SIZE, PMODE, FAN, TOASTS, FIREW };
 static int quick_at(int i, Set *s) { int k; if (i >= (int)(sizeof quick / sizeof *quick)) return -1; for (k = 0; k < NSET && set[k].id != quick[i]; k++); *s = set[k]; return 1; }
 int quick_get(int i, char *name, char *val, int *num, int *most, int *onoff) {
     Set s; char v[80], o[160]; const char *q; if (quick_at(i, &s) < 0) return -1; if (!value(&s, v)) return 0; snprintf(name, 60, "%s", s.name); q = shown(&s, v, o); snprintf(val, 100, "%s", q); if (s.id != WALL && strchr(val, ':')) *strchr(val, ':') = 0; *num = atoi(v); *most = number(&s) ? s.hi : 0; *onoff = s.opts && (!strcmp(s.opts, "on|off") || s.id == MUTE) ? !strcmp(v, "on") : -1; return 1;

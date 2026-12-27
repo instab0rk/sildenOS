@@ -154,11 +154,13 @@ void scr_contact(void) { gesture_reset(); if (visible) { visible = 0; sys.mouse 
 void scr_tap(int x, int y) { tput('t', x, y); } void scr_hold(int x, int y) { tput('h', x, y); } void scr_drag(int x, int y) { tput('d', x, y); } void scr_drop(void) { tput('u', 0, 0); }
 void scr_scroll(int dy, int x, int y) { cell_px(x, y, &tcx, &tcy); tscroll -= (int)((i64)dy * sys.yres * 256 / scr_h); moved_at = ticks_ms(); }      /* 1/256 pixel: the text stays under the finger */
 void scr_pinch(int r, int x, int y) { int a, b; if (r) cell_px(x, y, &a, &b); pinch(r, lpx, lpy); }
+/* the laptop's screen is turned (monitor turn): so is the glass on it */
+static const Touch *turn(const Touch *c, int n, int w, int h) { static Touch o[16]; int i; int touch_turned(void); if (!touch_turned()) return c; for (i = 0; i < n && i < 16; i++) o[i] = c[i], o[i].x = w - c[i].x, o[i].y = h - c[i].y; return o; }
 static void ap_touch(int x, int y, int b) {
     Touch c; c.palm = 0; int w = 28700, h = sys.xres ? 28700 * sys.yres / sys.xres : 17900; c.id = 1; c.x = (int)((i64)x * w / 65536); c.y = (int)((i64)y * h / 65536);
-    scr_w = w; scr_h = h; nin++; src_n[2]++; moved_at = ticks_ms(); touch_frame(ticks_ms(), &c, b ? 1 : 0);
+    scr_w = w; scr_h = h; nin++; src_n[2]++; moved_at = ticks_ms(); touch_frame(ticks_ms(), turn(&c, 1, w, h), b ? 1 : 0);
 }
-void screen_touch(u64 t, const Touch *c, int n, int w, int h) { scr_seen = moved_at = t; scr_own_ = 1; nin++; scr_w = w; scr_h = h; touch_frame(t, c, n); }
+void screen_touch(u64 t, const Touch *c, int n, int w, int h) { scr_seen = moved_at = t; scr_own_ = 1; nin++; scr_w = w; scr_h = h; if (n > 16) n = 16; touch_frame(t, turn(c, n, w, h), n); }
 
 /* ---------------------------------------------------------------- settings */
 static void load_cfg(void) {

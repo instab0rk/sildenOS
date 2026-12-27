@@ -47,6 +47,7 @@ static int io(int m, u64 p, void *to, u64 n, int write) {
 }
 int fat_read(int m, u64 p, void *to, u64 n) { return io(m, p, to, n, 0); }
 int fat_write(int m, u64 p, void *from, u64 n) { return io(m, p, from, n, 1); }
+u32 fat_sum(int m) { Map *d = &map[m]; u8 *p = (u8 *)d; u32 h = 2166136261u; size_t i; if (!d->n) return 0; for (i = 0; i < sizeof *d; i++) h = (h ^ p[i]) * 16777619u; if (!mapped((u64)d->r)) return 0; for (p = (u8 *)d->r, i = 0; i < d->n * sizeof *d->r; i++) h = (h ^ p[i]) * 16777619u; return h | 1; }      /* is it still as it was? */
 int fat_sync(int m) { return map[m].n && !EFI_ERR(map[m].b->Flush(map[m].b)); }
 /* The firmware keeps pieces of the disk in its memory, 64 KB each, and may write a whole one back when something small beside our file changes. So only
  * those 128 KB of the disk are ours alone that lie completely in the file; whatever is beside another file goes through the firmware, always.
