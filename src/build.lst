@@ -76,6 +76,7 @@ kernel/gesture.c
 kernel/blackbox.c
 kernel/touchpad.c
 kernel/hardware.c
+kernel/dock.c
 kernel/settings.c
 kernel/menu.c
 kernel/notify.c
