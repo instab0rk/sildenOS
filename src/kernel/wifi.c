@@ -1022,10 +1022,10 @@ Nic *wifi_nic(void) {
 }
 /* Starting the card, joining and listening take seconds, most of it waiting: that is done by a fiber (fiber.c), so keys, the screen and Firefox go
  * on. While it is at work (job), nobody else gives the card orders. */
-enum { J_START = 1, J_AGAIN, J_LOOK }; static int job;
+enum { J_START = 1, J_AGAIN, J_LOOK }; static int job, fails;
 static void work(void *a) {
-    if (job == J_START) { if (start(0)) join_saved(0); next_try = ticks_ms() + 20000; }
-    else if (job == J_AGAIN) { if (join_saved(1)) backoff = 30000; else if ((backoff *= 2) > 600000) backoff = 600000; next_try = ticks_ms() + backoff; }
+    if (job == J_START) { int ok = start(0) && join_saved(0); if (!ok) fails = 1; next_try = ticks_ms() + (ok ? 20000 : 2000); }      /* the first time is often just too early */
+    else if (job == J_AGAIN) { if (join_saved(1)) backoff = 30000; else { if (fails++ > 1 && (backoff *= 2) > 600000) backoff = 600000; } next_try = ticks_ms() + backoff; }
     else do_scan(3000, 0, 0);
     job = 0;
 }
@@ -1064,6 +1064,11 @@ void wifi_tick(void) {
         leave_bss("connection lost"); W.lost = 0; next_try = t + 3000; backoff = 15000;
     }
     if (W.state == 0 && S.have && S.auto_on && t > next_try) begin(J_AGAIN);      /* try again: 30 s, then doubling up to 10 min */
+}
+
+/* behind the splash screen: is there nothing more to wait for? Connected, not found twice, or no network to join */
+int wifi_settled(void) {
+    if (sys.safemode || sys.installer) return 1; if (!tried && !started) return ticks_ms() > 5000; if (job) return 0; if (!S.have || !S.auto_on || !started || !W.up) return 1; return W.state == 3 ? net_online() : W.state == 0 && fails > 1;
 }
 
 static int ask_secret(const char *prompt, char *out, int max) {

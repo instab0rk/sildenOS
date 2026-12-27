@@ -338,7 +338,8 @@ processor's virtualization (AMD-V, so AMD processors only for now).
 - **Installing**: press the button in the tab. Linux starts, fetches the newest Firefox from Mozilla (about 80 MB), compares its
   checksum, and opens it. From then on Firefox keeps itself up to date.
 - **At every start** Linux and Firefox get ready in the background, while the desktop is there already. `browser boot off`
-  starts Firefox only when you open it. `wait=20` in `/silden/browser.cfg` lets the splash screen wait for it, at most 20 seconds.
+  starts Firefox only when you open it. The splash screen
+  stays until Wi-Fi is connected, Firefox shows itself and the processor has calmed down, at most half a minute; any key ends that. `log` has a line `start:` that says how long it took.
 - **Start+Q puts it away**: Firefox works on unseen for 40 seconds, to write everything to the disk (longer while something large is
   being downloaded), and then its Linux is held: no processor time, only its memory. Start+B, F5 or `web` brings it back as it was.
   When less than a twelfth of the PC's memory is free, it is closed for good. Ctrl+Q in Firefox, or `browser close`, does that at once.

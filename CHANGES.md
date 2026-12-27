@@ -1,5 +1,12 @@
 # What is new
 
+## 1.45
+- **`sound fix`**: noise, or no sound at all? It plays silence and a tone in five ways, one after the other, and asks what you hear. The first one that is clean stays, also after a restart. If none is, a photo of what it shows at the end says a lot about the sound chip.
+- **The loud crackling**: photos from a Yoga 6 say that everything up to the sound chip is right, so the noise comes from behind it. Chips like Realtek's ALC257 amplify a hidden input into the speakers after a reset, past volume and mute. sildenOS sets them up as completely as Linux does now, waits until they are awake, and looks again whenever something begins to play. Microphones and other unused connectors are off.
+- `sound test chip` is equally loud at every volume. `sound facts` shows how the chip is set up.
+- **The login page comes when the PC is ready for you**: the splash screen stays until Wi-Fi is connected, Firefox is up and the processor has calmed down. Any key ends the waiting, and it never takes longer than half a minute.
+- Wi-Fi that is not found at the first try is tried again after 2 seconds, not after 20.
+
 ## 1.44
 - **Crackling, videos that stop, and a slow PC while a video plays: a mistake in sildenOS that no test could show until now.** Every processor core has a clock of its own, and sildenOS compared times from different cores as if they were one clock. If one is behind by next to nothing, the sound jumps far ahead: the sound chip then plays leftovers, and the video, which follows the sound, runs wrong too.
 - The clocks are measured now when the cores start, and what they differ is put right, for Linux behind Firefox as well. In an emulator with clocks 0.1 ms apart, a YouTube-like video had 62 holes in its sound and ran at half speed; now it has none and runs at full speed.
