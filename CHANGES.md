@@ -1,5 +1,8 @@
 # What is new
 
+## 1.50
+- **The first start-up jingle is back**, in place of the one from 1.49.
+
 ## 1.49
 - **A new start-up jingle**: strings that swell, a tune that climbs, a fill on the drums and bells of glass, 4.4 seconds from a synthesizer of the eighties. `sound jingle` plays it, `sound jingle on` plays it at every start.
 
