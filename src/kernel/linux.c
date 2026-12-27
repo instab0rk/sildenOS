@@ -153,14 +153,24 @@ void linux_init(void) {
     if (t) { if (cfg_get(t, "web", v, 20) && !strcmp(v, "silden")) firefox_ = 0, chosen = 1; if (cfg_get(t, "boot", v, 20)) at_boot = strcmp(v, "off") != 0; if (cfg_get(t, "wait", v, 20)) patience = atoi(v) == 30 ? 0 : atoi(v); if (cfg_get(t, "share", v, 20)) strcpy(shares, v); free(t); }
     if ((t = read_file(HAVE, 0))) { snprintf(version, sizeof version, "%.*s", 38, t); free(t); } if (firefox_) add_tab("WEB", ldraw, lkey);
 }
-/* behind the splash screen: Linux and Firefox. A key shows the desktop at once; the rest goes on by itself then */
-void user_boot(void);
-void linux_boot(int wait) {
-    u64 t0 = ticks_ms(), t; int tab = sys.tab, i; char why[300]; if (!firefox_ || !version[0] || !at_boot || sys.readonly || !vm_able(why, sizeof why)) return;
+/* behind the splash screen: Linux and Firefox */
+void linux_boot(void) {
+    int tab = sys.tab, i; char why[300]; if (!firefox_ || !version[0] || !at_boot || sys.readonly || !vm_able(why, sizeof why)) return;
     if (exists(NOTE)) { remove_path(NOTE); skipped = 1; klog("firefox: the last start did not end, so it is not started now\n"); return; } write_file(NOTE, "1\n", 2); note_at = ticks_ms();
-    for (i = 0; i < sys.ntabs; i++) if (sys.tabs[i].draw == ldraw) sys.tab = i; no_slide = 1; redraw(); no_slide = 0; begin(0); sys.tab = tab; if (!wait || !patience) return; user_boot(); if (seen_it) return; t0 = ticks_ms(); splash_hint("any key: do not wait for Firefox");
-    while (vm_running() && !seen_it && (t = ticks_ms() - t0) < (u64)patience * 1000) { Key k = getkey(30); if (k.ch || (k.key && k.key <= K_DCLICK)) break; splash_step(90 + (int)(t > 8000 ? 9 : t * 9 / 8000), !net_online() && t < 12000 ? "Linux and the network" : t < 2000 ? "Linux" : "Firefox"); }
-    klog("firefox: %s after %d ms\n", seen_it ? "ready" : "not waited for", (int)(ticks_ms() - t0));
+    for (i = 0; i < sys.ntabs; i++) if (sys.tabs[i].draw == ldraw) sys.tab = i; no_slide = 1; redraw(); no_slide = 0; begin(0); sys.tab = tab;
+}
+/* The splash screen stays until the PC has time for somebody: Wi-Fi is connected (or not to be had), Firefox shows itself, and the processor has calmed down. Only then does the login
+ * page come. Any key: at once. Never longer than half a minute */
+void boot_wait(void) {
+    u64 MOST = patience > 30 ? (u64)patience * 1000 : 30000; int wifi_settled(void), smp_count(void), smp_load(int i); u64 t0 = ticks_ms(), t, at = t0, was = main_busy_ms(), wifi = 0, fox = 0; int calm = 0, key = 0, busy = 0, others = 0; if (sys.safemode || sys.installer) return;
+    splash_hint("any key: do not wait");
+    while ((t = ticks_ms() - t0) < MOST) {
+        int w = wifi_settled(), f = !vm_running() || seen_it || installing, i, n; Key k = getkey(30); if (k.ch || (k.key && k.key <= K_DCLICK)) { key = 1; break; }
+        if (w && !wifi) wifi = t + 1; if (f && !fox) fox = t + 1;
+        if (ticks_ms() - at >= 500) { u64 b = main_busy_ms(), d = ticks_ms() - at; busy = (int)((b - was) * 100 / d); was = b; at += d; cpu_usage(); for (i = 1, others = 0, n = smp_count(); i <= n; i++) others += smp_load(i); if (n) others /= n; calm = busy < 30 && others < 30 ? calm + 1 : 0; }
+        if (w && f && calm > 1) break; splash_step(90 + (int)(t * 9 / MOST), !w ? "Wi-Fi" : !f ? "Firefox" : "almost ready");
+    }
+    klog("start: %s after %d ms (Wi-Fi %d, Firefox %d; main core %d%%, others %d%%)\n", key ? "a key" : t >= MOST ? "not calm" : "calm", (int)(ticks_ms() - t0), (int)wifi, (int)fox, busy, others);
 }
 /* after the start: why the WEB tab is not Firefox */
 void linux_hint(void) { if (skipped) set_status(C_GW, "The last start stopped while Firefox was starting, so it was left out now. F5 opens it; log last shows what happened"); if (!sys.installer && !sys.safemode && !chosen && exists("/silden/linux/system.img") != 1) set_status(C_GW, "Firefox is not on this disk: start from the USB stick and type upgrade"); }

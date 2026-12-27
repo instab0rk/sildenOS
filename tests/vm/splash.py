@@ -41,7 +41,7 @@ for key, want in (('spc', 'list'), ('s', 'safe')):
     if key == 'spc': a = im('key_list'); assert lit(a[300:800, 500:1500]).any() and 'kernel' not in v.text(); time.sleep(4); assert 'kernel' not in v.text(); v.key('ret'); v.wait('$ ', 60); assert 'Safe mode' not in v.text(); ok('any key at the splash screen: the list, which waits')
     else: v.wait('Safe mode', 60); v.wait('$ '); ok('S: safe mode')
     v.quit()
-v, k = start('b'); assert k[-2:] == ['splash', 'interface'] and 'other' not in k[k.index('splash'):], k; ok('splash screen, then the interface, nothing in between'); v.wait('$ '); assert 'touchpad driver' not in v.text(); time.sleep(6); assert 'touchpad driver' in v.text();  v.run('keymap us', '$ ')
+v, k = start('b'); assert k[-2:] == ['splash', 'interface'] and 'other' not in k[k.index('splash'):], k; ok('splash screen, then the interface, nothing in between'); v.wait('$ '); time.sleep(6); assert 'touchpad driver' in v.text();  v.run('keymap us', '$ ')
 v.run('cat /src/kernel/efi.h', '$ '); a = im_ = None
 def play(n):                                                           # the picture while the fingers rest, and the one after they let go: wait until each stands still, however slow this PC is
     a0 = pitch(im_shot('z0_' + n)); v.type(f'mouse play /home/fin/{n}\n'); got = []; e = time.time() + 20; last = a0; same = 0

@@ -49,14 +49,20 @@ static int conns(int node, int *l, int max) {
 static void amp(int node, u32 cap, int in, int index) {             /* at 0 dB: the volume is done here, in the numbers */
     u32 c; if (!(cap >> (in ? 1 : 2) & 1)) return; c = param(cap >> 3 & 1 ? node : afg, in ? 0x0D : 0x12); ask(node, 0x30000 | (in ? 0x4000 : 0x8000) | 0x3000 | index << 8 | (c & 0x7f));
 }
+enum { NORMAL, RESET, PLAIN, OTHER, NOAMP, HOWS }; static int how;           /* the ways that "sound fix" tries: as Linux does it, after a reset of the codec, without touching the maker's registers, the speakers on the other converter, the switch for outer amplifiers off */
 static int way(int node, int depth) {                               /* the converter that it found, and everything on the way there is opened */
     int l[32], n, i, k, t; u32 cap = param(node, 9); t = cap >> 20 & 15; if (cap >> 9 & 1) return 0; if (t == 0) { amp(node, cap, 0, 0); return node; } if (depth > 6 || (depth && t != 2 && t != 3)) return 0;
-    n = conns(node, l, 32); for (i = 0; i < n; i++) if ((k = way(l[i], depth + 1))) { if (cap >> 10 & 1) ask(node, 0x70500); if (t != 2 && n > 1) ask(node, 0x70100 | i); if (depth) amp(node, cap, 1, i); amp(node, cap, 0, 0); return k; } return 0;
+    n = conns(node, l, 32); for (int q = 0; q < n; q++) if (i = how == OTHER && !depth && n > 1 ? (q + 1) % n : q, (k = way(l[i], depth + 1))) { if (cap >> 10 & 1) ask(node, 0x70500); if (t != 2 && n > 1) ask(node, 0x70100 | i); if (t == 2) for (int j = 0; j < n; j++) if (j != i) ask(node, 0x37080 | j << 8); if (depth) amp(node, cap, 1, i); amp(node, cap, 0, 0); return k; } return 0;
 }
 /* What Linux sets in Realtek's codecs before it uses them (alc_fill_eapd_coef and alc256_init in patch_realtek.c): registers behind node 20 that no node tells of. The
  * important one is 36: a hidden way from the input for the PC's beeps straight to the speakers, amplified and past every mute, so noise on that input is heard */
-static int coef(int i) { ask(0x20, 0x50000 | i); return (int)(ask(0x20, 0xC0000) & 0xffff); }
-static void coef_set(int i, int off, int on) { int v = coef(i); if (misses) return; ask(0x20, 0x50000 | i); ask(0x20, 0x40000 | (((v & ~off) | on) & 0xffff)); }
+static int coefx(int node, int i) { ask(node, 0x50000 | i); return (int)(ask(node, 0xC0000) & 0xffff); }
+static void coefx_set(int node, int i, int off, int on) { int v = coefx(node, i); if (misses) return; ask(node, 0x50000 | i); ask(node, 0x40000 | (((v & ~off) | on) & 0xffff)); }
+static int coef(int i) { return coefx(0x20, i); } static void coef_set(int i, int off, int on) { coefx_set(0x20, i, off, on); }
+/* ALC256, 257 and their like: register 36 as Linux writes it. After a reset it is 3717, which amplifies what the input for beeps picks up and gives it to the speakers, past volume and mute
+ * (Documentation/sound/hd-audio/realtek-pc-beep.rst). So it is looked at again whenever something begins to play */
+enum { QUIET36 = 0x5757 }; static u32 relost; static int like256(void) { int id = codec_id & 0xffff; return codec_id >> 16 == 0x10EC && (id == 0x230 || id == 0x236 || id == 0x256 || id == 0x257); }
+static void hidden(int first) { int i; if (how == PLAIN || !like256()) return; for (i = 0; i < 3 && coef(0x36) != QUIET36 && !misses; i++) { if (!first) relost++; coef_set(0x36, 0xffff, QUIET36); } }
 static void realtek(void) {
     int id = codec_id & 0xffff; if (codec_id >> 16 != 0x10EC) return; ask(afg, 0x70A00);                        /* no beeps of its own */
     switch (id) {
@@ -66,15 +72,18 @@ static void realtek(void) {
     case 0x287: coef_set(0x10, 1 << 9, 0); coef_set(8, 0xffff, 0x4ab7); break;
     case 0x280: case 0x284: case 0x290: case 0x292: coef_set(4, 1 << 15, 0); break; case 0x293: coef_set(0xa, 1 << 13, 0); break;
     case 0x234: case 0x274: coef_set(0x6e, 0xffff, 0x0c25); case 0x294: case 0x700: case 0x701: case 0x703: case 0x711: coef_set(0x10, 1 << 15, 0); break; }
+    if (like256()) { coef_set(0x46, 3 << 12, 0); coefx_set(0x53, 2, 0, 0x8000); coefx_set(0x53, 2, 0x8000, 0); coefx_set(0x57, 4, 7, 4); hidden(1); }
 }
+static void wake(int node) { u64 t = ticks_ms(); ask(node, 0x70500); while (!misses && (ask(node, 0xF0500) >> 4 & 15) && ticks_ms() - t < 300) sleep_ms(2); }      /* what is written while it still wakes up may be lost */
+static void converters(void) { int i; for (i = 0; i < nout; i++) { ask(out[i].dac, 0x20011); ask(out[i].dac, 0x70610); } }      /* 48 kHz, 16 bits, two channels; stream 1 */
 static int open_codec(void) {
     u32 r = param(0, 4); int f = r >> 16 & 255, fe = f + (r & 255), n, ne, i; codec_id = param(0, 0); nout = 0; afg = 0;
-    for (; f < fe && !afg; f++) if ((param(f, 5) & 127) == 1) afg = f; if (!afg) return 0; ask(afg, 0x70500); sleep_ms(10); realtek(); r = param(afg, 4);
+    for (; f < fe && !afg; f++) if ((param(f, 5) & 127) == 1) afg = f; if (!afg) return 0; if (how == RESET) { ask(afg, 0x7FF00); sleep_ms(100); ask(afg, 0x7FF00); sleep_ms(200); } wake(afg); sleep_ms(30); if (how != PLAIN) realtek(); r = param(afg, 4);
     for (n = r >> 16 & 255, ne = n + (r & 255); n < ne && nout < 8; n++) {
-        u32 cap = param(n, 9), pin, d; int kind, dac; if ((cap >> 20 & 15) != 4 || cap >> 9 & 1) continue; pin = param(n, 0x0C); d = ask(n, 0xF1C00); if (!(pin >> 4 & 1) || d >> 30 == 1) continue; kind = d >> 20 & 15; if (kind > PHONES) continue;
-        if (cap >> 10 & 1) ask(n, 0x70500); if (!(dac = way(n, 0))) continue; if (pin >> 16 & 1) ask(n, 0x70C02); out[nout].node = n; out[nout].kind = kind; out[nout].dac = dac; out[nout++].caps = pin;
+        u32 cap = param(n, 9), pin, d; int kind, dac; if ((cap >> 20 & 15) != 4 || cap >> 9 & 1) continue; ask(n, 0x70700); pin = param(n, 0x0C); d = ask(n, 0xF1C00); if (!(pin >> 4 & 1) || d >> 30 == 1) continue; kind = d >> 20 & 15; if (kind > PHONES) continue;
+        if (cap >> 10 & 1) ask(n, 0x70500); if (!(dac = way(n, 0))) continue; if (pin >> 16 & 1) ask(n, how == NOAMP ? 0x70C00 : 0x70C02); out[nout].node = n; out[nout].kind = kind; out[nout].dac = dac; out[nout++].caps = pin;
     }
-    for (i = 0; i < nout; i++) { ask(out[i].dac, 0x70500); ask(out[i].dac, 0x20011); ask(out[i].dac, 0x70610); }      /* 48 kHz, 16 bits, two channels; stream 1 */
+    for (i = 0; i < nout; i++) wake(out[i].dac); converters();
     return nout;
 }
 static void jacks(int first) {                                      /* headphones in: the speakers are quiet */
@@ -144,7 +153,7 @@ static i64 until_(void) { i64 e = now_ + AHEAD, h; if (song && !song->done && !p
 /* Where the chip is now. Our own clock says it; what the chip says only corrects that, a little at a time. Chips fetch in bursts, some are ahead of what they
  * really have, some give a wrong number now and then: up to 1.40 all of that was believed, and what had been heard was wiped right up to there. So on some
  * laptops the chip fetched zeros in between, thousands of times a second, which is a loud buzz. Now nothing nearer than BEHIND is touched. Only while it runs */
-enum { BEHIND = 4000, NEAR = 480 }; static i64 base, wiped; static u64 base_at, off_at; static u64 backs; static int off_by, early, late; static u32 jumps;      /* base: the frame at the time base_at. off_by, off_at: how far the chip is away from that, and since when */
+enum { BEHIND = 4000, NEAR = 480 }; static i64 base, wiped; static u64 base_at, off_at; static u32 fifo; static u64 backs; static int off_by, early, late; static u32 jumps;      /* base: the frame at the time base_at. off_by, off_at: how far the chip is away from that, and since when */
 #ifdef AUDIO_ODD                                                     /* tests/vm/tone.py: a chip that is ahead, and wrong now and then */
 static u32 chip_at(void) { static u32 n; u32 p = R32(sd + 4) + 96 * 4; if (++n % 3000 == 0) p += 2000 * 4; if (n % 1777 == 0) p = 0; return p / 4 % RING; }
 #else
@@ -153,7 +162,7 @@ static u32 chip_at(void) { return R32(sd + 4) / 4 % RING; }
 static void begins(void) { base = wiped = now_; base_at = last_at = rdtsc_(); off_by = 0; off_at = 0; }      /* the chip starts at frame now_, a multiple of the ring */
 static void follow(void) {
     u64 t = rdtsc_(), ms; i64 n, w; int e; if (t < last_at) { if (last_at - t > backs) backs = last_at - t; t = last_at; } ms = (t - last_at) / tsc_ms(); if (ms > slowest) slowest = (u32)ms; last_at = t;
-    n = base + (i64)((t - base_at) * 48 / tsc_ms()); e = (int)(((i64)chip_at() - n) % RING); if (e < 0) e += RING; if (e >= RING / 2) e -= RING;
+    n = base + (i64)((t - base_at) * 48 / tsc_ms()); if (R8(sd + 3) & 8) fifo++, R8(sd + 3) = 8; e = (int)(((i64)chip_at() - n) % RING); if (e < 0) e += RING; if (e >= RING / 2) e -= RING;
     if (e > early) early = e; if (e < late) late = e;
     if (e < NEAR && e > -NEAR) { off_at = 0; if (t - base_at > tsc_ms() * 20) n += e / 8, base = n, base_at = t; }
     else { odd++; if (!off_at || e - off_by > NEAR || off_by - e > NEAR) off_at = t, off_by = e; else if (t - off_at > tsc_ms() * 300) { n += e; base = n; base_at = t; off_at = 0; jumps++; } }      /* only what it says for .3 s without a break is true */
@@ -168,7 +177,7 @@ static void ahead(void) {
 static void tick(void) {
     int i, any = L.on; if (state != 1) return; if (song && !song->done && song->job >= 0 && task_done(song->job)) song->done = 1; if (running) follow();
     for (i = 0; i < MOST; i++) if (src[i]) { Src *s = src[i]; if (running && !(s == song && paused) && s->done && now_ > s->from + length(s)) { klog("sound: %s has ended\n", s->name); drop(s); } else if (!(s == song && paused)) any = 1; }
-    if (any && !running) { memset(buf, 0, RING * 4); flushed(buf, RING * 4); if (!stream_set()) { state = 2; strcpy(why, "the controller does not start the stream"); return; } jacks(0); now_ = now_ / RING * RING + RING; for (i = 0; i < MOST; i++) if (src[i] && src[i] != song) src[i]->from = now_ + SOON; else if (src[i]) src[i]->from = now_ + SOON - (src[i]->from < 0 ? -src[i]->from : 0); if (L.on) L.from = now_ + SOON - L.h; till = until_(); mix(now_, till); R8(sd) = 2; begins(); running = 1; quiet = 0; }
+    if (any && !running) { memset(buf, 0, RING * 4); flushed(buf, RING * 4); if (!stream_set()) { state = 2; strcpy(why, "the controller does not start the stream"); return; } converters(); hidden(0); jacks(0); now_ = now_ / RING * RING + RING; for (i = 0; i < MOST; i++) if (src[i] && src[i] != song) src[i]->from = now_ + SOON; else if (src[i]) src[i]->from = now_ + SOON - (src[i]->from < 0 ? -src[i]->from : 0); if (L.on) L.from = now_ + SOON - L.h; till = until_(); mix(now_, till); R8(sd) = 2; begins(); running = 1; quiet = 0; }
     if (!running) return;
     ahead(); if (!any) { if (!quiet) quiet = ticks_ms(); if (ticks_ms() - quiet > 1500) { stream_stop(); running = 0; } return; } quiet = 0;
     if (ticks_ms() - jack_at > 700) { jack_at = ticks_ms(); jacks(0); }
@@ -240,8 +249,8 @@ void audio_pause(void) { if (!song) return; audio_tick(); hold(1); if (paused) {
 void audio_stop(void) { if (song) drop(song); again(); }
 
 /* ---- the volume ---- */
-static u64 shown; static void keep(void) { char b[90]; sprintf(b, "volume=%d\nmuted=%d\nblips=%d\njingle=%d\ncare=1\n", volume, muted, blips, jingle); if (!sys.readonly) write_file("/silden/sound.cfg", b, strlen(b)); }
-static void look_up(void) { static int done; char *t, v[16]; if (done || sys.safemode) return; done = 1; if (!(t = read_file("/silden/sound.cfg", 0))) return; if (cfg_get(t, "volume", v, 16)) volume = atoi(v); if (volume < 0 || volume > 100) volume = 25; if (cfg_get(t, "muted", v, 16)) muted = v[0] == '1'; if (cfg_get(t, "blips", v, 16)) blips = v[0] != '0'; if (cfg_get(t, "jingle", v, 16)) jingle = v[0] == '1'; if (!cfg_get(t, "care", v, 16) && volume > 25) volume = 25, keep(); free(t); }      /* 1.36 and 1.37 made noise on some laptops: quiet to begin with */
+static u64 shown; static void keep(void) { char b[120]; sprintf(b, "volume=%d\nmuted=%d\nblips=%d\njingle=%d\nway=%d\ncare=1\n", volume, muted, blips, jingle, how); if (!sys.readonly) write_file("/silden/sound.cfg", b, strlen(b)); }
+static void look_up(void) { static int done; char *t, v[16]; if (done || sys.safemode) return; done = 1; if (!(t = read_file("/silden/sound.cfg", 0))) return; if (cfg_get(t, "volume", v, 16)) volume = atoi(v); if (volume < 0 || volume > 100) volume = 25; if (cfg_get(t, "muted", v, 16)) muted = v[0] == '1'; if (cfg_get(t, "blips", v, 16)) blips = v[0] != '0'; if (cfg_get(t, "jingle", v, 16)) jingle = v[0] == '1'; if (cfg_get(t, "way", v, 16) && atoi(v) >= 0 && atoi(v) < HOWS) how = atoi(v); if (!cfg_get(t, "care", v, 16) && volume > 25) volume = 25, keep(); free(t); }      /* 1.36 and 1.37 made noise on some laptops: quiet to begin with */
 int audio_volume(int *mute) { look_up(); if (state == 2 || (!state && !ready())) return -1; if (mute) *mute = muted; return volume; }
 const char *audio_why(void) { return why; }
 int audio_blips(void) { look_up(); return blips; }
@@ -263,15 +272,42 @@ int c_play(int c, char **v) {
     int at, all, stop; const char *s = audio_song(&at, &all, &stop); if (c < 2) { if (s) printf("%s  %d:%02d%s\n" T_SUB "play pause | stop" T_TEXT "\n", s, at / 60, at % 60, stop ? "  paused" : ""); else printf("usage: play <file.mp3 or .wav> | pause | stop\n"); return 0; }
     if (!strcmp(v[1], "stop")) { audio_stop(); return 0; } if (!strcmp(v[1], "pause")) { audio_pause(); return 0; } if (exists(v[1]) != 1) { printf("%s: there is no such file\n", v[1]); return 1; } if (!audio_file(v[1])) { printf(T_BAD "%s: %s" T_TEXT "\n", v[1], bad); return 1; } printf("Playing " T_HI "%s" T_TEXT ". " T_SUB "play pause, play stop" T_TEXT "\n", song->name); return 0;
 }
-static void odd_line(char *o, int n) { snprintf(o, n, "%u holes, %u odd positions, %u jumps, chip %d to %d us from the clock, longest wait %u ms, %u ns back", holes, odd, jumps, (int)((i64)late * 1000 / 48), (int)((i64)early * 1000 / 48), slowest, (u32)(backs * 1000000 / tsc_ms())); }
+static void odd_line(char *o, int n) { snprintf(o, n, "%u holes, %u odd positions, %u jumps, chip %d to %d us from the clock, longest wait %u ms, %u ns back, %u times starved, %u settings lost", holes, odd, jumps, (int)((i64)late * 1000 / 48), (int)((i64)early * 1000 / 48), slowest, (u32)(backs * 1000000 / tsc_ms()), fifo, relost); }
 void audio_line(char *o, int n) { snprintf(o, n, "%s, ", state == 1 ? running ? "plays" : "quiet" : why); odd_line(o + strlen(o), n - (int)strlen(o)); }
 /* the chip all by itself: a ring full of one tone, which nobody touches while it plays. When this is not clean either, the reason is behind the ring: the codec, the amplifier. Says how the chip counts */
 static void alone(void) {
-    int i, back = 0, most = 0, zero = 0, n = 0; u32 was, p; u64 t0, t; i64 a; audio_tick(); hold(1); stream_stop(); if (!buf) { let(); return; } a = (i64)gain() * 14000 >> 16;
+    int i, back = 0, most = 0, zero = 0, n = 0; u32 was, p; u64 t0, t; i64 a; audio_tick(); hold(1); stream_stop(); if (!buf) { let(); return; } a = 5000;      /* loud enough to be heard, whatever the volume is */
     for (i = 0; i < RING; i++) buf[i * 2] = buf[i * 2 + 1] = (i16)(sin(i * 600 * 6.283185307 / RING) * (double)a); flushed(buf, RING * 4); if (!stream_set()) { let(); return; } R8(sd) = 2; t0 = rdtsc_(); was = 0; { int k = 0; while (!k && (rdtsc_() - t0) / tsc_ms() < 50) k = chip_at() != 0; } t0 = rdtsc_(); was = chip_at();
     while ((t = rdtsc_() - t0) / tsc_ms() < 3000) { int d; p = chip_at(); d = (int)((p - was) & (RING - 1)); n++; if (d >= RING / 2) { if (RING - d > back) back = RING - d; if (!p) zero++; } else if (d > most) most = d; was = p; }
     memset(buf, 0, RING * 4); flushed(buf, RING * 4); stream_stop(); running = 0; let();
     printf(T_SUB "%-12s" T_TEXT "asked %d times: steps of up to %d frames, back by up to %d, %d zeros; frame %u after 3 s (%d)\n", "chip", n, most, back, zero, was, RATE * 3 % RING);
+}
+/* ---- sound fix: one way after the other, and the person who hears it says which one is right ---- */
+static void ring_play(int loud) {                                    /* the same tone again and again, or silence; nobody writes meanwhile */
+    int i; stream_stop(); for (i = 0; i < RING; i++) buf[i * 2] = buf[i * 2 + 1] = (i16)(sin(i * 600 * 6.283185307 / RING) * loud); flushed(buf, RING * 4); if (!stream_set()) return; converters(); hidden(0); jacks(1); R8(sd) = 2;
+}
+static void ring_stop(void) { stream_stop(); memset(buf, 0, RING * 4); flushed(buf, RING * 4); running = 0; }
+static void pc_works(void *a, int i) { u64 e = ticks_ms() + 60; volatile double x = i; while (ticks_ms() < e) x = x * 1.0001 + 1; }
+static int answer(const char *ask_, const char *keys, int work) {     /* 0: Esc, or nobody there */
+    u64 t = ticks_ms(); printf("%s ", ask_); while (ticks_ms() - t < 120000) { Key k; if (work && ticks_ms() - t < 8000) parallel(pc_works, 0, 16); k = getkey(20); if (k.key == K_ESC || (k.ctrl && k.ch == 'c')) break; if (k.ch && !k.ctrl && !k.alt && !k.logo && strchr(keys, tolower(k.ch))) { printf("%c\n", tolower(k.ch)); return tolower(k.ch); } } printf("-\n"); return 0;
+}
+static void facts(void) {                                            /* everything about the way out, for one photo */
+    int i, n, ne; u32 r; misses = 0; r = param(afg, 4); printf(T_SUB "%-10s" T_TEXT "%08x, revision %08x, for %08x, answers through %s, power %x\n", "codec", codec_id, param(0, 2), ask(afg, 0xF2000), ring ? "rings" : "registers", ask(afg, 0xF0500));
+    for (n = r >> 16 & 255, ne = n + (r & 255); n < ne; n++) { u32 cap = param(n, 9), d; int l[8], c, k; if ((cap >> 20 & 15) != 4 || cap >> 9 & 1) continue; d = ask(n, 0xF1C00); if (d >> 30 == 1) continue; printf(T_SUB "pin %02x    " T_TEXT "%08x can %x, on %02x, amplifier %x, level %02x %02x, power %x, from", n, d, param(n, 0x0C), ask(n, 0xF0700), ask(n, 0xF0C00), ask(n, 0xBA000) & 255, ask(n, 0xB8000) & 255, ask(n, 0xF0500)); c = conns(n, l, 8); for (k = 0; k < c; k++) printf(" %02x", l[k]); if (c > 1) printf(" (%d)", (int)ask(n, 0xF0100)); printf("\n"); }
+    for (n = r >> 16 & 255; n < ne; n++) { u32 cap = param(n, 9); if (cap >> 20 & 15 || cap >> 9 & 1) continue; printf(T_SUB "from %02x   " T_TEXT "format %04x, stream %02x, level %02x %02x of %08x, power %x\n", n, ask(n, 0xA0000), ask(n, 0xF0600), ask(n, 0xBA000) & 255, ask(n, 0xB8000) & 255, param(n, 0x12), ask(n, 0xF0500)); }
+    if (codec_id >> 16 == 0x10EC) { static const u8 c[] = { 0, 4, 8, 0x0a, 0x0e, 0x10, 0x1a, 0x1b, 0x33, 0x36, 0x38, 0x3b, 0x45, 0x46, 0x48, 0x4a, 0x67, 0x6b }; printf(T_SUB "registers " T_TEXT); for (i = 0; i < (int)sizeof c; i++) printf("%02x:%04x ", c[i], coef(c[i])); printf("53/2:%04x 57/4:%04x\n", coefx(0x53, 2), coefx(0x57, 4)); }
+    { char w[260]; odd_line(w, sizeof w); printf(T_SUB "%-10s" T_TEXT "%s\n", "so far", w); }
+}
+static int fix(void) {
+    static const char *const is[HOWS] = { "as Linux does it", "after a full reset of the sound chip", "with the maker's settings left alone", "speakers on the other converter", "without the switch for outer amplifiers" }; char said[HOWS + 1]; int i, was = how, good = -1, noise, k, q = 0;
+    printf("Sound comes from the chip alone now, at a fixed volume. " T_HI "Esc" T_TEXT " stops at any time.\n"); memset(said, 0, sizeof said); audio_off(); in_tick = 1;
+    for (i = 0; i < HOWS && good < 0; i++) {
+        audio_off(); how = i; if (!ready()) { printf("%s: %s\n", is[i], why); continue; } hold(1); printf(T_HI "%d of %d" T_TEXT ", %s\n", i + 1, HOWS, is[i]);
+        ring_play(0); noise = answer("  This should be silence. Do you hear noise? y/n", "yn", 1); if (!noise) { q = 1; ring_stop(); let(); break; }
+        ring_play(5000); k = answer("  And now a tone. Is it (c)lean, with (n)oise, or do you hear (nothing: 0)?", "cn0", 1); ring_stop(); let(); if (!k) { q = 1; break; } said[i] = k == 'c' ? noise == 'y' ? 'C' : 'c' : k == '0' ? noise == 'y' ? 'O' : '0' : noise == 'y' ? 'N' : 'n'; if (said[i] == 'c') good = i;
+    }
+    audio_off(); how = good >= 0 ? good : was; in_tick = 0; keep(); if (!ready()) { printf("There is no sound: %s.\n", why); return 1; } hold(1); facts(); let();
+    printf(T_SUB "%-10s" T_TEXT "%s, way %d\n", "answers", said[0] ? said : "none", how + 1); if (good >= 0) printf(T_OK "Clean: this way stays, also after a restart." T_TEXT "\n"); else if (!q) printf(T_GW "None of them is right. A photo of this helps to find the reason." T_TEXT "\n"); return 0;
 }
 static const char *kind(int i) { return out[i].kind == PHONES ? "headphones" : out[i].kind == SPEAKER ? "speakers" : "line out"; }
 int c_sound(int c, char **v) {
@@ -279,8 +315,9 @@ int c_sound(int c, char **v) {
     if (c > 2 && !strcmp(v[1], "jingle")) { look_up(); jingle = strcmp(v[2], "off") != 0; keep(); printf(jingle ? "sildenOS plays its jingle when it starts.\n" : "sildenOS starts without a jingle.\n"); if (jingle && ready()) audio_jingle(0); return 0; }
     if (!ready()) { printf("There is no sound: %s.\n", why); return 1; } if (c > 1 && !strcmp(v[1], "jingle")) { audio_jingle(0); return 0; }
     if (c > 2 && !strcmp(v[1], "test") && !strcmp(v[2], "chip")) { printf("One tone for three seconds, from the chip alone.\n"); getkey(1); alone(); return 0; }
+    if (c > 1 && !strcmp(v[1], "fix")) return fix(); if (c > 1 && !strcmp(v[1], "facts")) { hold(1); facts(); let(); return 0; }
     if (c > 1 && !strcmp(v[1], "test")) { Key k; int o = c > 2 ? (int)strtoul(v[2], 0, 16) : 0; for (i = 0; i < nout; i++) if (!o || out[i].node == o) { int j; u64 t; printf("%s, connector %02x: left, then right\n", kind(i), out[i].node); for (j = 0; j < nout; j++) ask(out[j].node, 0x70700 | (j == i ? out[j].kind == PHONES ? 0xC0 : 0x40 : 0)); tone(440, 0, 600, -1, 14000); for (t = ticks_ms(); ticks_ms() - t < 800; ) k = getkey(50); tone(660, 0, 600, 1, 14000); for (t = ticks_ms(); ticks_ms() - t < 1000; ) k = getkey(50); (void)k; } jacks(1); printf("Were these clean tones? Then " T_HI "sound jingle on" T_TEXT " gives sildenOS a jingle for every start. If not, a photo of what " T_HI "sound" T_TEXT " shows helps.\n"); return 0; }
     printf(T_SUB "%-12s" T_TEXT "%08x, stream at %x, %s\n", "codec", codec_id, sd, running ? "plays" : "quiet"); for (i = 0; i < nout; i++) printf(T_SUB "%-12s" T_TEXT "connector %02x, converter %02x%s\n", kind(i), out[i].node, out[i].dac, out[i].kind == PHONES ? out[i].plugged ? ", plugged in" : ", nothing plugged in" : "");
-    printf(T_SUB "%-12s" T_TEXT "%04x:%04x in %04x:%04x", "controller", ctl_ & 0xffff, ctl_ >> 16, sub_ & 0xffff, sub_ >> 16); if (codec_id >> 16 == 0x10EC) printf(", registers 8 %04x, 10 %04x, 36 %04x", coef(8), coef(0x10), coef(0x36)); { char w[200]; odd_line(w, sizeof w); printf("\n" T_SUB "%-12s" T_TEXT "%s\n", "so far", w); }
-    printf(T_SUB "%-12s" T_TEXT "%d%s\n" T_SUB "sound test plays a tone on each of them, left and then right." T_TEXT "\n", "volume", volume, muted ? ", muted" : ""); return 0;
+    printf(T_SUB "%-12s" T_TEXT "%04x:%04x in %04x:%04x", "controller", ctl_ & 0xffff, ctl_ >> 16, sub_ & 0xffff, sub_ >> 16); if (codec_id >> 16 == 0x10EC) printf(", registers 8 %04x, 10 %04x, 36 %04x", coef(8), coef(0x10), coef(0x36)); { char w[260]; odd_line(w, sizeof w); printf("\n" T_SUB "%-12s" T_TEXT "%s\n", "so far", w); }
+    printf(T_SUB "%-12s" T_TEXT "%d%s\n" T_SUB "sound test plays a tone on each of them. Noise, or nothing? sound fix finds the way that works." T_TEXT "\n", "volume", volume, muted ? ", muted" : ""); return 0;
 }
