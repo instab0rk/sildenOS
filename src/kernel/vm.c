@@ -36,7 +36,7 @@ enum { WAIT_INIT, WAIT_SIPI, RUNS };                                         /* 
 typedef struct {
     u8 *cb; u64 cbp, host; u64 r[14]; int id, state, extint; u32 phys;       /* cb: the control block (VMCB), what the processor loads and stores */
     volatile int inside, sipi, init, dead; volatile u32 irr[8]; u32 isr[8]; u32 tpr, svr, lvt[8], ldr, esr, icr_n, div; u64 deadline, armed, period; u64 icr, ratio;
-    volatile int within; u64 xcr0, halted; volatile u64 exits; u32 tlb; u32 msr_odd[8]; u32 pw; int nodd, task; u64 count[8];     /* count: interrupts, cpuid, registers, ports, halts, memory, windows, others */
+    volatile int within; u64 xcr0, halted; volatile u64 nap, exits; u32 tlb; u32 msr_odd[8]; u32 pw; int nodd, task; u64 count[8];     /* count: interrupts, cpuid, registers, ports, halts, memory, windows, others */
 } Vcpu;
 typedef struct { u8 irr, imr, isr, base, init, read_isr, level, auto_eoi; } Pic;
 static struct {
@@ -246,7 +246,7 @@ static int vcpu_main(void *arg) {
         case 0x72: v->count[1]++; do_cpuid(v); skip(v, 2); break;
         case 0x7C: v->count[2]++; if (do_msr(v, (int)VQ(0x078) & 1)) skip(v, 2); else inject_fault(v, 13, 0); break;
         case 0x7B: { u32 q = (u32)VQ(0x078); int p = q >> 16; u64 m = q >> 4 & 1 ? 0xff : q >> 5 & 1 ? 0xffff : 0xffffffff; v->count[3]++; if (q & 4) { quit(W_ERROR, "Linux used a port in a way that is not provided (%x)", q); break; } if (q & 1) { u32 x = port_in(p) & (u32)m; RAX_ = m == 0xffffffff ? x : (RAX_ & ~m) | x; } else port_out(v, p, (u32)(RAX_ & m)); VQ(0x578) = VQ(0x080); VD(0x068) = 0; break; }
-        case 0x78: v->count[4]++; skip(v, 1); { u64 t = rdtsc_(); for (;;) { int w; xchg_(&v->inside, 1); vmdev_sound(); deliver(v); w = VQ(0x0A8) >> 31 & 1 || VD(0x00C) & 1 << 4; if (w || M.stop || M.frozen || v->init) break; smp_asleep(1); vm_hlt(); smp_asleep(0); timer_early(v); } v->inside = 0; v->halted += rdtsc_() - t; } break;
+        case 0x78: v->count[4]++; skip(v, 1); { u64 t = rdtsc_(); v->nap = t; for (;;) { int w; xchg_(&v->inside, 1); vmdev_sound(); deliver(v); w = VQ(0x0A8) >> 31 & 1 || VD(0x00C) & 1 << 4; if (w || M.stop || M.frozen || v->init) break; smp_asleep(1); vm_hlt(); smp_asleep(0); timer_early(v); } v->inside = 0; v->nap = 0; v->halted += rdtsc_() - t; } break;
         case 0x8D: { u64 x = (u32)RAX_ | v->r[RDX] << 32; if ((u32)v->r[RCX] || !(x & 1) || x & ~(u64)7 || (x & 6) == 4) { inject_fault(v, 13, 0); break; } xsetbv_(x); v->xcr0 = x; skip(v, 3); break; }
         case 0x89: case 0x76: skip(v, 2); break; case 0x8A: case 0x8B: case 0x8C: case 0x81: case 0x7A: case 0x80: case 0x82: case 0x83: case 0x84: case 0x85: case 0x86: inject_fault(v, 6, -1); break;
         case 0x400: v->count[5]++; { u64 a = VQ(0x080); int u = unit_of(a); if (u >= 0) { if (!give(u) && !M.stop) quit(W_ERROR, "no memory left for Linux"); break; } if (a >= VM_MMIO && a < VM_MMIO + 8192 && mmio(v, a, (u32)VQ(0x078))) break; }
@@ -334,7 +334,7 @@ static void report(void) {
     printf(T_SUB "%d cores, %d of at most %d MB used, %d ms." T_TEXT "\n", M.n, (int)M.given * 2, (int)((M.low + M.high) >> 20), (int)up); for (i = 0; i < M.n; i++) { Vcpu *v = &M.v[i]; printf(T_SUB "core %-2d thread %-3u asleep %3d%%  came back %u times:", i, v->phys, up ? (int)(v->halted / M.tsc_khz * 100 / up) : 0, (u32)v->exits); for (k = 0; k < 7; k++) if (v->count[k]) printf(" %s %u", nm[k], (u32)v->count[k]); if (v->nodd) { printf("; unknown registers"); for (k = 0; k < v->nodd; k++) printf(" %x", v->msr_odd[k]); } printf("; at %llx" T_TEXT "\n", (unsigned long long)VQ(0x578)); }
 }
 /* a line for every core: how much it did since the last call, and where Linux is in it */
-void vm_cores(int show) { int i; static u64 e[MAXV], h[MAXV], at; u64 now = rdtsc_(); if (show) printf("cores (busy, came back, at):"); for (i = 0; i < M.n; i++) { Vcpu *v = &M.v[i]; u64 d = now - at; int pc = d ? 100 - (int)((v->halted - h[i]) * 100 / d) : 0; if (show) printf(" %d%% %u %x%s", pc < 0 ? 0 : pc, (u32)(v->exits - e[i]), (u32)VQ(0x578), i < M.n - 1 ? "," : "\n"); e[i] = v->exits; h[i] = v->halted; } at = now; }
+void vm_cores(int show) { int i; static u64 e[MAXV], h[MAXV], at; u64 now = rdtsc_(); if (show) printf("cores (busy, came back, at):"); for (i = 0; i < M.n; i++) { Vcpu *v = &M.v[i]; u64 d = now - at, z = v->nap, s = v->halted + (z && now > z ? now - z : 0); int pc = d && s > h[i] ? 100 - (int)((s - h[i]) * 100 / d) : 100;      /* nap: it sleeps right now, since then */ if (show) printf(" %d%% %u %x%s", pc < 0 ? 0 : pc, (u32)(v->exits - e[i]), (u32)VQ(0x578), i < M.n - 1 ? "," : "\n"); e[i] = v->exits; h[i] = s; } at = now; }
 void vm_halt(void) { if (M.on) { vm_stop(); vm_free(); } }
 /* the Linux with a picture, from linux.c */
 /* asks Linux to close Firefox and write everything to its disk (linux/system/init listens on the serial port), and waits a while for that */

@@ -184,6 +184,18 @@ static void rx_frame(u8 *f, int n) {
 static int lossy;                                                 /* net lossy 20: loses every 20th packet, for tests */
 void net_poll(void) { static u8 f[2048]; int n, k; if (in_poll || !nic_ok()) return; in_poll = 1; for (k = 0; k < 64 && nic_ok() && (n = net.nic->recv(net.nic, f, 2048)) > 0; k++) if (n >= 14 && !(lossy && rand() % lossy == 0)) rx_frame(f, n); tcp_timers(); probe_tick(); in_poll = 0; }
 
+static int is_wifi(void) { return net.nic && !strcmp(net.nic->kind, "MT7921 driver"); }
+static char passed[64]; static u64 taken, link_at;                  /* an adapter that was given up; since when this one is in use, and when it last had a cable in it */
+static void nic_take(void) {
+    int i; memcpy(net.mac, net.nic->mac, 6); net.state = 1; net.ip = 0; tries = 0; next_dhcp = 0; taken = link_at = ticks_ms(); memset(arp, 0, sizeof arp); random_bytes(&xid, 4); random_bytes(&i, 4); srand(i);
+    klog("NET adapter %s (%s) %02x:%02x:%02x:%02x:%02x:%02x\n", net.nic->name, net.nic->kind, net.mac[0], net.mac[1], net.mac[2], net.mac[3], net.mac[4], net.mac[5]);
+}
+/* A network port without a cable, in a dock or a monitor for example, must not stand in the way of the Wi-Fi: no address after 6 seconds, or no cable for 3, and Wi-Fi takes over */
+static void nic_better(u64 t) {
+    static u64 last; char name[64]; Nic *w; if (is_wifi() || t - last < 500) return; last = t; if (net.nic->link(net.nic)) link_at = t;
+    if (t - link_at < 3000 && (net.state == 2 || t - taken < 6000)) return; snprintf(name, sizeof name, "%s", net.nic->name); if (!(w = nic_wifi())) return;
+    strcpy(passed, name); klog("NET %s: %s, Wi-Fi takes over\n", name, t - link_at < 3000 ? "no address" : "no cable"); net.nic = w; nic_take();
+}
 /* called whenever the system waits for a key: finds adapters, gets an address, notices unplugging */
 void net_tick(void) {
     u64 t = ticks_ms(); static u64 lastp;
@@ -192,10 +204,11 @@ void net_tick(void) {
     if (!net.nic) {
         if (t < next_scan) return;
         if (!scanned) { scanned = 1; nic_connect(); }
-        if ((net.nic = nic_find())) { int i; memcpy(net.mac, net.nic->mac, 6); net.state = 1; net.ip = 0; tries = 0; next_dhcp = 0; random_bytes(&xid, 4); random_bytes(&i, 4); srand(i); klog("NET adapter %s (%s) %02x:%02x:%02x:%02x:%02x:%02x\n", net.nic->name, net.nic->kind, net.mac[0], net.mac[1], net.mac[2], net.mac[3], net.mac[4], net.mac[5]); }
+        if ((net.nic = nic_find())) nic_take();
         next_scan = ticks_ms() + 3000; return;
     }
     if (!nic_ok()) { memset(arp, 0, sizeof arp); next_scan = t + 1000; return; }
+    nic_better(t);
     if (net.state == 1 && t >= next_dhcp) { dhcp_send(1); tries++; next_dhcp = t + (tries < 3 ? 1000 : tries < 8 ? 3000 : 10000); }
     if (net.state == 2 && t + 60000 > lease_end && t >= next_dhcp) { offer_srv = 0; dhcp_send(3); next_dhcp = t + 15000; if (t > lease_end) net.state = 1, net.ip = 0; }
     if (t - lastp >= 10) { net_poll(); lastp = ticks_ms(); }
@@ -210,7 +223,11 @@ int net_up(int ms) {
 /* for the top bar: 0 offline, 1 on the way, 2 online; what it goes through, and how strong the Wi-Fi signal is (-1: no Wi-Fi) */
 int wifi_link(char *name, int n, int *percent);
 int net_link(char *o, int n, int *percent) {
-    char s[40]; int w = wifi_link(s, sizeof s, percent); if (net.nic && strcmp(net.nic->kind, "MT7921 driver")) { *percent = -1; snprintf(o, n, "CABLE"); return net.state; }
+    char s[40]; int w = wifi_link(s, sizeof s, percent);
+#ifdef NET_TESTWIFI
+    w = is_wifi() ? 3 : 1; strcpy(s, "test"); *percent = 80;
+#endif
+    if (net.nic && !is_wifi() && (net.state == 2 || w < 1)) { *percent = -1; snprintf(o, n, "CABLE"); return net.state; }
     if (w == 3) { snprintf(o, n, "WI-FI %s", s); return net.state == 2 ? 2 : 1; } *percent = -1; snprintf(o, n, w == 1 || w == 2 ? "WI-FI joining" : w < 0 ? "OFFLINE" : "WI-FI not connected"); return w > 0;
 }
 void net_status(char *o, int n) { if (net.state == 2) snprintf(o, n, "%d.%d.%d.%d", IP4(net.ip)); else strncpy(o, net.state == 1 ? "connecting" : "no adapter", n); }
@@ -269,6 +286,7 @@ int c_net(int c, char **v) {
     net_up(5000); net_status(s, 32);
     printf(T_SUB "%-10s" "%s%s" T_TEXT "\n", "state", net.state == 2 ? T_OK : T_GW, net.state == 2 ? "online" : s);
     if (net.nic) printf(T_SUB "%-10s" T_TEXT "%s, %s\n" T_SUB "%-10s" T_TEXT "%02x:%02x:%02x:%02x:%02x:%02x\n", "adapter", net.nic->name, net.nic->kind, "hardware", net.mac[0], net.mac[1], net.mac[2], net.mac[3], net.mac[4], net.mac[5]);
+    if (passed[0] && is_wifi()) printf(T_SUB "%-10s" T_TEXT "%s: nothing answers there, so Wi-Fi is used\n", "left out", passed);
     if (net.state == 2) printf(T_SUB "%-10s" T_TEXT "%d.%d.%d.%d\n" T_SUB "%-10s" T_TEXT "%d.%d.%d.%d\n" T_SUB "%-10s" T_TEXT "%d.%d.%d.%d\n" T_SUB "%-10s" T_TEXT "%d KB in, %d KB out\n", "address", IP4(net.ip), "gateway", IP4(net.gw), "dns", IP4(net.dns), "traffic", (int)(net.rx >> 10), (int)(net.tx >> 10));
     if (net.state != 2 || c > 1) {
         printf("\nHardware:\n"); nic_report();

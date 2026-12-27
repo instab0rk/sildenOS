@@ -29,7 +29,7 @@ class VM:
     def wait(s, w, t=60):
         e = time.time()+t
         while time.time() < e:
-            x = s.text(); i = x.find(w, x.rfind(' kernel\n') if w == 'NET online' else s.mark)          # may come while the first form is there
+            x = s.text(); i = x.find(w, x.rfind(' kernel\n') if w.startswith('NET online') else s.mark)          # may come while the first form is there
             if s.skip and x.count('LOGIN form 1') > s.skipped: s.skipped += 1; time.sleep(.5); s.key('esc')      # no user in most tests
             if i >= 0: s.mark = i+len(w); return True
             if s.p.poll() is not None: break

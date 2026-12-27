@@ -12,7 +12,7 @@ typedef struct Nic {
 Nic *nic_find(void);                                             /* first usable adapter, or 0 */
 void nic_connect(void);                                          /* let the firmware start its network and USB drivers */
 void nic_report(void);                                           /* print what hardware there is */
-Nic *wifi_nic(void); void wifi_tick(void);                       /* wifi.c: the Wi-Fi adapter once it is connected */
+Nic *nic_wifi(void); Nic *wifi_nic(void); void wifi_tick(void);                       /* wifi.c: the Wi-Fi adapter once it is connected */
 u64 rdtsc_(void); void random_bytes(void *p, int n);
 extern struct Net { Nic *nic; u8 mac[6]; u32 ip, mask, gw, dns; int state; u64 rx, tx; char why[100]; int manual_dns; } net;  /* state: 0 no adapter, 1 asking for an address, 2 online; addresses in network order */
 void net_poll(void); void net_tick(void);
