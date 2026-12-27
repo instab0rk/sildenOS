@@ -1,5 +1,8 @@
 # What is new
 
+## 1.49
+- **A new start-up jingle**: strings that swell, a tune that climbs, a fill on the drums and bells of glass, 4.4 seconds from a synthesizer of the eighties. `sound jingle` plays it, `sound jingle on` plays it at every start.
+
 ## 1.48
 - **Wi-Fi is used again when a network port has nothing to offer.** With a dock, a monitor or an adapter plugged in, sildenOS took its network port and stayed with it, even with no cable in it: the top bar said CABLE and there was no network, although the Wi-Fi was connected. Now the Wi-Fi takes over when there is no address after 6 seconds, or the cable is pulled. A cable that works still comes first.
 - The top bar says CABLE only when the cable is in use. `net` says which port was left out.
