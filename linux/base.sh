@@ -13,7 +13,7 @@ P+=,fonts-dejavu-core,fonts-liberation,fonts-noto-color-emoji,xkb-data,adwaita-i
 say "unpacking the packages"
 mmdebstrap --mode=root --variant=extract --extract-hook='ls "$1"/var/cache/apt/archives/*.deb | sed "s,.*/,,; s,%3a,:," > '"$PWD"'/packages.txt' --include=$P noble "$R" "deb $M noble main universe" "deb $M noble-updates main universe" "deb $M noble-security main universe" >"$W/log" 2>&1 || { tail -20 "$W/log"; exit 1; }
 say "setting it up"
-cp -r --remove-destination system/etc/. "$R/etc/"; mkdir -p "$R/silden" "$R"/{proc,sys,dev,run,tmp,home,var,etc/ssl/certs}; install -m 755 system/{init,install,session,clip,folders,filetest,soundtest,report} "$R/silden/"; install -m 755 cage "$R/usr/bin/cage"      # cage with cage.patch
+cp -r --remove-destination system/etc/. "$R/etc/"; mkdir -p "$R/silden" "$R"/{proc,sys,dev,run,tmp,home,var,etc/ssl/certs}; install -m 755 system/{init,install,session,clip,folders,filetest,soundtest,report} "$R/silden/"; install -m 644 system/{autoconfig.js,firefox.cfg} "$R/silden/"; install -m 755 cage "$R/usr/bin/cage"      # cage with cage.patch
 cat "$R"/usr/share/ca-certificates/mozilla/*.crt > "$R/etc/ssl/certs/ca-certificates.crt"
 # what the packages' own scripts would do
 for c in "/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders --update-cache" "/usr/lib/x86_64-linux-gnu/glib-2.0/glib-compile-schemas /usr/share/glib-2.0/schemas" "/usr/bin/update-mime-database /usr/share/mime"; do chroot "$R" $c || say "failed: $c"; done

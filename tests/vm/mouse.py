@@ -75,7 +75,7 @@ rel(v, 1, 0); rel(v, -1, 0); time.sleep(.6)                  # typing "mouse" hi
 on = bright('m_p1', 60, 30, 2, 1, fw, fh); im = Image.open(B/'m_p1.png').convert('RGB')
 v.type('a'); time.sleep(.6); off = bright('m_p2', 60, 30, 2, 1, fw, fh); v.key('backspace')
 assert on > off + 10 and off < 30, (on, off); ok(f'the arrow shows ({on:.0f}), typing hides it ({off:.0f})')
-cols = {im.getpixel((x, y)) for x in range(600, 640) for y in range(600, 645)}; assert (255, 106, 26) in cols and len(cols) <= 4, cols; ok('one solid colour: the accent of the theme')
+cols = {im.getpixel((x, y)) for x in range(600, 640) for y in range(600, 645)}; assert {c for c in cols if max(c) > 60} == {(255, 106, 26)}, cols; ok('one solid colour: the accent of the theme')
 # nothing is left behind where the arrow has been
 v.run('clear', '$ '); time.sleep(.5); v.shot('m_t0')
 for i in range(25): rel(v, 9, 7); rel(v, -3, 5)

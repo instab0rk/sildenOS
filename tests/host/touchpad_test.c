@@ -123,7 +123,7 @@ static void fw_use(int k) { fw[k].served++; if (line_low(&hids[k])) hids[k].qt =
 #include "../../src/kernel/gesture.c"
 static struct { int mx, my, b, clicks, right, sc, zoom; } out;
 void pad_move(int dx, int dy) { out.mx += dx; out.my += dy; } void pad_buttons(int b) { if (b == 1 && !out.b) out.clicks++; if (b == 2 && !out.b) out.right++; out.b = b; }
-void pad_scroll(int dy, int v) { out.sc += dy; } static int steps(int r) { int n = 0; double x = r / 1000.0; for (; x >= 1.22; x /= 1.22) n++; for (; x <= 1 / 1.22; x *= 1.22) n--; return n; } void pad_pinch(int r) { if (r) out.zoom = steps(r); }
+void pad_swipe(int w) {} void pad_scroll(int dy, int v) { out.sc += dy; } static int steps(int r) { int n = 0; double x = r / 1000.0; for (; x >= 1.22; x /= 1.22) n++; for (; x <= 1 / 1.22; x *= 1.22) n--; return n; } void pad_pinch(int r) { if (r) out.zoom = steps(r); }
 static struct { int tap, x, y, sc, zoom, frames, w, h, n; } scr; void screen_touch(u64 t, const Touch *c, int n, int w, int h) { scr.frames++; scr.w = w; scr.h = h; scr.n = n; touch_frame(t, c, n); }
 void scr_contact(void) {} void scr_tap(int x, int y) { scr.tap++; scr.x = x; scr.y = y; } void scr_hold(int x, int y) {} void scr_drag(int x, int y) {} void scr_drop(void) {} void scr_scroll(int dy, int x, int y) { scr.sc += dy; } void scr_pinch(int r, int x, int y) { if (r) scr.zoom = steps(r); }
 static int want_gestures; int gestures_wanted(void) { return want_gestures; }

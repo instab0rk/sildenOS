@@ -136,7 +136,9 @@ void pad_scroll(int dy, int per_s) {                            /* 1/100 mm; fas
 /* a pinch: 1000 when it begins, more when the fingers go apart; 0: they let go. The picture on the screen follows (zoom_step) */
 static int zratio, zstate, zsteps, zpage, zax, zay; static double zcur;                                       /* zstate: 1 fingers on it, 2 let go, 3 the tab is laying its text out anew */
 /* over a web page (zpage) only the page grows, around the place where the pointer or the fingers are: x, y in pixels */
-static void pinch(int r, int x, int y) { moved_at = ticks_ms(); if (r) { if (!zstate) zcur = 256, zax = x, zay = y, zpage = sys.fw && sys.fh && canvas_at(x / sys.fw, y / sys.fh); if (zstate < 2) zstate = 1, zratio = r; } else if (zstate == 1) zstate = 2; }
+int linux_focus(void); void linux_pinch(int ratio, int x, int y); static int zfox; static volatile int swipe;      /* zfox: the zoom is Firefox's */
+void pad_swipe(int way) { moved_at = ticks_ms(); swipe = way; }
+static void pinch(int r, int x, int y) { moved_at = ticks_ms(); if (r) { if (!zstate) zfox = linux_focus() && sys.fw && sys.fh && canvas_at(x / sys.fw, y / sys.fh), zcur = 256, zax = x, zay = y, zpage = sys.fw && sys.fh && canvas_at(x / sys.fw, y / sys.fh); if (zstate < 2) zstate = 1, zratio = r; } else if (zstate == 1) zstate = 2; }
 void pad_pinch(int r) { tp_seen = ticks_ms(); pinch(r, px / 256, py / 256); }
 
 /* the touch screen: things happen where the finger is; the pointer stays away */
@@ -153,7 +155,7 @@ void scr_tap(int x, int y) { tput('t', x, y); } void scr_hold(int x, int y) { tp
 void scr_scroll(int dy, int x, int y) { cell_px(x, y, &tcx, &tcy); tscroll -= (int)((i64)dy * sys.yres * 256 / scr_h); moved_at = ticks_ms(); }      /* 1/256 pixel: the text stays under the finger */
 void scr_pinch(int r, int x, int y) { int a, b; if (r) cell_px(x, y, &a, &b); pinch(r, lpx, lpy); }
 static void ap_touch(int x, int y, int b) {
-    Touch c; int w = 28700, h = sys.xres ? 28700 * sys.yres / sys.xres : 17900; c.id = 1; c.x = (int)((i64)x * w / 65536); c.y = (int)((i64)y * h / 65536);
+    Touch c; c.palm = 0; int w = 28700, h = sys.xres ? 28700 * sys.yres / sys.xres : 17900; c.id = 1; c.x = (int)((i64)x * w / 65536); c.y = (int)((i64)y * h / 65536);
     scr_w = w; scr_h = h; nin++; src_n[2]++; moved_at = ticks_ms(); touch_frame(ticks_ms(), &c, b ? 1 : 0);
 }
 void screen_touch(u64 t, const Touch *c, int n, int w, int h) { scr_seen = moved_at = t; scr_own_ = 1; nin++; scr_w = w; scr_h = h; touch_frame(t, c, n); }
@@ -205,7 +207,7 @@ static char *play, *play_at; static u64 play_t0;
 int pointer_busy(void) { return play || page_busy() || (moved_at && ticks_ms() - moved_at < 1000) || gesture_active() || touch_active(); }
 static void play_step(void) {
     while (play) {
-        char *q = play_at, *e; u64 ms = strtoul(q, &e, 10); Touch c[5]; int n = 0, w;
+        char *q = play_at, *e; u64 ms = strtoul(q, &e, 10); Touch c[5]; int n = 0, w; memset(c, 0, sizeof c);
         if (e == q) { free(play); play = 0; return; }
         if (ticks_ms() - play_t0 < ms) return;
         while (*e == ' ') e++; w = *e ? *e++ : 0;
@@ -285,6 +287,8 @@ int pointer_poll(Key *k) {
         if (px < 0) px = 0; if (py < 0) py = 0; if (px >= w) px = w - 1; if (py >= h) py = h - 1;
         visible = 1; if (have_pos == 2) have_pos = 1;                /* only moving it shows the arrow */
     }
+    if (swipe) { k->key = swipe > 0 ? K_RIGHT : K_LEFT; k->logo = k->shift = 1; swipe = 0; return 1; }      /* as if somebody had pressed that */
+    if (zstate && zfox) { static u64 sent; if (zstate != 1) linux_pinch(zratio, zax, zay), linux_pinch(0, 0, 0), zstate = zfox = 0; else if (ticks_ms() - sent >= 12) sent = ticks_ms(), linux_pinch(zratio, zax, zay); }
     if (linux_pointer(px / 256, py / 256, dx || dy, b, dw, ascroll, tqt != tqh || tscroll)) { ascroll = 0; wheel_left = wheel_go = 0; if (b >= 0) last_b = b; held = 0; if (visible != was || (visible && (px / 256 != ox || py / 256 != oy))) flush(); sys.mouse = visible; return 0; }
     if (visible != was || (visible && (px / 256 != ox || py / 256 != oy))) flush();
     sys.mouse = visible;

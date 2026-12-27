@@ -193,13 +193,13 @@ static int find(void *arg) {
 /* ---------------------------------------------------------------- the devices in use */
 /* Two at most: the touchpad and the touch screen. D is the one that is being worked with; the names below are its. */
 typedef struct { int id, off, size, sign, lo, hi; } Fld;
-typedef struct { Fld tip, conf, id, x, y; } Slot;
+typedef struct { Fld tip, conf, id, x, y, w, h; int wmm, hmm; } Slot;      /* w, h: how large the touch is, where the pad tells; wmm, hmm: that field at its most, in 1/100 mm */
 typedef struct {
     u64 icb_; int txd_, rxd_; Dev *tp_;
     int in_reg_, max_in_, cmd_reg_, data_reg_, report_id_used_, failed_, rep_len_, odd_len_, odd_n_, odd_seen_;
     Fld fx_, fy_, fwheel_, fbtn_[3], fcount_, fpress_, fscan_, ft_mode_, ft_surface_, ft_button_, ft_blob_; int ft_bits_[256];        /* ft_: features, where they are, and how long each report is */
     int seen_ptp_, seen_screen_, xy_abs_, nslot_, ptp_id_, ptp_len_, multi_, pad_w_, pad_h_, glass_; Slot slot_[10];           /* glass: a touch screen */
-    u64 clock_, clock_at_; int scan_, over_, own_, real_; Touch hand_[10], was_[10]; int nhand_, nwas_, todo_, wrong_mode_, proven_, late_, blank_; u64 next_, lost_; int tries_; u32 set_[3];          /* lost: it went silent and is started again then. set: the bus as we want it. proven: its signal line announced a report */
+    u64 clock_, clock_at_; int scan_, over_, own_, real_; Touch hand_[10], was_[10]; int nhand_, nwas_, small_, todo_, wrong_mode_, proven_, late_, blank_; u64 next_, lost_; int tries_; u32 set_[3];          /* lost: it went silent and is started again then. set: the bus as we want it. proven: its signal line announced a report */
 } Drv;
 static Drv drv[2], *D = &drv[0];                                     /* 0 the touchpad, 1 the touch screen */
 #define icb (D->icb_)
@@ -412,7 +412,7 @@ static void parse_report_desc(const u8 *p, int n) {
                     }
                     if (finger_at >= 0 && nslot) {
                         Slot *s = &slot[nslot - 1];
-                        if (u == 0xd0042) s->tip = f; else if (u == 0xd0047) s->conf = f; else if (u == 0xd0051) s->id = f;
+                        if (u == 0xd0042) s->tip = f; else if (u == 0xd0047) s->conf = f; else if (u == 0xd0051) s->id = f; else if (u == 0xd0048 && !s->w.size) s->w = f, s->wmm = span(&g); else if (u == 0xd0049 && !s->h.size) s->h = f, s->hmm = span(&g);
                         else if (u == 0x10030 && !s->x.size) { s->x = f; if (!pad_w) pad_w = span(&g); } else if (u == 0x10031 && !s->y.size) { s->y = f; if (!pad_h) pad_h = span(&g); }
                     } else if (pad_at >= 0 && nslot && g.id == ptp_id) { if (u == 0xd0054) fcount = f; else if (u == 0xd0056) D->fscan_ = f; else if (u == 0x90001) fpress = f; }
                 }
@@ -807,10 +807,14 @@ static void ptp_report(const u8 *d, int len) {
         Slot *s = &slot[i]; int x, y; if (!s->x.size || !s->tip.size) break;
         todo--;
         if (!field(d, len, &s->tip)) continue;
-        if (s->conf.size && !field(d, len, &s->conf)) {                                         /* the pad thinks this is a palm: not when it was a finger just now, such as a thumb that lies flat */
+        int soft = s->conf.size && !field(d, len, &s->conf); if (soft && !glass) dropped++;
+        if (soft && glass) {                                         /* the pad thinks this is a palm: not when it was a finger just now, such as a thumb that lies flat */
             int k, id = s->id.size ? field(d, len, &s->id) : i; for (k = 0; k < D->nwas_ && D->was_[k].id != id; k++); dropped++; if (k == D->nwas_ || D->nwas_ > 3) continue; }
         x = field(d, len, &s->x); y = field(d, len, &s->y); if (x < 0 || y < 0 || x > s->x.hi || y > s->y.hi) { bad++; continue; }
-        hand[nhand].id = s->id.size ? field(d, len, &s->id) : i; hand[nhand].x = (int)((i64)x * pad_w / s->x.hi); hand[nhand].y = (int)((i64)y * pad_h / s->y.hi); nhand++;
+        hand[nhand].id = s->id.size ? field(d, len, &s->id) : i; hand[nhand].x = (int)((i64)x * pad_w / s->x.hi); hand[nhand].y = (int)((i64)y * pad_h / s->y.hi);
+        /* larger than any finger: only believed from a pad that has shown that it measures */
+        { int a = s->wmm && s->w.hi > 0 ? (int)((i64)field(d, len, &s->w) * s->wmm / s->w.hi) : 0, b = s->hmm && s->h.hi > 0 ? (int)((i64)field(d, len, &s->h) * s->hmm / s->h.hi) : 0; if (b > a) a = b; if (a > 200 && a < 1500) D->small_++; if (!glass && a >= 2200 && D->small_ > 100) soft = 1; }
+        hand[nhand].palm = soft; nhand++;
     }
     if (todo > 0) return;
     todo = 0; have++; wrong_mode = 0; D->tries_ = 0; { u64 t = when(d, len); if (glass) screen_touch(t, hand, nhand, pad_w, pad_h); else gesture_frame(t, hand, nhand, press); tp_note(t, press); }

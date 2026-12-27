@@ -17,13 +17,16 @@
  *   pressing       the pad itself clicks: with two fingers close together, or at the bottom right, it is a right click.
  *   resting thumb  a finger that rested in the bottom THUMB of the pad before the other one came, and stays there, does not
  *                  count. Two that land within TOGETHER_MS of each other belong together, wherever they are.
+ *   three fingers  to the side, SWIPE_AT far: the next workspace, or the one before. Once for every touch.
  *   typing         taps are ignored for TYPE_MS after a key, and so is a finger that landed before that.
+ *   palms          see hands(): what is no finger never gets here.
  *
  * The touch screen has its own, simpler rules, as on a phone; see touch_frame() at the end.
  */
 #include "kernel.h"
 #include "gesture.h"
 enum { HOLD = 50, TAP_MS = 200, TAP_MOVE = 130, SCROLL_AT = 150, SCROLL_SOON = 90, STILL = 9, AGAIN_MS = 500, PINCH_AT = 250, THUMB = 900, TYPE_MS = 300, GLIDE_MIN = 25, LOST_MS = 90, TOGETHER_MS = 90, SPEED_MS = 60, GLIDE_END = 8 /* mm per second */, GLIDE_MS = 350, JITTER = 12 };
+enum { SWIPE_AT = 1000, SWIPE_MS = 250, EDGE = 600, TOP = 200, BURST_MS = 500, FREE = 800 };
 enum { NONE, POINT, TWO, SCROLL, PINCH, REST };                                        /* what the fingers are doing */
 typedef struct { int id, x, y, x0, y0, far, hx, hy, on, lx, ly; u64 t0; } Finger;
 static Finger f[10]; static int nf, mode, most, tapok, wide = 10500, high = 6500, was_b, button, press_x, press_y, press_free;
@@ -34,13 +37,15 @@ static struct { u64 t; int dy; } sp[32]; static int nsp, spi;                   
 static int owed, slack; static double before; static u64 t_before;                      /* owed: scrolling still to be made up for; slack: how far the fingers are from where the text is; before: a glide that was caught */
 
 static u64 since(u64 t, u64 a) { return t > a ? t - a : 0; }
+/* every touch that is on the pad, also those that do not count */
+enum { COUNTS, EDGED, TYPED, PALM }; static struct { int id, x0, y0, what; u64 t0; } ct[10]; static int nct; static u64 t_burst;
 static int iabs(int a) { return a < 0 ? -a : a; }
 static int isq(int v) { int r = v > 0 ? v : 0, n = (r + 1) / 2; if (v < 2) return r; while (n < r) { r = n; n = (r + v / r) / 2; } return r; }
 static int apart(Finger *a, Finger *b) { return isq((a->x - b->x) / 2 * ((a->x - b->x) / 2) + (a->y - b->y) / 2 * ((a->y - b->y) / 2)) * 2; }
 void gesture_size(int w, int h) { wide = w; high = h; }
-static int pinching;
-void gesture_reset(void) { if (pinching) { pinching = 0; pad_pinch(0); } if (dragging) { dragging = 0; pad_buttons(0); } nf = 0; mode = NONE; most = tapok = 0; gl = 0; if (was_b) { was_b = button = 0; pad_buttons(0); } }
-void gesture_typed(u64 t) { t_typed = t; gl = 0; tapok = 0; }
+static int pinching, swiped;
+void gesture_reset(void) { if (pinching) { pinching = 0; pad_pinch(0); } if (dragging) { dragging = 0; pad_buttons(0); } nf = 0; nct = 0; swiped = 0; mode = NONE; most = tapok = 0; gl = 0; if (was_b) { was_b = button = 0; pad_buttons(0); } }
+void gesture_typed(u64 t) { if (since(t, t_typed) < 1000) t_burst = t; t_typed = t; gl = 0; tapok = 0; }
 void gesture_halt(void) { gl = 0; }                                                      /* the end of the text: no gliding on */
 const char *gesture_name(void) { static const char *n[] = { "-", "point", "two", "scroll", "zoom", "rest" }; return n[mode]; }
 int gesture_active(void) { return nf || gl != 0; }
@@ -125,6 +130,14 @@ static void frame_(u64 t, const Touch *c, int n, int pressed) {
         pad_buttons(pressed ? button : 0);
     }
     if (dragging && n != 1) { dragging = 0; pad_buttons(0); tapok = 0; }
+    if (!n) swiped = 0;
+    /* three fingers that came together: nothing but a swipe or a tap */
+    if (n && swiped) { mode = REST; t_rest = t; return; }
+    if (n == 3 && !was_b) {
+        int dx = 0, dy = 0, same = 1; u64 a = f[0].t0, b = a; for (i = 0; i < 3; i++) { dx += f[i].x - f[i].x0; dy += f[i].y - f[i].y0; if (f[i].t0 < a) a = f[i].t0; if (f[i].t0 > b) b = f[i].t0; } dx /= 3; dy /= 3;
+        for (i = 0; i < 3; i++) if ((i64)(f[i].x - f[i].x0) * dx <= 0 || iabs(f[i].x - f[i].x0) * 3 < iabs(dx)) same = 0;
+        if (b - a <= SWIPE_MS) { mode = REST; t_rest = t; if (same && iabs(dx) >= SWIPE_AT && iabs(dx) >= iabs(dy) * 2) { swiped = 1; tapok = 0; pad_swipe(dx < 0 ? 1 : -1); } return; }
+    }
     if (!n) {
         if (most && tapok && t - t_down <= TAP_MS + (most > 1 ? 60 : 0) && most <= 3) { int b = most == 1 ? 1 : most == 2 ? 2 : 4; pad_buttons(b); pad_buttons(0); if (b == 1) t_tap = t; }
         glide(); mode = NONE; return;
@@ -167,7 +180,25 @@ static void frame_(u64 t, const Touch *c, int n, int pressed) {
     }
 }
 /* pad_pinch(): how far the fingers are apart, 1000 as at the beginning; 0 when it is over */
-void gesture_frame(u64 t, const Touch *c, int n, int pressed) { frame_(t, c, n, pressed); if (pinching && mode != PINCH) { pinching = 0; pad_pinch(0); } }
+/* Which of them are fingers. A palm is what the pad calls one (it often says so only after a moment: then it stays one until it is lifted, unless it is one of
+ * two that scroll or zoom, such as a thumb lying flat); what lands while somebody types, until it goes FREE far after that; and what lands alone at the edge at
+ * the left, the right or the top, where hands rest, until it leaves the edge or the pad is pressed down */
+static int hands(u64 t, const Touch *c, int n, int *pressed, Touch *o, int *late) {
+    int i, j, k = 0, real = 0; if (n > 10) n = 10;
+    for (i = j = 0; i < nct; i++) { int q; for (q = 0; q < n && c[q].id != ct[i].id; q++); if (q < n) ct[j++] = ct[i]; } nct = j;
+    for (i = 0; i < n; i++) {
+        int edge = c[i].x < EDGE || c[i].x > wide - EDGE || c[i].y < TOP, m; for (j = 0; j < nct && ct[j].id != c[i].id; j++);
+        if (j == nct) { nct++; ct[j].id = c[i].id; ct[j].x0 = c[i].x; ct[j].y0 = c[i].y; ct[j].t0 = t; ct[j].what = c[i].palm ? PALM : t_burst && since(t, t_burst) < BURST_MS ? TYPED : edge ? EDGED : COUNTS; }
+        else if (c[i].palm && ct[j].what != PALM && !(ct[j].what == COUNTS && (mode == SCROLL || mode == PINCH))) ct[j].what = PALM;
+        m = iabs(c[i].x - ct[j].x0) + iabs(c[i].y - ct[j].y0);
+        if (ct[j].what == TYPED && (*pressed || (since(t, t_burst) > BURST_MS && m > FREE))) ct[j].what = COUNTS, *late = 1;
+        if (ct[j].what == EDGED) { int w, with = 0; for (w = 0; w < nct; w++) if (w != j && ct[w].what < TYPED && iabs((int)(ct[w].t0 - ct[j].t0)) < TOGETHER_MS) with = 1; if (*pressed || with) ct[j].what = COUNTS; else if (!edge && m > 200) ct[j].what = COUNTS, *late = 1; }
+        if (ct[j].what != PALM) real = 1;
+        if (ct[j].what == COUNTS) o[k++] = c[i];
+    }
+    if (n && !real) *pressed = 0; return k;
+}
+void gesture_frame(u64 t, const Touch *c, int n, int pressed) { Touch o[10]; int late = 0; n = hands(t, c, n, &pressed, o, &late); frame_(t, o, n, pressed); if (late) tapok = 0; if (pinching && mode != PINCH) { pinching = 0; pad_pinch(0); } }
 /* between the reports: gliding after a scroll, and fingers whose "lifted" got lost */
 void gesture_tick(u64 t) {
     if (pinching && t - t_frame > 1200) { pinching = 0; pad_pinch(0); }
@@ -186,6 +217,7 @@ void gesture_tick(u64 t) {
  *   one finger     the page follows it, and glides on when it is let go
  *   resting        for HOLD_MS: highlights the word there; moving on highlights more
  *   two fingers    apart or together: zoom; the same way: scroll
+ *   three fingers  to the side: another workspace
  */
 enum { SLOP = 250, HOLD_MS = 450, TWO_AT = 300 };
 enum { T_NONE, T_DOWN, T_MOVE, T_HELD, T_TWO, T_ZOOM, T_OVER };
@@ -196,7 +228,10 @@ int touch_active(void) { return tn || tg != 0; }
 void touch_stop(void) { tg = 0; }
 static void touch_(u64 t, const Touch *c, int n) {
     int x, y, d, dy; u64 dt = t - tt;
-    if (n > 2) { tmode = T_OVER; tn = n; tt = t; return; }                                 /* a palm */
+    if (n > 2) {                                                                          /* three: to the side is another workspace. Otherwise a palm */
+        static int sx, sy, gone; int i; for (x = y = i = 0; i < n; i++) x += c[i].x, y += c[i].y; x /= n; y /= n; if (tmode == T_HELD) scr_drop();
+        if (tn != n) sx = x, sy = y, gone = tn > 2 ? gone : 0; else if (n == 3 && !gone && iabs(x - sx) >= SWIPE_AT * 2 && iabs(x - sx) >= iabs(y - sy) * 2) gone = 1, pad_swipe(x < sx ? 1 : -1);
+        tmode = T_OVER; tn = n; tt = t; return; }
     if (!n) {
         if (tmode == T_DOWN) scr_tap(tx0, ty0); else if (tmode == T_HELD) scr_drop();
         else if (tmode == T_MOVE && dt < 60 && (tv > 3 || tv < -3)) { tg = tv; tgt = 0; trest = 0; }

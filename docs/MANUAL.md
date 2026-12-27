@@ -342,7 +342,7 @@ processor's virtualization (AMD-V, so AMD processors only for now).
   being downloaded), and then its Linux is held: no processor time, only its memory. Start+B, F5 or `web` brings it back as it was.
   When less than a twelfth of the PC's memory is free, it is closed for good. Ctrl+Q in Firefox, or `browser close`, does that at once.
 - F1 to F12 and the Start key stay with sildenOS, so you can always leave the tab; every other key, the pointer, clicks and two
-  fingers go to Firefox. It goes on while you are in another tab. `web <address or words>` opens a page from the terminal.
+  fingers (to scroll and to zoom) go to Firefox. It goes on while you are in another tab. `web <address or words>` opens a page from the terminal.
 - **Files**: downloads go straight to `/home/downloads`, so FILES and the terminal have them at once. In Firefox's file windows (upload,
   save as) the shortcut `sildenOS` is `/home`; its address there is `file:///home/silden/sildenOS/`. Characters that this disk cannot
   have in a name (`: ? * " < > |`) become `_`, and no file can be larger than 4 GB. `browser share downloads` gives Firefox only
@@ -464,6 +464,10 @@ firmware tells it: one finger at a time, so no pinching. `mouse` shows which it 
 | two tap, two press, or one presses at the bottom right | right click: COPY and PASTE |
 | two move | scroll: the text follows the fingers pixel by pixel; let go while moving and it glides on, a touch or a key stops it |
 | two apart or together | larger or smaller text, everywhere: the screen follows the fingers, and ends at the nearest size (in steps: Ctrl with + - and 0, or Ctrl and a mouse wheel) |
+| three to the left or right | the next workspace, or the one before; also on the touch screen |
+
+A palm is no finger: what lands while you type does nothing until it is lifted (or goes 8 mm afterwards), nor does a touch alone at the
+edge (6 mm at the sides, 2 mm at the top) until it comes further in, nor what the touchpad itself calls a palm. Pressing the pad down always counts.
 
 Scrolling is "natural": the text follows the fingers. `mouse scroll classic` turns it round, `mouse scroll 15` makes it
 faster (1-40, 10 is normal). A mouse wheel is not turned round. `mouse gestures off` goes back to the simple mouse mode.
@@ -641,13 +645,15 @@ sildenOS has its own driver for HD Audio, the kind of sound controller that near
 | `volume mute`, `volume on` | nothing is heard at all, and back |
 | `sound` | which chip there is, what is connected to it, and how often something went wrong |
 | `sound test` | a tone on every connector, left and then right. `sound test 21` only on connector 21 |
+| `sound test chip` | a tone from the sound chip alone, which nothing else touches for three seconds. If this is harsh too, the reason is the chip's settings or the amplifier |
 | `sound jingle on` | four seconds of the eighties at every start (`src/kernel/jingle.c`); `sound jingle` plays them once, `off` is how it comes |
 | `sound blips off` | notifications make no tone |
 
 Firefox is heard too, with the same volume. Its Linux sees a sound card that is made up by `src/kernel/vmdev.c` (virtio), and PulseAudio there plays to it. Without a
 sound chip that sildenOS knows there is no such card. Some laptops have an amplifier for the speakers that needs a driver of its own; then the headphones work and the speakers stay
 quiet. `hardware` says whether the ACPI tables name one. The driver is `src/kernel/audio.c`, `src/kernel/sound.c` is the look at the chip for `hardware`, and MP3
-files are read by minimp3. Test: `tests/vm/sound.py`, which listens to what the emulator's sound chip gets, and `tests/vm/ffsound.py` for the sound from Linux.
+files are read by minimp3. Test: `tests/vm/sound.py`, which listens to what the emulator's sound chip gets, and `tests/vm/ffsound.py` for the sound from Linux. `tests/vm/tone.py` looks
+for damage in a plain tone; with `-DAUDIO_ODD` in `src/build.lst` the chip says wrong things about where it is, as some do. `tests/vm/ffvideo.py`: the real Firefox with a video.
 
 ## Settings
 
