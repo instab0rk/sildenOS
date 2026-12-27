@@ -1,5 +1,10 @@
 # What is new
 
+## 1.46
+- **Sound chips by Realtek stay off for now.** On a Yoga 6 they made loud noise even when sildenOS played nothing but silence, and that can harm the speakers. Nothing is sent to them, whatever plays; videos go on without sound.
+- `sound facts` reads how the chip is set up, without playing or changing anything. A photo of it helps to find the reason.
+- `sound on` switches them on all the same, `sound off` off again. Do not use `sound on` on a PC that made noise.
+
 ## 1.45
 - **`sound fix`**: noise, or no sound at all? It plays silence and a tone in five ways, one after the other, and asks what you hear. The first one that is clean stays, also after a restart. If none is, a photo of what it shows at the end says a lot about the sound chip.
 - **The loud crackling**: photos from a Yoga 6 say that everything up to the sound chip is right, so the noise comes from behind it. Chips like Realtek's ALC257 amplify a hidden input into the speakers after a reset, past volume and mute. sildenOS sets them up as completely as Linux does now, waits until they are awake, and looks again whenever something begins to play. Microphones and other unused connectors are off.
