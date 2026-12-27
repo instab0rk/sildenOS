@@ -9,9 +9,23 @@ static GOP *gop; static int mode_known;
 typedef struct { GOP *g; EFI_EDID *e; EFI_HANDLE h; int in, w, ht, x, y; } Disp; enum { NDISP = 5 }; static Disp disp[NDISP]; static int ndisp, lead; static u32 *stretch;
 void copy8(void *d, const void *s, u64 n);              /* n * 8 bytes, 8 at a time */
 asm(".text\n.globl copy8\ncopy8:\n push %rdi\n push %rsi\n mov %rcx,%rdi\n mov %rdx,%rsi\n mov %r8,%rcx\n rep movsq\n pop %rsi\n pop %rdi\n ret\n");
+/* n * 4 pixels, the last one first (SSE2; the assembler has no name for pshufd): from has to be behind the last one */
+void turn4(void *d, const void *from, u64 n);
+asm(".text\n.globl turn4\nturn4:\n sub $16,%rdx\n .byte 0xF3,0x0F,0x6F,0x02\n .byte 0x66,0x0F,0x70,0xC0,0x1B\n .byte 0xF3,0x0F,0x7F,0x01\n add $16,%rcx\n dec %r8\n jnz turn4\n ret\n");
+/* The laptop stands on its edge like a tent, or is folded into a tablet the other way up: its own screen is turned by half a turn. A monitor stays as it is */
+int screen_turned; enum { WIDEST = 8192 }; static u32 tline[WIDEST];
+static int turned(GOP *g) { int i, in = 0; if (!screen_turned) return 0; for (i = 0; i < ndisp; i++) if (disp[i].in) { if (disp[i].g == g) return 1; in = 1; } return !in && g == gop; }
+int touch_turned(void) { return turned(gop); }                  /* the glass is on the laptop's own screen */
 int video_direct = 1;                                            /* 0: let the firmware copy every pixel (slower, for odd hardware) */
 static void to_screen(GOP *g, u32 *buf, int op, int x, int y, int w, int h) {
     GOP_INFO *f = g->Mode->Info; int i, j;
+    if (turned(g) && w <= WIDEST) {
+        x = f->HRes - x - w; y = f->VRes - y - h; if (op) {
+            for (j = 0; j < h; j++) { u32 *s = buf + (h - 1 - j) * w, *d = tline; int k = w >> 2, own = video_direct && f->PixelFormat == 1 && g->Mode->FbBase; if (own) d = (u32 *)g->Mode->FbBase + (u64)(y + j) * f->PixelsPerScanLine + x;
+                if (k) turn4(d, s + w, k); for (i = k * 4; i < w; i++) d[i] = s[w - 1 - i]; if (own) continue;
+                if ((!video_direct || f->PixelFormat > 1 || !g->Mode->FbBase) && !EFI_ERR(g->Blt(g, tline, op, 0, 0, x, y + j, w, 1, w * 4))) continue; if (f->PixelFormat > 1) return;
+                d = (u32 *)g->Mode->FbBase + (u64)(y + j) * f->PixelsPerScanLine + x; for (i = 0; i < w; i++) { u32 c = tline[i]; d[i] = f->PixelFormat ? c : (c & 0xff00) | c >> 16 & 255 | (c & 255) << 16; } }
+            return; } }
     if ((!video_direct || f->PixelFormat > 1 || !g->Mode->FbBase) && !EFI_ERR(g->Blt(g, buf, op, 0, 0, x, y, w, h, op ? w * 4 : 0))) return;
     if (f->PixelFormat > 1) return;
     for (j = 0; j < h; j++) {                                    /* whole rows in order: fastest for write-combining memory */
@@ -240,11 +254,13 @@ int monitor_set(int s) {
     gop = disp[lead].g; if (!use_mode(best_mode())) { monitor_show = old; lead = was; gop = disp[lead].g; use_mode(best_mode()); redraw(); return 0; } redraw(); return 1;
 }
 /* what was chosen last time. The kernel hears it from the boot manager already, so that the screens do not change twice */
-void monitor_load(void) { char *t = read_file("/silden/monitor.cfg", 0); int i; if (!t) return; for (i = 0; i < 3; i++) if (!strncmp(t, shows[i], strlen(shows[i])) && i != monitor_show && ndisp > 1) monitor_set(i); free(t); }
+void monitor_load(void) { char *t = read_file("/silden/turned.cfg", 0); int i; screen_turned = t && !strncmp(t, "on", 2); free(t); t = read_file("/silden/monitor.cfg", 0); if (!t) return; for (i = 0; i < 3; i++) if (!strncmp(t, shows[i], strlen(shows[i])) && i != monitor_show && ndisp > 1) monitor_set(i); free(t); }
 #ifndef BOOTMGR
 /* ---- monitor ---- */
 static void screen_name(Disp *d, char *o) { int i, k; strcpy(o, d->in ? "the laptop's own" : "no name"); if (d->e) for (i = 54; i < 126; i += 18) { u8 *t = d->e->Edid + i; if (!t[0] && !t[1] && t[3] == 0xFC) { for (k = 0; k < 13 && t[5 + k] >= 32 && t[5 + k] < 127; k++) o[k] = t[5 + k]; o[k] = 0; } } }
 const char *monitor_get(void) { return ndisp > 1 ? shows[monitor_show] : 0; }
+/* on -1: the other way round */
+void screen_turn(int on) { screen_turned = on < 0 ? !screen_turned : on; if (!sys.readonly) write_file("/silden/turned.cfg", screen_turned ? "on" : "off", screen_turned ? 2 : 3); invalidate(); redraw(); }
 /* 0: there is only one. s -1: the next choice */
 int monitor_use(int s) { if (ndisp < 2) return 0; if (s < 0) s = monitor_show == 0 ? 2 : monitor_show == 2 ? 1 : 0; if (!monitor_set(s)) return -1; if (!sys.readonly) write_file("/silden/monitor.cfg", shows[s], strlen(shows[s])); return 1; }
 /* The firmware only looks for screens when its driver starts, so one that was plugged in later is found by starting the driver again.
@@ -260,13 +276,14 @@ void monitor_report(void);
 int c_monitor(int c, char **v) {
     int i, r; char n[40];
     if (c > 1 && !strcmp(v[1], "report")) monitor_report(), c = 1;
+    if (c > 1 && !strcmp(v[1], "turn")) { int on = c < 3 ? -1 : !strcmp(v[2], "on") ? 1 : !strcmp(v[2], "off") ? 0 : -2; if (on == -2) { printf("usage: monitor turn [on | off]\n"); return 1; } screen_turn(on); printf("The laptop's screen is %s.\n", screen_turned ? "turned upside down" : "the usual way up"); return 0; }
     if (c > 1 && !strcmp(v[1], "find")) {
         printf(T_HI "Every screen goes dark for a moment. Press Enter when you can read this again; without it the PC restarts after 20 seconds." T_TEXT "\n" "Save your work first. Go on? (y/n) "); redraw(); { Key k = getkey(-1); printf("\n"); if (k.ch != 'y' && k.ch != 'Y') return 0; }
         if (!look_again()) { printf(T_BAD "The firmware does not let its graphics driver start again. Plug the monitor in, then restart the PC." T_TEXT "\n"); return 1; }
         printf(T_HI "Can you read this? Press Enter within 20 seconds." T_TEXT "\n"); redraw(); { u64 e = ticks_ms() + 20000; for (;;) { Key k = getkey(1000); if (k.ch == '\n') break; if (ticks_ms() > e) reboot(0); } }
-    } else if (c > 1) { for (i = 0; i < 3 && strcmp(v[1], shows[i]); i++); if (i == 3) { printf("usage: monitor [both | only | laptop | find | report]\n"); return 1; } r = monitor_use(i); if (r <= 0) { printf(r ? T_BAD "That screen does not take a picture." T_TEXT "\n" : T_GW "There is only one screen. After plugging one in: monitor find, or restart the PC." T_TEXT "\n"); return 1; } }
-    for (i = 0; i < ndisp; i++) { Disp *d = &disp[i]; int w = 0, h = 0; screen_name(d, n); size_of(d, native_of(d), &w, &h); printf("%s%-16s" T_TEXT "%-9s made for %dx%d, ", i == lead ? T_HI "> " : "  ", n, d->in ? "built in" : "monitor", w, h); if (i == lead) printf("shows %dx%d\n", sys.xres, sys.yres); else if (d->w) printf(d->w == sys.xres && d->ht == sys.yres ? "shows the same\n" : "shows the same as %dx%d\n", d->w, d->ht); else printf("dark\n"); }
-    printf(T_SUB "monitor both | only | laptop    Start+M takes the next one\nmonitor find    one that was plugged in after the start\nmonitor report  what the graphics chip says about its connectors" T_TEXT "\n"); return 0;
+    } else if (c > 1) { for (i = 0; i < 3 && strcmp(v[1], shows[i]); i++); if (i == 3) { printf("usage: monitor [both | only | laptop | turn | find | report]\n"); return 1; } r = monitor_use(i); if (r <= 0) { printf(r ? T_BAD "That screen does not take a picture." T_TEXT "\n" : T_GW "There is only one screen. After plugging one in: monitor find, or restart the PC." T_TEXT "\n"); return 1; } }
+    for (i = 0; i < ndisp; i++) { Disp *d = &disp[i]; int w = 0, h = 0; screen_name(d, n); size_of(d, native_of(d), &w, &h); printf("%s%-17s" T_TEXT "%-9s made for %dx%d, ", i == lead ? T_HI "> " : "  ", n, d->in ? "built in" : "monitor", w, h); if (i == lead) printf("shows %dx%d\n", sys.xres, sys.yres); else if (d->w) printf(d->w == sys.xres && d->ht == sys.yres ? "shows the same\n" : "shows the same as %dx%d\n", d->w, d->ht); else printf("dark\n"); }
+    printf(T_SUB "monitor both | only | laptop    Start+M takes the next one\nmonitor turn    the laptop's screen upside down, and back: Start+T\nmonitor find    one that was plugged in after the start\nmonitor report  what the graphics chip says about its connectors" T_TEXT "\n"); return 0;
 }
 #endif
 

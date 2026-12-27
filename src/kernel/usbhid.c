@@ -83,17 +83,18 @@ static int describes(Io *u, int no) {
     static u8 b[2048]; int n, i, in = 0; if (!ctl(u, 0x80, 6, 0x200, 0, b, 9)) return 0; n = b[2] | b[3] << 8; if (n > (int)sizeof b) n = sizeof b; if (n < 9 || !ctl(u, 0x80, 6, 0x200, 0, b, n)) return 0;
     for (i = 0; i + 1 < n && b[i] >= 2; i += b[i]) { if (b[i + 1] == 4 && i + 2 < n) in = b[i + 2] == no; else if (b[i + 1] == 0x21 && in && i + 8 < n) return b[i + 7] | b[i + 8] << 8; } return 0;
 }
+/* dd, e and f in usbhid_tick() are longer than they have to be: some firmware writes past the end */
 static int take(EFI_HANDLE h, Io *u, Iface *f) {
-    static u8 raw[1024]; int i, kind, len = 0; End e; Desc dd; u16 *s = 0; Hid *d; for (i = 0; i < MOST && hid[i].u; i++); if (i == MOST) return 0; d = &hid[i]; memset(d, 0, sizeof *d); down_[i] = 0;
-    if (f->Class != 3 || EFI_ERR(u->GetDev(u, &dd))) return 0; for (i = 0; i < f->nEp; i++) if (!EFI_ERR(u->GetEp(u, (u8)i, &e)) && (e.Attr & 3) == 3 && e.Addr & 0x80) break; if (i == f->nEp) return 0;
+    static u8 raw[1024]; int i, kind, len = 0; static Desc dd[16]; static End e[32]; u16 *s = 0; Hid *d; for (i = 0; i < MOST && hid[i].u; i++); if (i == MOST) return 0; d = &hid[i]; memset(d, 0, sizeof *d); down_[i] = 0;
+    if (f->Class != 3 || EFI_ERR(u->GetDev(u, dd))) return 0; for (i = 0; i < f->nEp; i++) if (!EFI_ERR(u->GetEp(u, (u8)i, e)) && (e->Attr & 3) == 3 && e->Addr & 0x80) break; if (i == f->nEp) return 0;
     if (f->Sub == 1 && f->Proto == 1) kind = KEYS; else { if ((len = describes(u, f->Num)) < 10) return 0; if (len > (int)sizeof raw) len = sizeof raw; if (!ctl(u, 0x81, 6, 0x2200, f->Num, raw, len) || !describe(d, raw, len)) return 0; kind = MOUSE; }
     if (kind == KEYS && !kbd_ready()) return 0;
     /* the firmware's driver has to let go of it. Its answer is not enough: some say yes and go on */
-    BS->DisconnectController(h, 0, 0); if (!ours(h)) { klog("usb: the firmware keeps %04x:%04x\n", dd.Vid, dd.Pid); refuse(h); return 1; }
-    d->h = h; d->kind = kind; d->ep = e.Addr; d->ifn = f->Num; d->vid = dd.Vid; d->pid = dd.Pid; d->lit = -1; strcpy(d->name, kind == KEYS ? "keyboard" : "mouse");
-    if (dd.iProd && !EFI_ERR(u->GetStr(u, 0x409, dd.iProd, &s)) && s) { for (i = 0; s[i] && i < 39; i++) d->name[i] = s[i] < 127 && s[i] > 31 ? (char)s[i] : '?'; d->name[i] = 0; BS->FreePool(s); }
+    BS->DisconnectController(h, 0, 0); if (!ours(h)) { klog("usb: the firmware keeps %04x:%04x\n", dd->Vid, dd->Pid); refuse(h); return 1; }
+    d->h = h; d->kind = kind; d->ep = e->Addr; d->ifn = f->Num; d->vid = dd->Vid; d->pid = dd->Pid; d->lit = -1; strcpy(d->name, kind == KEYS ? "keyboard" : "mouse");
+    if (dd->iProd && !EFI_ERR(u->GetStr(u, 0x409, dd->iProd, &s)) && s) { for (i = 0; s[i] && i < 39; i++) d->name[i] = s[i] < 127 && s[i] > 31 ? (char)s[i] : '?'; d->name[i] = 0; BS->FreePool(s); }
     if (f->Sub == 1) ctl(u, 0x21, 11, kind == KEYS ? 0 : 1, f->Num, 0, 0); if (kind == KEYS) ctl(u, 0x21, 10, 0, f->Num, 0, 0);      /* the simple report for keys, the full one for mice; only when something changes */
-    d->u = u; i = e.MaxLo | (e.MaxHi & 7) << 8; if (EFI_ERR(u->Async(u, d->ep, 1, e.Interval < 1 ? 8 : e.Interval > 16 ? 16 : e.Interval, i, heard, d))) { leave(d); klog("usb: %s does not start\n", d->name); refuse(h); return 1; }
+    d->u = u; i = e->MaxLo | (e->MaxHi & 7) << 8; if (EFI_ERR(u->Async(u, d->ep, 1, e->Interval < 1 ? 8 : e->Interval > 16 ? 16 : e->Interval, i, heard, d))) { leave(d); klog("usb: %s does not start\n", d->name); refuse(h); return 1; }
     klog("usb: %s %04x:%04x (%s)\n", kind == KEYS ? "keyboard" : "mouse", d->vid, d->pid, d->name); return 1;
 }
 /* Once, behind the splash screen. A firmware that never comes back from it would keep the PC from starting: so there is a note on the disk meanwhile, and the start after that leaves it out */
@@ -109,7 +110,7 @@ void usbhid_tick(void) {
     if (at && t - at < 1000) return; at = t; if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) n = 0, h = 0;
     for (k = 0; k < MOST; k++) if (hid[k].u) { Hid *d = &hid[k]; for (i = 0; i < n && h[i] != d->h; i++); if (i == n || proto(h[i], g) != d->u) { let_up(d); d->u = 0; } else if (d->broken) { Io *u = d->u; d->broken = 0; leave(d); ctl(u, 2, 1, 0, d->ep, 0, 0); } }      /* it stumbled: from the start */
     for (k = 0; k < nno; k++) { for (i = 0; i < n && h[i] != no[k]; i++); if (i == n) no[k--] = no[--nno]; }
-    for (i = 0; i < n; i++) { Io *u; Iface f; for (k = 0; k < MOST && !(hid[k].u && hid[k].h == h[i]); k++); if (k < MOST) continue; for (k = 0; k < nno && no[k] != h[i]; k++); if (k < nno || !(u = proto(h[i], g)) || EFI_ERR(u->GetIf(u, &f))) continue; if (!take(h[i], u, &f) && nno < 24) no[nno++] = h[i]; }
+    for (i = 0; i < n; i++) { Io *u; static Iface f[32]; for (k = 0; k < MOST && !(hid[k].u && hid[k].h == h[i]); k++); if (k < MOST) continue; for (k = 0; k < nno && no[k] != h[i]; k++); if (k < nno || !(u = proto(h[i], g)) || EFI_ERR(u->GetIf(u, f))) continue; if (!take(h[i], u, f) && nno < 24) no[nno++] = h[i]; }
     if (h) BS->FreePool(h); if (!rep && !EFI_ERR(BS->CreateEvent(0x80000200, 16, again, 0, &rep))) BS->SetTimer(rep, 1, 100000);
 }
 /* own 0: the firmware's drivers get them all back */

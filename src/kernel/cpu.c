@@ -80,23 +80,31 @@ const char *exc_name(int v) {
                  case 13: return "general protection fault (bad pointer?)"; case 14: return "page fault (bad pointer?)"; }
     return "CPU exception";
 }
-static int in_panic;
+static int in_panic; static void log_save(int end); static char crash_at[60], crash_from[800]; static int crash_wild;
+/* Where it was and who called, by name. Wild: the processor ran where no program is. Low memory is mostly zeros, which are instructions that change memory: something may be damaged */
+static void crash_who(Frame *f) {
+    const char *p; int i, known = code_name(f->rip, crash_at, sizeof crash_at); blackbox_begin(); blackbox_where(f->rip, f->rsp); p = strstr(blackbox_text(), "from"); snprintf(crash_from, sizeof crash_from, "%s", p ? p : "");
+    for (i = 0; i < 64; i++) if (f->rip >= region[i][0] && f->rip < region[i][1]) known = 1; crash_wild = !known; klog("crash at %s\n", crash_at); klog("%s", crash_from);
+}
 void on_exception(Frame *f) {
     if (smp_exception(f->vec, &f->rip, &f->rsp)) return;          /* on a helper thread */
     last_vec = f->vec; last_rip = f->rip; last_addr = f->vec == 14 ? cr2_() : 0;
     klog("EXCEPTION %d err=%llx rip=%llx rsp=%llx addr=%llx guard=%d fib_run=%llx\n", (int)f->vec, f->err, f->rip, f->rsp, last_addr, guard_on, (u64)fib_run);
+    if (in_panic) { if (in_panic++ == 1) reboot(0); ST->RT->ResetSystem(0, 0, 0, 0); }      /* while the panic was shown or saved */
+    crash_who(f);
     if (guard_on) { f->rip = (u64)crash_land; f->rsp = land_rsp; return; }
-    screen_hold = 0;
+    screen_hold = 0; in_panic = 1;
     /* nothing to return to: show it, then reset so the boot manager can count the failure */
     { Rect r = rect(0, 0, sys.cols, sys.rows);
       BS->RaiseTPL(31); BS->RestoreTPL(4);
       fill(r, ' ', C_TEXT, C_BACK); box(r, C_BAD, C_BACK, "KERNEL PANIC");
       text(4, 3, C_BAD, C_BACK, "%s", exc_name((int)f->vec));
       text(4, 5, C_TEXT, C_BACK, "vector %d   error %llx   rip %llx   kernel base %llx", (int)f->vec, f->err, f->rip, (u64)((EFI_LOADED *)proto(IH, (EFI_GUID)G_LOADED))->Base);
-      text(4, 7, C_SUB, C_BACK, "Restarting in 10 seconds. If this snapshot was never confirmed as working,");
-      text(4, 8, C_SUB, C_BACK, "the boot manager goes back to the previous one by itself.");
+      text(4, 7, C_SUB, C_BACK, "Restarting in 20 seconds. If this snapshot was never confirmed as working,");
+      text(4, 8, C_SUB, C_BACK, "the boot manager goes back to the previous one by itself. After that \"log crash\" shows this again.");
+      text(4, 10, C_TEXT, C_BACK, "at    %s", crash_at); { char *p = crash_from, *e; int y = 11; while (*p && y < sys.rows - 2) { for (e = p; *e && *e != '\n'; e++); { char x = *e; *e = 0; text(4, y++, C_TEXT, C_BACK, "%s", p); *e = x; } p = *e ? e + 1 : e; } }
       flush(); }
-    in_panic = 1; BS->Stall(10000000); reboot(0);
+    klog("KERNEL PANIC: %s\n", exc_name((int)f->vec)); log_save(0); BS->Stall(20000000); reboot(0);
 }
 
 int guarded(int (*fn)(void *), void *arg, const char *what) {
@@ -119,6 +127,8 @@ int guarded(int (*fn)(void *), void *arg, const char *what) {
             printf("\n" T_BAD "CRASH in %s: %s" T_TEXT "\n", what, exc_name((int)last_vec));
             printf(T_SUB "  at %p%s", (void *)last_rip, last_vec == 14 ? "" : "\n" T_TEXT);
             if (last_vec == 14) printf(", tried to use address %p\n" T_TEXT, (void *)last_addr);
+            if (crash_from[0]) printf(T_SUB "  %s" T_TEXT, crash_from);
+            if (crash_wild) printf(T_GW "  It ran where no program is, so something in memory may be damaged now. Save your work and restart the PC." T_TEXT "\n");
         }
         r = -1000; brk_flag = 0; last_was_break = r2 == 2; if (r2 == 2) flush_keys();
     }
@@ -227,22 +237,27 @@ static u64 total_memory(void) {
 int xchg_(volatile int *p, int v); void pause_(void); enum { LOGN = 32768 }; static char logs[LOGN]; static u32 logn; static volatile int log_l; static u64 log_at; static u32 log_was;
 static void log_add(const char *s) { static int bol = 1; char t[24]; const char *q; int tries = 0; while (xchg_(&log_l, 1)) { if (++tries > 20000) return; pause_(); } for (; *s; s++) { if (bol) { u64 m = ticks_ms(); sprintf(t, "%4d.%d ", (int)(m / 1000), (int)(m / 100 % 10)); for (q = t; *q; q++) logs[logn++ % LOGN] = *q; } bol = *s == '\n'; logs[logn++ % LOGN] = *s; } log_l = 0; }
 static char *log_text(size_t *n) { u32 e = logn, b = e > LOGN - 1024 ? e - (LOGN - 1024) : 0, i; char *o = malloc(e - b + 1); for (i = b; i < e; i++) o[i - b] = logs[i % LOGN]; o[e - b] = 0; *n = e - b; return o; }
-int fat_map(int m, const char *path); int fat_write(int m, u64 p, void *from, u64 n); static const char LOGF[] = "/silden/start.log"; extern char file_locked[2][64]; static u8 *logb; static int half; static u32 log_no;
+int fat_map(int m, const char *path); int fat_write(int m, u64 p, void *from, u64 n); static const char LOGF[] = "/silden/start.log"; extern char file_locked[2][64]; static u8 *logb; static int half; static u32 log_no; u32 fat_sum(int m); static u32 log_sum; static const char CRASHF[] = "/silden/crash.log"; static int crashed;
 static u32 log_mark(const char *b) { return !strncmp(b, "start ", 6) ? (u32)strtoul(b + 6, 0, 10) : 0; }
 void log_begin(void) {
     size_t n = 0; char *t; u32 a, b; if (sys.readonly || sys.installer) return; t = read_file(LOGF, &n);
     if (!t || n != 2 * LOGN) { free(t); if (!(t = calloc(2, LOGN))) return; write_file(LOGF, t, 2 * LOGN); }
-    a = log_mark(t); b = log_mark(t + LOGN); half = a > b; log_no = (half ? a : b) + 1; free(t); if (fat_map(3, LOGF) && (logb = page_alloc(LOGN))) log_at = 1, strcpy(file_locked[1], LOGF); else klog("log: not saved\n");
+    a = log_mark(t); b = log_mark(t + LOGN); half = a > b; log_no = (half ? a : b) + 1; blackbox_init();
+    { char *p = t + !half * LOGN, *e; u32 no = half ? a : b; char m[24]; snprintf(m, sizeof m, "start %u saved\n", no); if (no && !strncmp(p, m, strlen(m)) && !p[LOGN - 1] && !strstr(p, "goodbye\n")) { e = strchr(p, '\n') + 1; write_file(CRASHF, e, strlen(e)); crashed = 1; } }
+    free(t); if (fat_map(3, LOGF) && (logb = page_alloc(LOGN))) log_sum = fat_sum(3), log_at = 1, strcpy(file_locked[1], LOGF); else klog("log: not saved\n");
 }
-/* from the main loop, for the first three minutes */
-void log_tick(void) {
-    u64 t = ticks_ms(); size_t n; char *s; int h; if (!log_at || t < log_at || logn == log_was) return; if (t > 180000 && log_at > 180000) { log_at = 0; file_locked[1][0] = 0; return; } log_at = t + 2000; log_was = logn;
-    s = log_text(&n); memset(logb, 0, LOGN); h = sprintf((char *)logb, "start %u\n", log_no); if (n > (size_t)(LOGN - h - 1)) n = LOGN - h - 1; memcpy(logb + h, s, n); free(s); if (!fat_write(3, half * LOGN, logb, LOGN)) log_at = 0, file_locked[1][0] = 0;
+/* fat_sum: when memory is damaged, the place on the disk may be too; then nothing is written. No malloc: this also runs in a panic. end: the PC goes off or starts again as it should */
+static void log_save(int end) {
+    static char s[LOGN]; u32 e, i; size_t n = 0; int h; if (!log_at || !logb || fat_sum(3) != log_sum) return; if (end) klog("goodbye\n"); log_was = logn; e = logn; for (i = e > LOGN - 1024 ? e - (LOGN - 1024) : 0; i < e; i++) s[n++] = logs[i % LOGN];
+    memset(logb, 0, LOGN); h = sprintf((char *)logb, "start %u saved\n", log_no); if (n > (size_t)(LOGN - h - 1)) n = LOGN - h - 1; memcpy(logb + h, s, n); if (!fat_write(3, half * LOGN, logb, LOGN)) log_at = 0, file_locked[1][0] = 0;
 }
+/* from the main loop: every two seconds in the first three minutes, then every fifteen, and only when there is something new */
+void log_tick(void) { u64 t = ticks_ms(); if (!log_at || t < log_at || logn == log_was) return; log_at = t + (t > 180000 ? 15000 : 2000); log_save(0); }
+int log_crashed(void) { return crashed; }                       /* the start before this one did not end with reboot() */
 static char *log_last(size_t *n) { char *t = read_file(LOGF, n), *p; if (!t || *n != 2 * LOGN || !log_mark(p = t + (log_no ? !half : log_mark(t + LOGN) > log_mark(t)) * LOGN)) { free(t); return 0; } p = strchr(p, '\n') + 1; *n = strlen(p); memmove(t, p, *n + 1); return t; }
 int c_log(int c, char **v) {
-    int last = c > 1 && !strcmp(v[1], "last"), want = c > (last ? 2 : 1) ? atoi(v[last ? 2 : 1]) : sys.rows - 8, k = 0; size_t n; char *t = last ? log_last(&n) : log_text(&n), *p; const char *find = want ? 0 : c > 1 ? v[c - 1] : 0;
-    if (c > 1 && !strcmp(v[1], "help")) { printf("usage: log [lines]        what happened since the start, with seconds\n       log last [lines]   the start before this one (after a freeze: how far it came)\n       log [last] <word>  only lines with this word\n"); return 0; }
+    int crash = c > 1 && !strcmp(v[1], "crash"), last = crash || (c > 1 && !strcmp(v[1], "last")), want = c > (last ? 2 : 1) ? atoi(v[last ? 2 : 1]) : sys.rows - 8, k = 0; size_t n; char *t = crash ? read_file(CRASHF, &n) : last ? log_last(&n) : log_text(&n), *p; const char *find = want ? 0 : c > 1 ? v[c - 1] : 0;
+    if (c > 1 && !strcmp(v[1], "help")) { printf("usage: log [lines]        what happened since the start, with seconds\n       log last [lines]   the start before this one (after a freeze: how far it came)\n       log crash [lines]  the last start that did not end properly\n       log [last] <word>  only lines with this word\n"); return 0; }
     if (!t || !n) { printf("There is nothing.\n"); free(t); return 1; } if (find) { char *e; for (p = t; *p; p = e) { char *q, x; for (e = p; *e && *e != '\n'; e++); if (*e) e++; x = *e; *e = 0; q = strstr(p, find); if (q) printf("%s", p); *e = x; } free(t); return 0; }
     for (p = t + n; p > t && k <= want; p--) if (p[-1] == '\n' && ++k > want) break; printf("%s\n", p); free(t); return 0;
 }
@@ -257,7 +272,7 @@ void klog(const char *f, ...) {
 
 void touchpad_bye(void);
 void vm_goodbye(void);
-void reboot(int type) { if (!in_panic) vm_goodbye(), touchpad_bye(), audio_off(); acpi_wait(); fan_release(); wifi_halt(); smp_stop(); tick_fine(0); ST->RT->ResetSystem(type, 0, 0, 0); for (;;) BS->Stall(1000000); }
+void reboot(int type) { if (!in_panic) vm_goodbye(), touchpad_bye(), audio_off(), log_save(1); acpi_wait(); fan_release(); wifi_halt(); smp_stop(); tick_fine(0); ST->RT->ResetSystem(type, 0, 0, 0); for (;;) BS->Stall(1000000); }
 
 /* Every core has a clock of its own, and they need not agree: smp.c measures how far each is from the main core's when it starts them. Only then may a time that one core
  * wrote down be compared with another core's. (The lfence: not read before what stands in front of it, such as taking a lock) */

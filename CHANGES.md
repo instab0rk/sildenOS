@@ -1,5 +1,10 @@
 # What is new
 
+## 1.53
+- **The screen can be turned upside down**, for standing the laptop up like a tent or using it folded: Start+T, `monitor turn`, or a finger in quick settings. Touch turns with it.
+- **`hardware` no longer crashes** on PCs whose firmware is careless with its list of USB devices. That list is there to find the Bluetooth chip.
+- **A crash leaves traces.** It says in which part it happened and what called it, the log is saved all the time and not only in the first three minutes, and the next start tells you when the last one did not end properly: `log crash`.
+
 ## 1.52
 - **`monitor report` talks to a dock.** When something is plugged in at USB-C but stays dark, sildenOS asks it over DisplayPort's side channel: which dock it is, how fast the line may be, and which monitor is behind it. The second step to monitors at USB-C.
 
