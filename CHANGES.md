@@ -1,9 +1,14 @@
 # What is new
 
+## 1.47
+- **The likely reason for the loud noise: the sound chip read the wrong memory.** Newer laptops guard the PC's memory: a device only gets at what the firmware has given to it. sildenOS' sound driver just took some, so the chip played rubbish, in place of the sound and even of silence. It asks the firmware now, as the Wi-Fi driver always has.
+- **A lock**: before anything can be heard, the chip has to show that it reads and writes the right memory. If not, the speakers are never switched on.
+- **`sound on`** tries it out carefully: a quarter of a second of silence, then a quiet tone as short, and it asks each time. Sound stays off unless both were right.
+- `sound facts` shows every sound controller, not only the one for HDMI. `lag` also says how long the splash screen waited, and for what.
+
 ## 1.46
 - **Sound chips by Realtek stay off for now.** On a Yoga 6 they made loud noise even when sildenOS played nothing but silence, and that can harm the speakers. Nothing is sent to them, whatever plays; videos go on without sound.
 - `sound facts` reads how the chip is set up, without playing or changing anything. A photo of it helps to find the reason.
-- `sound on` switches them on all the same, `sound off` off again. Do not use `sound on` on a PC that made noise.
 
 ## 1.45
 - **`sound fix`**: noise, or no sound at all? It plays silence and a tone in five ways, one after the other, and asks what you hear. The first one that is clean stays, also after a restart. If none is, a photo of what it shows at the end says a lot about the sound chip.

@@ -94,7 +94,7 @@ static void lag_tick(void) {
     for (j = 0; j < 5; j++) { int best = -1; u64 most = (t - lag_t) * 10; for (i = 0; i < 16 && steps[i].what; i++) if (steps[i].sum - steps[i].then > most) most = steps[i].sum - steps[i].then, best = i; if (best < 0) break; l += snprintf(o + l, 420 - l, "%s %s %d%%", any++ ? "," : "", steps[best].what, (int)(most / 10 / (t - lag_t + 1))); steps[best].then = steps[best].sum; }
     klog("lag: %s\n", o); nlag++; lag_t = t; lag_busy = b; load = n = 0; for (i = 0; i < 16; i++) steps[i].then = steps[i].sum;
 }
-void clocks_line(char *o, int n); int c_lag(int c, char **v) { int i; char t[700]; printf("Since the start, and what the main core did (it also draws and answers keys):\n"); for (i = 0; i < nlag; i++) printf("%s\n", lags[i]); if (nlag < 5) printf(T_SUB "%s" T_TEXT "\n", "More comes within two minutes after the start."); steps_line(t, sizeof t); printf("The longest just now: %s\n", t); clocks_line(t, sizeof t); printf("The clocks of the cores: %s\n", t); return 0; }
+void clocks_line(char *o, int n); const char *boot_how(void); int c_lag(int c, char **v) { int i; char t[700]; if (*boot_how()) printf("The splash screen: %s\n", boot_how()); printf("Since the start, and what the main core did (it also draws and answers keys):\n"); for (i = 0; i < nlag; i++) printf("%s\n", lags[i]); if (nlag < 5) printf(T_SUB "%s" T_TEXT "\n", "More comes within two minutes after the start."); steps_line(t, sizeof t); printf("The longest just now: %s\n", t); clocks_line(t, sizeof t); printf("The clocks of the cores: %s\n", t); return 0; }
 void usbhid_tick(void);
 #define STEP(what, x) { u64 t0_ = ticks_us(); x; slow_step(what, t0_); }
 #else
