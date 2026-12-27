@@ -319,7 +319,7 @@ int vm_frozen(void) { return M.on && M.frozen; }
 void vm_freeze(int on) { int i; if (!M.on || M.frozen == on) return; xchg_(&M.frozen, on); for (i = 0; i < M.n; i++) kick(&M.v[i]); }
 void linux_watch(void);
 /* what the main core does for Linux, whenever it waits for something (input.c) */
-void vm_poll(void) { if (!M.on) return; if (M.npool < POOL) M.wants = 0, refill(16); vmdev_poll(); linux_watch(); }
+void vm_poll(void) { if (!M.on) return; if (M.npool < POOL) { u64 t = ticks_us(); M.wants = 0; while (M.npool < POOL && refill(1) && ticks_us() - t < 5000); } vmdev_poll(); linux_watch(); }
 /* the main core's rest while Linux runs: until a request, an interrupt, or the time is over */
 u64 vm_due(void);
 void vm_rest(int ms) { static int can = -1; u64 end = rdtsc_() + M.tsc_khz * ms, due = vm_due(); u32 seen = vm_work, c[4]; if (can < 0) { cpuid2(1, 0, c); can = (c[2] >> 3 & 1) && !(c[2] >> 31); } if (vmdev_busy() || M.wants) return; if (due && due < end) end = due; while (vm_work == seen && !M.stop && rdtsc_() < end) { if (can && (end != due || rdtsc_() + M.tsc_khz < end)) vm_doze(&vm_work, seen); else BS->Stall(50); } }      /* a picture that waits is shown on time: the last millisecond before it without sleep */

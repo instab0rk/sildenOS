@@ -60,7 +60,7 @@ static void sleep_ms(int ms) { if (tpl != 4) { printf("  FAIL  slept at TPL %d\n
 /* ---- what the kernel gives the driver ---- */
 static char cfg[64]; static int has_cfg;
 static char *read_file(const char *p, size_t *n) { char *c; if (!has_cfg || strcmp(p, "/silden/touchpad.cfg")) return 0; c = strdup(cfg); if (n) *n = strlen(c); return c; }
-static int write_file(const char *p, const void *d, size_t n) { if (strcmp(p, "/silden/touchpad.cfg")) return 1; memcpy(cfg, d, n); cfg[n] = 0; has_cfg = 1; return 1; }
+static int write_file(const char *p, const void *d, size_t n) { if (strcmp(p, "/silden/touchpad.cfg")) return 1; memcpy(cfg, d, n); cfg[n] = 0; has_cfg = 1; return 1; } static int write_note(const char *p, const char *t) { return write_file(p, t, strlen(t)); }
 static char klogbuf[32768]; static int nklog;
 static void klog(const char *f, ...) { va_list ap; int at = nklog; va_start(ap, f); nklog += vsnprintf(klogbuf + nklog, sizeof klogbuf - nklog, f, ap); va_end(ap); if (getenv("V")) fputs(klogbuf + at, stdout); }
 #include <setjmp.h>

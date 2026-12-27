@@ -53,8 +53,13 @@ static EFI_FILE *file[2]; static u32 *table; static u32 npiece; static u64 pos[2
 EFI_FILE *file_open(const char *path, int write);
 static int at(int k, u64 p) { if (pos[k] == p) return 1; pos[k] = ~0ULL; if (EFI_ERR(file[k]->SetPosition(file[k], p))) return 0; pos[k] = p; return 1; }
 static int rw1(int k, u64 p, u8 *b, u64 n, int write) { u64 l = n; EFI_STATUS r; if (!at(k, p)) { klog("vm: disk %d: no position %llx\n", k, p); return 0; } pos[k] = ~0ULL; { u64 t0 = ticks_ms(); r = write ? file[k]->Write(file[k], &l, b) : file[k]->Read(file[k], &l, b); if (EFI_ERR(r) || ticks_ms() - t0 > 700) klog("vm: disk %d %s %x at %llx, %d of %d bytes, %d ms, buffer %llx\n", k, write ? "write" : "read", (unsigned)r, p, (int)l, (int)n, (int)(ticks_ms() - t0), (u64)b); } if (EFI_ERR(r)) return 0; if (l < n) { if (write) return 0; memset(b + l, 0, n - l); } pos[k] = l == n ? p + n : ~0ULL; return 1; }
-static void written(u64 p, u64 n);
-static int rw_file(int k, u64 p, u8 *b, u64 n, int write) { int i; if (write) written(p, n); for (i = 0; i < 4; i++) { if (rw1(k, p, b, n, write)) return 1; BS->Stall(20000 << i); } return 0; }          /* a disk may have a bad moment; to Linux an error is final */
+int fat_map(int m, const char *path); void fat_unmap(int m); void fat_take(int m, int from); u64 fat_size(int m); int fat_read(int m, u64 p, void *to, u64 n); int fat_write(int m, u64 p, void *from, u64 n); int fat_sync(int m); int fat_own(int m, u64 p, u64 n, u64 *l); extern char file_locked[2][64];
+/* own: what Linux writes goes straight to its place on the disk (fatmap.c), not through the firmware's file system. by_fw: except for these, not written back yet */
+static int own, by_fw; u64 ticks_us(void);
+static int rw_file(int k, u64 p, u8 *b, u64 n, int write) {
+    while (n) { u64 l = n; int i, ok = 0, d = k == 1 && own && fat_own(1, p, n, &l);
+        for (i = 0; i < 4 && !ok; i++) { if (i) BS->Stall(10000 << i); ok = d ? write ? fat_write(1, p, b, l) : fat_read(1, p, b, l) : rw1(k, p, b, l, write); } if (!ok) return 0;          /* a disk may have a bad moment; to Linux an error is final */
+        if (write && !d) by_fw = 1; p += l; b += l; n -= l; } return 1; }
 /* What Linux reads is kept in memory, in blocks of 256 KB, also after it has ended. A start of Firefox is thousands of small reads all over two large
  * files, and the firmware is slow at those: it looks for every place from the start of the file. Writing goes to the disk at once, as before.
  * The memory is given back, the block not used for longest first, when something else needs it (page_alloc in cpu.c).
@@ -72,31 +77,34 @@ static Blk *blk_oldest(void) { int i; Blk *o = 0; for (i = 0; i < NCB; i++) if (
 static Blk *blk_busy;                                                          /* being filled: not to be given away */
 int disk_cache_drop(void) { Blk *o = blk_oldest(); if (!o || o == blk_busy) return 0; blk_drop(o); return 1; }
 static Blk *blk_find(int k, u32 no) { Blk *b; for (b = chain[CH(k, no)]; b && (b->no != no || b->k != k); b = b->next); if (b) b->used = ++ctime_; return b; }
-/* straight from the disk (fatmap.c), but nothing that was written since the file was opened: that may still be on its way in the firmware's own memory */
-int fat_map(int m, const char *path); void fat_unmap(int m); int fat_read(int m, u64 p, void *to, u64 n); static u8 *fresh_; enum { NBLK = 1 << 15 }; static u32 st_direct; static u64 st_us;
-static int blk_read(int k, u32 no, u8 *m) { u64 t = ticks_us(); int r; if ((!k || (no < NBLK && fresh_ && !(fresh_[no >> 3] >> (no & 7) & 1))) && fat_read(k, (u64)no * CB, m, CB)) st_direct++, r = 1; else r = rw_file(k, (u64)no * CB, m, CB, 0); st_us += ticks_us() - t; return r; }
-static void written(u64 p, u64 n) { u32 a = (u32)(p / CB), e = (u32)((p + n - 1) / CB); for (; n && fresh_ && a <= e; a++) if (a < NBLK) fresh_[a >> 3] |= 1 << (a & 7); }
+static u32 st_direct; static u64 st_us;
+static int blk_read(int k, u32 no, u8 *m) { u64 t = ticks_us(); int r; if ((!k && fat_read(0, (u64)no * CB, m, CB)) || (k && own && rw_file(1, (u64)no * CB, m, CB, 0))) st_direct++, r = 1; else r = rw_file(k, (u64)no * CB, m, CB, 0); st_us += ticks_us() - t; return r; }
 static Blk *blk_load(int k, u32 no) {
     int i, most = (int)(sys.mem_total / 16 / CB); Blk *b = 0; if (most > NCB) most = NCB; if (most < 64) return 0;
     if (ncb && (b = blk_oldest()) && (b->k < 0 || ncb >= most)) blk_void(b); else { u8 *m = page_alloc(CB); if (!m) return 0; for (i = 0; i < NCB && blk[i].m; i++); if (i == NCB) { page_free(m, CB); return 0; } b = &blk[i]; b->m = m; ncb++; }
     b->no = no; b->k = k; b->used = ++ctime_; b->next = chain[CH(k, no)]; chain[CH(k, no)] = b; blk_busy = b; if (k && (u64)no * CB >= fend) memset(b->m, 0, CB), i = 1; else i = blk_read(k, no, b->m); blk_busy = 0; if (!i) { blk_void(b); return 0; } st_miss++; return b;
 }
+/* A disk can take half a second for something, and the whole PC waits with it. After a slow moment it is left alone twice as long, so keys and the screen have their time however much Linux writes */
+static u64 calm; static int held; static u32 st_w, st_f; static u64 st_wus, st_fus, st_fworst, st_gworst; static u32 st_g;
+static void took(u64 us, int flush) { if (flush) { st_f++; st_fus += us; if (us > st_fworst) st_fworst = us; } else { st_w++; st_wus += us; if (us > st_worst) st_worst = us; } if (us > 6000) calm = ticks_us() + (us > 500000 ? 1000000 : us * 2); }
+static int resting(void) { return calm && ticks_us() < calm; }
+static int waiting_(u32 upto) { int i, n = 0; for (i = 0; i < NCB; i++) if (blk[i].hi && (int)(blk[i].born - upto) <= 0) n++; return n; }
 /* to the disk with it: what was written up to number upto, for about ms milliseconds. How many blocks are left. Always onwards from where it was, then again from the start */
 static int put_out(u32 upto, int ms) {
     u64 t0 = ticks_us(), t = t0;
     for (;;) { int i, left = 0; Blk *b = 0, *f = 0; u64 p; for (i = 0; i < NCB; i++) if (blk[i].hi && (int)(blk[i].born - upto) <= 0) { left++; if (!f || blk[i].no < f->no) f = &blk[i]; if (blk[i].no >= swept && (!b || blk[i].no < b->no)) b = &blk[i]; }
         if (!left || (ms >= 0 && t - t0 > (u64)ms * 1000)) return left; if (!b) b = f; swept = b->no; p = (u64)b->no * CB + b->lo; if (p > fend && f->no < b->no) b = f, swept = b->no, p = (u64)b->no * CB + b->lo;      /* the file grows from its end only */
-        if (!rw_file(1, p, b->m + b->lo, b->hi - b->lo, 1)) wbad = 1, klog("vm: %d bytes at %llx are lost\n", (int)(b->hi - b->lo), p); if (p + b->hi - b->lo > fend) fend = p + b->hi - b->lo; b->hi = 0; ndirty--; { u64 n = ticks_us(); if (n - t > st_worst) st_worst = n - t; t = n; } }
+        if (!rw_file(1, p, b->m + b->lo, b->hi - b->lo, 1)) wbad = 1, klog("vm: %d bytes at %llx are lost\n", (int)(b->hi - b->lo), p); if (p + b->hi - b->lo > fend) fend = p + b->hi - b->lo; b->hi = 0; ndirty--; { u64 n = ticks_us(); took(n - t, 0); t = n; if (ms >= 0 && resting()) return left - 1; } }
 }
-static void later(Blk *c, u32 o, u32 l) { if (!c->hi) c->lo = o, c->hi = o + l, c->born = ++dseq, c->at = ticks_ms(), ndirty++; else { if (o < c->lo) c->lo = o; if (o + l > c->hi) c->hi = o + l; } }
+static void later(Blk *c, u32 o, u32 l) { l += o & 4095; o &= ~4095u; l = (l + 4095) & ~4095u;      /* whole blocks of any disk; the rest of the block is here too */ if (!c->hi) c->lo = o, c->hi = o + l, c->born = ++dseq, c->at = ticks_ms(), ndirty++; else { if (o < c->lo) c->lo = o; if (o + l > c->hi) c->hi = o + l; } }
 static int rw(int k, u64 p, u8 *b, u64 n, int write) {
     u64 t0 = ticks_ms(); int ok = 1; st_n[write]++; st_b += n; if (write && ndirty >= 256) put_out(dseq, -1);
     while (n && ok) { u32 no = (u32)(p / CB), o = (u32)(p % CB); u64 l = CB - o; Blk *c; if (l > n) l = n; c = blk_find(k, no);
-        if (write) { if (c || (c = blk_load(k, no))) memcpy(c->m + o, b, l), later(c, o, (u32)l); else { put_out(dseq, -1); ok = rw_file(k, p, b, l, 1); if (p + l > fend) fend = p + l; } } else if (c || (c = blk_load(k, no))) memcpy(b, c->m + o, l); else ok = rw_file(k, p, b, l, 0);
+        if (write) { if (c || (c = blk_load(k, no))) memcpy(c->m + o, b, l), later(c, o, (u32)l); else { put_out(dseq, -1); if ((c = blk_load(k, no))) memcpy(c->m + o, b, l), later(c, o, (u32)l); else ok = 0; } } else if (c || (c = blk_load(k, no))) memcpy(b, c->m + o, l); else ok = rw_file(k, p, b, l, 0);
         p += l; b += l; n -= l; }
     st_ms += ticks_ms() - t0; return ok;
 }
-void disk_report(const char *when) { klog("disk of Linux, %s: %u reads, %u writes, %d MB; %u times from the disk itself, %u of them directly, in %d ms; %d ms, the longest write %d ms; %d MB kept\n", when, st_n[0], st_n[1], (int)(st_b >> 20), st_miss, st_direct, (int)(st_us / 1000), (int)st_ms, (int)(st_worst / 1000), ncb / 4); }
+void disk_report(const char *when) { klog("disk of Linux, %s: %u reads, %u writes, %d MB; %u times from the disk itself, %u of them directly, in %d ms; %d ms; writes %u, %d ms, longest %d ms; flushes %u, %d ms, longest %d ms; more room %u times, longest %d ms; %d MB kept\n", when, st_n[0], st_n[1], (int)(st_b >> 20), st_miss, st_direct, (int)(st_us / 1000), (int)st_ms, st_w, (int)(st_wus / 1000), (int)(st_worst / 1000), st_f, (int)(st_fus / 1000), (int)(st_fworst / 1000), st_g, (int)(st_gworst / 1000), ncb / 4); }
 /* the same file as when it was last closed? Otherwise what is kept of it is worth nothing */
 static void file_same(int k, int closing) {
     u64 b[80], l = sizeof b; EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; int i; memset(b, 0, sizeof b); if (!file[k] || EFI_ERR(file[k]->GetInfo(file[k], &g, &l, f))) f->FileSize = 0;
@@ -109,16 +117,35 @@ static int data_rw(u64 p, u8 *b, u64 n, int write) {
         if (!rw(1, PIECES * 4 + (u64)(table[i] - 1) * PIECE + o, b, k, write)) return 0;
     on: p += k; b += k; n -= k; } return 1;
 }
+/* a map counts only when it shows the same as the firmware: at the start, in the middle and at the end of the file. For the disk that is written once is
+ * enough, and later it would be wrong: the firmware may remember what was there before */
+static const char *dataname; static int proved;
+static int proof(int m, u64 size) {
+    u8 *a = page_alloc(CB), *b = page_alloc(CB); u64 n = size / CB, no; int i, k = m ? 1 : 0, ok = a && b && n;
+    for (i = 0; ok && i < 3; i++) { no = i == 0 ? 0 : i == 1 ? n / 2 : n - 1; memset(a, 1, CB); if (!fat_read(m, no * CB, a, CB) || !rw1(k, no * CB, b, CB, 0) || memcmp(a, b, CB)) ok = 0; }
+    if (a) page_free(a, CB); if (b) page_free(b, CB); return ok;
+}
 /* flushes that Linux waits for: the answer comes when everything written before is on the disk */
 enum { NFL = 8 }; static struct { u8 *st; int head; u32 upto; } fl[NFL]; static int nfl;
+static int full_; enum { AHEAD = 64 << 20 };
+/* Room for what is to come, from the firmware, 64 MB ahead: then the file does not have to grow a little with every write. In steps, since the firmware may fill it with zeros. A piece is cleared when it is taken, whatever is there */
+static int roomy(void) {
+    u64 b[80], l = sizeof b, size, want; EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; u64 t = ticks_us(); if (full_ || !file[1] || (own && fend + AHEAD <= fat_size(1))) return 0;
+    if (!own && fat_size(1)) return 0; if (by_fw && EFI_ERR(file[1]->Flush(file[1]))) return 0; by_fw = 0; if (EFI_ERR(file[1]->GetInfo(file[1], &g, &l, f))) { full_ = 1; return 0; } size = f->FileSize;
+    if (fend + AHEAD > size) { want = size + (16 << 20); if (want > 0xFFF00000ULL) want = 0xFFF00000ULL; f->FileSize = want; pos[1] = ~0ULL; if (want <= size || EFI_ERR(file[1]->SetInfo(file[1], &g, l, f)) || EFI_ERR(file[1]->Flush(file[1]))) full_ = 1; }
+    if (fat_map(2, dataname)) { if (fat_size(2) >= size && (proved || proof(2, fat_size(2)))) proved = own = 1, fat_take(1, 2); } fat_unmap(2); if (!own) full_ = 1; t = ticks_us() - t; took(t, 0); if (t > st_gworst) st_gworst = t; if (st_g++ && !full_) return 1;
+    klog("vm: the disk of Linux: %d MB used, room for %d, %s (%d ms)\n", (int)(fend >> 20), (int)(fat_size(1) >> 20), own ? "written directly" : "written by the firmware", (int)(t / 1000)); return 1;
+}
 static void disk_later(void) {
-    if (nfl) { int i; if (put_out(fl[0].upto, 3)) return; { u64 t = ticks_us(); if (EFI_ERR(file[1]->Flush(file[1]))) wbad = 1; t = ticks_us() - t; if (t > st_worst) st_worst = t; } *fl[0].st = wbad ? 1 : 0; wbad = 0; done(DATA, 0, fl[0].head, 1); for (i = 1; i < nfl; i++) fl[i - 1] = fl[i]; nfl--; return; }
+    if (resting()) return; if (held) held = 0, or_(&dev[DATA].kick, 1); if (roomy()) return;
+    if (nfl) { int i, k; if (put_out(fl[0].upto, 3)) return; for (k = 1; k < nfl && !waiting_(fl[k].upto); k++); { u64 t = ticks_us(); if (by_fw || !own ? EFI_ERR(file[1]->Flush(file[1])) : !fat_sync(1)) wbad = 1; by_fw = 0; took(ticks_us() - t, 1); }      /* one answer for all that waited for the same */
+        for (i = 0; i < k; i++) *fl[i].st = wbad ? 1 : 0, done(DATA, 0, fl[i].head, 1); wbad = 0; for (i = k; i < nfl; i++) fl[i - k] = fl[i]; nfl -= k; return; }
     if (ndirty) { static u64 at; u64 t = ticks_ms(); int i, old = ndirty > 128; if (t - at < 20) return; at = t; for (i = 0; i < NCB && !old; i++) if (blk[i].hi && t - blk[i].at > 2000) old = 1; if (old) put_out(dseq, 2); }
 }
 static void disk(int i) {
     static Seg s[300]; int n, head, j; u32 h[4]; u64 t0 = ticks_ms();
     for (;;) {
-        if (i == DATA && (ndirty >= 200 || nfl == NFL)) { if (ndirty >= 200) put_out(dseq, 4); or_(&dev[i].kick, 1); return; }                          /* faster than the disk: it has to wait */
+        if (i == DATA && (ndirty >= 200 || nfl == NFL)) { if (ndirty >= 200 && !resting()) put_out(dseq, 4); if (resting()) held = 1; else or_(&dev[i].kick, 1); return; }                          /* faster than the disk: it has to wait */
         if (ticks_ms() - t0 >= 5) { or_(&dev[i].kick, 1); return; }                  /* the rest next time: keys and the screen get their turn, however much Linux reads */
         if ((n = take(&dev[i].q[0], s, 300, &head)) < 0) return;
         u8 st = 0; u32 wrote = 0, last; u64 p; if (n < 2 || gather(s, n, 0, h, 0, 16) < 16) { done(i, 0, head, 0); continue; } p = *(u64 *)(h + 2) * 512; last = n - 1;
@@ -298,25 +325,23 @@ int vmdev_sounds(void) { return running && npend; }
 void vmdev_sound(void) { static u64 next; u64 t; if (!running || !npend || (t = rdtsc_()) < next || xchg_(&slock, 1)) return; if (running && npend) next = t + tsc_ms() * 3, audio_pump(), sound_back(0), sound_in(0); xchg_(&slock, 0); }
 static void sound_main(void) { while (xchg_(&slock, 1)) pause_(); if (grab(&dev[SOUND].kick)) sound(); if (npend) sound_back(0), sound_in(0); xchg_(&slock, 0); }
 
-int vmdev_busy(void) { int i; if (!running) return 0; if (nfl) return 1; for (i = 0; i < ND; i++) if (dev[i].kick) return 1; return 0; }
+int vmdev_busy(void) { int i; if (!running) return 0; if (nfl && !resting()) return 1; for (i = 0; i < ND; i++) if (dev[i].kick) return 1; return 0; }
 void vmdev_poll(void) {
     static int in; if (!running || in) return; in = 1;
     if (grab(&dev[BALLOON].kick)) balloon(); if (grab(&dev[ROOT].kick)) disk(ROOT); if (grab(&dev[DATA].kick)) disk(DATA); disk_later(); if (grab(&dev[NET].kick)) net_out(); if (grab(&dev[RNG].kick)) rng(); if (grab(&dev[GPU].kick)) gpu(); if (grab(&dev[SHARE].kick)) share(); sound_main();
     grab(&dev[KEYS].kick); grab(&dev[PTR].kick); if (dev[KEYS].on) input_go(KEYS), input_go(PTR); in = 0;
 }
-/* a map counts only when it shows the same as the firmware: at the start, in the middle and at the end of the file */
-static void map_it(int k, const char *path) {
-    u8 *a, *b; u64 t = ticks_ms(), n, no; int i, ok; if (!fat_map(k, path)) { klog("vm: disk %d goes through the firmware\n", k); return; } a = page_alloc(CB); b = page_alloc(CB); ok = a && b; n = k ? fend / CB : *(u64 *)dev[ROOT].cfg * 512 / CB;
-    for (i = 0; ok && i < 3; i++) { if (n < 1) break; no = i == 0 ? 0 : i == 1 ? n / 2 : n - 1; memset(a, 1, CB); if (k && fresh_[no >> 3] >> (no & 7) & 1) continue; if (!fat_read(k, no * CB, a, CB) || !rw_file(k, no * CB, b, CB, 0) || memcmp(a, b, CB)) ok = 0; }
-    if (a) page_free(a, CB); if (b) page_free(b, CB); if (!ok) { fat_unmap(k); klog("vm: the map of disk %d is not right, so the firmware reads\n", k); } else klog("vm: disk %d is read directly (%d ms to find out)\n", k, (int)(ticks_ms() - t));
-}
+static void map_it(const char *path) { u64 t = ticks_ms(); if (!fat_map(0, path)) klog("vm: disk 0 goes through the firmware\n"); else if (!proof(0, *(u64 *)dev[ROOT].cfg * 512)) { fat_unmap(0); klog("vm: the map of disk 0 is not right, so the firmware reads\n"); } else klog("vm: disk 0 is read directly (%d ms to find out)\n", (int)(ticks_ms() - t)); }
 void vmdev_start(char *cmd, int cn, const char *root, const char *data, int w, int h) {
-    int i, n = (int)strlen(cmd); u64 b[80]; memset(dev, 0, sizeof dev); memset(nat, 0, sizeof nat); memset(res, 0, sizeof res); shown_ = 0; nlate = 0; st_n[0] = st_n[1] = st_miss = st_direct = 0; st_us = 0; if (!fresh_) fresh_ = malloc(NBLK / 8); if (fresh_) memset(fresh_, 0, NBLK / 8); fat_unmap(0); fat_unmap(1); st_b = st_ms = 0; evh[0] = evh[1] = evt[0] = evt[1] = 0; vm_y0 = vm_y1 = 0; vm_rx = vm_tx = 0; vm_frames = 0; slot = 0; asked_ = 0; memset(&pace, 0, sizeof pace); last_ = pace; scrw = w &= ~7; scrh = h; pos[0] = pos[1] = ~0ULL;
+    int i, n = (int)strlen(cmd); u64 b[80]; memset(dev, 0, sizeof dev); memset(nat, 0, sizeof nat); memset(res, 0, sizeof res); shown_ = 0; nlate = 0; st_n[0] = st_n[1] = st_miss = st_direct = 0; st_us = 0; own = by_fw = full_ = held = 0; calm = st_wus = st_fus = st_worst = st_fworst = 0; st_w = st_f = st_g = 0; st_gworst = 0; fat_unmap(0); fat_unmap(1); st_b = st_ms = 0; evh[0] = evh[1] = evt[0] = evt[1] = 0; vm_y0 = vm_y1 = 0; vm_rx = vm_tx = 0; vm_frames = 0; slot = 0; asked_ = 0; memset(&pace, 0, sizeof pace); last_ = pace; scrw = w &= ~7; scrh = h; pos[0] = pos[1] = ~0ULL;
     dev[BALLOON].on = dev[NET].on = dev[RNG].on = 1; if (w) dev[SHARE].on = 1, *(u16 *)dev[SHARE].cfg = 6, memcpy(dev[SHARE].cfg + 2, "silden", 6); if (w) dev[GPU].on = dev[KEYS].on = dev[PTR].on = 1, rowbuf = calloc(w + 16, 4); dev[GPU].cfg[8] = 1; memcpy(dev[NET].cfg, mac_vm, 6); dev[NET].cfg[6] = 1; npend = 0; if (w && audio_volume(0) >= 0) dev[SOUND].on = 1, *(u32 *)(dev[SOUND].cfg + 4) = 1;      /* one stream */
     if (root && (file[0] = file_open(root, 0))) { file_same(0, 0); EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; u64 l = sizeof b; if (!EFI_ERR(file[0]->GetInfo(file[0], &g, &l, f))) { *(u64 *)dev[ROOT].cfg = f->FileSize / 512; dev[ROOT].on = 1; } }
-    if (data && (table = calloc(PIECES, 4)) && (file[1] = file_open(data, 1))) { EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; u64 l = sizeof b; fend = EFI_ERR(file[1]->GetInfo(file[1], &g, &l, f)) ? 0 : f->FileSize; ndirty = nfl = wbad = 0; file_same(1, 0); if (!rw(1, 0, (u8 *)table, PIECES * 4, 0)) memset(table, 0, PIECES * 4); for (npiece = 0, i = 0; i < PIECES; i++) if (table[i] > npiece) npiece = table[i]; if (!npiece) rw(1, 0, (u8 *)table, PIECES * 4, 1); *(u64 *)dev[DATA].cfg = (u64)PIECES * PIECE / 512; dev[DATA].on = 1; }
-    if (dev[ROOT].on) map_it(0, root); if (dev[DATA].on) map_it(1, data);
+    if (data && (table = calloc(PIECES, 4)) && (file[1] = file_open(data, 1))) { EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; u64 l = sizeof b, size = EFI_ERR(file[1]->GetInfo(file[1], &g, &l, f)) ? 0 : f->FileSize; int ok = 1; dataname = data; snprintf(file_locked[0], 64, "%s", data); ndirty = nfl = wbad = 0; file_same(1, 0);
+        if (size < PIECES * 4) ok = rw1(1, 0, (u8 *)table, PIECES * 4, 1) && !EFI_ERR(file[1]->Flush(file[1]));      /* a new one: an empty table, before anything else */
+        else { if (fat_map(1, data) && fat_size(1) == size && (proved || proof(1, size))) own = proved = 1; else fat_unmap(1), ok = !proved; ok = ok && rw_file(1, 0, (u8 *)table, PIECES * 4, 0); }      /* once it was written directly, the firmware may not know what is there */
+        for (npiece = 0, i = 0; i < PIECES; i++) if (table[i] > npiece) npiece = table[i]; fend = PIECES * 4 + (u64)npiece * PIECE; if (size > PIECES * 4 && npiece > size / PIECE + 1) ok = 0; if (ok) { *(u64 *)dev[DATA].cfg = (u64)PIECES * PIECE / 512; dev[DATA].on = 1; roomy(); } else klog("vm: the disk of Linux cannot be used\n"); }
+    if (dev[ROOT].on) map_it(root);
     for (i = ROOT; i <= DATA; i++) *(u32 *)(dev[i].cfg + 12) = 126, *(u32 *)(dev[i].cfg + 20) = 512;
     for (i = 0; i < ND; i++) if (dev[i].on) n += snprintf(cmd + n, cn - n, " virtio_mmio.device=512@0x%x:%d", (u32)VM_MMIO + i * 512, irq_[i]); running = 1;
 }
-void vmdev_stop(void) { int i; if (!running) return; { char t[200]; vm_pace(t, sizeof t); if (last_.n) klog("pictures: %s\n", t); } while (xchg_(&slock, 1)) pause_(); running = 0; npend = 0; xchg_(&slock, 0); share_end(); live_play(0); live_reset(); for (i = 0; i < 2; i++) if (file[i]) { if (i) { nfl = 0; put_out(dseq, -1); if (wbad) klog("vm: the disk did not take everything\n"); file[i]->Flush(file[i]); } file_same(i, 1); file[i]->Close(file[i]); file[i] = 0; } free(table); table = 0; for (i = 0; i < NRES; i++) free(res[i].e); memset(res, 0, sizeof res); shown_ = 0; free(rowbuf); rowbuf = 0; }
+void vmdev_stop(void) { int i; if (!running) return; { char t[200]; vm_pace(t, sizeof t); if (last_.n) klog("pictures: %s\n", t); } while (xchg_(&slock, 1)) pause_(); running = 0; npend = 0; xchg_(&slock, 0); share_end(); live_play(0); live_reset(); for (i = 0; i < 2; i++) if (file[i]) { if (i) { nfl = 0; put_out(dseq, -1); if (wbad) klog("vm: the disk did not take everything\n"); fat_sync(1); file[i]->Flush(file[i]); file_locked[0][0] = 0; own = 0; } file_same(i, 1); file[i]->Close(file[i]); file[i] = 0; } free(table); table = 0; for (i = 0; i < NRES; i++) free(res[i].e); memset(res, 0, sizeof res); shown_ = 0; free(rowbuf); rowbuf = 0; }

@@ -241,7 +241,7 @@ static void topology(void) {
     if (!shift) { cpuid_(0x80000000, c); if (c[0] >= 0x8000001E && c[0] < 0x80010000) { u32 d[4]; cpuid_(0x80000001, d); if (d[2] >> 22 & 1) { cpuid_(0x8000001E, d); if (d[1] >> 8 & 255) shift = 1; } } }
     main_core = main_apic >> shift;
 }
-static void cfg_write(const char *state) { char b[80]; int n = snprintf(b, sizeof b, "start=%s\nthreads=%s\nidle=%s\n", state, off ? "off" : smt ? "all" : "cores", use_hlt ? "hlt" : "mwait"); if (!sys.readonly) write_file("/silden/cores.cfg", b, n); }
+static void cfg_write(const char *state) { char b[80]; int n = snprintf(b, sizeof b, "start=%s\nthreads=%s\nidle=%s\n", state, off ? "off" : smt ? "all" : "cores", use_hlt ? "hlt" : "mwait"); if (!sys.readonly) write_note("/silden/cores.cfg", b); }
 static int start(void) {
     EFI_GUID g = {0x3fdda605,0xa76e,0x4f46,{0xad,0x29,0x12,0xf4,0x53,0x1b,0x3d,0x08}}; MP *mp; u64 all = 0, on = 0, t0; u32 c[4]; int i, j, k; char *cfg, v[16];
     if (started) return nt;

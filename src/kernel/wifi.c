@@ -22,7 +22,7 @@ static void wlog(const char *f, ...) {
     if (wln + n + 12 >= (int)sizeof wl) { memmove(wl, wl + sizeof wl / 2, wln - sizeof wl / 2); wln -= sizeof wl / 2; }
     wln += snprintf(wl + wln, sizeof wl - wln, "%6d ", (int)ticks_ms()); memcpy(wl + wln, b, n); wln += n;
 }
-static void log_save(void) { if (!sys.readonly) write_file("/silden/wifi.log", wl, wln); }
+static u64 log_due; static void log_save(void) { if (fib_on()) { log_due = ticks_ms() + 4000; return; } log_due = 0; if (!sys.readonly) write_file("/silden/wifi.log", wl, wln); }      /* in the background: a little later, once */
 
 /* ================================================================ PCI */
 typedef struct {
@@ -75,11 +75,11 @@ static void wr(u32 a, u32 v) { raw_wr(xlate(a), v); }
 static void rmw(u32 a, u32 mask, u32 v) { u32 o = xlate(a); raw_wr(o, (raw_rd(o) & ~mask) | v); }
 static void setb(u32 a, u32 v) { rmw(a, 0, v); }
 static void clrb(u32 a, u32 v) { rmw(a, v, 0); }
-/* Waiting for the card. In the background (a fiber, see wifi_tick) everything else goes on meanwhile: short waits hold the main core for a
- * millisecond at most, longer ones not at all. After a turn of the others the time may be over, so the card is always asked once more then. */
-static void rest(int us) { static u64 turn; if (!fib_on()) { BS->Stall(us); return; } if (rdtsc_() - turn < tsc_ms()) { BS->Stall(us > 100 ? 100 : us); return; } fib_yield(); turn = rdtsc_(); }
+/* Waiting for the card. In the background (a fiber, see wifi_tick) everything else goes on meanwhile: short waits hold the main core for
+ * 0.3 milliseconds at most, longer ones not at all. After a turn of the others the time may be over, so the card is always asked once more then. */
+static void rest(int us) { static u64 turn; if (!fib_on()) { drowse(us); return; } if (rdtsc_() - turn < tsc_ms() * 3 / 10) { drowse(us > 100 ? 100 : us); return; } fib_sleep(ticks_ms() + 1); turn = rdtsc_(); }
 static void doze(int ms) { if (fib_on()) fib_sleep(ticks_ms() + ms); else sleep_ms(ms); }
-static void snooze(void) { if (fib_on()) fib_sleep(ticks_ms() + 2); else BS->Stall(100); }
+static void snooze(void) { if (fib_on()) fib_sleep(ticks_ms() + 2); else drowse(1000); }
 #define WAIT(done, ms) { u64 end_ = ticks_ms() + (ms); for (;;) { int late_ = ticks_ms() >= end_; rx_poll(); if ((done) || late_) break; snooze(); } }
 static int poll(u32 a, u32 mask, u32 want, int ms) { u64 end = ticks_ms() + ms; for (;;) { int late = ticks_ms() > end; if ((rd(a) & mask) == want) return 1; if (late) return 0; rest(200); } }
 
@@ -961,7 +961,7 @@ static void cfg_save(void) {
     hexs((u8 *)S.ssid, S.ssid_len, sh); hexs(S.pmk, 32, ph);
     snprintf(b, sizeof b, "state=%s\ncountry=%s\nauto=%d\nhidden=%d\n%s%s%s%s%s", cfg_state[0] ? cfg_state : "ok", country, S.auto_on, S.hidden,
              S.have ? "ssid=" : "", S.have ? sh : "", S.have ? "\npmk=" : "", S.have ? ph : "", S.have ? "\n" : "");
-    write_file("/silden/wifi.cfg", b, strlen(b));
+    write_note("/silden/wifi.cfg", b);
 }
 static void cfg_load(void) {
     char *t = read_file("/silden/wifi.cfg", 0), v[80];
@@ -1031,11 +1031,11 @@ static void work(void *a) {
 }
 static void died(void *a) { job = in_mcu = want_seq = W.scanning = 0; if (W.state < 3) W.state = 0; started = 1; next_try = ticks_ms() + 60000; }      /* it crashed, or was stopped with Ctrl+C */
 static void begin(int j) { Fib *f; job = j; f = fib_go(work, 0); if (f) fib_dead(f, died); else work(0); }
-static void settle(void) { if (job && !fib_on()) { printf(T_SUB "One moment, Wi-Fi is busy ..." T_TEXT "\n"); while (job) { check_break(); fib_run(); BS->Stall(200); } } }      /* a command wants the card */
+static void settle(void) { if (job && !fib_on()) { printf(T_SUB "One moment, Wi-Fi is busy ..." T_TEXT "\n"); while (job) { check_break(); fib_run(); drowse(1000); } } }      /* a command wants the card */
 /* called often: keeps the connection alive, handles key updates, reconnects */
 void wifi_tick(void) {
     u64 t = ticks_ms();
-    if (in_mcu || job) return;
+    if (in_mcu || job) return; if (log_due && t > log_due) log_save();
     if (!started) {
         if (t < 3000 || sys.safemode || sys.installer || tried) return;          /* installer mode: only "wifi on" starts it */
         tried = 1; cfg_load();

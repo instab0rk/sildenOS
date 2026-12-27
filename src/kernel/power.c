@@ -57,7 +57,7 @@ static int find_(void *a) {
     if (kind == PSTATES) { v = rdmsr_(M_PLIM); pmax = v >> 4 & 7; lowest = 1; sweet = 40; nominal = 70; highest = 100; }
     if (have_e) unit = rdmsr_(M_UNIT) >> 8 & 31, e_was = (u32)rdmsr_(M_PKG); return 1;
 }
-static void cfg_save(const char *state) { char b[60]; int n = snprintf(b, sizeof b, "power=%s\nstate=%s\n", mname[mode], state); if (!sys.readonly) write_file("/silden/power.cfg", b, n); }
+static void cfg_save(const char *state) { char b[60]; int n = snprintf(b, sizeof b, "power=%s\nstate=%s\n", mname[mode], state); if (!sys.readonly) write_note("/silden/power.cfg", b); }
 static u64 proven_at;
 static void start(void) {
     char *t = read_file("/silden/power.cfg", 0), v[20]; int i, known = 0; inited = 1; if (t) { if (cfg_get(t, "power", v, 20)) for (i = 0; i < 3; i++) if (!strcmp(v, mname[i])) mode = i; if (cfg_get(t, "state", v, 20)) known = !strcmp(v, "ok") ? 1 : !strcmp(v, "trying") ? 2 : 3; free(t); }

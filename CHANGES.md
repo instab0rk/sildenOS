@@ -1,5 +1,15 @@
 # What is new
 
+## 1.51
+- **Installing Firefox no longer freezes the system.** The disk was the reason: every small file that sildenOS wrote made the disk finish everything first, a dozen times over, and all of the PC waited for it. What Linux stores now goes straight to its place on the disk, in larger pieces, and the disk gets a rest in between.
+- **Far less work after the start.** The log of the start was written anew every two seconds in the first three minutes. Now it only adds to its place on the disk, and settings that have not changed are not written at all.
+- **Waiting costs nothing.** While it connects to Wi-Fi or waits for the network, the main core sleeps instead of asking again and again. And Linux gets its memory in small helpings, so nothing stands still while Firefox starts.
+- **FILES shows pictures**: PNG, JPEG, WebP, BMP, GIF and SVG appear as they are, with their size, instead of as numbers. Enter opens them in SildenWeb.
+- **Nine new themes**: `vaporwave`, `miami`, `neon`, `aurora`, `sixtyfour`, `blueprint`, `noir`, `sakura` and `pocket`; and `synthwave` glows more. F12 goes through them, or `theme vaporwave`. The wallpapers take their colors.
+- **The top bar has a thin line between its parts**, with the same space around each. What a PC does not have leaves no hole.
+- `monitor report` shows what the graphics chip knows about its connectors: which one has something plugged in, and where a picture goes. The first step to monitors at USB-C.
+- `hardware` lists everything at the USB ports when it finds no Bluetooth, to find out which chip a PC has.
+
 ## 1.50
 - **The first start-up jingle is back**, in place of the one from 1.49.
 

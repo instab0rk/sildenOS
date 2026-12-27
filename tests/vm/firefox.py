@@ -37,13 +37,14 @@ O = ['--mem', '4500', '--kbd', 'ps2']
 v = VM('disk', *O); v.wait('READY', 120); v.wait('NET online', 60); v.run('keymap us', '$ '); v.key('f5'); time.sleep(2); shot('ff1')
 v.key('ret'); until(lambda: '@progress 4 ' in v.text(), 90, 'the download starts'); time.sleep(3); shot('ff2'); until(lambda: f'@firefox {V}' in v.text() or '@failed' in v.text(), 400, 'installed'); assert '@failed' not in v.text() and 'checksum right' in v.text(), clean(v.text())[-2000:]; ok(f'the button fetches, checks and unpacks Firefox {V}')
 until(lambda: shot('ff3')[60:1040, 10:1900].std() > 3 and 'ready after' in v.text() and '00' not in v.text()[-1:], 60, 'a picture'); time.sleep(45); shot('ff3')
-v.key('f1'); time.sleep(1); v.run('web http://10.0.2.2/page', '$ '); until(lambda: blue(shot('ff4')) > .6, 90, 'the page from the terminal'); ok('web <address> opens the page in Firefox'); print('      ', re.findall(r'GET|/page', ' '.join(got))[:1])
+def past(): v.key('ret'); time.sleep(1); v.key('alt', '2'); time.sleep(1)                # Firefox' own welcome covers everything the first time: Continue, then the second page
+v.key('f1'); time.sleep(1); v.run('web http://10.0.2.2/page', '$ '); until(lambda: blue(shot('ff4')) > .6 or past(), 90, 'the page from the terminal'); ok('web <address> opens the page in Firefox'); print('      ', re.findall(r'GET|/page', ' '.join(got))[:1])
 time.sleep(3); v.type('Hei 123'); until(lambda: any('Hei%20123' in g for g in got), 20, 'typing'); ok('typing arrives')
 for i in range(3): v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': 'y', 'value': 40}}]); time.sleep(.1)
 for i in range(5):
     for d in (True, False): v.cmd('input-send-event', events=[{'type': 'btn', 'data': {'button': 'wheel-down', 'down': d}}]); time.sleep(.1)
 until(lambda: any('/scroll?' in g for g in got), 30, 'scrolling'); ok('the wheel scrolls'); v.key('f1'); time.sleep(1); v.run('linux status', 'ready for', 30); time.sleep(.5); print('      ', re.search(r'.*of at most.*', clean(v.text())).group(0)); v.wait('$ ')
-v.run("echo 'wait=150' > /silden/browser.cfg", '$ '); m = len(v.text()); v.run('reboot'); v.wait('READY', 200); t = clean(v.text()[m:]); print('      ', re.findall(r'firefox: .*', t)); assert 'Exception Type' not in t and 'firefox: ready' in t, t[-3000:]; ok('after a restart Firefox is ready behind the splash screen'); v.wait('$ '); time.sleep(2); a = shot('ff5')
+v.run("echo 'wait=150' > /silden/browser.cfg", '$ '); m = len(v.text()); v.run('reboot'); v.wait('READY', 200); t = clean(v.text()[m:]); print('      ', re.findall(r'firefox: .*', t)); assert 'Exception Type' not in t and 'firefox: a picture' in t, t[-3000:]; ok('after a restart Firefox is ready behind the splash screen'); v.wait('$ '); time.sleep(2); a = shot('ff5')
 v.key('f5'); until(lambda: blue(shot('ff6')) > .5, 60, 'the pages of last time'); ok('with the pages of last time')
-v.key('ctrl', 'q'); time.sleep(3); shot('ff7'); until(lambda: 'switched itself off' in v.text()[m:], 40, 'closing'); time.sleep(5); shot('ff8'); ok('closing Firefox switches Linux off'); v.key('ret'); time.sleep(1); until(lambda: v.text()[m:].count('@firefox') >= 2, 60, 'opening again'); ok('Enter opens it again')
+m = len(v.text()); v.key('ctrl', 'q'); time.sleep(3); shot('ff7'); until(lambda: 'switched itself off' in v.text()[m:], 40, 'closing'); time.sleep(5); shot('ff8'); ok('closing Firefox switches Linux off'); v.key('ret'); time.sleep(1); until(lambda: '@firefox' in v.text()[m:], 60, 'opening again'); ok('Enter opens it again')
 v.quit(); print('ALL PASSED')

@@ -66,6 +66,15 @@ int image_cover(const u8 *d, int n, int w, int h, u32 *o) {
     if ((s = image_scaled(&im, W, H))) for (y = 0; y < h; y++) for (x = 0; x < w; x++) o[(size_t)y * w + x] = s[(size_t)(y + (H - h) / 2) * W + x + (W - w) / 2] & 0xffffff;
     free(im.px); if (im.cache != im.px) free(im.cache); free(im.src); return s != 0;
 }
+/* for the preview in FILES, also on another thread: all of the picture in the middle of w x h, made smaller but never larger. back: behind it */
+int image_fit(const u8 *d, int n, int w, int h, u32 back, u32 *o, int *iw, int *ih) {
+    Image im; int W, H, x, y, i; u32 *s; for (i = 0; i < w * h; i++) o[i] = back; memset(&im, 0, sizeof im); if (!image_decode(&im, d, n) || im.w < 1 || im.h < 1) return 0; if (!im.px) im.vector = 1; W = *iw = im.w; H = *ih = im.h;
+    if (W > w) H = (int)((i64)H * w / W), W = w; if (H > h) W = (int)((i64)W * h / H), H = h; if (W < 1) W = 1; if (H < 1) H = 1;
+    if ((s = image_scaled(&im, W, H))) for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+        u32 c = s[(size_t)y * W + x], a = c >> 24, *q = o + (size_t)(y + (h - H) / 2) * w + x + (w - W) / 2; if (a == 255) { *q = c & 0xffffff; continue; }
+        *q = ((c >> 16 & 255) * a + (back >> 16 & 255) * (255 - a)) / 255 << 16 | ((c >> 8 & 255) * a + (back >> 8 & 255) * (255 - a)) / 255 << 8 | ((c & 255) * a + (back & 255) * (255 - a)) / 255; }
+    free(im.px); if (im.cache != im.px) free(im.cache); free(im.src); return s != 0;
+}
 static const char *find_id(Page *p, const char *id, int n, int *len, char *vb, Node **who) {      /* the inside of the element with that id, in any <svg> of the page */
     Node *q; char pat[2][140]; int k; if (n > 120) return 0; snprintf(pat[0], 140, "id=\"%.*s\"", n, id); snprintf(pat[1], 140, "id='%.*s'", n, id);
     for (q = p->doc; q; q = next_node(q, p->doc)) if (q->type == N_ELEM && q->tag == T_svg && q->text) for (k = 0; k < 2; k++) { const char *s = strstr(q->text, pat[k]), *a, *e, *z; char nm[24], end[30]; int i = 0, d = 1; if (!s) continue; for (a = s; a > q->text && *a != '<'; a--); for (e = a + 1; isalnum((u8)*e) && i < 20; e++) nm[i++] = *e; nm[i] = 0; for (e = s; *e && *e != '>'; e++); if (!*e) return 0;

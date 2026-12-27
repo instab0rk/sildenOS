@@ -13,58 +13,43 @@ class UI {
     var desktop = active == "TERMINAL"
     var side = (cols >= 120 && !desktop && active != "EDITOR" && active != "WEB") ? (Tabs.panel > 0 ? Tabs.panel : 36) : 0
 
-    // top bar: who, then from the right: power, quick settings, time, battery, heat, memory, processor, network. A click on a part opens its menu (src/kernel/menu.c)
-    var right = cols - 6
+    // top bar: who, then from the right, with a line between them: power, quick settings, time, battery, heat, memory, processor, sound, network.
+    // A click on a part opens its menu (src/kernel/menu.c)
     Screen.fill(0, 0, cols, 1, " ", Color.text, Color.node)
     Screen.hotspot(0, 0, cols, 1, "bar")                 // what comes later lies on top
-    Screen.text(right + 4, 0, Color.hi, Color.node, "⏻")
-    Screen.hotspot(right + 3, 0, 3, 1, "power")
-    Screen.text(right + 1, 0, Color.hi, Color.node, "≡")
-    Screen.hotspot(right - 1, 0, 4, 1, "quick")
-    Screen.text(right - 22, 0, Color.text, Color.node, Sys.time.toString)
-    if (Sys.unread > 0) Screen.put(right - 2, 0, "•", Color.gw, Color.node)   // there are notifications: the clock's menu has them
-    Screen.hotspot(right - 22, 0, 21, 1, "clock")
-    var heat = Sys.temperature                           // null without a sensor
-    if (heat != null) {
-      Screen.text(right - 40, 0, heat >= 90 ? Color.bad : (heat >= 70 ? Color.gw : Color.text), Color.node, Text.right("%(heat)", 3) + "°C")
-      Screen.hotspot(right - 40, 0, 6, 1, "heat")
-    }
+    _end = cols + 2
+    part(1, Color.hi, "⏻", "power")
+    part(1, Color.hi, "≡", "quick")
+    var time = Sys.time.toString
+    var news = Sys.unread > 0                            // there are notifications: the clock's menu has them
+    part(time.count + (news ? 2 : 0), Color.text, (news ? Color.ink(Color.gw) + "• " + Color.ink(Color.text) : "") + time, "clock")
     var bat = Sys.battery                                // null on a PC without a battery
     if (bat != null) {
       var c = bat.low ? Color.bad : (bat.charging ? Color.ok : (bat.percent <= 25 ? Color.gw : Color.text))
-      Screen.text(right - 33, 0, c, Color.node, "BAT " + Text.right("%(bat.percent)\%", 4) + (bat.charging ? " ↑" : (bat.onMains ? "" : " ↓")))
-      Screen.hotspot(right - 33, 0, 11, 1, "battery")
+      var way = bat.charging ? " ↑" : (bat.onMains ? "" : " ↓")
+      part(8 + way.count, Color.sub, "BAT " + Color.ink(c) + Text.right("%(bat.percent)\%", 4) + way, "battery")
     }
-
-    var end = right - 42
+    var heat = Sys.temperature                           // null without a sensor
+    if (heat != null) part(5, heat >= 90 ? Color.bad : (heat >= 70 ? Color.gw : Color.text), Text.right("%(heat)", 3) + "°C", "heat")
     if (cols >= 110) {
       var mem = Sys.memTotal > 0 ? (Sys.memUsed * 100 / Sys.memTotal).floor : 0
       var cpu = Sys.cpuUsage
-      Screen.text(end - 9, 0, Color.sub, Color.node, "MEM " + Color.ink(mem > 85 ? Color.bad : Color.text) + Text.right("%(mem)\%", 4))
-      Screen.text(end - 19, 0, Color.sub, Color.node, "CPU " + Color.ink(cpu > 85 ? Color.bad : Color.text) + Text.right("%(cpu)\%", 4))
-      end = end - 19
-      Screen.hotspot(end, 0, 18, 1, "load")
+      part(8, Color.sub, "MEM " + Color.ink(mem > 85 ? Color.bad : Color.text) + Text.right("%(mem)\%", 4), "load")
+      part(8, Color.sub, "CPU " + Color.ink(cpu > 85 ? Color.bad : Color.text) + Text.right("%(cpu)\%", 4), "load")
       var vol = Sys.volume                               // null without sound, -1 muted
-      if (vol != null) {
-        end = end - 9
-        Screen.text(end, 0, Color.sub, Color.node, "VOL " + Color.ink(vol < 0 ? Color.gw : Color.text) + (vol < 0 ? "off" : Text.right("%(vol)", 3)))
-        Screen.hotspot(end, 0, 8, 1, "quick")
-      }
+      if (vol != null) part(7, Color.sub, "VOL " + Color.ink(vol < 0 ? Color.gw : Color.text) + (vol < 0 ? "off" : Text.right("%(vol)", 3)), "quick")
     }
-    var from = end
     var link = Sys.link
-    if (link[2] >= 0) {                                  // Wi-Fi: how strong the signal is
-      end = end - 5
-      for (i in 0..3) Screen.put(end + i, 0, "▂▄▆▇"[i * 3], link[2] > i * 25 ? Color.ok : Color.line, Color.node)
-    }
     var name = Text.cut(link[1], cols < 110 ? 14 : 30)
-    end = end - 2 - name.count
-    Screen.text(end, 0, [Color.sub, Color.gw, Color.ok][link[0]], Color.node, name)
-    Screen.hotspot(end - 1, 0, from - end, 1, "network")
-    if (end > 24 + Sys.user.count) {                     // a small screen has only room for the name
+    var bars = link[2] >= 0                              // Wi-Fi: how strong the signal is
+    part(name.count + (bars ? 5 : 0), [Color.sub, Color.gw, Color.ok][link[0]], name, "network")
+    if (bars) {
+      for (i in 0..3) Screen.put(_end + name.count + 1 + i, 0, "▂▄▆▇"[i * 3], link[2] > i * 25 ? Color.ok : Color.line, Color.node)
+    }
+    if (_end > 24 + Sys.user.count) {                    // a small screen has only room for the name
       Screen.text(1, 0, Color.hi, Color.node, "sildenOS " + Color.ink(Color.sub) + "//" + Color.ink(Color.text) + " %(Sys.user)@sildenOS")
     } else {
-      Screen.text(1, 0, Color.text, Color.node, Text.cut(Sys.user, (end - 2).max(1)))
+      Screen.text(1, 0, Color.text, Color.node, Text.cut(Sys.user, (_end - 2).max(1)))
     }
 
     // the frame the active tab draws in
@@ -80,6 +65,14 @@ class UI {
     var keys = desktop ? "Start+Space search  Start+Enter new terminal  Start+Q close" : "Start+Space search  Start+D terminals  F12 theme"
     Screen.text(cols - 1 - keys.count, rows - 1, Color.sub, Color.node, keys)
     Screen.hotspot(cols - 1 - keys.count, rows - 1, 18, 1, "search")    // a click does the same as the keys
+  }
+
+  // one part of the top bar, w wide, to the left of the one before
+  part(w, color, text, name) {
+    if (_end < Screen.cols) Screen.put(_end - 2, 0, "│", Color.line, Color.node)
+    _end = _end - 3 - w
+    Screen.text(_end, 0, color, Color.node, text)
+    Screen.hotspot(_end - 1, 0, w + 2, 1, name)
   }
 
   row(x, y, label, color, value) {

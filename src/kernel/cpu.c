@@ -158,10 +158,17 @@ u64 tsc_ms(void) { return tsc_per_ms; }
 
 #define PTE_ADDR 0x000FFFFFFFFFF000ULL
 u64 cr3_(void); u64 cr4_(void);                              /* wc.c */
+void udelay(u64 us); int tick_fine(int on);
+/* The main core has nothing to do for so long. From a millisecond on it really sleeps, as when it waits for a key; Stall() counts at full speed, so that is for less */
+void drowse(int us) {
+    static EFI_EVENT e; u64 a = rdtsc_(), tpl, i; if (thread_id()) { udelay(us); return; }
+    if (us >= 1000 && !sys.safemode && !sys.installer && tick_fine(1) && (e || !EFI_ERR(BS->CreateEvent(0x80000000, 0, 0, 0, &e)))) { tpl = BS->RaiseTPL(31); BS->RestoreTPL(tpl); if (tpl == 4 && !EFI_ERR(BS->SetTimer(e, 2, (u64)us * 10)) && !EFI_ERR(BS->WaitForEvent(1, &e, &i))) { cpu_idle(rdtsc_() - a); return; } }
+    BS->Stall(us); cpu_idle(rdtsc_() - a);
+}
 void sleep_ms(int ms) {
     u64 end = ticks_ms() + ms;
     if (thread_id()) { udelay((u64)ms * 1000); return; }
-    for (;;) { u64 t = ticks_ms(), a; check_break(); smp_serve(); if (t >= end) return; a = rdtsc_(); BS->Stall((end - t > (smp_active() ? 1 : 10) ? (smp_active() ? 1 : 10) : end - t) * 1000); cpu_idle(rdtsc_() - a); }
+    for (;;) { u64 t = ticks_ms(); check_break(); smp_serve(); if (t >= end) return; drowse((int)(end - t > (smp_active() ? 1 : 10) ? (smp_active() ? 1 : 10) : end - t) * 1000); }
 }
 void pause_(void);
 void udelay(u64 us) { u64 e = rdtsc_() + us * tsc_per_ms / 1000; while (rdtsc_() < e) pause_(); }   /* on any thread; BS->Stall is only for the main core */
@@ -214,16 +221,27 @@ static u64 total_memory(void) {
     free(m); return t;
 }
 
-/* What happened since the start, also what Linux says: the last 32 KB are kept, and while the PC starts they are saved again and again in
- * /silden/start.log, so that after a freeze the next start still has them ("log last"). */
+/* What happened since the start, also what Linux says: the last 32 KB are kept, and while the PC starts they are saved again and again, so that after a
+ * freeze the next start still has them ("log last"). That goes straight to the place of /silden/start.log on the disk (fatmap.c): through the firmware's file
+ * system it is a dozen waits for the disk each time, and the whole PC waits too. The file has two halves; every start takes the one that is older. */
 int xchg_(volatile int *p, int v); void pause_(void); enum { LOGN = 32768 }; static char logs[LOGN]; static u32 logn; static volatile int log_l; static u64 log_at; static u32 log_was;
 static void log_add(const char *s) { static int bol = 1; char t[24]; const char *q; int tries = 0; while (xchg_(&log_l, 1)) { if (++tries > 20000) return; pause_(); } for (; *s; s++) { if (bol) { u64 m = ticks_ms(); sprintf(t, "%4d.%d ", (int)(m / 1000), (int)(m / 100 % 10)); for (q = t; *q; q++) logs[logn++ % LOGN] = *q; } bol = *s == '\n'; logs[logn++ % LOGN] = *s; } log_l = 0; }
 static char *log_text(size_t *n) { u32 e = logn, b = e > LOGN - 1024 ? e - (LOGN - 1024) : 0, i; char *o = malloc(e - b + 1); for (i = b; i < e; i++) o[i - b] = logs[i % LOGN]; o[e - b] = 0; *n = e - b; return o; }
-void log_begin(void) { size_t n; char *t; if (sys.readonly || sys.installer) return; if ((t = read_file("/silden/start.log", &n))) { write_file("/silden/start.old", t, n); free(t); } log_at = 1; }
+int fat_map(int m, const char *path); int fat_write(int m, u64 p, void *from, u64 n); static const char LOGF[] = "/silden/start.log"; extern char file_locked[2][64]; static u8 *logb; static int half; static u32 log_no;
+static u32 log_mark(const char *b) { return !strncmp(b, "start ", 6) ? (u32)strtoul(b + 6, 0, 10) : 0; }
+void log_begin(void) {
+    size_t n = 0; char *t; u32 a, b; if (sys.readonly || sys.installer) return; t = read_file(LOGF, &n);
+    if (!t || n != 2 * LOGN) { free(t); if (!(t = calloc(2, LOGN))) return; write_file(LOGF, t, 2 * LOGN); }
+    a = log_mark(t); b = log_mark(t + LOGN); half = a > b; log_no = (half ? a : b) + 1; free(t); if (fat_map(3, LOGF) && (logb = page_alloc(LOGN))) log_at = 1, strcpy(file_locked[1], LOGF); else klog("log: not saved\n");
+}
 /* from the main loop, for the first three minutes */
-void log_tick(void) { u64 t = ticks_ms(); size_t n; char *s; if (!log_at || t < log_at || logn == log_was) return; if (t > 180000 && log_at > 180000) { log_at = 0; return; } log_at = t + 2000; log_was = logn; s = log_text(&n); write_file("/silden/start.log", s, n); free(s); }
+void log_tick(void) {
+    u64 t = ticks_ms(); size_t n; char *s; int h; if (!log_at || t < log_at || logn == log_was) return; if (t > 180000 && log_at > 180000) { log_at = 0; file_locked[1][0] = 0; return; } log_at = t + 2000; log_was = logn;
+    s = log_text(&n); memset(logb, 0, LOGN); h = sprintf((char *)logb, "start %u\n", log_no); if (n > (size_t)(LOGN - h - 1)) n = LOGN - h - 1; memcpy(logb + h, s, n); free(s); if (!fat_write(3, half * LOGN, logb, LOGN)) log_at = 0, file_locked[1][0] = 0;
+}
+static char *log_last(size_t *n) { char *t = read_file(LOGF, n), *p; if (!t || *n != 2 * LOGN || !log_mark(p = t + (log_no ? !half : log_mark(t + LOGN) > log_mark(t)) * LOGN)) { free(t); return 0; } p = strchr(p, '\n') + 1; *n = strlen(p); memmove(t, p, *n + 1); return t; }
 int c_log(int c, char **v) {
-    int last = c > 1 && !strcmp(v[1], "last"), want = c > (last ? 2 : 1) ? atoi(v[last ? 2 : 1]) : sys.rows - 8, k = 0; size_t n; char *t = last ? read_file("/silden/start.old", &n) : log_text(&n), *p; const char *find = want ? 0 : c > 1 ? v[c - 1] : 0;
+    int last = c > 1 && !strcmp(v[1], "last"), want = c > (last ? 2 : 1) ? atoi(v[last ? 2 : 1]) : sys.rows - 8, k = 0; size_t n; char *t = last ? log_last(&n) : log_text(&n), *p; const char *find = want ? 0 : c > 1 ? v[c - 1] : 0;
     if (c > 1 && !strcmp(v[1], "help")) { printf("usage: log [lines]        what happened since the start, with seconds\n       log last [lines]   the start before this one (after a freeze: how far it came)\n       log [last] <word>  only lines with this word\n"); return 0; }
     if (!t || !n) { printf("There is nothing.\n"); free(t); return 1; } if (find) { char *e; for (p = t; *p; p = e) { char *q, x; for (e = p; *e && *e != '\n'; e++); if (*e) e++; x = *e; *e = 0; q = strstr(p, find); if (q) printf("%s", p); *e = x; } free(t); return 0; }
     for (p = t + n; p > t && k <= want; p--) if (p[-1] == '\n' && ++k > want) break; printf("%s\n", p); free(t); return 0;

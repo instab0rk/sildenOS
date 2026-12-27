@@ -5,7 +5,7 @@
 #include "kernel.h"
 #include "fiber.h"
 #define FSTACK (384 * 1024)
-struct Fib { u64 sp; u8 *stk; void (*fn)(void *); void *arg; int state, cancel, size; u64 wake; struct Fib *next; void (*dead)(void *); };       /* state: 1 can run, 2 finished */
+struct Fib { u64 sp; u8 *stk; void (*fn)(void *); void *arg; int state, cancel, size, net; u64 wake; struct Fib *next; void (*dead)(void *); };       /* state: 1 can run, 2 finished */
 void fib_switch(u64 *save, u64 to);
 asm(".text\n.globl fib_switch\nfib_switch:\n push %rbp\n push %rbx\n push %rdi\n push %rsi\n push %r12\n push %r13\n push %r14\n push %r15\n sub $168,%rsp\n"
     " movups %xmm6,(%rsp)\n movups %xmm7,16(%rsp)\n"
@@ -26,6 +26,9 @@ void fib_cancel(Fib *f) { if (f) f->cancel = 1; }
 void fib_kill(Fib *f) { if (f && f != cur) f->state = 2; }
 void fib_wake(Fib *f) { if (f) f->wake = 0; }
 void fib_sleep(u64 until) { if (cur) { cur->wake = until; fib_switch(&cur->sp, main_sp); } }
+/* until then, or until something comes from the network */
+void fib_rest(u64 until) { if (cur) { cur->net = 1; fib_sleep(until); cur->net = 0; } }
+void fib_poke(void) { Fib *f; for (f = all; f; f = f->next) if (f->net) f->wake = 0; }
 int fib_due(void) { Fib *f; u64 t = ticks_ms(); int d = 1000; for (f = all; f; f = f->next) if (f->state == 1) { int k = f->wake > t ? (int)(f->wake - t) : 0; if (k < d) d = k; } return d; }      /* ms until one of them has something to do */
 void fib_yield(void) { if (cur) fib_switch(&cur->sp, main_sp); }
 static int resume(void *a) { fib_switch(&main_sp, ((Fib *)a)->sp); return 0; }
@@ -38,4 +41,4 @@ int fib_run(void) {
 }
 void fib_unwind(void) { inside = 0; cur = 0; }                       /* a program was stopped while it waited in here */
 /* fn(arg) on another core if there is one; other fibers go on meanwhile */
-int fib_offload(int (*fn)(void *), void *arg) { int id; if (!cur || !smp_active()) return fn(arg); id = spawn(fn, arg); if (id < 0) return fn(arg); while (!task_done(id)) fib_yield(); return task_join(id); }
+int fib_offload(int (*fn)(void *), void *arg) { int id; if (!cur || !smp_active()) return fn(arg); id = spawn(fn, arg); if (id < 0) return fn(arg); while (!task_done(id)) fib_sleep(ticks_ms() + 1); return task_join(id); }

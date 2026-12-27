@@ -13,7 +13,7 @@ int printf(const char *, ...); char *getenv(const char *); char *strtok(char *, 
 Sys sys; EFI_BS *BS; EFI_ST *ST; EFI_HANDLE IH; static u64 us; static int fails;
 static EFI_STATUS stall(u64 n) { us += n; return 0; }
 u64 ticks_ms(void) { us += 5; return us / 1000; }
-void sleep_ms(int ms) { us += (u64)ms * 1000; } u64 tsc_ms(void) { return 1000; } void check_break(void) {}
+void sleep_ms(int ms) { us += (u64)ms * 1000; } void drowse(int n) { us += n; } u64 tsc_ms(void) { return 1000; } void check_break(void) {}
 /* fibers (fiber.c), with the C library's own way to change stacks. most: the longest that the main core was held */
 #include <ucontext.h>
 static ucontext_t cmain, cfib; static void (*ffn)(void *); static int fstate, fin; static u64 fwake, most; static char fstack[1 << 20];
@@ -30,6 +30,7 @@ void random_bytes(void *p, int n) { static u32 x = 12345; u8 *b = p; while (n--)
 static char cfg_[1000]; static int have_cfg;
 char *read_file(const char *p, size_t *n) { char *r; if (strcmp(p, "/silden/wifi.cfg") || !have_cfg) return 0; r = malloc(strlen(cfg_) + 1); strcpy(r, cfg_); return r; }
 int write_file(const char *p, const void *d, size_t n) { if (!strcmp(p, "/silden/wifi.cfg")) { memcpy(cfg_, d, n); cfg_[n] = 0; have_cfg = 1; } return 1; }
+int write_note(const char *p, const char *t) { return write_file(p, t, strlen(t)); } int net_online(void) { return 1; }
 char *cfg_get(const char *t, const char *key, char *o, int n) { int k = strlen(key); while (t && *t) { if (!strncmp(t, key, k) && t[k] == '=') { int i = 0; for (t += k + 1; *t && *t != '\n' && i < n - 1; ) o[i++] = *t++; o[i] = 0; return o; } t = strchr(t, '\n'); if (t) t++; } return 0; }
 static const char *lines_[4]; static int nline; static const char *keys_ = "";
 char *read_line(const char *prompt) { static char b[200]; out_("%s", prompt); strcpy(b, lines_[nline] ? lines_[nline++] : ""); return b; }

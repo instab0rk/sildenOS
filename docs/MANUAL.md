@@ -546,6 +546,7 @@ snapshots stay, and the old source is copied to `/home/before-upgrade`.
 | `monitor only` | only the monitor, in its own resolution; the laptop's screen is dark |
 | `monitor laptop` | only the laptop's own |
 | `monitor find` | looks for one that was plugged in after the start: the firmware's graphics driver is started again. Without Enter within 20 seconds the PC restarts |
+| `monitor report` | what the graphics chip says about its connectors: what is plugged in, and where a picture goes (AMD Ryzen 4000 to 7030). For a photo, when a monitor stays dark |
 
 **Start+M** takes the next one, and SETTINGS has it under Appearance. sildenOS has no graphics driver of its own: it draws where the PC's firmware has
 lit a screen. So a monitor at USB-C or HDMI should be plugged in when the PC starts. When it is pulled out while it is the only one in use: Start+M. Tests: `tests/vm/monitor.py` and
@@ -589,6 +590,8 @@ does, the other terminals wait. The top bar shows the network, processor, memory
 the tiles by `src/kernel/term.c`.
 
 ### The trash
+
+FILES shows what is in the selected file on the right: text, or the picture itself (PNG, JPEG, WebP, BMP, GIF, SVG). Enter opens a picture in SildenWeb. Tests: `tests/vm/preview.py`.
 
 What you delete in `/home` or `/src`, with Del in FILES or with `rm`, goes to the trash and stays there for 30 days. In FILES, Ctrl+Z brings the last one back
 and B shows the trash: Enter puts a file back where it was, Del deletes it for good, E empties the trash. `trash`, `trash back 2`, `trash back a.txt`,

@@ -1,9 +1,10 @@
 /* Where a large file is on the disk. The firmware looks for every place in a file from the file's start, cluster by cluster, and the whole PC waits for it.
- * So for the files that Linux reads (vmdev.c) that is looked up once, and then they are read straight from the disk. FAT32 only, reading only; everything
- * that does not look right means "no map", and then the firmware reads as before. (Microsoft's FAT specification of 2000: chapters 3 to 7) */
+ * So for the files that Linux reads (vmdev.c) that is looked up once, and then they are read straight from the disk. The disk of Linux is written that way too: only
+ * inside the file, whose size and place the firmware has settled before (fat_own). FAT32 only; everything that does not look right means "no map", and then
+ * the firmware does it as before. (Microsoft's FAT specification of 2000: chapters 3 to 7) */
 #include "kernel.h"
 typedef struct { u32 at; u64 lba; } Run;                                       /* from which cluster of the file on, and where that is */
-typedef struct { EFI_BLK *b; Run *r; int n; u32 clusters, per; u64 size; } Map; enum { MAPS = 2, RUNS = 60000 };
+typedef struct { EFI_BLK *b; Run *r; int n; u32 clusters, per; u64 size; } Map; enum { MAPS = 4, RUNS = 60000 };
 static Map map[MAPS]; static EFI_BLK *bk; static u32 bs, spc, fat0, data0, nclus; static u8 *fb; static u64 fb_at; enum { FB = 65536 };
 static int get(u64 lba, void *to, u64 n) { return !EFI_ERR(bk->Read(bk, bk->Media->MediaId, lba, n, to)); }
 static u32 next(u32 c) { u64 s = fat0 + (u64)c * 4 / FB * (FB / bs), left; if (fb_at != s) { left = data0 - s; fb_at = 0; if (!get(s, fb, left * bs < FB ? left * bs : FB)) return 0; fb_at = s; } return *(u32 *)(fb + (u64)c * 4 % FB) & 0x0FFFFFFF; }
@@ -33,11 +34,26 @@ int fat_map(int m, const char *path) {
     d->b = bk; d->r = r; d->clusters = k; d->per = spc; d->size = size; r = 0; ok = 1; klog("disk: %d MB in %d pieces\n", (int)(size >> 20), d->n);
 out: if (!ok) d->n = 0; free(r); if (b) page_free(b, 4096); if (dir) page_free(dir, 65536); return ok;
 }
-/* p and n: whole clusters are not needed, whole blocks of the disk are. 1: read; 0: not here, ask the firmware */
-int fat_read(int m, u64 p, void *to, u64 n) {
+void fat_take(int m, int from) { fat_unmap(m); map[m] = map[from]; memset(&map[from], 0, sizeof map[from]); }
+u64 fat_size(int m) { return map[m].n ? map[m].size : 0; }
+/* the run that holds place p of the file; where it ends */
+static int run_of(Map *d, u64 p, u64 *end) { u32 cb = d->per * d->b->Media->BlockSize, c = (u32)(p / cb); int lo = 0, hi = d->n - 1; while (lo < hi) { int k = (lo + hi + 1) / 2; if (d->r[k].at <= c) lo = k; else hi = k - 1; } *end = (u64)(lo + 1 < d->n ? d->r[lo + 1].at : d->clusters) * cb; return lo; }
+/* p and n: whole clusters are not needed, whole blocks of the disk are. 1: done; 0: not here, ask the firmware */
+static int io(int m, u64 p, void *to, u64 n, int write) {
     Map *d = &map[m]; u32 b, cb; u8 *t = to; if (!d->n) return 0; b = d->b->Media->BlockSize; cb = d->per * b; if (p + n > d->size || p % b || n % b || (d->b->Media->IoAlign > 1 && (u64)to % d->b->Media->IoAlign)) return 0;
-    while (n) { u32 c = (u32)(p / cb); int lo = 0, hi = d->n - 1; u64 end, l; while (lo < hi) { int k = (lo + hi + 1) / 2; if (d->r[k].at <= c) lo = k; else hi = k - 1; }
-        end = (u64)(lo + 1 < d->n ? d->r[lo + 1].at : d->clusters) * cb; l = end - p; if (l > n) l = n;
-        if (EFI_ERR(d->b->Read(d->b, d->b->Media->MediaId, d->r[lo].lba + (p - (u64)d->r[lo].at * cb) / b, l, t))) return 0; p += l; t += l; n -= l; }
+    while (n) { u64 end, l, lba; int k = run_of(d, p, &end); l = end - p; if (l > n) l = n; lba = d->r[k].lba + (p - (u64)d->r[k].at * cb) / b;
+        if (EFI_ERR(write ? d->b->Write(d->b, d->b->Media->MediaId, lba, l, t) : d->b->Read(d->b, d->b->Media->MediaId, lba, l, t))) return 0; p += l; t += l; n -= l; }
     return 1;
+}
+int fat_read(int m, u64 p, void *to, u64 n) { return io(m, p, to, n, 0); }
+int fat_write(int m, u64 p, void *from, u64 n) { return io(m, p, from, n, 1); }
+int fat_sync(int m) { return map[m].n && !EFI_ERR(map[m].b->Flush(map[m].b)); }
+/* The firmware keeps pieces of the disk in its memory, 64 KB each, and may write a whole one back when something small beside our file changes. So only
+ * those 128 KB of the disk are ours alone that lie completely in the file; whatever is beside another file goes through the firmware, always.
+ * 1: ours, 0: the firmware's; *l: for how many of the n bytes from p on that holds */
+enum { OURS = 131072 };
+int fat_own(int m, u64 p, u64 n, u64 *l) {
+    Map *d = &map[m]; u64 a, e, from, to, end; u32 b, cb; int k; *l = n; if (!d->n || p >= d->size) return 0; b = d->b->Media->BlockSize; cb = d->per * b; k = run_of(d, p, &end); a = (u64)d->r[k].at * cb;
+    from = (d->r[k].lba - data0) * b; to = (from + (end - a)) / OURS * OURS; e = from; from = (from + OURS - 1) / OURS * OURS; if (end > d->size) end = d->size; if (n > end - p) *l = n = end - p; p = p - a + e;      /* from here on: places on the disk */
+    if (from >= to || p >= to) return 0; if (p < from) { if (n > from - p) *l = from - p; return 0; } if (n > to - p) *l = to - p; return 1;
 }

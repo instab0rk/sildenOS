@@ -205,6 +205,11 @@ class Files {
       for (i in 0...inside.count.min(r.h - 2)) Screen.text(r.x, r.y + 2 + i, inside[i].isDir ? Color.pc : Color.text, Text.cut(inside[i].name + (inside[i].isDir ? "/" : ""), r.w - 1))
       return
     }
+    var shown = Screen.picture(r.x, r.y + 2, r.w, r.h - 2, p, "%(e.size) %(e.changed)")
+    if (shown != null) {
+      Screen.text(r.x, r.y, Color.sub, shown == "" ? "opening the picture ..." : "%(shown), %(Text.size(e.size))")
+      return
+    }
     var data = e.size < 4194304 ? File.read(p, 6000) : null
     if (data == null) {
       Screen.text(r.x, r.y, Color.sub, "no preview")
@@ -300,6 +305,8 @@ class Files {
       if (e.isDir) {
         open(p)
       } else if (p.endsWith(".html") || p.endsWith(".htm")) {
+        Sys.run("web \"%(p)\"")
+      } else if (Screen.isPicture(p)) {
         Sys.run("web \"%(p)\"")
       } else if (p.endsWith(".mp3") || p.endsWith(".wav")) {
         _message = Sys.play(p)

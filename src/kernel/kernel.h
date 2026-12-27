@@ -4,7 +4,7 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "sildenOS"
-#define OS_VERSION "1.50"
+#define OS_VERSION "1.51"
 
 extern Sys sys;
 void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
@@ -55,7 +55,7 @@ int term_select(Key k); char *term_selected(void); void term_unselect(void); voi
 int screen_init(void); void set_font(int h); void invalidate(void); void load_themes(void);
 int mode_count(void); void mode_info(int i, int *w, int *h); int native_mode(void);
 extern int font_choice; int font_next(int d); void zoom_tick(void); int kbd_ctrl(void); int gestures_wanted(void);
-int page_zoom_show(double k, int x, int y); void page_zoom_done(void); int page_zoom_key(int d); int touchpad_save(const char *path); void canvas_set(Rect r); int canvas_at(int x, int y); int canvas_shown(void); void canvas_place(int *x, int *y); void canvas_dirty(int y0, int y1);
+int page_zoom_show(double k, int x, int y); void page_zoom_done(void); int page_zoom_key(int d); int touchpad_save(const char *path); void canvas_set(Rect r); int is_picture(const char *name); const char *pic_show(Rect r, const char *path, const char *stamp); void pic_tick(void); int canvas_at(int x, int y); int canvas_shown(void); void canvas_place(int *x, int *y); void canvas_dirty(int y0, int y1);
 /* page.c: web pages */
 void page_tick(void); int page_scroll(int d); int page_busy(void); int page_select(Key k); char *page_selected(void); void page_unselect(void); extern int ev_x, ev_y, ev_sx, ev_sy;      /* where the last click or drag was, in pixels of the grid */
 int pointer_pixel(int *x, int *y);
@@ -68,7 +68,7 @@ void input_init(void); void flush_keys(void); int set_keymap(const char *n);
 /* fs.c */
 int fs_init(EFI_HANDLE dev); void abs_path(char *out, const char *p); int copy_tree(const char *from, const char *to, int quiet);
 int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst, int depth);
-int write_file_raw(const char *path, const void *data, size_t len);
+int write_file_raw(const char *path, const void *data, size_t len); int write_note(const char *path, const char *text);
 extern EFI_FILE *root; EFI_FILE *open_root(EFI_HANDLE h); void fs_stat(void);
 char *cfg_get(const char *text, const char *key, char *out, int n);
 void settings_save(void); void settings_load(void);

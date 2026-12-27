@@ -41,6 +41,7 @@ kernel/tls13.c
 kernel/inflate.c
 kernel/cookies.c
 kernel/http.c
+kernel/preview.c
 kernel/page.c
 web/dom.c
 web/css.c
