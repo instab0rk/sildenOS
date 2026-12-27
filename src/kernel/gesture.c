@@ -46,6 +46,7 @@ void gesture_size(int w, int h) { wide = w; high = h; }
 static int pinching, swiped;
 void gesture_reset(void) { if (pinching) { pinching = 0; pad_pinch(0); } if (dragging) { dragging = 0; pad_buttons(0); } nf = 0; nct = 0; swiped = 0; mode = NONE; most = tapok = 0; gl = 0; if (was_b) { was_b = button = 0; pad_buttons(0); } }
 void gesture_typed(u64 t) { if (since(t, t_typed) < 1000) t_burst = t; t_typed = t; gl = 0; tapok = 0; }
+void gesture_play(void) { t_burst = 0; }                                         /* mouse play, for tests: what was typed for it is no hand on the touchpad */
 void gesture_halt(void) { gl = 0; }                                                      /* the end of the text: no gliding on */
 const char *gesture_name(void) { static const char *n[] = { "-", "point", "two", "scroll", "zoom", "rest" }; return n[mode]; }
 int gesture_active(void) { return nf || gl != 0; }

@@ -8,7 +8,7 @@ extern char user_name[]; int update_notify(void); const char *browser_get(int wh
 enum { LOOK, MOUSE, KEYS, SOUND, POWER, NET, BROWSER, LOCK, START, NCAT };
 static const char *const cat[] = { "Appearance", "Mouse and touchpad", "Keyboard", "Sound", "Power and cooling", "Network and updates", "Browser", "User and lock", "Start with the PC" };
 static const char *const word[] = { "appearance", "mouse", "keyboard", "sound", "power", "network", "browser", "lock", "start" };
-enum { VOLUME, MUTE, BLIPS, JINGLE, THEME, WALL, BRIGHT, SIZE, RES, VIDEO, TOASTS, PTR, SPEED, PAD, GEST, SCROLL, SCRSPEED, FWMOUSE, LAYOUT, KDRIVER, PMODE, FAN, LID, CORES, WIFI, WCONN, LAND, FIREW, NOTIFY, WEBTAB, FFBOOT, SHARE, JS, AFTER, PASSW, NAME, LOCKNOW, PROG };
+enum { VOLUME, MUTE, BLIPS, JINGLE, THEME, WALL, BRIGHT, SIZE, RES, MONITOR, VIDEO, TOASTS, PTR, SPEED, PAD, GEST, SCROLL, SCRSPEED, FWMOUSE, LAYOUT, KDRIVER, PMODE, FAN, LID, CORES, WIFI, WCONN, LAND, FIREW, NOTIFY, WEBTAB, FFBOOT, SHARE, JS, AFTER, PASSW, NAME, LOCKNOW, PROG };
 /* opts: the words for the command, and shown: how they are called here (if that is something else). lo and hi: a number instead. ask: Enter does it, in the terminal */
 typedef struct { int cat, id; const char *name, *cmd, *opts, *shown, *help; int lo, hi; } Set;
 static const Set set[] = {
@@ -16,6 +16,7 @@ static const Set set[] = {
     { LOOK, WALL, "Wallpaper", "wallpaper %s", 0, 0, "Behind the terminals. Start+Shift+W takes the next one; your pictures go into /home/pictures/wallpapers" },
     { LOOK, SIZE, "Text size", "font %s", "auto|14|16|18|20|22|24|28|32|36|40|48", 0, "In pixels; auto fits it to the screen. Also Ctrl with + - and 0, or two fingers" },
     { LOOK, RES, "Resolution", 0, 0, 0, "Choose with the arrows, then press Enter. It goes back by itself if the screen stays dark" },
+    { LOOK, MONITOR, "Monitor", "monitor %s", "both|only|laptop", "the same on every screen|only the monitor|only the laptop", "A second screen, at USB-C or HDMI. Also Start+M. One that was plugged in after the start: monitor find, in the terminal" },
     { LOOK, VIDEO, "Drawing", "video %s", "fast|safe", "fast|safe, through the firmware", "Safe is slower. Only for a screen that shows rubbish" },
     { LOOK, TOASTS, "Notifications", "notify %s", "on|off", "come up in the corner|only go into the list", "The list is in the menu of the clock. Warnings always come up" },
     { LOOK, BRIGHT, "Brightness", "brightness %s", 0, 0, "Of the screen, if the firmware of the PC offers it", 1, 100 },
@@ -31,7 +32,7 @@ static const Set set[] = {
     { MOUSE, PAD, "Touchpad", "mouse touchpad %s", "on|off", 0, "sildenOS's own touchpad driver" },
     { MOUSE, FWMOUSE, "Firmware's mice", "mouse firmware %s", "on|off", 0, "Mice that the PC's firmware drives, such as USB mice" },
     { KEYS, LAYOUT, "Layout", "keymap %s", "no|us", "Norwegian|US", "What the keys write" },
-    { KEYS, KDRIVER, "Laptop keyboard", "keyboard %s", "own|firmware", "sildenOS's own driver|the firmware's driver", "The own driver knows every key of the layout and Start. USB keyboards always use the firmware's" },
+    { KEYS, KDRIVER, "Laptop keyboard", "keyboard %s", "own|firmware", "sildenOS's own driver|the firmware's driver", "The own driver knows every key of the layout and Start. For USB: keyboard usb own or firmware, in the terminal" },
     { POWER, PMODE, "Speed", "power %s", "auto|quiet|full", "auto: quick, but cool|quiet: cool and silent, slower|full: as fast as the heat allows", "What the processor may do" },
     { POWER, FAN, "Fan", "fan %s", "auto|max|firmware", "auto: extra cooling when hot|max: extra cooling all the time|only the laptop itself", "The laptop runs its fan by itself; sildenOS can ask for more" },
     { POWER, LID, "Closing the lid", "lid %s", "sleep|nothing", "saves everything and switches off|does nothing", "Opening it starts where you left off, if the firmware has Flip to Start on" },
@@ -73,7 +74,7 @@ static int value(const Set *s, char *o) {
     static const char *const onoff[] = { "off", "on" }; char land[8], name[40]; int m; const char *p; strcpy(o, "");
     switch (s->id) {
         case VOLUME: case MUTE: case BLIPS: case JINGLE: if (sys.safemode || sys.installer) break; { int q, v = audio_volume(&q); if (v < 0) { snprintf(o, 78, "%s", audio_why()); return 0; } if (s->id == VOLUME) sprintf(o, "%d", v); else strcpy(o, s->id == MUTE ? q ? "mute" : "on" : onoff[s->id == JINGLE ? audio_jingles() : audio_blips()]); } return 1;
-        case THEME: strcpy(o, sys.theme); return 1; case WALL: if (sys.safemode || sys.installer) break; snprintf(o, 40, "%s", wall_name()); return 1; case BRIGHT: if ((m = light_get()) < 0) { strcpy(o, "the firmware does not offer it"); return 0; } sprintf(o, "%d", m); return 1; case SIZE: if (font_choice) sprintf(o, "%d", font_choice); else strcpy(o, "auto"); return 1; case RES: sprintf(o, "%dx%d", sys.xres, sys.yres); return 1; case VIDEO: strcpy(o, video_direct ? "fast" : "safe"); return 1;
+        case THEME: strcpy(o, sys.theme); return 1; case WALL: if (sys.safemode || sys.installer) break; snprintf(o, 40, "%s", wall_name()); return 1; case BRIGHT: if ((m = light_get()) < 0) { strcpy(o, "the firmware does not offer it"); return 0; } sprintf(o, "%d", m); return 1; case SIZE: if (font_choice) sprintf(o, "%d", font_choice); else strcpy(o, "auto"); return 1; case RES: sprintf(o, "%dx%d", sys.xres, sys.yres); return 1; case MONITOR: { const char *monitor_get(void); if (!monitor_get()) { strcpy(o, "there is only one screen"); return 0; } strcpy(o, monitor_get()); return 1; } case VIDEO: strcpy(o, video_direct ? "fast" : "safe"); return 1;
         case TOASTS: strcpy(o, onoff[notify_wanted]); return 1;
         case PTR: strcpy(o, onoff[mouse_get(0)]); return 1; case SPEED: sprintf(o, "%d", mouse_get(1)); return 1; case SCROLL: strcpy(o, mouse_get(2) ? "natural" : "classic"); return 1; case SCRSPEED: sprintf(o, "%d", mouse_get(3)); return 1;
         case GEST: strcpy(o, onoff[mouse_get(4)]); return 1; case FWMOUSE: strcpy(o, onoff[mouse_get(5)]); return 1; case PAD: if (sys.safemode || sys.installer) break; strcpy(o, onoff[touchpad_wanted()]); return 1;

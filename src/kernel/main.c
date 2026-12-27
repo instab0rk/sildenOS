@@ -23,6 +23,7 @@ static void kernel_main(void) {
     cpu_init(); input_init();
     for (i = 0; i < 40 && ST->Vendor[i]; i++) sys.firmware[i] = (char)ST->Vendor[i]; sprintf(sys.firmware + i, "  UEFI %d.%d", ST->h.rev >> 16, (ST->h.rev & 0xffff) / 10);
     screen_hold = !sys.safemode; if (screen_hold && cfg_get(o, "splash", v, 40) && atoi(v)) screen_keep();       /* the boot manager's splash screen stays */
+    if (cfg_get(o, "monitor", v, 40) && v[0] >= '0' && v[0] <= '2') { extern int monitor_show; monitor_show = v[0] - '0'; }
     if (!screen_init()) { u16 *m = L"sildenOS: this machine has no UEFI graphics output.\r\n"; ST->ConOut->OutputString(ST->ConOut, m); BS->Stall(10000000); reboot(0); }
     term_init(); shell_init();
     if (!fs_init(li->Device)) { splash_end(); fill(rect(0, 0, sys.cols, sys.rows), ' ', C_TEXT, C_BACK); text(3, 3, C_BAD, C_BACK, "Cannot open the disk this system was started from."); flush(); BS->Stall(10000000); reboot(0); }
@@ -35,13 +36,13 @@ static void kernel_main(void) {
     if (sys.installer) sys.safemode = 1;                       /* installing needs the screen, the disks and keys: nothing more */
     if (!sys.installer) { void user_load(void); user_load(); }          /* safe mode asks for the password as well */
     if (!sys.safemode) {
-        { void log_begin(void); log_begin(); } settings_load(); alias_load(); fw_load(); session_load();
+        { void log_begin(void); log_begin(); } settings_load(); { void monitor_load(void); monitor_load(); } alias_load(); fw_load(); session_load();
         snprintf(p, sizeof p, "/silden/snap/%s/src/config/themes.wren", sys.snapshot);
         { char *t = read_file(p, 0); if (t) { wren_load("/src/config/themes.wren", t); free(t); } }
     }
     if (!(cfg_get(o, "splash", v, 40) && atoi(v))) splash_draw(); else splash_go_on(15);
     int back = 0;                                            /* after sleep: Firefox comes back by itself, nobody waits for it */
-    splash_step(35, "screen and keyboard"); video_init(); kbd_init();
+    splash_step(35, "screen and keyboard"); video_init(); kbd_init(); { void usbhid_tick(void); usbhid_tick(); }
     if (session_resumed()) term_restore("/silden/session.term");
     redraw();
     printf(T_HI "%s %s" T_TEXT "  snapshot " T_PC "%s" T_TEXT "\n", OS_NAME, OS_VERSION, sys.snapshot);

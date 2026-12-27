@@ -534,6 +534,19 @@ Without internet, from a USB stick:
 Start the new version from USB and type `upgrade`. It becomes the next `updateN`; files, settings, aliases and old
 snapshots stay, and the old source is copied to `/home/before-upgrade`.
 
+## A monitor
+| | |
+|---|---|
+| `monitor` | the screens there are, and what they show |
+| `monitor both` | the same picture on all of them. In a resolution that they share, if there is a good one; otherwise it is made larger or smaller for the monitor |
+| `monitor only` | only the monitor, in its own resolution; the laptop's screen is dark |
+| `monitor laptop` | only the laptop's own |
+| `monitor find` | looks for one that was plugged in after the start: the firmware's graphics driver is started again. Without Enter within 20 seconds the PC restarts |
+
+**Start+M** takes the next one, and SETTINGS has it under Appearance. sildenOS has no graphics driver of its own: it draws where the PC's firmware has
+lit a screen. So a monitor at USB-C or HDMI should be plugged in when the PC starts. When it is pulled out while it is the only one in use: Start+M. Tests: `tests/vm/monitor.py` and
+`tests/host/stretch_test.c`.
+
 ## Screen speed
 
 `video` measures how long a full screen takes to draw. sildenOS writes to screen memory itself and makes it
@@ -631,7 +644,7 @@ does (a command, `open:/home/file`, or nothing); in Wren: `Sys.notify("Title", "
 
 Print Screen or **Start+S** saves the whole screen, **Start+Shift+S** or Shift+Print Screen a part: draw a frame with the pointer (Enter takes everything, Esc
 stops). They are PNG files in `/home/pictures`, without the pointer in them; Firefox finds them in the shared folder. `screenshot`, `screenshot area` and
-`screenshot <file.png>` do the same. A USB keyboard goes through the PC's firmware, which keeps Print Screen to itself: use Start+S there.
+`screenshot <file.png>` do the same.
 The code is in `src/kernel/shot.c`, the test is `tests/vm/screenshot.py`.
 
 ## Sound
@@ -672,8 +685,12 @@ Start+Space searches. Start+A opens quick settings, Start+C the calendar, Start+
 Norwegian layout is the default (`keymap us` for US). A laptop's built-in keyboard is read by sildenOS itself, so
 every key works, including `<` `>` `|` next to left Shift. `keyboard` shows the driver; `keyboard firmware` goes back
 to the PC's own driver (US keys only), `keyboard own` returns. Safe mode and a start that stopped while switching use
-the firmware's driver. A USB keyboard always goes through the firmware: there the key next to Z types `'` and `*`,
-so use AltGr+, and AltGr+. for `<` and `>`.
+the firmware's driver.
+
+Keyboards and mice on USB are read by `src/kernel/usbhid.c`, at any port, behind a hub or a dock, and plugged in at any time; it takes about a
+second to notice them. `keyboard` lists them. `keyboard usb firmware` leaves them to the PC's own driver (US keys only, and not every PC has one for
+mice), `keyboard usb own` takes them back. The installer and safe mode always use the firmware's: there the key next to Z types `'` and `*`, so use
+AltGr+, and AltGr+. for `<` and `>`. Keys for the volume on a USB keyboard, and tablets, do not work yet. Test: `tests/vm/usb.py`.
 
 ## Making a release
 

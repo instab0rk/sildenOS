@@ -3,7 +3,10 @@
 #include "../font/fontdata.h"
 
 typedef struct { u16 ch; u8 fg, bg; } Cell;
-static GOP *gop, *mirror[4]; static int nmirror, mode_known;     /* mirror: further screens showing the same picture */
+static GOP *gop; static int mode_known;
+/* every screen that the firmware has lit. disp[lead] is the one the picture is made for (gop); the others show the same, larger or smaller where they have no
+ * such resolution (w: how wide the picture is there; 0: this one stays dark). in: built into the laptop */
+typedef struct { GOP *g; EFI_EDID *e; EFI_HANDLE h; int in, w, ht, x, y; } Disp; enum { NDISP = 5 }; static Disp disp[NDISP]; static int ndisp, lead; static u32 *stretch;
 void copy8(void *d, const void *s, u64 n);              /* n * 8 bytes, 8 at a time */
 asm(".text\n.globl copy8\ncopy8:\n push %rdi\n push %rsi\n mov %rcx,%rdi\n mov %rdx,%rsi\n mov %r8,%rcx\n rep movsq\n pop %rsi\n pop %rdi\n ret\n");
 int video_direct = 1;                                            /* 0: let the firmware copy every pixel (slower, for odd hardware) */
@@ -17,12 +20,23 @@ static void to_screen(GOP *g, u32 *buf, int op, int x, int y, int w, int h) {
         else for (i = 0; i < w; i++) { u32 c = op ? src[i] : *buf; d[i] = f->PixelFormat ? c : (c & 0xff00) | c >> 16 & 255 | (c & 255) << 16; }
     }
 }
-void fb_range(int i, u64 *base, u64 *size) { GOP *g = i ? (i <= nmirror ? mirror[i - 1] : 0) : gop; *base = g && g->Mode->Info->PixelFormat <= 1 ? g->Mode->FbBase : 0; *size = g ? g->Mode->FbSize : 0; }
+void fb_range(int i, u64 *base, u64 *size) { GOP *g = i < ndisp ? disp[i].g : i ? 0 : gop; *base = g && g->Mode->Info->PixelFormat <= 1 ? g->Mode->FbBase : 0; *size = g ? g->Mode->FbSize : 0; }
 #ifndef BOOTMGR
 /* time for drawing the whole screen, in microseconds */
 u64 video_bench(void) { u64 t; invalidate(); t = rdtsc_(); flush(); return (rdtsc_() - t) * 1000 / tsc_ms(); }
 #endif
-static void blt(u32 *buf, int op, int x, int y, int w, int h) { int i; to_screen(gop, buf, op, x, y, w, h); for (i = 0; i < nmirror; i++) to_screen(mirror[i], buf, op, x, y, w, h); }
+/* the same on a screen of another size: every point there shows the one it falls on. Smaller: the two that share a point are mixed, or thin lines would go missing */
+static void to_other(Disp *d, u32 *buf, int op, int x, int y, int w, int h) {
+    int W = d->w, H = d->ht, X = sys.xres, Y = sys.yres, x0 = (x * W + X - 1) / X, x1 = ((x + w) * W + X - 1) / X, y0 = (y * H + Y - 1) / Y, y1 = ((y + h) * H + Y - 1) / Y, i, j, last = -1;
+    if (W == X && H == Y) { to_screen(d->g, buf, op, x + d->x, y + d->y, w, h); return; } if (x1 <= x0 || y1 <= y0) return; if (!op) { to_screen(d->g, buf, 0, d->x + x0, d->y + y0, x1 - x0, y1 - y0); return; }
+    for (j = y0; j < y1; j++) {
+        int sy = j * Y / H, two = (j + 1) * Y / H - sy > 1 && sy + 1 < y + h; u32 *q = stretch, *a = buf + (sy - y) * w, *b = a + w;
+        if (sy != last || two) { int at = x0 * X, s = at / W, r = at % W, step = X / W, rest = X % W; s -= x;
+            for (i = x0; i < x1; i++) { u32 c = a[s]; int n = s + step; if (two) c = ((c & 0xfefefe) >> 1) + ((b[s] & 0xfefefe) >> 1); r += rest; if (r >= W) r -= W, n++; if (n - s > 1 && s + 1 < w) c = ((c & 0xfefefe) >> 1) + ((a[s + 1] & 0xfefefe) >> 1); *q++ = c; s = n; } last = sy; }
+        to_screen(d->g, stretch, op, d->x + x0, d->y + j, x1 - x0, 1);
+    }
+}
+static void blt(u32 *buf, int op, int x, int y, int w, int h) { int i; to_screen(gop, buf, op, x, y, w, h); for (i = 0; i < ndisp; i++) if (i != lead && disp[i].w) to_other(&disp[i], buf, op, x, y, w, h); }
 int screen_hold, screen_held;                                                   /* 1: a splash screen or a zoom has the screen, flush() waits */
 static Cell *scr, *shown; static u32 *line; static int ox, oy, scan;
 static u16 *gmap;                                               /* character -> glyph */
@@ -156,58 +170,103 @@ int c_video(int c, char **v) {
 #endif
 int mode_count(void) { return gop->Mode->MaxMode; }
 void mode_info(int i, int *w, int *h) { GOP_INFO *f; u64 n; *w = *h = 0; if (!EFI_ERR(gop->QueryMode(gop, i, &n, &f))) { *w = f->HRes; *h = f->VRes; BS->FreePool(f); } }
-static EFI_EDID *edid;
-int native_mode(void) {
-    int i, w, ht, best = gop->Mode->Mode, bw = 0, bh = 0; EFI_EDID *e = edid;
-    if (e && e->Size >= 128 && e->Edid && (e->Edid[54] | e->Edid[55])) { u8 *d = e->Edid + 54; bw = d[2] | (d[4] & 0xf0) << 4; bh = d[5] | (d[7] & 0xf0) << 4; }
-    if (bw) for (i = 0; i < mode_count(); i++) { mode_info(i, &w, &ht); if (w == bw && ht == bh) return i; }
-    /* the monitor did not say: keep what the firmware chose, but go to Full HD if that is available and larger */
-    mode_info(best, &bw, &bh);
-    if (bw * bh < 1920 * 1080) for (i = 0; i < mode_count(); i++) { mode_info(i, &w, &ht); if (w == 1920 && ht == 1080) return i; }
-    return best;
+static int mode_of(GOP *g, int w, int h) { GOP_INFO *f; u64 z; int m, r = -1, a, b; for (m = 0; m < (int)g->Mode->MaxMode && r < 0; m++) if (!EFI_ERR(g->QueryMode(g, m, &z, &f))) { a = f->HRes; b = f->VRes; BS->FreePool(f); if (a == w && b == h) r = m; } return r; }
+/* the resolution that a screen is made for */
+static int native_of(Disp *d) {
+    GOP *g = d->g; int m, w = 0, h = 0; EFI_EDID *e = d->e; u8 *t; if (e && (t = e->Edid + 54, t[0] | t[1])) { w = t[2] | (t[4] & 0xf0) << 4; h = t[5] | (t[7] & 0xf0) << 4; if (w && (m = mode_of(g, w, h)) >= 0) return m; }
+    /* it did not say: keep what the firmware chose, but go to Full HD if that is available and larger */
+    if (g->Mode->Info && g->Mode->Info->HRes * g->Mode->Info->VRes < 1920 * 1080 && (m = mode_of(g, 1920, 1080)) >= 0) return m; return g->Mode->Mode;
+}
+int native_mode(void) { return native_of(&disp[lead]); }
+/* which screens: 0 all, 1 only the laptop's own, 2 only the monitor */
+int monitor_show; int want_w, want_h; static const char *const shows[] = { "both", "laptop", "only" };
+static int size_of(Disp *d, int m, int *w, int *h) { GOP_INFO *f; u64 z; if (EFI_ERR(d->g->QueryMode(d->g, m, &z, &f))) return 0; *w = f->HRes; *h = f->VRes; BS->FreePool(f); return 1; }
+/* a resolution that all of them have is sharp everywhere, if it is not much smaller than what the first one can do. -1: none */
+static int common_mode(void) {
+    int m, i, w, h, nw, nh, best = -1, area = 0; if (ndisp < 2 || !size_of(&disp[lead], native_mode(), &nw, &nh)) return -1;
+    for (m = 0; m < mode_count(); m++) { if (!size_of(&disp[lead], m, &w, &h) || w * h <= area || w * h < nw * nh / 4 * 3 || w > nw || h > nh) continue; for (i = 0; i < ndisp && (i == lead || mode_of(disp[i].g, w, h) >= 0); i++); if (i == ndisp) best = m, area = w * h; } return best;
 }
 static int use_mode(int i) {
-    int w, h, k, m, a, b, n = 0; static GOP *all[4]; static int nall = -1;
+    int w, h, k, m, a, b, wide = 0; u32 black = 0;
     /* A boot menu such as Ventoy or GRUB may have changed the screen without the firmware noticing,
      * so the first time the mode is always set, even if it claims to be set already. */
     if ((!mode_known || i != (int)gop->Mode->Mode) && EFI_ERR(gop->SetMode(gop, i)) && i != (int)gop->Mode->Mode) return 0;
     mode_info(i, &w, &h);
     if (!w) { w = gop->Mode->Info->HRes; h = gop->Mode->Info->VRes; }
-    if (nall < 0) { nall = nmirror; memcpy(all, mirror, sizeof all); }
-    for (k = 0; k < nall; k++) for (m = 0; m < (int)all[k]->Mode->MaxMode; m++) {
-        GOP_INFO *f; u64 z; if (EFI_ERR(all[k]->QueryMode(all[k], m, &z, &f))) continue;
-        a = f->HRes; b = f->VRes; if (a == w && b == h && ((mode_known && m == (int)all[k]->Mode->Mode) || !EFI_ERR(all[k]->SetMode(all[k], m)))) { mirror[n++] = all[k]; break; }
-    }
-    nmirror = n; mode_known = 1;
+    for (k = 0; k < ndisp; k++) { Disp *d = &disp[k]; int same; if (k == lead) continue; d->w = 0; same = mode_of(d->g, w, h); m = same >= 0 && !monitor_show ? same : native_of(d);
+        if ((!mode_known || m != (int)d->g->Mode->Mode) && EFI_ERR(d->g->SetMode(d->g, m)) && m != (int)d->g->Mode->Mode) continue;
+        a = d->g->Mode->Info->HRes; b = d->g->Mode->Info->VRes; to_screen(d->g, &black, 0, 0, 0, a, b); if (monitor_show) continue;
+        if (a * h > b * w) d->ht = b, d->w = (int)((u64)b * w / h); else d->w = a, d->ht = (int)((u64)a * h / w); d->x = (a - d->w) / 2; d->y = (b - d->ht) / 2; if (a > wide) wide = a; }
+    free(stretch); stretch = wide ? malloc((u64)wide * 4 + 64) : 0; if (wide && !stretch) for (k = 0; k < ndisp; k++) if (k != lead) disp[k].w = 0;
+    mode_known = 1;
     sys.xres = w; sys.yres = h; set_font(font_choice);
     return 1;
 }
+static int best_mode(void) { int m = want_w ? mode_of(gop, want_w, want_h) : -1; if (m < 0 && !monitor_show) m = common_mode(); return m >= 0 ? m : native_mode(); }
 int set_resolution(int w, int h) {
     int i, a, b;
-    if (!w) { if (!use_mode(native_mode())) return 0; redraw(); return 1; }
-    for (i = 0; i < mode_count(); i++) { mode_info(i, &a, &b); if (a == w && b == h) { if (!use_mode(i)) return 0; redraw(); return 1; } }
+    want_w = want_h = 0; if (!w) { if (!use_mode(best_mode())) return 0; redraw(); return 1; }
+    for (i = 0; i < mode_count(); i++) { mode_info(i, &a, &b); if (a == w && b == h) { if (i == native_mode() && ndisp < 2) ; else if (i != best_mode()) want_w = w, want_h = h; if (!use_mode(i)) return 0; redraw(); return 1; } }
     return 0;
 }
+/* for the settings: a resolution that somebody chose, or auto. Older versions saved every one of them: what the screen is made for counts as auto */
+const char *res_word(void) { static char b[24]; if (!want_w) return "auto"; sprintf(b, "%dx%d", want_w, want_h); return b; }
+int res_load(int w, int h) { int a, b; mode_info(native_mode(), &a, &b); return a == w && b == h ? set_resolution(0, 0) : set_resolution(w, h); }
 void screen_keep(void) { mode_known = 1; }                        /* the boot manager has set the mode already, and its picture stays */
+/* The screens there are. Use the real display drivers: the console's own graphics interface is only a front for them,
+ * and its idea of the current mode can be out of date. */
+static void screens_find(void) {
+    EFI_GUID gg = G_GOP; u64 n = 0; EFI_HANDLE *h; int i, first = -1; GOP *g; gop = 0; ndisp = lead = 0;
+    if (!EFI_ERR(BS->LocateHandleBuffer(2, &gg, 0, &n, &h))) { for (i = 0; i < (int)n && ndisp < NDISP; i++) {
+        u8 *p; Disp *d = &disp[ndisp];
+        if (h[i] == ST->ConOutH || !(p = proto(h[i], (EFI_GUID)G_DP)) || !(g = proto(h[i], gg)) || !g->Mode || !g->Mode->MaxMode) continue;
+        memset(d, 0, sizeof *d); d->g = g; d->h = h[i]; d->e = proto(h[i], (EFI_GUID)G_EDID); if (d->e && (d->e->Size < 128 || !d->e->Edid)) d->e = 0;
+        for (; p[0] != 0x7f && (p[2] | p[3] << 8) >= 4; p += p[2] | p[3] << 8) if (p[0] == 2 && p[1] == 3) d->in = (p[5] & 15) == 4;      /* ACPI's number for a screen (_ADR, ACPI 6.5, B.3.2): kind 4 is built in */
+        if (first < 0 && d->e) first = ndisp; ndisp++; } BS->FreePool(h); }
+    if (!ndisp) { if (!(gop = proto(ST->ConOutH, (EFI_GUID)G_GOP))) gop = locate((EFI_GUID)G_GOP); if (!gop) return; memset(disp, 0, sizeof *disp); disp[0].g = gop; ndisp = 1; }
+    lead = first < 0 ? 0 : first; for (i = 0; i < ndisp; i++) if (disp[i].in) { lead = i; break; }      /* the laptop's own, or one that identifies itself */
+    if (monitor_show == 2) for (i = 0; i < ndisp; i++) if (i != lead) { lead = i; break; } if (ndisp < 2) monitor_show = 0; gop = disp[lead].g;
+}
 int screen_init(void) {
-    /* Use the real display drivers. The console's own graphics interface is only a front for them,
-     * and its idea of the current mode can be out of date. */
-    EFI_GUID gg = G_GOP; u64 n = 0; EFI_HANDLE *h; int i; GOP *g;
-    if (!EFI_ERR(BS->LocateHandleBuffer(2, &gg, 0, &n, &h))) for (i = 0; i < (int)n; i++) {
-        EFI_EDID *e;
-        if (h[i] == ST->ConOutH || !proto(h[i], (EFI_GUID)G_DP) || !(g = proto(h[i], gg)) || !g->Mode || !g->Mode->MaxMode) continue;
-        e = proto(h[i], (EFI_GUID)G_EDID); if (e && (e->Size < 128 || !e->Edid)) e = 0;
-        if (!gop) gop = g, edid = e;
-        else if (!edid && e) { if (nmirror < 4) mirror[nmirror++] = gop; gop = g; edid = e; }       /* prefer a screen that identifies itself */
-        else if (nmirror < 4) mirror[nmirror++] = g;
-    }
-    if (!gop && !(gop = proto(ST->ConOutH, (EFI_GUID)G_GOP)) && !(gop = locate((EFI_GUID)G_GOP))) return 0;
+    int i; screens_find(); if (!gop) return 0;
     gmap = calloc(0x2800, 2);
     for (i = 0; i < FONT_GLYPHS; i++) gmap[font_cp[i]] = i;
     use_theme(0);
-    if (!use_mode(native_mode())) use_mode(gop->Mode->Mode);
+    if (!use_mode(best_mode())) use_mode(gop->Mode->Mode);
     return 1;
 }
+int monitor_set(int s) {
+    int i, was = lead, old = monitor_show; if (ndisp < 2) return 0; monitor_show = s; lead = 0; for (i = 0; i < ndisp; i++) if (disp[i].in) { lead = i; break; } if (s == 2) for (i = 0; i < ndisp; i++) if (i != lead) { lead = i; break; }
+    gop = disp[lead].g; if (!use_mode(best_mode())) { monitor_show = old; lead = was; gop = disp[lead].g; use_mode(best_mode()); redraw(); return 0; } redraw(); return 1;
+}
+/* what was chosen last time. The kernel hears it from the boot manager already, so that the screens do not change twice */
+void monitor_load(void) { char *t = read_file("/silden/monitor.cfg", 0); int i; if (!t) return; for (i = 0; i < 3; i++) if (!strncmp(t, shows[i], strlen(shows[i])) && i != monitor_show && ndisp > 1) monitor_set(i); free(t); }
+#ifndef BOOTMGR
+/* ---- monitor ---- */
+static void screen_name(Disp *d, char *o) { int i, k; strcpy(o, d->in ? "the laptop's own" : "no name"); if (d->e) for (i = 54; i < 126; i += 18) { u8 *t = d->e->Edid + i; if (!t[0] && !t[1] && t[3] == 0xFC) { for (k = 0; k < 13 && t[5 + k] >= 32 && t[5 + k] < 127; k++) o[k] = t[5 + k]; o[k] = 0; } } }
+const char *monitor_get(void) { return ndisp > 1 ? shows[monitor_show] : 0; }
+/* 0: there is only one. s -1: the next choice */
+int monitor_use(int s) { if (ndisp < 2) return 0; if (s < 0) s = monitor_show == 0 ? 2 : monitor_show == 2 ? 1 : 0; if (!monitor_set(s)) return -1; if (!sys.readonly) write_file("/silden/monitor.cfg", shows[s], strlen(shows[s])); return 1; }
+/* The firmware only looks for screens when its driver starts, so one that was plugged in later is found by starting the driver again.
+ * Nobody can see what goes wrong meanwhile: a clock restarts the PC when this does not come back (EFI_BOOT_SERVICES.SetWatchdogTimer) */
+static int look_again(void) {
+    EFI_GUID gp = {0x4cf5b200,0x68b8,0x4ca5,{0x9e,0xec,0xb2,0x3e,0x3f,0x50,0x02,0x9a}}; EFI_DP *p = proto(disp[lead].h, (EFI_GUID)G_DP); EFI_HANDLE c = 0; int i, w = sys.xres, h = sys.yres;
+    if (!disp[lead].h || !p || EFI_ERR(BS->LocateDevicePath(&gp, &p, &c)) || !c) return 0; klog("monitor: starting the graphics driver again, %d screens before\n", ndisp);
+    BS->SetWatchdogTimer(60, 0x10001, 0, 0); if (EFI_ERR(BS->DisconnectController(c, 0, 0))) { klog("monitor: the driver does not stop\n"); BS->SetWatchdogTimer(0, 0, 0, 0); return 0; }
+    for (i = 0; i < 3; i++) { BS->ConnectController(c, 0, 0, 1); screens_find(); if (gop) break; BS->Stall(500000); } if (!gop) reboot(0);
+    mode_known = 0; if (!use_mode(best_mode())) use_mode(gop->Mode->Mode); if (wc_on) video_wc(); redraw(); BS->SetWatchdogTimer(0, 0, 0, 0); klog("monitor: %d screens now, %dx%d before, %dx%d now\n", ndisp, w, h, sys.xres, sys.yres); return 1;
+}
+int c_monitor(int c, char **v) {
+    int i, r; char n[40];
+    if (c > 1 && !strcmp(v[1], "find")) {
+        printf(T_HI "Every screen goes dark for a moment. Press Enter when you can read this again; without it the PC restarts after 20 seconds." T_TEXT "\n" "Save your work first. Go on? (y/n) "); redraw(); { Key k = getkey(-1); printf("\n"); if (k.ch != 'y' && k.ch != 'Y') return 0; }
+        if (!look_again()) { printf(T_BAD "The firmware does not let its graphics driver start again. Plug the monitor in, then restart the PC." T_TEXT "\n"); return 1; }
+        printf(T_HI "Can you read this? Press Enter within 20 seconds." T_TEXT "\n"); redraw(); { u64 e = ticks_ms() + 20000; for (;;) { Key k = getkey(1000); if (k.ch == '\n') break; if (ticks_ms() > e) reboot(0); } }
+    } else if (c > 1) { for (i = 0; i < 3 && strcmp(v[1], shows[i]); i++); if (i == 3) { printf("usage: monitor [both | only | laptop | find]\n"); return 1; } r = monitor_use(i); if (r <= 0) { printf(r ? T_BAD "That screen does not take a picture." T_TEXT "\n" : T_GW "There is only one screen. After plugging one in: monitor find, or restart the PC." T_TEXT "\n"); return 1; } }
+    for (i = 0; i < ndisp; i++) { Disp *d = &disp[i]; int w = 0, h = 0; screen_name(d, n); size_of(d, native_of(d), &w, &h); printf("%s%-16s" T_TEXT "%-9s made for %dx%d, ", i == lead ? T_HI "> " : "  ", n, d->in ? "built in" : "monitor", w, h); if (i == lead) printf("shows %dx%d\n", sys.xres, sys.yres); else if (d->w) printf(d->w == sys.xres && d->ht == sys.yres ? "shows the same\n" : "shows the same as %dx%d\n", d->w, d->ht); else printf("dark\n"); }
+    printf(T_SUB "monitor both | only | laptop    Start+M takes the next one\nmonitor find    one that was plugged in after the start" T_TEXT "\n"); return 0;
+}
+#endif
 
 #ifndef BOOTMGR
 /* ---- smooth scrolling ----

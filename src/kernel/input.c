@@ -82,6 +82,7 @@ static struct { const char *what; u32 now, was; } steps[12]; static u64 steps_at
 void slow_step(const char *what, u64 since) { static int n; u64 t = ticks_ms(); int i; if (t - steps_at > 30000) { for (i = 0; i < 12; i++) steps[i].was = steps[i].now, steps[i].now = 0; steps_at = t; } if (t - since >= 3) for (i = 0; i < 12; i++) { if (!steps[i].what) steps[i].what = what; if (steps[i].what == what) { if (t - since > steps[i].now) steps[i].now = (u32)(t - since); break; } }
     if (t - since >= 100 && n < 60) { n++; klog("slow: %s took %d ms\n", what, (int)(t - since)); } }
 void steps_line(char *o, int n) { int i, l = 0; snprintf(o, n, "nothing took long"); for (i = 0; i < 12 && steps[i].what && l < n - 60; i++) { u32 k = steps[i].now > steps[i].was ? steps[i].now : steps[i].was; if (k) l += snprintf(o + l, n - l, "%s%s %u ms", l ? ", " : "", steps[i].what, k); } }      /* the longest of each in the last half minute or two */
+void usbhid_tick(void);
 #define STEP(what, x) { u64 t0_ = ticks_ms(); x; slow_step(what, t0_); }
 #else
 #define STEP(what, x) { x; }
@@ -101,7 +102,7 @@ Key getkey(int ms) {
         u64 t;
         check_break(); STEP("the network", net_tick());
 #ifndef BOOTMGR
-        STEP("the log", lock_tick(); log_tick(); update_tick(); notify_tick(); audio_tick(); cal_tick(); trash_tick(); wall_tick()); STEP("Linux' disk and network", vm_poll()); STEP("Linux' picture", linux_tick()); STEP("battery and temperature", smp_serve(); thermal_tick());                            /* lid, battery and temperature: acpi.c */
+        STEP("the log", lock_tick(); log_tick(); update_tick(); notify_tick(); audio_tick(); cal_tick(); trash_tick(); wall_tick()); STEP("Linux' disk and network", vm_poll()); STEP("Linux' picture", linux_tick()); STEP("battery and temperature", smp_serve(); thermal_tick()); STEP("USB", usbhid_tick());                            /* lid, battery and temperature: acpi.c */
         { int f = 0; u64 t0 = ticks_ms(); due = 1000; if (!sys.safemode) { page_tick(); http_go(); if (http_active() || probe_active()) net_poll(), f = fib_run() + probe_active(); else fib_run(); due = fib_due(); } if (audio_busy() && due > 200) due = 200; loading = f > 0; slow_step("pages and Wi-Fi", t0); }      /* web pages on their way, and their scripts */
 #endif
         if (try_key(&k)) { last_key_at = ticks_ms(); POINTER_TYPED(k); return k; }

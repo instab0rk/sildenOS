@@ -56,7 +56,7 @@ int c_hardware(int c, char **v) {
         if (!f && !(laihost_pci_readd(0, bus, d, 0, 0x0C) >> 16 & 0x80)) break;
     }
     if (sys.installer || sys.safemode) { printf(T_GW "This start only runs the basics. For the rest type installer off, then reboot, and hardware again." T_TEXT "\n"); return 0; }
-    bluetooth(); L("touchpad"); printf("%s\n", touchpad_status()); L("screen"); printf("%s\n", touchscreen_status() ? touchscreen_status() : "no touch screen on I2C");
+    { void usbhid_show(void); usbhid_show(); } bluetooth(); L("touchpad"); printf("%s\n", touchpad_status()); L("screen"); printf("%s\n", touchscreen_status() ? touchscreen_status() : "no touch screen on I2C");
     L("PS/2"); printf("%s\n", kbd_mouse_status()); if (kbd_aux_name()[0]) { L(""); printf("%s\n", kbd_aux_name()); }
     { int fan, t = temperature(&fan); L("heat"); if (t >= 0) printf("%d\xc2\xb0""C, ", t); else printf("no sensor, "); if (fan >= 0) printf("fan %d, ", fan); printf("%s\n", fan_kind()); }
     if (acpi_ready()) { guarded(listed, 0, "hardware"); lai_deadline = 0; } return 0;

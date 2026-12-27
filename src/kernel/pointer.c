@@ -352,7 +352,7 @@ int c_mouse(int c, char **v) {
         else if (!strcmp(v[1], "firmware") && c > 2 && (!strcmp(v[2], "on") || !strcmp(v[2], "off"))) fw_on = v[2][1] == 'n';
         else if (!strcmp(v[1], "scroll") && c > 2 && (!strcmp(v[2], "natural") || !strcmp(v[2], "classic") || atoi(v[2]) > 0)) { if (atoi(v[2]) > 0) scroll_speed = atoi(v[2]) > 40 ? 40 : atoi(v[2]); else natural = v[2][0] == 'n'; }
         else if (!strcmp(v[1], "gestures") && c > 2 && (!strcmp(v[2], "on") || !strcmp(v[2], "off"))) { gestures = v[2][1] == 'n'; save_cfg(); if (tp_started) touchpad_mode(gestures); }
-        else if (!strcmp(v[1], "play") && c > 2) { char *t = read_file(v[2], 0); if (!t) { printf("cannot read %s\n", v[2]); return 1; } free(play); play = play_at = t; play_t0 = ticks_ms(); return 0; }
+        else if (!strcmp(v[1], "play") && c > 2) { char *t = read_file(v[2], 0); if (!t) { printf("cannot read %s\n", v[2]); return 1; } { void gesture_play(void); gesture_play(); } free(play); play = play_at = t; play_t0 = ticks_ms(); return 0; }
         else if (!strcmp(v[1], "save")) { const char *f = c > 2 ? v[2] : "/home/fingers.txt"; int n = touchpad_save(f); if (n > 0) printf("%s: the last %d reports from the touchpad and the touch screen. Again: mouse play %s\n", f, n, f); else printf(n ? "cannot write %s\n" : "no fingers yet\n", f); return n <= 0; }
         else if (!strcmp(v[1], "log")) {
             int i; touchpad_log(); if (c < 3) { printf(T_SUB "mouse log all: also the last movements" T_TEXT "\n"); return 0; }

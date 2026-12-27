@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """The real Firefox behind the WEB tab: a video with sound plays without stopping, two fingers zoom the page (touchpad and screen), three go to the next
-workspace. Firefox runs in its mode for tests, which asks nothing at the start. Needs what ffsound.py needs, ffmpeg, squashfs-tools and an unpacked Firefox.
+workspace, and clicks of a USB mouse and a tap land where the arrow is. Firefox runs in its mode for tests, which asks nothing at the start. Needs what ffsound.py needs, ffmpeg, squashfs-tools and an unpacked Firefox.
 tests/vm/ffvideo.py <folder with the program firefox>"""
 import re, shutil, sys, http.server, threading, urllib.parse
 from vm import *
+import numpy as np; from PIL import Image
 import ffdisk; from ffdisk import disk, put, ok, clean
 FF = pathlib.Path(sys.argv[1]).resolve(); got = []; W = B/'ffvideo.wav'
 if not (B/'v.webm').exists(): subprocess.run('ffmpeg -y -loglevel error -f lavfi -i testsrc2=s=640x360:r=30:d=60 -f lavfi -i sine=500:r=48000:d=60 -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -b:v 500k -c:a libopus'.split() + [str(B/'v.webm')], check=True)
 PAGE = b'''<!doctype html><title>Video</title><body style="background:#04c"><video id=v src=/v.webm width=640></video><script>
-const say=x=>fetch('/say?'+encodeURIComponent(x)); onkeydown=()=>v.play().then(()=>say('plays'),e=>say('no '+e)); setInterval(()=>{const q=v.getVideoPlaybackQuality(); say(`t=${v.currentTime.toFixed(2)} at=${(performance.now()/1000).toFixed(2)} shown=${q.totalVideoFrames-q.droppedVideoFrames} dropped=${q.droppedVideoFrames} scale=${visualViewport.scale.toFixed(3)} dpr=${devicePixelRatio}`)},1000); addEventListener('wheel',e=>say(`wheel ${e.deltaY.toFixed(1)} meta ${e.metaKey} ctrl ${e.ctrlKey}`)); say('page')</script>'''
+const say=x=>fetch('/say?'+encodeURIComponent(x)); onkeydown=()=>v.play().then(()=>say('plays'),e=>say('no '+e)); setInterval(()=>{const q=v.getVideoPlaybackQuality(); say(`t=${v.currentTime.toFixed(2)} at=${(performance.now()/1000).toFixed(2)} shown=${q.totalVideoFrames-q.droppedVideoFrames} dropped=${q.droppedVideoFrames} scale=${visualViewport.scale.toFixed(3)} dpr=${devicePixelRatio}`)},1000); addEventListener('wheel',e=>say(`wheel ${e.deltaY.toFixed(1)} meta ${e.metaKey} ctrl ${e.ctrlKey}`)); for(const t of ['click','contextmenu'])addEventListener(t,e=>{e.preventDefault();say(`${t} at ${e.clientX},${e.clientY}`)}); say('page')</script>'''
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(s, *a): pass
     def do_GET(s):
@@ -29,12 +30,27 @@ def fingers(name, kind, a, b, ms=600, n=2):                         # from a to 
     for t in range(0, ms, 12): k = t/ms; o.append(f'{3000+t} {kind} ' + ' '.join(f'{int(p[0]+(q[0]-p[0])*k)},{int(p[1]+(q[1]-p[1])*k)}' for p, q in zip(a, b)))
     put(f'/home/{name}.txt', '\n'.join(o + [f'{3000+ms} {kind}', '']).encode())
 fingers('out', 'p', [(4500, 3500), (6000, 3000)], [(2500, 4500), (8000, 2000)]); fingers('in', 'p', [(2500, 4500), (8000, 2000)], [(4500, 3500), (6000, 3000)]); fingers('glass', 's', [(13000, 9000), (15000, 9000)], [(10000, 9000), (18000, 9000)])
+put('/home/tap.txt', b'3000 p 5000,3000\n3040 p 5000,3000\n3080 p\n')
 fingers('left', 'p', [(7000, 3000), (8500, 2800), (10000, 3000)], [(4000, 3000), (5500, 2800), (7000, 3000)], 300); fingers('right', 'p', [(4000, 3000), (5500, 2800), (7000, 3000)], [(7000, 3000), (8500, 2800), (10000, 3000)], 300)
 VM.more = ['-audiodev', f'wav,id=a,path={W},out.frequency=48000', '-device', 'intel-hda', '-device', 'hda-output,audiodev=a']
-v = VM('disk', '--mem', '4500', '--kbd', 'ps2'); v.wait('READY', 200); v.wait('NET online', 60); v.wait('$ '); v.run('volume 60', 'Volume')
+v = VM('disk', '--mem', '4500', '--kbd', 'ps2', '--mouse', 'usb'); v.wait('READY', 200); v.wait('NET online', 60); v.wait('$ '); v.run('volume 60', 'Volume')
 v.key('f5'); time.sleep(1); v.key('ret'); until(lambda: 'page' in got, 250, 'the page'); time.sleep(8); ok('Firefox has the page')
 def scale(): return float(re.findall(r'scale=([\d.]+)', ' '.join(got))[-1])
 def play(n, tab=True): v.key('f1'); time.sleep(.8); v.run(f'mouse play /home/{n}.txt', '$ '); tab and v.key('f5'); time.sleep(6)
+def arrow(): v.shot('ffvideo_arrow'); a = np.asarray(Image.open(B/'ffvideo_arrow.png').convert('RGB')).astype(int); ys, xs = np.where(abs(a - (255, 106, 26)).sum(2) < 12); assert len(xs), 'no arrow'; return int(xs.min()), int(ys.min())
+def move(dx, dy):
+    while dx or dy: a = max(-40, min(40, dx)); b = max(-40, min(40, dy)); v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': 'x', 'value': a}}, {'type': 'rel', 'data': {'axis': 'y', 'value': b}}]); dx -= a; dy -= b; time.sleep(.02)
+def goto(x, y):
+    for _ in range(15):
+        move(1, 0); time.sleep(.3); p = arrow()
+        if abs(p[0] - x) < 8 and abs(p[1] - y) < 8: return p
+        move(int((x - p[0]) * .7) or 1, int((y - p[1]) * .7) or 1)
+    raise SystemExit(f'the arrow does not get to {x},{y}: {p}')
+def click(kind, f):
+    m = len(got); f(); until(lambda: any(g.startswith(kind) for g in got[m:]), 25, kind); return [int(float(x)) for x in [g for g in got[m:] if g.startswith(kind)][0].split(' at ')[1].split(',')]
+def press(b):
+    for d in (True, False): v.cmd('input-send-event', events=[{'type': 'btn', 'data': {'button': b, 'down': d}}]); time.sleep(.08)
+p = goto(1000, 700); a = click('click', lambda: press('left')); q = goto(1300, 850); b = click('click', lambda: press('left')); assert abs(b[0] - a[0] - q[0] + p[0]) < 6 and abs(b[1] - a[1] - q[1] + p[1]) < 6, (p, a, q, b); c = click('contextmenu', lambda: press('right')); d = click('click', lambda: play('tap')); assert abs(c[0] - b[0]) < 4 and abs(d[0] - b[0]) < 4 and abs(d[1] - b[1]) < 4, (b, c, d); ok(f'a USB mouse clicks left and right where the arrow is, and a tap too: {a} {b} {c} {d}')
 # the fingers move three seconds after the command: time to go to the tab
 s0 = scale(); play('out'); time.sleep(2); s1 = scale(); play('in'); time.sleep(2); s2 = scale(); v.shot('ffvideo_zoom'); play('glass'); time.sleep(2); s3 = scale(); print('       scale:', s0, s1, s2, s3, [g for g in got if g[:5] == 'wheel' and 'false ctrl' in g][:4])
 m = len(got); v.type('p'); until(lambda: 'plays' in got[m:], 60, 'it plays'); time.sleep(32); r = [tuple(float(x) for x in re.findall(r'=([\d.]+)', g)[:4]) for g in got[m:] if g.startswith('t=')]; r = [x for x in r if x[0] > 0]; print('       t, clock, shown, dropped:', r[0], r[len(r)//2], r[-1])

@@ -66,6 +66,7 @@ kernel/cal.c
 kernel/quick.c
 kernel/power.c
 kernel/kbd.c
+kernel/usbhid.c
 kernel/select.c
 kernel/spot.c
 kernel/pointer.c

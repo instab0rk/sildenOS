@@ -1,5 +1,12 @@
 # What is new
 
+## 1.42
+- **Keyboards and mice on USB**, at USB-A and USB-C, also behind a hub or a dock, plugged in at any time. sildenOS reads them itself now: every key of the layout, the Start key, keys that are held, the wheel. Before, the PC's firmware did, with American keys only and often without mice.
+- `keyboard` lists them. If one makes trouble: `keyboard usb firmware` gives them back.
+- **A monitor at USB-C or HDMI**: the same picture on both, also when their sizes differ, or only on the monitor, in its own full size. **Start+M** takes the next choice; also `monitor` and SETTINGS, Appearance.
+- Have the monitor plugged in when the PC starts: then the firmware finds it. For one plugged in later, try `monitor find`. It starts the firmware's graphics driver again, and the PC restarts by itself if the picture does not come back.
+- Tried in an emulator only, not on a laptop yet. A second desktop on the monitor, beside the first, is not possible yet, and neither is Bluetooth.
+
 ## 1.41
 - **The crackling and the loud noise: a mistake in sildenOS, there since 1.36, is most likely the reason.** It asked the sound chip where it was, and wiped what had been heard right up to that place. When a chip says that a little too early, it fetches the wiped parts instead of the sound, thousands of times a second. Now nothing near that place is touched, and sildenOS' own clock says where it is.
 - **Videos that stop after a picture or two** probably come from the same place: a few wrong answers from the chip made the sound jump ahead by more than a second, and a video follows its sound. With a pretended chip that counts like that, 1.40 spoils all of a plain tone, and 1.41 nothing.
