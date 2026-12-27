@@ -1,5 +1,9 @@
 # What is new
 
+## 1.54
+- **`monitor find` tries harder** for a monitor at a USB-C dock (AMD Ryzen 4000 to 7030): it wakes the dock, starts the firmware's graphics driver again, and when that lights only the laptop, asks it for every other connector by name. It says what came of each try.
+- `hardware` shows the ports of the USB controllers, also those inside the laptop that the firmware leaves out (that is where Bluetooth is), and which touch devices ACPI has.
+
 ## 1.53
 - **The screen can be turned upside down**, for standing the laptop up like a tent or using it folded: Start+T, `monitor turn`, or a finger in quick settings. Touch turns with it.
 - **`hardware` no longer crashes** on PCs whose firmware is careless with its list of USB devices. That list is there to find the Bluetooth chip.

@@ -546,7 +546,7 @@ snapshots stay, and the old source is copied to `/home/before-upgrade`.
 | `monitor only` | only the monitor, in its own resolution; the laptop's screen is dark |
 | `monitor laptop` | only the laptop's own |
 | `monitor turn` | the laptop's own screen upside down, and back: for standing it up like a tent, or folded as a tablet. Touch turns with it, a monitor stays as it is. Also **Start+T**, quick settings (Start+A, or a finger on its button) and SETTINGS; it stays that way after a restart. There is no keyboard on the screen yet. Test: `tests/vm/turn.py` |
-| `monitor find` | looks for one that was plugged in after the start: the firmware's graphics driver is started again. Without Enter within 20 seconds the PC restarts |
+| `monitor find` | looks for one that was plugged in after the start: the firmware's graphics driver is started again. When a dock or monitor stays dark (AMD), it is woken first and then asked for by the name of each connector. That can take a minute. Without Enter within 20 seconds the PC restarts |
 | `monitor report` | what the graphics chip says about its connectors: what is plugged in, and where a picture goes (AMD Ryzen 4000 to 7030). A monitor or dock that stays dark is asked what it is. For a photo |
 
 **Start+M** takes the next one, and SETTINGS has it under Appearance. sildenOS has no graphics driver of its own: it draws where the PC's firmware has
