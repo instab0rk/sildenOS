@@ -661,7 +661,7 @@ sildenOS has its own driver for HD Audio, the kind of sound controller that near
 | `sound` | which chip there is, what is connected to it, and how often something went wrong |
 | `sound test` | a tone on every connector, left and then right. `sound test 21` only on connector 21 |
 | `sound facts` | how the sound chip is set up. Plays and changes nothing |
-| `sound on`, `sound off` | chips by Realtek are off until `sound on`, because they made loud noise on a Yoga 6 that could harm its speakers |
+| `sound on`, `sound off` | chips by Realtek are off until `sound on` has tried them out, a quarter of a second at a time, because they made loud noise on a Yoga 6 |
 | `sound test chip` | a tone from the sound chip alone, which nothing else touches for three seconds. If this is harsh too, the reason is the chip's settings or the amplifier |
 | `sound jingle on` | four seconds of the eighties at every start (`src/kernel/jingle.c`); `sound jingle` plays them once, `off` is how it comes |
 | `sound blips off` | notifications make no tone |

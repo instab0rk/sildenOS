@@ -48,7 +48,7 @@ static void controller(int b, int d, int f) {
     laihost_pci_writed(0, b, d, f, 4, (cmd & 0xffff) | 6); io = (volatile u8 *)at; misses = 0; was = R32(GCTL); if (was == 0xffffffff) { printf(T_SUB "%-12s" T_GW "it does not answer" T_TEXT "\n", ""); goto out; }
     if (!(was & 1)) { R32(GCTL) = 1; if (!until(GCTL, 1, 1, 50)) { printf(T_SUB "%-12s" T_GW "it does not start" T_TEXT "\n", ""); goto out; } }
     else if (!R16(STATESTS)) { R32(GCTL) = was & ~1u; until(GCTL, 1, 0, 50); BS->Stall(200); R32(GCTL) = 1; until(GCTL, 1, 1, 50); }                 /* started by the firmware: which codecs there are is only said after a reset */
-    sleep_ms(5); there = R16(STATESTS) & 0x7fff; ring = rings(); for (i = 0; i < 15 && !(there >> i & 1); i++); if (i < 15) { u32 id; if (!ask(i, 0, 0xF0000, &id)) ring = 0, misses = 0; }      /* no rings? one by one, then */
+    sleep_ms(5); there = R16(STATESTS) & 0x7fff; ring = 0; for (i = 0; i < 15 && !(there >> i & 1); i++); if (i < 15) { u32 id; if (!ask(i, 0, 0xF0000, &id)) misses = 0, ring = rings(); }      /* one by one; the rings only for a controller that cannot do that: they need memory that the firmware has given to it (audio.c) */
     if (!there) printf(T_SUB "%-12s" T_GW "no codec answers" T_TEXT "\n", ""); for (i = 0; i < 15; i++) if (there >> i & 1) codec(i); klog("sound: codecs %x, %s\n", there, ring ? "rings" : "one by one");
     if (page) { u64 t = ticks_ms(); R8(CORBCTL) = 0; R8(RIRBCTL) = 0; while ((R8(CORBCTL) & 2 || R8(RIRBCTL) & 2) && ticks_ms() - t < 20) BS->Stall(20); }
     if (!(was & 1)) { R32(GCTL) = 0; until(GCTL, 1, 0, 50); }

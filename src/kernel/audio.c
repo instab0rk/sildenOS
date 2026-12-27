@@ -18,14 +18,32 @@ static volatile u8 *io; static int sd, state; static char why[120] = "not starte
 void line_flush(void *p); asm(".text\n.globl line_flush\nline_flush:\n clflush (%rcx)\n ret\n");
 static void flushed(void *p, int n) { u8 *q = (u8 *)((u64)p & ~63ull), *e = (u8 *)p + n; for (; q < e; q += 64) line_flush(q); __asm__("mfence"); }      /* some controllers do not look into the processor's caches */
 static int until(int o, u32 mask, u32 want, int ms) { u64 t = ticks_ms(); do { if ((R32(o) & mask) == want) return 1; BS->Stall(20); } while (ticks_ms() - t <= (u64)ms); return 0; }
-static u8 *low(int pages) { u64 a = 0xFFFFFFFF; if (EFI_ERR(BS->AllocatePages(1, 2, pages, &a))) return 0; memset((void *)a, 0, (size_t)pages * 4096); return (u8 *)a; }
+/* The memory that the controller reads and writes. The firmware has to give it: on newer laptops a guard (the IOMMU) lets a device only at what was given to that device, and
+ * whatever else it asks for comes back as rubbish. Up to 1.46 it was any memory at all: so a Yoga 6 played rubbish, very loud, in place of the sound and even of silence.
+ * dev() is an address as the controller sees it */
+typedef struct { void *a[9]; EFI_STATUS (*Map)(void *, int op, void *host, u64 *bytes, u64 *dev, void **mapping); EFI_STATUS (*Unmap)(void *, void *mapping); EFI_STATUS (*Allocate)(void *, int type, int memtype, u64 pages, void **host, u64 attr);
+    EFI_STATUS (*Free)(void *, u64 pages, void *host); void *Flush; EFI_STATUS (*Where)(void *, u64 *seg, u64 *bus, u64 *dev, u64 *fn); EFI_STATUS (*Attributes)(void *, int op, u64 attr, u64 *result); } PciIo;
+static PciIo *gave; static u8 *mem; static u64 seen_at; static void *mapping; static i16 *buf; static u32 *bdl;
+static u64 dev(const void *p) { return seen_at + ((const u8 *)p - mem); }
+static void mem_back(void) { if (!mem) return; gave->Unmap(gave, mapping); gave->Free(gave, PAGES + 2, mem); mem = 0; buf = 0; bdl = corb = 0; }
+static int mem_get(int b, int d, int f) {
+    EFI_GUID g = {0x4cf5b200,0x68b8,0x4ca5,{0x9e,0xec,0xb2,0x3e,0x3f,0x50,0x02,0x9a}}; EFI_HANDLE *h; u64 n = 0, i, w[4], bytes = (u64)(PAGES + 2) * 4096, ok = 0; void *p = 0; mem_back(); gave = 0; if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) return 0;
+    for (i = 0; i < n && !gave; i++) { PciIo *q = proto(h[i], g); if (q && !EFI_ERR(q->Where(q, w, w + 1, w + 2, w + 3)) && !w[0] && w[1] == (u64)b && w[2] == (u64)d && w[3] == (u64)f) gave = q; } BS->FreePool(h); if (!gave) return 0;
+    if (!EFI_ERR(gave->Attributes(gave, 4, 0, &ok))) gave->Attributes(gave, 2, ok & 0x600, 0);      /* memory and bus master */
+    if (EFI_ERR(gave->Allocate(gave, 0, 4, PAGES + 2, &p, 0)) || !p) return 0; if (EFI_ERR(gave->Map(gave, 2, p, &bytes, &seen_at, &mapping))) { gave->Free(gave, PAGES + 2, p); return 0; }
+    mem = p; if (bytes < (u64)(PAGES + 2) * 4096) { mem_back(); return 0; } memset(mem, 0, bytes); buf = (i16 *)mem; bdl = (u32 *)(mem + PAGES * 4096); corb = bdl + 1024;
+#ifdef AUDIO_BADMEM                                                  /* tests/vm/soundoff.py: a guard that lets it at nothing */
+    seen_at += 1ull << 31;
+#endif
+    return 1;
+}
 
 /* ---- asking the codec (4.4): two rings in memory, or one by one ---- */
 static int entries(int o) { int c = R8(o) >> 4; R8(o) = (R8(o) & 0xFC) | (c & 4 ? 2 : c & 2 ? 1 : 0); return c & 4 ? 256 : c & 2 ? 16 : 2; }
 static int rings(void) {
-    u64 t; if (!corb && !(corb = (u32 *)low(1))) return 0; memset(corb, 0, 4096); rirb = (u64 *)((u8 *)corb + 2048); flushed(corb, 4096);
+    u64 t; if (!corb) return 0; memset(corb, 0, 4096); rirb = (u64 *)((u8 *)corb + 2048); flushed(corb, 4096);
     R8(CORBCTL) = 0; R8(RIRBCTL) = 0; for (t = ticks_ms(); (R8(CORBCTL) & 2 || R8(RIRBCTL) & 2) && ticks_ms() - t < 20; ) BS->Stall(20);
-    csize = entries(CORBSIZE); rsize = entries(RIRBSIZE); R32(CORBBASE) = (u32)(u64)corb; R32(CORBBASE + 4) = 0; R32(RIRBBASE) = (u32)(u64)corb + 2048; R32(RIRBBASE + 4) = 0;
+    csize = entries(CORBSIZE); rsize = entries(RIRBSIZE); R32(CORBBASE) = (u32)dev(corb); R32(CORBBASE + 4) = (u32)(dev(corb) >> 32); R32(RIRBBASE) = (u32)dev(corb) + 2048; R32(RIRBBASE + 4) = (u32)(dev(corb) >> 32);
     R16(CORBWP) = 0; R16(CORBRP) = 0x8000; for (t = ticks_ms(); !(R16(CORBRP) & 0x8000) && ticks_ms() - t < 5; ) BS->Stall(20); R16(CORBRP) = 0; for (t = ticks_ms(); R16(CORBRP) & 0x8000 && ticks_ms() - t < 5; ) BS->Stall(20);
     R16(RIRBWP) = 0x8000; R16(RINTCNT) = 1; wp = rp = 0; R8(CORBCTL) = 2; R8(RIRBCTL) = 3; return 1;
 }
@@ -49,7 +67,7 @@ static int conns(int node, int *l, int max) {
 static void amp(int node, u32 cap, int in, int index) {             /* at 0 dB: the volume is done here, in the numbers */
     u32 c; if (!(cap >> (in ? 1 : 2) & 1)) return; c = param(cap >> 3 & 1 ? node : afg, in ? 0x0D : 0x12); ask(node, 0x30000 | (in ? 0x4000 : 0x8000) | 0x3000 | index << 8 | (c & 0x7f));
 }
-enum { NORMAL, RESET, PLAIN, OTHER, NOAMP, HOWS }; static int how;           /* the ways that "sound fix" tries: as Linux does it, after a reset of the codec, without touching the maker's registers, the speakers on the other converter, the switch for outer amplifiers off */
+enum { NORMAL, RESET, PLAIN, OTHER, NOAMP, HOWS }; static int how;           /* as Linux does it; for looking into trouble (way= in /silden/sound.cfg): after a reset of the codec, without touching the maker's registers, the speakers on the other converter, the switch for outer amplifiers off */
 static int way(int node, int depth) {                               /* the converter that it found, and everything on the way there is opened */
     int l[32], n, i, k, t; u32 cap = param(node, 9); t = cap >> 20 & 15; if (cap >> 9 & 1) return 0; if (t == 0) { amp(node, cap, 0, 0); return node; } if (depth > 6 || (depth && t != 2 && t != 3)) return 0;
     n = conns(node, l, 32); for (int q = 0; q < n; q++) if (i = how == OTHER && !depth && n > 1 ? (q + 1) % n : q, (k = way(l[i], depth + 1))) { if (cap >> 10 & 1) ask(node, 0x70500); if (t != 2 && n > 1) ask(node, 0x70100 | i); if (t == 2) for (int j = 0; j < n; j++) if (j != i) ask(node, 0x37080 | j << 8); if (depth) amp(node, cap, 1, i); amp(node, cap, 0, 0); return k; } return 0;
@@ -78,7 +96,7 @@ static void wake(int node) { u64 t = ticks_ms(); ask(node, 0x70500); while (!mis
 static void converters(void) { int i; for (i = 0; i < nout; i++) { ask(out[i].dac, 0x20011); ask(out[i].dac, 0x70610); } }      /* 48 kHz, 16 bits, two channels; stream 1 */
 /* Realtek's chips made loud noise on a Yoga 6, even with nothing but silence to play, and that can break speakers. So they stay off, untouched, until somebody says "sound on".
  * look: only find the codec and wake it up, for "sound facts"; no pin, amplifier or register is changed */
-static int allowed, look; static const char OFFNOTE[] = "switched off, because this sound chip made loud noise that could harm the speakers";
+static int allowed, look; static const char OFFNOTE[] = "it is off until it was tried out, because it made loud noise before (sound on tries it, a quarter of a second at a time)";
 static int open_codec(void) {
     u32 r = param(0, 4); int f = r >> 16 & 255, fe = f + (r & 255), n, ne, i; codec_id = param(0, 0); nout = 0; afg = 0; if (codec_id >> 16 == 0x10EC && !allowed && !look) return 0;
     for (; f < fe && !afg; f++) if ((param(f, 5) & 127) == 1) afg = f; if (!afg) return 0; if (look) { wake(afg); return 1; } if (how == RESET) { ask(afg, 0x7FF00); sleep_ms(100); ask(afg, 0x7FF00); sleep_ms(200); } wake(afg); sleep_ms(30); if (how != PLAIN) realtek(); r = param(afg, 4);
@@ -96,30 +114,31 @@ static void jacks(int first) {                                      /* headphone
 }
 
 /* ---- the controller ---- */
-static i16 *buf; static u32 *bdl;
 static void stream_stop(void) { R32(sd) = R32(sd) & ~2u; until(sd, 2, 0, 20); }
 static int stream_set(void) {                                       /* 3.3.35 and on */
     int i; stream_stop(); R8(sd) = 1; if (!until(sd, 1, 1, 20)) return 0; R8(sd) = 0; if (!until(sd, 1, 0, 20)) return 0;
-    for (i = 0; i < 16; i++) { bdl[i * 4] = (u32)(u64)buf + i * (RING * 4 / 16); bdl[i * 4 + 1] = 0; bdl[i * 4 + 2] = RING * 4 / 16; bdl[i * 4 + 3] = 0; } flushed(bdl, 256);
-    R32(sd + 0x18) = (u32)(u64)bdl; R32(sd + 0x1C) = 0; R32(sd + 8) = RING * 4; R16(sd + 0x0C) = 15; R16(sd + 0x12) = 0x0011; R8(sd + 2) = 0x10; R8(sd + 3) = 0x1C; return 1;
+    for (i = 0; i < 16; i++) { u64 a = dev(buf) + i * (RING * 4 / 16); bdl[i * 4] = (u32)a; bdl[i * 4 + 1] = (u32)(a >> 32); bdl[i * 4 + 2] = RING * 4 / 16; bdl[i * 4 + 3] = 0; } flushed(bdl, 256);
+    R32(sd + 0x18) = (u32)dev(bdl); R32(sd + 0x1C) = (u32)(dev(bdl) >> 32); R32(sd + 8) = RING * 4; R16(sd + 0x0C) = 15; R16(sd + 0x12) = 0x0011; R8(sd + 2) = 0x10; R8(sd + 3) = 0x1C; return 1;
 }
 static u32 ctl_, sub_; static int at_b, at_d, at_f;
+static int looked; static void facts(void);
 static int start_one(int b, int d, int f) {
     u32 cmd = laihost_pci_readd(0, b, d, f, 4), lo = laihost_pci_readd(0, b, d, f, 0x10), hi = lo & 4 ? laihost_pci_readd(0, b, d, f, 0x14) : 0, id = laihost_pci_readd(0, b, d, f, 0), v, there; int i, n = 0; u64 at = (u64)hi << 32 | (lo & ~15u); if (lo & 1 || !at) return 0;
     if (cmd >> 20 & 1) for (i = laihost_pci_readd(0, b, d, f, 0x34) & 0xFC; i && n++ < 48; i = v >> 8 & 0xFC) { v = laihost_pci_readd(0, b, d, f, i); if ((v & 255) != 1) continue; v = laihost_pci_readd(0, b, d, f, i + 4); if (v & 3) { laihost_pci_writed(0, b, d, f, i + 4, v & 0x7FFC); sleep_ms(12); laihost_pci_writed(0, b, d, f, 0x10, lo); if (lo & 4) laihost_pci_writed(0, b, d, f, 0x14, hi); } break; }
     laihost_pci_writed(0, b, d, f, 4, (cmd & 0xffff) | 6); if ((id & 0xffff) == 0x1022 || (id & 0xffff) == 0x1002) { v = laihost_pci_readd(0, b, d, f, 0x40); laihost_pci_writed(0, b, d, f, 0x40, (v & ~0x70000u) | 0x20000); }      /* AMD: register 42 says whether it looks into the caches */
     at_b = b; at_d = d; at_f = f; ctl_ = id; sub_ = laihost_pci_readd(0, b, d, f, 0x2C); io = (volatile u8 *)at; misses = 0; if (R32(GCTL) == 0xffffffff) return 0; R32(INTCTL) = 0; R32(GCTL) = R32(GCTL) & ~1u; if (!until(GCTL, 1, 0, 100)) return 0; BS->Stall(200); R32(GCTL) = R32(GCTL) | 1; if (!until(GCTL, 1, 1, 100)) return 0;
-    sleep_ms(5); there = R16(STATESTS) & 0x7fff; if (!there) { sprintf(why, "the controller %04x:%04x has no codec that answers", id & 0xffff, id >> 16); return 0; }
+    if (!mem_get(b, d, f) && !look) { strcpy(why, "the firmware gives the sound chip no memory"); return 0; } sleep_ms(5); there = R16(STATESTS) & 0x7fff; if (!there) { sprintf(why, "the controller %04x:%04x has no codec that answers", id & 0xffff, id >> 16); return 0; }
     ring = rings(); for (cad = 0; !(there >> cad & 1); cad++); if (!param(0, 0)) ring = 0, misses = 0;
-    for (cad = 0; cad < 15; cad++) if (there >> cad & 1 && open_codec()) { if (look) return 1; if (!(R16(GCAP) >> 12)) continue; sd = 0x80 + 0x20 * (R16(GCAP) >> 8 & 15); jacks(1); if (stream_set()) return 1; }
+    if (!ring && !look) { strcpy(why, "the sound chip cannot read what is meant for it, so it would only make noise"); return 0; }      /* the commands went through the same memory as the sound does. When that does not work, nothing may be played */
+    for (cad = 0; cad < 15; cad++) if (there >> cad & 1 && open_codec()) { if (look) { facts(); looked++; continue; } if (!(R16(GCAP) >> 12)) continue; sd = 0x80 + 0x20 * (R16(GCAP) >> 8 & 15); jacks(1); if (stream_set()) return 1; }
     if (codec_id >> 16 == 0x10EC && !allowed) strcpy(why, OFFNOTE); else sprintf(why, "no speakers or headphones on the codec %08x", codec_id); return 0;
 }
 /* a controller without speakers, such as the one for HDMI, must not go on reading the memory that the next one gets */
-static void let_go(void) { u64 t; if (!io || R32(GCTL) == 0xffffffff) return; R8(CORBCTL) = 0; R8(RIRBCTL) = 0; for (t = ticks_ms(); (R8(CORBCTL) & 2 || R8(RIRBCTL) & 2) && ticks_ms() - t < 20; ) BS->Stall(20); R32(GCTL) = R32(GCTL) & ~1u; until(GCTL, 1, 0, 50); }
+static void let_go(void) { u64 t; if (!io || R32(GCTL) == 0xffffffff) return; R8(CORBCTL) = 0; R8(RIRBCTL) = 0; for (t = ticks_ms(); (R8(CORBCTL) & 2 || R8(RIRBCTL) & 2) && ticks_ms() - t < 20; ) BS->Stall(20); R32(GCTL) = R32(GCTL) & ~1u; until(GCTL, 1, 0, 50); if (!until(GCTL, 1, 0, 1)) return; mem_back(); }      /* it stands still: the memory may go */
 static void look_up(void);
 static int start(void *a) {
-    int b, d, f; strcpy(why, "this PC has no HD Audio controller"); look_up(); if (!buf) { buf = (i16 *)low(PAGES); bdl = (u32 *)low(1); if (!buf || !bdl) { strcpy(why, "no memory"); return 0; } }
-    for (b = 0; b < 32; b++) for (d = 0; d < 32; d++) for (f = 0; f < 8; f++) { u32 id = laihost_pci_readd(0, b, d, f, 0); if (id == 0xffffffff || !id) { if (!f) break; continue; } if (laihost_pci_readd(0, b, d, f, 8) >> 16 == 0x0403) { io = 0; if (start_one(b, d, f)) return 1; let_go(); if (!strcmp(why, OFFNOTE)) return 0; } if (!f && !(laihost_pci_readd(0, b, d, 0, 0x0C) >> 16 & 0x80)) break; } return 0;
+    int b, d, f; strcpy(why, "this PC has no HD Audio controller"); look_up();
+    for (b = 0; b < 32; b++) for (d = 0; d < 32; d++) for (f = 0; f < 8; f++) { u32 id = laihost_pci_readd(0, b, d, f, 0); if (id == 0xffffffff || !id) { if (!f) break; continue; } if (laihost_pci_readd(0, b, d, f, 8) >> 16 == 0x0403) { io = 0; if (start_one(b, d, f)) return 1; let_go(); if (!look && !strcmp(why, OFFNOTE)) return 0; } if (!f && !(laihost_pci_readd(0, b, d, 0, 0x0C) >> 16 & 0x80)) break; } return 0;
 }
 static int ready(void) {
     if (!state) { u64 t = ticks_ms(); if (sys.safemode || sys.installer) { strcpy(why, "not in this start"); return 0; } state = guarded(start, 0, "sound") == 1 ? 1 : 2; if (state == 1) klog("sound: codec %08x, %d ways out, %d ms\n", codec_id, nout, (int)(ticks_ms() - t)); else klog("sound: %s\n", why); } return state == 1;
@@ -286,14 +305,13 @@ static void alone(void) {
     memset(buf, 0, RING * 4); flushed(buf, RING * 4); stream_stop(); running = 0; let();
     printf(T_SUB "%-12s" T_TEXT "asked %d times: steps of up to %d frames, back by up to %d, %d zeros; frame %u after 3 s (%d)\n", "chip", n, most, back, zero, was, RATE * 3 % RING);
 }
-/* ---- sound fix: one way after the other, and the person who hears it says which one is right ---- */
+/* ---- sound on: tried out first, and the person who hears it says whether it is right ---- */
 static void ring_play(int loud) {                                    /* the same tone again and again, or silence; nobody writes meanwhile */
     int i; stream_stop(); for (i = 0; i < RING; i++) buf[i * 2] = buf[i * 2 + 1] = (i16)(sin(i * 600 * 6.283185307 / RING) * loud); flushed(buf, RING * 4); if (!stream_set()) return; converters(); hidden(0); jacks(1); R8(sd) = 2;
 }
 static void ring_stop(void) { stream_stop(); memset(buf, 0, RING * 4); flushed(buf, RING * 4); running = 0; }
-static void pc_works(void *a, int i) { u64 e = ticks_ms() + 60; volatile double x = i; while (ticks_ms() < e) x = x * 1.0001 + 1; }
-static int answer(const char *ask_, const char *keys, int work) {     /* 0: Esc, or nobody there */
-    u64 t = ticks_ms(); printf("%s ", ask_); while (ticks_ms() - t < 120000) { Key k; if (work && ticks_ms() - t < 8000) parallel(pc_works, 0, 16); k = getkey(20); if (k.key == K_ESC || (k.ctrl && k.ch == 'c')) break; if (k.ch && !k.ctrl && !k.alt && !k.logo && strchr(keys, tolower(k.ch))) { printf("%c\n", tolower(k.ch)); return tolower(k.ch); } } printf("-\n"); return 0;
+static int answer(const char *ask_, const char *keys) {              /* 0: Esc, or nobody there */
+    u64 t = ticks_ms(); printf("%s ", ask_); while (ticks_ms() - t < 120000) { Key k = getkey(20); if (k.key == K_ESC || (k.ctrl && k.ch == 'c')) break; if (k.ch && !k.ctrl && !k.alt && !k.logo && strchr(keys, tolower(k.ch))) { if (k.ch == '\n') printf("\n"); else printf("%c\n", tolower(k.ch)); return tolower(k.ch); } } printf("-\n"); return 0;
 }
 static void facts(void) {                                            /* everything about the way out, for one photo */
     int i, n, ne; u32 r; misses = 0; r = param(afg, 4); printf(T_SUB "%-10s" T_TEXT "%08x, revision %08x, for %08x, answers through %s, power %x\n", "codec", codec_id, param(0, 2), ask(afg, 0xF2000), ring ? "rings" : "registers", ask(afg, 0xF0500));
@@ -301,33 +319,34 @@ static void facts(void) {                                            /* everythi
     for (n = r >> 16 & 255; n < ne; n++) { u32 cap = param(n, 9); if (cap >> 20 & 15 || cap >> 9 & 1) continue; printf(T_SUB "from %02x   " T_TEXT "format %04x, stream %02x, level %02x %02x of %08x, power %x\n", n, ask(n, 0xA0000), ask(n, 0xF0600), ask(n, 0xBA000) & 255, ask(n, 0xB8000) & 255, param(n, 0x12), ask(n, 0xF0500)); }
     if (codec_id >> 16 == 0x10EC) { printf(T_SUB "registers" T_TEXT); for (i = 0; i < 128; i++) { if (i % 16 == 0) printf("%s%02x:", i ? "\n          " : " ", i); printf(" %04x", coef(i)); } printf("\n          53/2: %04x  57/4: %04x\n", coefx(0x53, 2), coefx(0x57, 4)); }
     printf(T_SUB "%-10s" T_TEXT "%x, on %x, out %x, value %x; converters 16 bits %x; controller %04x:%04x, can %04x, version %x, at %x\n", "switches", param(afg, 0x11), ask(afg, 0xF1600), ask(afg, 0xF1700), ask(afg, 0xF1500), param(afg, 0x0A), ctl_ & 0xffff, ctl_ >> 16, R16(GCAP), R16(2), laihost_pci_readd(0, at_b, at_d, at_f, 0x40));
+    printf(T_SUB "%-10s" T_TEXT "%p, for the chip %llx; %s" T_TEXT "\n", "memory", (void *)mem, (unsigned long long)seen_at, ring ? T_OK "the chip can read and write it" : T_BAD "the chip cannot read it");
     { char w[260]; odd_line(w, sizeof w); printf(T_SUB "%-10s" T_TEXT "%s\n", "so far", w); }
 }
 static int facts_only(void) {                                        /* nothing is played and nothing is switched on: safe with any chip */
-    int r; if (state == 1) { hold(1); facts(); let(); return 0; } look = 1; r = guarded(start, 0, "sound") == 1; if (r) { facts(); printf("Nothing was played or changed. A photo of this helps to find the reason for the noise.\n"); ask(afg, 0x70503); let_go(); } else printf("%s\n", why); look = 0; return !r;
+    if (state == 1) { hold(1); facts(); let(); return 0; } look = 1; looked = 0; guarded(start, 0, "sound"); look = 0; if (looked) printf("Nothing was played or changed.\n"); else printf("%s\n", why); return !looked;
 }
-static int fix(void) {
-    static const char *const is[HOWS] = { "as Linux does it", "after a full reset of the sound chip", "with the maker's settings left alone", "speakers on the other converter", "without the switch for outer amplifiers" }; char said[HOWS + 1]; int i, was = how, good = -1, noise, k, q = 0;
-    printf("Sound comes from the chip alone now, at a fixed volume. " T_HI "Esc" T_TEXT " stops at any time.\n"); memset(said, 0, sizeof said); audio_off(); in_tick = 1;
-    for (i = 0; i < HOWS && good < 0; i++) {
-        audio_off(); how = i; if (!ready()) { printf("%s: %s\n", is[i], why); continue; } hold(1); printf(T_HI "%d of %d" T_TEXT ", %s\n", i + 1, HOWS, is[i]);
-        ring_play(0); noise = answer("  This should be silence. Do you hear noise? y/n", "yn", 1); if (!noise) { q = 1; ring_stop(); let(); break; }
-        ring_play(5000); k = answer("  And now a tone. Is it (c)lean, with (n)oise, or do you hear (nothing: 0)?", "cn0", 1); ring_stop(); let(); if (!k) { q = 1; break; } said[i] = k == 'c' ? noise == 'y' ? 'C' : 'c' : k == '0' ? noise == 'y' ? 'O' : '0' : noise == 'y' ? 'N' : 'n'; if (said[i] == 'c') good = i;
+/* a quarter of a second, then the chip is off again: too short to do harm */
+static int burst(int loud) { int r; if (state != 1) state = 0; allowed = 1; r = ready(); allowed = 0; if (!r) { state = 0; return 0; } hold(1); in_tick = 1; ring_play(loud); { u64 t = ticks_us(); while (ticks_us() - t < 250000) BS->Stall(200); } R8(sd) = 0; audio_off(); in_tick = 0; let(); return 1; }
+static int try_it(void) {
+    int k, i, was = how; if (state == 1 && codec_id >> 16 != 0x10EC) { printf("Sound is on.\n"); return 0; } audio_off(); allowed = 0; how = NORMAL; state = 0;
+    printf("Two tests, each a quarter of a second long, then the speakers are off again by themselves. " T_HI "Esc" T_TEXT " stops.\n");
+    for (i = 0; i < 2; i++) {
+        do { if (!answer(i ? "Press Enter for a short, quiet tone." : "Press Enter for a quarter of a second of silence.", "\n")) goto no; if (!burst(i ? 2500 : 0)) { printf(T_BAD "Sound stays off: %s." T_TEXT "\n", why); goto no; }
+            k = answer(i ? "Was it a clean tone? y yes, n no, r once more" : "Was there noise? y yes, n no, r once more", "ynr"); } while (k == 'r'); if (k != (i ? 'y' : 'n')) { if (k) printf("Then it stays off. A photo of " T_HI "sound facts" T_TEXT " helps to find the reason.\n"); goto no; }
     }
-    audio_off(); how = good >= 0 ? good : was; in_tick = 0; keep(); if (!ready()) { printf("There is no sound: %s.\n", why); return 1; } hold(1); facts(); let();
-    printf(T_SUB "%-10s" T_TEXT "%s, way %d\n", "answers", said[0] ? said : "none", how + 1); if (good >= 0) printf(T_OK "Clean: this way stays, also after a restart." T_TEXT "\n"); else if (!q) printf(T_GW "None of them is right. A photo of this helps to find the reason." T_TEXT "\n"); return 0;
+    allowed = 1; keep(); state = 0; printf(ready() ? T_OK "Sound is on, also after a restart." T_TEXT " Volume %d. If there ever is noise: " T_HI "sound off" T_TEXT ".\n" : "There is no sound.\n", volume); return 0;
+no: allowed = 0; how = was; keep(); if (state == 1) audio_off(); state = 0; ready(); return 1;
 }
 static const char *kind(int i) { return out[i].kind == PHONES ? "headphones" : out[i].kind == SPEAKER ? "speakers" : "line out"; }
 int c_sound(int c, char **v) {
     int i; if (c > 1 && !strcmp(v[1], "blips")) { look_up(); if (c > 2) blips = strcmp(v[2], "off") != 0, keep(); printf("Notifications %s a sound.\n", blips ? "make" : "do not make"); return 0; }
     if (c > 2 && !strcmp(v[1], "jingle")) { look_up(); jingle = strcmp(v[2], "off") != 0; keep(); printf(jingle ? "sildenOS plays its jingle when it starts.\n" : "sildenOS starts without a jingle.\n"); if (jingle && ready()) audio_jingle(0); return 0; }
     look_up(); if (c > 1 && !strcmp(v[1], "facts")) return facts_only(); if (c > 1 && !strcmp(v[1], "off")) { allowed = 0; keep(); if (state == 1 && codec_id >> 16 == 0x10EC) audio_off(); printf("Sound chips by Realtek stay off.\n"); return 0; }
-    if (c > 1 && !strcmp(v[1], "on")) { allowed = 1; keep(); if (state == 2) state = 0; printf(ready() ? "Sound is on. If there is noise: " T_HI "sound off" T_TEXT ", at once.\n" : "There is no sound: %s.\n", why); return 0; }
+    if (c > 1 && (!strcmp(v[1], "on") || !strcmp(v[1], "fix"))) return try_it();
     if (!ready()) { printf("There is no sound: %s.\n" T_SUB "sound facts shows how the chip is set up, without playing anything." T_TEXT "\n", why); return 1; } if (c > 1 && !strcmp(v[1], "jingle")) { audio_jingle(0); return 0; }
     if (c > 2 && !strcmp(v[1], "test") && !strcmp(v[2], "chip")) { printf("One tone for three seconds, from the chip alone.\n"); getkey(1); alone(); return 0; }
-    if (c > 1 && !strcmp(v[1], "fix")) return fix();
-    if (c > 1 && !strcmp(v[1], "test")) { Key k; int o = c > 2 ? (int)strtoul(v[2], 0, 16) : 0; for (i = 0; i < nout; i++) if (!o || out[i].node == o) { int j; u64 t; printf("%s, connector %02x: left, then right\n", kind(i), out[i].node); for (j = 0; j < nout; j++) ask(out[j].node, 0x70700 | (j == i ? out[j].kind == PHONES ? 0xC0 : 0x40 : 0)); tone(440, 0, 600, -1, 14000); for (t = ticks_ms(); ticks_ms() - t < 800; ) k = getkey(50); tone(660, 0, 600, 1, 14000); for (t = ticks_ms(); ticks_ms() - t < 1000; ) k = getkey(50); (void)k; } jacks(1); printf("Were these clean tones? Then " T_HI "sound jingle on" T_TEXT " gives sildenOS a jingle for every start. If not, a photo of what " T_HI "sound" T_TEXT " shows helps.\n"); return 0; }
+        if (c > 1 && !strcmp(v[1], "test")) { Key k; int o = c > 2 ? (int)strtoul(v[2], 0, 16) : 0; for (i = 0; i < nout; i++) if (!o || out[i].node == o) { int j; u64 t; printf("%s, connector %02x: left, then right\n", kind(i), out[i].node); for (j = 0; j < nout; j++) ask(out[j].node, 0x70700 | (j == i ? out[j].kind == PHONES ? 0xC0 : 0x40 : 0)); tone(440, 0, 600, -1, 14000); for (t = ticks_ms(); ticks_ms() - t < 800; ) k = getkey(50); tone(660, 0, 600, 1, 14000); for (t = ticks_ms(); ticks_ms() - t < 1000; ) k = getkey(50); (void)k; } jacks(1); printf("Were these clean tones? Then " T_HI "sound jingle on" T_TEXT " gives sildenOS a jingle for every start. If not, a photo of what " T_HI "sound" T_TEXT " shows helps.\n"); return 0; }
     printf(T_SUB "%-12s" T_TEXT "%08x, stream at %x, %s\n", "codec", codec_id, sd, running ? "plays" : "quiet"); for (i = 0; i < nout; i++) printf(T_SUB "%-12s" T_TEXT "connector %02x, converter %02x%s\n", kind(i), out[i].node, out[i].dac, out[i].kind == PHONES ? out[i].plugged ? ", plugged in" : ", nothing plugged in" : "");
     printf(T_SUB "%-12s" T_TEXT "%04x:%04x in %04x:%04x", "controller", ctl_ & 0xffff, ctl_ >> 16, sub_ & 0xffff, sub_ >> 16); if (codec_id >> 16 == 0x10EC) printf(", registers 8 %04x, 10 %04x, 36 %04x", coef(8), coef(0x10), coef(0x36)); { char w[260]; odd_line(w, sizeof w); printf("\n" T_SUB "%-12s" T_TEXT "%s\n", "so far", w); }
-    printf(T_SUB "%-12s" T_TEXT "%d%s\n" T_SUB "sound test plays a tone on each of them. Noise, or nothing? sound fix finds the way that works." T_TEXT "\n", "volume", volume, muted ? ", muted" : ""); return 0;
+    printf(T_SUB "%-12s" T_TEXT "%d%s\n" T_SUB "sound test plays a tone on each of them. If there is noise: sound off." T_TEXT "\n", "volume", volume, muted ? ", muted" : ""); return 0;
 }
