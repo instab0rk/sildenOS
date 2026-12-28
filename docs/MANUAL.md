@@ -565,6 +565,10 @@ snapshots stay, and the old source is copied to `/home/before-upgrade`.
 | | |
 |---|---|
 | `monitor` | the screens there are, and what they show |
+| `monitor window` | a picture of the screens, to drag them about, choose the main one and what they show: also **Start+Shift+M**, and the group Screens in SETTINGS. What is chosen goes back by itself after 12 seconds, unless you press KEEP IT |
+| `monitor beside` | each screen shows a workspace of its own, in its own resolution. `monitor beside left` (`right`, `above`, `below`) also says where the monitor stands, seen from the laptop; so does `monitor left` alone |
+| `monitor main laptop` / `monitor` | which of the two is the main one: there the login is, and the terminals after a start. While the PC is locked the other one is dark |
+| `monitor swap` | the workspaces of the two change over |
 | `monitor both` | the same picture on all of them. In a resolution that they share, if there is a good one; otherwise it is made larger or smaller for the monitor |
 | `monitor only` | only the monitor, in its own resolution; the laptop's screen is dark |
 | `monitor laptop` | only the laptop's own |
@@ -572,8 +576,11 @@ snapshots stay, and the old source is copied to `/home/before-upgrade`.
 | `monitor find` | looks for one that was plugged in after the start. On AMD Ryzen 4000 to 7030 sildenOS lights it itself (`src/kernel/dcn.c`), up to 1920x1080 at 60, and says what came of every step; once per start, it does not come on by itself yet. When that does not work, or on another PC, it asks first and then starts the firmware's graphics driver again: every screen goes dark for up to half a minute, and without Enter within 20 seconds the PC restarts |
 | `monitor report` | what the graphics chip says about its connectors: what is plugged in, and where a picture goes (AMD Ryzen 4000 to 7030). A monitor or dock that stays dark is asked what it is. For a photo |
 
-**Start+M** takes the next one, and SETTINGS has it under Appearance. Apart from `monitor find` on AMD, sildenOS has no graphics driver of its own: it draws where the PC's
-firmware has lit a screen. So a monitor at USB-C or HDMI should be plugged in when the PC starts. When it is pulled out while it is the only one in use: Start+M. Tests: `tests/vm/monitor.py`,
+Beside each other: the pointer goes over the edge where the other screen stands, and the keys go where the pointer goes. **Start+Tab** jumps there, **Start+O** changes
+the two over. A workspace is on one screen at a time; when you ask for one that the other screen shows, the keys go there.
+
+**Start+M** takes the next one: beside each other, only the monitor, only the laptop, the same on both. Apart from `monitor find` on AMD, sildenOS has no graphics driver of its own: it draws where the PC's
+firmware has lit a screen. So a monitor at USB-C or HDMI should be plugged in when the PC starts. When it is pulled out while it is the only one in use: Start+M. Tests: `tests/vm/monitor.py`, `tests/vm/screens.py`,
 `tests/host/stretch_test.c`, `tests/host/dock_test.c` and `tests/host/dcn_test.c`.
 
 ## Screen speed
@@ -709,7 +716,7 @@ with a skew of 200000 the video in `tests/vm/ffvideo.py` ran at half speed up to
 ## Settings
 
 The SYSTEM tab has two pages: OVERVIEW and SETTINGS. Enter or Tab goes to SETTINGS, Esc goes back; `settings` in a terminal opens it from anywhere,
-`settings mouse` (or `appearance`, `keyboard`, `power`, `network`, `browser`, `lock`, `start`) at that group, and Start+Space finds it.
+`settings mouse` (or `appearance`, `screens`, `keyboard`, `power`, `network`, `browser`, `lock`, `start`) at that group, and Start+Space finds it.
 Up and Down choose, Left and Right change, Tab goes to the next group, and Enter does things such as opening the password form. With the mouse: click a
 setting, then the arrows beside its value. Changes work at once and are saved; the firewall is the exception, it is on again after a restart.
 

@@ -78,6 +78,7 @@ typedef struct Sys {
     int  sx, sy;                 /* with K_DRAG: the cell where the button went down */
     int  touch;                  /* 1: the last click, scroll or drag came from the touch screen */
 } Sys;
+enum { DESK2 = 11 };            /* in tab: an empty desk on a second screen */
 Sys *os(void);
 
 /* drawing: into an off-screen grid, shown by flush() */

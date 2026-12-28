@@ -1,5 +1,12 @@
 # What is new
 
+## 1.62
+- **Two screens beside each other.** With a monitor plugged in, each screen shows a workspace of its own: Firefox on the monitor and the terminals on the laptop, for example. The pointer goes over the edge from one to the other and takes the keys with it; a finger on the laptop's screen brings them there.
+- **A window to arrange them: Start+Shift+M**, or `monitor window`. Drag a screen to where it stands (left, right, above, below), choose the main one, the same picture on both, or only one of the two. If you don't press KEEP IT within 12 seconds, everything goes back by itself, so a dark screen is no problem.
+- **SETTINGS has a group Screens** with the same picture, the resolution and turning the picture upside down. Start+Space finds it too.
+- Start+Tab goes to the other screen, Start+O changes the workspaces of the two over. Start+M now goes: beside each other, only the monitor, only the laptop, the same on both.
+- All of it stays after a restart. When the PC is locked, only the main screen shows the login; the other one is dark.
+
 ## 1.61
 - **Bluetooth: sildenOS has its own driver for the USB controller of the chip.** The Yoga 6's firmware leaves the three devices inside the laptop out and refuses to give them a number. sildenOS now takes such a controller over, asks the devices itself, and gives it back when the chip is not there.
 - A controller with something plugged in is left alone, since that would stop working. sildenOS then asks you to unplug it and look again. While Bluetooth is on, that controller's USB ports only serve Bluetooth; "off" gives them back.

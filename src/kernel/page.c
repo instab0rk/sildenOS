@@ -85,7 +85,7 @@ void page_over(u32 *d, int x0, int y, int n) {
 
 /* ---------------------------------------------------------------- getting things */
 static void say(int col, const char *f, ...) { va_list a; va_start(a, f); vsnprintf(V.msg, sizeof V.msg, f, a); va_end(a); V.msgcol = col; set_status(col, "%s", V.msg); }
-static int on_top(void) { return webtab >= 0 && sys.tab == webtab && canvas_shown(); }
+static int on_top(void) { return webtab >= 0 && ((sys.tab == webtab && canvas_shown()) || (side_on && side_tab() == webtab)); }
 static Page *cur(void) { return V.np ? V.np : V.p; }
 static void later(int what) { V.todo |= what; }
 static void put_job(int kind, void *what, const char *url, const char *accept, int flags) {

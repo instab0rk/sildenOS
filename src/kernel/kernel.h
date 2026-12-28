@@ -4,7 +4,7 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "sildenOS"
-#define OS_VERSION "1.61"
+#define OS_VERSION "1.62"
 
 extern Sys sys;
 void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
@@ -53,7 +53,11 @@ int shot_key(Key k); int c_screenshot(int c, char **v); void flush_keys(void);
 void tab_key(Tab *t, Key k);
 int select_key(Key k); int select_row(int y, int *x0, int *x1); void select_clear(void); void popup_draw(void); int cell_at(int x, int y);
 int term_select(Key k); char *term_selected(void); void term_unselect(void); void term_paste(void); int ed_text_at(int x, int y); int ed_editing(void); char *ed_selected(void);
-/* screen.c */
+/* screen.c. Two screens beside each other: side_on, in_other while something is drawn on the one that the keys are not on; DESK2: the number of an empty desk among the tabs */
+extern int side_on, in_other, monitor_side, monitor_main, monitor_show; int side_tab(void); void side_focus(void), side_glass(void), side_exchange(void), side_paint(void (*f)(void)), side_black(void), side_swap(void); int side_cross(int *x, int *y);
+int monitor_at(int i, char *name, int *w, int *h, int *what), monitor_use(int s), monitor_set(int s); void monitor_place(int side, int the_main), monitor_save(void); const char *monitor_side_word(void);
+/* monwin.c: the picture of the screens, as a window and in SETTINGS */
+void mon_window(void), mon_draw(void), mon_tick(void), mon_picture(Rect r, int on); int mon_key(Key k), mon_picture_key(Key k), mon_dragging(void);
 int screen_init(void); void set_font(int h); void invalidate(void); void load_themes(void);
 int mode_count(void); void mode_info(int i, int *w, int *h); int native_mode(void);
 extern int font_choice; int font_next(int d); void zoom_tick(void); int kbd_ctrl(void); int gestures_wanted(void);

@@ -5,22 +5,25 @@
 int mouse_get(int what); int touchpad_wanted(void); int kbd_own(void); int fan_policy(void); int lid_action(void); int power_mode(void); const char *cores_mode(void); int wifi_wanted(char *land, char *name); int firewall_on(void);
 extern char user_name[]; int update_notify(void); const char *browser_get(int what); int user_have(int *minutes); int js_switch(int on); int battery(int *flags, int *minutes); int temperature(int *fan); void net_status(char *o, int n); extern int prompt_again; extern u32 term_out; int program_names(char names[][64], int max, int running);
 
-enum { LOOK, MOUSE, KEYS, SOUND, POWER, NET, BROWSER, LOCK, START, NCAT };
-static const char *const cat[] = { "Appearance", "Mouse and touchpad", "Keyboard", "Sound", "Power and cooling", "Network and updates", "Browser", "User and lock", "Start with the PC" };
-static const char *const word[] = { "appearance", "mouse", "keyboard", "sound", "power", "network", "browser", "lock", "start" };
-enum { VOLUME, MUTE, BLIPS, JINGLE, THEME, WALL, BRIGHT, SIZE, RES, MONITOR, TURN, VIDEO, TOASTS, PTR, SPEED, PAD, GEST, SCROLL, SCRSPEED, FWMOUSE, LAYOUT, KDRIVER, PMODE, FAN, LID, CORES, WIFI, BTOOTH, BTWIN, WCONN, LAND, FIREW, NOTIFY, WEBTAB, FFBOOT, SHARE, JS, AFTER, PASSW, NAME, LOCKNOW, PROG };
+enum { LOOK, SCREENS, MOUSE, KEYS, SOUND, POWER, NET, BROWSER, LOCK, START, NCAT };
+static const char *const cat[] = { "Appearance", "Screens", "Mouse and touchpad", "Keyboard", "Sound", "Power and cooling", "Network and updates", "Browser", "User and lock", "Start with the PC" };
+static const char *const word[] = { "appearance", "screens", "mouse", "keyboard", "sound", "power", "network", "browser", "lock", "start" };
+enum { VOLUME, MUTE, BLIPS, JINGLE, THEME, WALL, BRIGHT, SIZE, RES, MONITOR, MSIDE, MMAIN, MWIN, TURN, VIDEO, TOASTS, PTR, SPEED, PAD, GEST, SCROLL, SCRSPEED, FWMOUSE, LAYOUT, KDRIVER, PMODE, FAN, LID, CORES, WIFI, BTOOTH, BTWIN, WCONN, LAND, FIREW, NOTIFY, WEBTAB, FFBOOT, SHARE, JS, AFTER, PASSW, NAME, LOCKNOW, PROG };
 /* opts: the words for the command, and shown: how they are called here (if that is something else). lo and hi: a number instead. ask: Enter does it, in the terminal */
 typedef struct { int cat, id; const char *name, *cmd, *opts, *shown, *help; int lo, hi; } Set;
 static const Set set[] = {
     { LOOK, THEME, "Theme", "theme %s", 0, 0, "The colors of everything. F12 takes the next one; E here opens themes.wren, where you can make your own" },
     { LOOK, WALL, "Wallpaper", "wallpaper %s", 0, 0, "Behind the terminals. Start+Shift+W takes the next one; your pictures go into /home/pictures/wallpapers" },
     { LOOK, SIZE, "Text size", "font %s", "auto|14|16|18|20|22|24|28|32|36|40|48", 0, "In pixels; auto fits it to the screen. Also Ctrl with + - and 0, or two fingers" },
-    { LOOK, RES, "Resolution", 0, 0, 0, "Choose with the arrows, then press Enter. It goes back by itself if the screen stays dark" },
-    { LOOK, MONITOR, "Monitor", "monitor %s", "both|only|laptop", "the same on every screen|only the monitor|only the laptop", "A second screen, at USB-C or HDMI. Also Start+M. One that was plugged in after the start: monitor find, in the terminal" },
-    { LOOK, TURN, "Upside down", "monitor turn %s", "on|off", 0, "The laptop's own screen, for standing it up like a tent or folding it. Touch turns with it. Also Start+T, and quick settings" },
     { LOOK, VIDEO, "Drawing", "video %s", "fast|safe", "fast|safe, through the firmware", "Safe is slower. Only for a screen that shows rubbish" },
     { LOOK, TOASTS, "Notifications", "notify %s", "on|off", "come up in the corner|only go into the list", "The list is in the menu of the clock. Warnings always come up" },
     { LOOK, BRIGHT, "Brightness", "brightness %s", 0, 0, "Of the screen, if the firmware of the PC offers it", 1, 100 },
+    { SCREENS, MONITOR, "Monitor", "monitor %s", "beside|both|only|laptop", "beside the laptop|the same on every screen|only the monitor|only the laptop", "A second screen, at USB-C or HDMI. Also Start+M" },
+    { SCREENS, MSIDE, "It stands", "monitor beside %s", "right|above|left|below", "to the right|above|to the left|below", "The pointer goes over to it there. In the picture a screen can be moved with the pointer or a finger" },
+    { SCREENS, MMAIN, "Main screen", "monitor main %s", "laptop|monitor", "the laptop|the monitor", "The login page and the terminals come there first" },
+    { SCREENS, MWIN, "In a window", "monitor window", 0, 0, "Enter opens this as a window; it also looks for a monitor that was plugged in later. Also Start+Shift+M" },
+    { SCREENS, RES, "Resolution", 0, 0, 0, "Of the screen that this is on. Choose with the arrows, then press Enter. It goes back by itself if the screen stays dark" },
+    { SCREENS, TURN, "Upside down", "monitor turn %s", "on|off", 0, "The laptop's own screen, for standing it up like a tent or folding it. Touch turns with it. Also Start+T, and quick settings" },
     { SOUND, MUTE, "Sound", "volume %s", "on|mute", "on|off", "Of everything. Also the key for it on the laptop" },
     { SOUND, VOLUME, "Volume", "volume %s", 0, 0, "Also the keys for it on the laptop, and volume in the terminal", 0, 100 },
     { SOUND, BLIPS, "Notifications", "sound blips %s", "on|off", "make a sound|are silent", "The tone when a message comes up in the corner" },
@@ -77,7 +80,7 @@ static int value(const Set *s, char *o) {
     static const char *const onoff[] = { "off", "on" }; char land[8], name[40]; int m; const char *p; strcpy(o, "");
     switch (s->id) {
         case VOLUME: case MUTE: case BLIPS: case JINGLE: if (sys.safemode || sys.installer) break; { int q, v = audio_volume(&q); if (v < 0) { snprintf(o, 78, "%s", audio_why()); return 0; } if (s->id == VOLUME) sprintf(o, "%d", v); else strcpy(o, s->id == MUTE ? q ? "mute" : "on" : onoff[s->id == JINGLE ? audio_jingles() : audio_blips()]); } return 1;
-        case THEME: strcpy(o, sys.theme); return 1; case WALL: if (sys.safemode || sys.installer) break; snprintf(o, 40, "%s", wall_name()); return 1; case BRIGHT: if ((m = light_get()) < 0) { strcpy(o, "the firmware does not offer it"); return 0; } sprintf(o, "%d", m); return 1; case SIZE: if (font_choice) sprintf(o, "%d", font_choice); else strcpy(o, "auto"); return 1; case RES: sprintf(o, "%dx%d", sys.xres, sys.yres); return 1; case MONITOR: { const char *monitor_get(void); if (!monitor_get()) { strcpy(o, "there is only one screen"); return 0; } strcpy(o, monitor_get()); return 1; } case TURN: { extern int screen_turned; strcpy(o, onoff[screen_turned != 0]); return 1; } case VIDEO: strcpy(o, video_direct ? "fast" : "safe"); return 1;
+        case THEME: strcpy(o, sys.theme); return 1; case WALL: if (sys.safemode || sys.installer) break; snprintf(o, 40, "%s", wall_name()); return 1; case BRIGHT: if ((m = light_get()) < 0) { strcpy(o, "the firmware does not offer it"); return 0; } sprintf(o, "%d", m); return 1; case SIZE: if (font_choice) sprintf(o, "%d", font_choice); else strcpy(o, "auto"); return 1; case RES: sprintf(o, "%dx%d", sys.xres, sys.yres); return 1; case MONITOR: { const char *monitor_get(void); if (!monitor_get()) { strcpy(o, "there is only one screen"); return 0; } strcpy(o, monitor_get()); return 1; } case MWIN: if (sys.safemode || sys.installer) break; strcpy(o, "Enter opens"); return 1; case MSIDE: case MMAIN: { const char *monitor_get(void); if (!monitor_get()) { strcpy(o, "there is only one screen"); return 0; } if (monitor_show != 3) { strcpy(o, "for screens beside each other"); return 0; } strcpy(o, s->id == MSIDE ? monitor_side_word() : monitor_main ? "monitor" : "laptop"); return 1; } case TURN: { extern int screen_turned; strcpy(o, onoff[screen_turned != 0]); return 1; } case VIDEO: strcpy(o, video_direct ? "fast" : "safe"); return 1;
         case TOASTS: strcpy(o, onoff[notify_wanted]); return 1;
         case PTR: strcpy(o, onoff[mouse_get(0)]); return 1; case SPEED: sprintf(o, "%d", mouse_get(1)); return 1; case SCROLL: strcpy(o, mouse_get(2) ? "natural" : "classic"); return 1; case SCRSPEED: sprintf(o, "%d", mouse_get(3)); return 1;
         case GEST: strcpy(o, onoff[mouse_get(4)]); return 1; case FWMOUSE: strcpy(o, onoff[mouse_get(5)]); return 1; case PAD: if (sys.safemode || sys.installer) break; strcpy(o, onoff[touchpad_wanted()]); return 1;
@@ -171,6 +174,7 @@ static void settings(Rect v) {
     }
     if (!n) text(ox + 1, y, C_SUB, C_BACK, "There are no programs in /home/programs");
     { Set s = at(row); int hy = v.y + v.h - 4; if (hy > y + NCAT - 1) { text(x, hy, C_SUB, C_BACK, "%.*s", end - x, s.help); if (msg[0]) text(x, hy + 1, msg_col, C_BACK, "%.*s", end - x, msg); } else if (msg[0]) text(ox + 1, v.y + v.h - 2, msg_col, C_BACK, "%.*s", end - ox - 1, msg); }
+    if (cur_cat == SCREENS) { int py = y + (n > NCAT ? n : NCAT) + 1, ph = v.y + v.h - 5 - py; if (ph > 12) ph = 12; if (ph < 5) { py = y + n + 1; ph = v.y + v.h - 5 - py; } if (ph >= 5) mon_picture(rect(ox + 1, py, end - ox - 2 < 80 ? end - ox - 2 : 80, ph), C_BACK); }
     if (cur_cat == LOOK && y + n + 3 + 4 < v.y + v.h - 5) { static const char *const c[] = { "Back", "Node", "Text", "Sub", "Line", "Inet", "Gw", "Pc", "Ok", "Unk", "Bad", "Hi", "Input" }; int k, cx = ox + 1, cy = y + n + 2; for (k = 0; k < C_COUNT; k++) { if (cx + 14 > end) cx = ox + 1, cy++; if (cy >= v.y + v.h - 5) break; put(cx, cy, 0x2588, k, C_BACK); put(cx + 1, cy, 0x2588, k, C_BACK); text(cx + 3, cy, C_SUB, C_BACK, "%s", c[k]); cx += 11; } }
     text(x, v.y + v.h - 1, C_SUB, C_BACK, narrow ? "\xe2\x86\x91\xe2\x86\x93 choose  \xe2\x86\x90\xe2\x86\x92 change  Tab next group" : "\xe2\x86\x91\xe2\x86\x93 choose   \xe2\x86\x90\xe2\x86\x92 change   Tab the next group   Esc overview");
 }

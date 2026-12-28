@@ -126,19 +126,26 @@ static int work(void *a) { int i; for (i = 0; i < OWN; i++) if (!strcmp(J.name, 
 static int is_own(const char *n) { int i; for (i = 0; i < OWN; i++) if (!strcmp(n, own[i].name)) return 1; return 0; }
 static int is_pic(const char *n) { const char *d = strrchr(n, '.'); return d && (!stricmp(d, ".png") || !stricmp(d, ".jpg") || !stricmp(d, ".jpeg") || !stricmp(d, ".webp") || !stricmp(d, ".bmp") || !stricmp(d, ".gif")); }
 static void drop(void) { free(wall_px); wall_px = 0; invalidate(); }
-static void begin(void) {
-    int i; again = 0; if (job >= 0) { again = 1; return; } if (!strcmp(want, "off") || sys.safemode || sys.installer) { if (wall_px) drop(); return; }
-    strcpy(J.name, want); J.w = sys.xres; J.h = sys.yres; J.d = 0; for (i = 0; i < C_COUNT; i++) J.c[i] = theme_rgb(i); if (!is_own(want) && !(J.d = (u8 *)read_file(want, &J.n))) { klog("wallpaper: %s is not there\n", want); return; }
-    if (!(J.px = malloc((size_t)J.w * J.h * 4))) { free(J.d); return; } at = ticks_ms(); job = spawn(work, 0); if (job < 0) { free(J.d); free(J.px); }
+/* Each of two screens beside each other has its own (screen.c exchanges wall_px and the rest). wall_n: what it was made for; serial counts up with every other picture or theme */
+extern int wall_n; static int serial = 1, made; static void begin(void) { serial++; } static int none(void) { return !strcmp(want, "off") || sys.safemode || sys.installer; }
+static void start_(void) {                                           /* for the screen that sys tells about now, when it needs one */
+    int i; if (wall_n == serial && (!wall_px || (wall_w == sys.xres && wall_h == sys.yres))) return; if (wall_px && (wall_w != sys.xres || wall_h != sys.yres || none())) drop(); if (none()) { wall_n = serial; return; }
+    if (job >= 0) return; strcpy(J.name, want); J.w = sys.xres; J.h = sys.yres; J.d = 0; for (i = 0; i < C_COUNT; i++) J.c[i] = theme_rgb(i); if (!is_own(want) && !(J.d = (u8 *)read_file(want, &J.n))) { klog("wallpaper: %s is not there\n", want); wall_n = serial; return; }
+    if (!(J.px = malloc((size_t)J.w * J.h * 4))) { free(J.d); wall_n = serial; return; } at = ticks_ms(); made = serial; job = spawn(work, 0); if (job < 0) { free(J.d); free(J.px); wall_n = serial; }
 }
+static int good;                                                      /* a new one is ready in J */
+static void take_(void) { if (!J.px || made != serial || wall_n == serial || sys.xres != J.w || sys.yres != J.h) return; wall_n = serial; if (!good) { if (wall_px) drop(); return; } free(wall_px); wall_px = J.px; wall_w = J.w; wall_h = J.h; J.px = 0; invalidate(); }
 static void keep(void) { if (!sys.readonly) { const char *t = strcmp(want, "off") ? want : "none"; write_file("/silden/wallpaper.cfg", t, strlen(t)); } }      /* "off" is from before 1.39, when it was what one began with */
 const char *wall_name(void) { const char *s = strrchr(want, '/'); return s ? s + 1 : want; }
 void wall_tick(void) {                                               /* from getkey() */
-    static char theme[16]; static int w, h; if (sys.safemode || sys.installer || screen_hold || locked) return;
-    if (!ready) { char *t = read_file("/silden/wallpaper.cfg", 0); ready = 1; if (t) { char *z = strpbrk(t, "\r\n"); if (z) *z = 0; if (*t && strcmp(t, "off")) snprintf(want, sizeof want, "%s", strcmp(t, "none") ? t : "off"); free(t); } strcpy(theme, sys.theme); w = sys.xres; h = sys.yres; begin(); }
-    if (strcmp(theme, sys.theme) || w != sys.xres || h != sys.yres) { strcpy(theme, sys.theme); w = sys.xres; h = sys.yres; if (wall_px && (wall_w != w || wall_h != h)) drop(); begin(); }
-    if (job < 0 || !task_done(job)) return; { int ok = task_join(job); job = -1; free(J.d); J.d = 0;
-        if (ok == 1 && !again) { free(wall_px); wall_px = J.px; wall_w = J.w; wall_h = J.h; klog("wallpaper: %s, %d ms\n", J.name, (int)(ticks_ms() - at)); invalidate(); redraw(); } else { free(J.px); if (ok != 1) { klog("wallpaper: %s cannot be shown\n", J.name); set_status(C_BAD, "%s is not a picture that sildenOS can show", wall_name()); if (wall_px) drop(); } } if (again) begin(); }
+    static char theme[16]; if (sys.safemode || sys.installer || screen_hold || locked) return;
+    if (!ready) { char *t = read_file("/silden/wallpaper.cfg", 0); ready = 1; if (t) { char *z = strpbrk(t, "\r\n"); if (z) *z = 0; if (*t && strcmp(t, "off")) snprintf(want, sizeof want, "%s", strcmp(t, "none") ? t : "off"); free(t); } strcpy(theme, sys.theme); begin(); }
+    if (strcmp(theme, sys.theme)) { strcpy(theme, sys.theme); begin(); }
+    if (job >= 0 && task_done(job)) {
+        good = task_join(job) == 1; job = -1; free(J.d); J.d = 0; if (made == serial) { if (good) klog("wallpaper: %s, %d ms\n", J.name, (int)(ticks_ms() - at)); else klog("wallpaper: %s cannot be shown\n", J.name), set_status(C_BAD, "%s is not a picture that sildenOS can show", wall_name()); }
+        take_(); side_paint(take_); free(J.px); J.px = 0; if (made == serial) redraw();
+    }
+    if (job < 0) { start_(); if (job < 0) side_paint(start_); }
 }
 int wall_set(const char *n) { char a[300]; if (!strcmp(n, "off") || is_own(n)) snprintf(want, sizeof want, "%s", n); else { char p[512]; abs_path(p, n); if (exists(p) != 1) { snprintf(p, sizeof p, DIR "/%s", n); if (exists(p) != 1) return 0; } if (strlen(p) > 290) return 0; strcpy(a, p); strcpy(want, a); } ready = 1; keep(); begin(); return 1; }
 /* the one after or before: off, the own ones, the pictures in the folder */

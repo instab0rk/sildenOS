@@ -10,6 +10,7 @@ static const char CFG[] = "/silden/browser.cfg", HAVE[] = "/silden/linux/firefox
 static u8 down[256]; static char shares[20] = "home"; static int firefox_, at_boot = 1, patience, buttons, wheel_rest, percent, installing, seen_it; static char note[300], version[40], doing[120], address[400];
 static void ldraw(Rect v); static void lkey(Key k);
 extern int locked; int linux_tab(void) { return !locked && firefox_ && sys.tabs[sys.tab].draw == ldraw; }
+static int there_(void) { return linux_tab() || (side_on && !locked && firefox_ && sys.tabs[side_tab()].draw == ldraw); }      /* on one of the screens */
 extern int tray_on; int linux_focus(void) { return !spot_on && !tray_on && linux_tab() && vm_running() && seen_it; }
 int firefox_tab(void) { return firefox_; }
 /* ---- keys ---- */
@@ -95,7 +96,7 @@ void linux_said(const char *s) {
     else if (!strncmp(s, "progress ", 9)) { char *e; percent = (int)strtoul(s + 9, &e, 10); while (*e == ' ') e++; snprintf(doing, sizeof doing, "%s", e); }
     else if (!strncmp(s, "report ", 7)) { if (!strcmp(s + 7, "end")) reporting = 0; else if (reporting) printf(T_TEXT "%s\n", s + 7); }
     else if (!strncmp(s, "failed ", 7)) snprintf(note, sizeof note, "%s", s + 7);
-    if (linux_tab() && !seen_it) redraw();
+    if (there_() && !seen_it) redraw();
 }
 /* ---- the tab ---- */
 static void center(Rect v, int y, int fg, const char *s) { int n = (int)strlen(s); if (n > v.w - 2) n = v.w - 2; text(v.x + (v.w - n) / 2, y, fg, C_BACK, "%.*s", n, s); }
@@ -127,24 +128,24 @@ static void note_tick(void) { if (note_at && (seen_it || !vm_running() || ticks_
 static int visible(void) { int w, h, i, x; if (!vm_screen(&w, &h)) return 0; for (i = 1; i < 8; i++) { u32 *r = vm_row(h * i / 8); if (r) for (x = 8; x < w; x += 16) if (r[x] & 0xffffff) return 1; } return 0; }      /* more than an empty screen */
 /* from the main loop: new pictures, and what has changed */
 void linux_tick(void) {
-    static int was, there, linked = -1; int y0, y1, run = vm_running(), here = linux_tab(); if (!firefox_ && !run) return; note_tick(); if (here) wake(); else rest_tick();
+    static int was, there, linked = -1; int y0, y1, run = vm_running(), here = linux_tab(), shown = there_(); if (!firefox_ && !run) return; note_tick(); if (shown) wake(); else rest_tick();
     if (bye && (!run || ticks_ms() - bye > 14000)) { if (run) vm_halt(), run = 0; bye = 0; set_status(C_TEXT, "Firefox is closed"); if (again) { again = 0; begin(0); run = vm_running(); was = 0; } redraw(); }
     if (vm_frozen()) { if (there) all_up(), buttons = 0; there = 0; return; }
     if (there && !here && run && !bye) { all_up(); if (buttons) press(0), vm_input(1, 0, 0, 0); } there = here;
-    if (run != was) { was = run; memset(down, 0, sizeof down); buttons = 0; linked = -1; if (!run) seen_it = 0; if (here) redraw(); }
+    if (run != was) { was = run; memset(down, 0, sizeof down); buttons = 0; linked = -1; if (!run) seen_it = 0; if (shown) redraw(); }
     if (run) { int on = net_online(); if (on != linked) { if (linked >= 0) vm_say(on ? "online\n" : "offline\n"); linked = on; vm_link(on); } }
     if (run && seen_it && clip_linux != clip_count) { clip_linux = clip_count; if (*clipboard()) vm_say("clip\n"); }                /* copied in sildenOS: Firefox may paste it */
     { static u64 next; static int taps; if (!run || !seen_it) taps = 0, next = 0; else if (here && taps < 4 && ticks_ms() > next) { next = ticks_ms() + 1500; taps++; if (!down[42]) key(42, 1), key(42, 0); } }      /* a tap on Shift: until then the window manager may not have given the keyboard to the window */
     if (!run || !seen_it) seen_at = 0; else if (!seen_at) seen_at = ticks_ms(); else if (seen_at > 1 && ticks_ms() - seen_at > 40000) { char t[400]; vmdev_state(t, sizeof t); klog("firefox: %u pictures after 40 s;%s\n", vm_frames, *t ? t : " nothing waits"); vm_say("report\n"); seen_at = 1; }      /* into the log, for the case that it stops */
-    { extern int vm_every; int power_hot(int film), live_on(void); vm_every = seen_it && !here ? 45000 : power_hot(live_on()) ? 33333 : 16667; }      /* nobody looks, or it is hot: fewer pictures. Firefox never draws more than are shown */
-    if (run && vm_news(&y0, &y1)) { if (!seen_it && visible()) { seen_it = 1; disk_report("until the first picture"); klog("firefox: a picture %d ms after the start\n", (int)(ticks_ms() - begun)); if (address[0]) { char m[420]; snprintf(m, sizeof m, "open %s\n", address); vm_say(m); address[0] = 0; } if (here) redraw(); } else if (here && canvas_shown()) canvas_dirty(y0, y1), flush(); vm_painted(here && seen_it); }
+    { extern int vm_every; int power_hot(int film), live_on(void); vm_every = seen_it && !shown ? 45000 : power_hot(live_on()) ? 33333 : 16667; }      /* nobody looks, or it is hot: fewer pictures. Firefox never draws more than are shown */
+    if (run && vm_news(&y0, &y1)) { if (!seen_it && visible()) { seen_it = 1; disk_report("until the first picture"); klog("firefox: a picture %d ms after the start\n", (int)(ticks_ms() - begun)); if (address[0]) { char m[420]; snprintf(m, sizeof m, "open %s\n", address); vm_say(m); address[0] = 0; } if (shown) redraw(); } else if (shown && (!here || canvas_shown())) canvas_dirty(y0, y1), flush(); vm_painted(shown && seen_it); }
 }
 /* ---- which browser ---- */
 static int chosen;                                                              /* SildenWeb because somebody said so, not because Firefox cannot run */
 static const char missing[] = "Firefox needs Linux, and /silden/linux/system.img is not on this disk. Start from the sildenOS USB stick and type upgrade: that adds it and keeps your files.";
 static void save(void) { char b[120]; int n = snprintf(b, sizeof b, "web=%s\nboot=%s\nwait=%d\nshare=%s\n", firefox_ || !chosen ? "firefox" : "silden", at_boot ? "on" : "off", patience, shares); if (!sys.readonly) write_file(CFG, b, n); }
 static void set_mode(int f) {
-    int i; if (f == firefox_) return; vm_goodbye(); vm_halt(); firefox_ = f; chosen = !f; save(); for (i = 0; i < sys.ntabs; i++) if (sys.tabs[i].draw == ldraw) { memmove(&sys.tabs[i], &sys.tabs[i + 1], (sys.ntabs - i - 1) * sizeof(Tab)); sys.ntabs--; break; } if (sys.tab >= sys.ntabs) sys.tab = 0;
+    int i; if (f == firefox_) return; vm_goodbye(); vm_halt(); firefox_ = f; chosen = !f; save(); for (i = 0; i < sys.ntabs; i++) if (sys.tabs[i].draw == ldraw) { memmove(&sys.tabs[i], &sys.tabs[i + 1], (sys.ntabs - i - 1) * sizeof(Tab)); sys.ntabs--; break; } if (sys.tab >= sys.ntabs && sys.tab != DESK2) sys.tab = 0;
     wren_load("/src/live/web.wren", 0); if (f) add_tab("WEB", ldraw, lkey); go_tab("WEB"); redraw();
 }
 /* early, before the live files: whose tab is it? */
