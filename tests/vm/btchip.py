@@ -119,7 +119,7 @@ class Chip:
             s.status(op)
             def found():
                 for d in s.devs:
-                    if not d.le and d.seen: e = bytes([len(d.name) + 1, 9]) + d.name.encode() if not d.old else b''; s.ev(0x2F, b'\1' + d.addr + b'\1\0' + bytes([0x40 if d.keys else 0x80, 0x25, 0]) + W(0x1234) + b'\xC8' + e.ljust(240, b'\0'))
+                    if not d.le and d.seen: e = bytes([len(d.name) + 1, 9]) + d.name.encode() if not d.old else b''; s.ev(0x2F, b'\1' + d.addr + b'\1\0' + (b'\x18\4\x24' if d.snd else bytes([0x40 if d.keys else 0x80, 0x25, 0])) + W(0x1234) + b'\xC8' + e.ljust(240, b'\0'))
             s.later(.3, found)
         elif op == 0x0402: s.done(op)
         elif op == 0x0419: d = s.at(p[:6], 0); s.status(op); s.ev(7, b'\0' + p[:6] + d.name.encode().ljust(248, b'\0'))
@@ -143,7 +143,7 @@ class Chip:
             else: s.ev(0x33, d.addr + struct.pack('<I', 5))
         elif op == 0x042C: d = s.at(p[:6], 0); s.done(op, b'\0' + p[:6]); s.paired(d, True)
         elif op == 0x040D: d = s.at(p[:6], 0); s.done(op, b'\0' + p[:6]); d.pin = p[7:7 + p[6]].decode(); (setattr(d, 'wait', lambda t: s.paired(d, t == int(d.pin))) if d.keys else s.paired(d, d.pin == '0000'))
-        elif op == 0x0413: s.status(op); d = s.byh(struct.unpack('<H', p[:2])[0]); d.enc = d.authed; s.ev(8, bytes([0 if d.enc else 6]) + W(d.h) + b'\1')
+        elif op == 0x0413: s.status(op); d = s.byh(struct.unpack('<H', p[:2])[0]); d.enc = d.authed; s.ev(8, bytes([0 if d.enc else 6]) + W(d.h) + b'\1'); d.leads and d.enc and threading.Thread(target=d.lead, args=(s,), daemon=True).start()
         elif op == 0x200D:
             t, a = p[5], p[6:12]; s.status(op); d = s.at(a, 1)
             if s.scan: s.err('connecting while scanning')
@@ -255,6 +255,7 @@ class Chip:
         c, i, l = struct.unpack('<BBH', m[:4]); p = m[4:4 + l]; say = lambda c, i, x: s.lcap(d, 1, bytes([c, i]) + W(len(x)) + x)
         if c == 2:
             psm, cid = struct.unpack('<HH', p); mine = 0x50 + psm
+            if d.snd: d.asked(s, psm, cid, i); return
             if psm != 1 and not d.enc: s.err('channel %x before the line was encrypted' % psm)
             d.ch[psm] = [cid, mine, 0]; say(3, i, W(mine, cid, 0, 0)); say(4, 9, W(cid, 0) + b'\1\2' + W(672))
         elif c == 3:
@@ -262,15 +263,72 @@ class Chip:
             if r == 1: return
             if not d.enc and not r: s.err('let in before the line was encrypted')
             if r: d.log.append('channel refused'); return
-            psm = {0x70: 0x11, 0x71: 0x13}[src]; d.ch[psm] = [dst, src, 0]; say(4, 9, W(dst, 0) + b'\1\2' + W(672))
+            psm = d.mine.pop(src) if d.snd else {0x70: 0x11, 0x71: 0x13}[src]; d.ch[psm] = [dst, src, 0]; say(4, 9, W(dst, 0) + b'\1\2' + W(d.most))
         elif c == 4: x = next(v for v in d.ch.values() if v[1] == struct.unpack('<H', p[:2])[0]); say(5, i, W(x[0], 0, 0)); x[2] |= 1; s.more(d, x)
         elif c == 5: x = next(v for v in d.ch.values() if v[1] == struct.unpack('<H', p[:2])[0]); x[2] |= 2; s.more(d, x)
         elif c == 6: say(7, i, p); [d.ch.pop(k) for k in list(d.ch) if d.ch[k][1] == struct.unpack('<H', p[:2])[0]]
     def more(s, d, x):
         if d.came and x[2] == 3 and x[1] == 0x70: s.lcap(d, 1, bytes([2, 2]) + W(4, 0x13, 0x71))
     def chan(s, d, cid, m):
+        if d.snd: d.heard(cid, m); return
         if 1 in d.ch and d.ch[1][1] == cid:                           # what it is, in small pieces
             inner = b'\x08\x22\x25' + bytes([len(d.map)]) + d.map; one = b'\x35' + bytes([len(inner)]) + inner; val = b'\x09\x02\x06' + b'\x35' + bytes([len(one)]) + one; r = b'\x35' + bytes([len(val)]) + val; r = b'\x35' + bytes([len(r)]) + r
             cs = m[17:]; o = cs[1] if cs[0] else 0; part = r[o:o + 48]; rest = bytes([1, o + 48]) if o + 48 < len(r) else b'\0'; b = struct.pack('>H', len(part)) + part + rest; s.lcap(d, d.ch[1][0], b'\7' + m[1:3] + struct.pack('>H', len(b)) + b)
 def reset(d, h): d.h = h; d.enc = False; d.authed = False; d.stk = None; d.ch = {}; d.buf = b''; d.came = False; d.mtu = 23; d.early = getattr(d, 'early', False)
-Dev.reset = reset; Dev.came = Dev.authed = Dev.early = False; Dev.slow = 0; Dev.turned = None; Dev.stk = None; Dev.wait = None; Dev.kind = lambda d: 1 if d.irk or d.addr[5] >> 6 == 3 else 0; Dev.idkind = lambda d: 1 if d.addr[5] >> 6 == 3 else 0
+Dev.reset = reset; Dev.snd = Dev.leads = False; Dev.most = 672; Dev.came = Dev.authed = Dev.early = False; Dev.slow = 0; Dev.turned = None; Dev.stk = None; Dev.wait = None; Dev.kind = lambda d: 1 if d.irk or d.addr[5] >> 6 == 3 else 0; Dev.idkind = lambda d: 1 if d.addr[5] >> 6 == 3 else 0
+
+class Phones(Dev):
+    """Headphones: AVDTP's other side. They have AAC at the first place and SBC at the second, as Apple's do. leads: they do all the asking when they come back"""
+    snd = True
+    def __init__(s, name, addr, rates=0x30, mtu=895, pool=53): super().__init__(name, addr, 0, 0); s.rates = rates; s.most = mtu; s.pool = pool; s.clear()
+    def clear(s): s.mine = {}; s.state = 'idle'; s.conf = None; s.packets = []; s.sbc = b''; s.ans = queue.Queue(); s.found = None; s.starts = s.stops = 0; s.n = 0
+    def reset(s, h): Dev.reset(s, h); s.mine = {}; s.state = 'idle'; s.ans = queue.Queue(); s.last = None
+    def caps(s, k): return b'\1\0\7\x08\0\2\x80\1\x04\x83\xe8\0' if k == 1 else b'\1\0\7\6\0\0' + bytes([s.rates | 0x0F, 0xFF, 2, s.pool]) + b'\x08\0'
+    def asked(s, c, psm, cid, i):
+        s.chip = c; say = lambda code, i, x: c.lcap(s, 1, bytes([code, i]) + W(len(x)) + x)
+        if not s.enc: c.err('a channel for sound before the line was encrypted')
+        if psm != 0x19: say(3, i, W(0, cid, 2, 0)); return
+        k = 'sig' if 'sig' not in s.ch else 'media'
+        if k == 'media' and s.state != 'open': c.err('the way for the sound before it was agreed on')
+        s.ch[k] = [cid, 0x60 if k == 'sig' else 0x61, 0]; say(3, i, W(s.ch[k][1], cid, 0, 0)); say(4, 9, W(cid, 0) + b'\1\2' + W(s.most))
+    def opens(s, psm, src, name): s.mine[src] = name; s.chip.lcap(s, 1, bytes([2, 1]) + W(4, psm, src))
+    def ready(s, k, t=5):
+        e = time.time() + t
+        while time.time() < e:
+            if s.ch.get(k, [0, 0, 0])[2] == 3: return True
+            time.sleep(.02)
+        s.chip.err('no channel: ' + k); return False
+    def ask(s, id, d=b''):
+        s.n = (s.n + 1) & 15; s.chip.lcap(s, s.ch['sig'][0], bytes([s.n << 4, id]) + d); r = s.ans.get(timeout=5)
+        if r[0] != (s.n << 4 | 2) or r[1] != id: s.chip.err('refused: %d %s' % (id, r.hex()))
+        return r[2:]
+    def lead(s, c):
+        s.chip = c; s.opens(1, 0x72, 'sdp')
+        if not s.ready('sdp'): return
+        q = b'\x35\3\x19\x11\x0a' + struct.pack('>H', 200) + b'\x35\5\x0a\0\0\xff\xff' + b'\0'; c.lcap(s, s.ch['sdp'][0], b'\6\0\7' + struct.pack('>H', len(q)) + q); s.opens(0x17, 0x73, 'remote'); s.opens(0x19, 0x70, 'sig')
+        if not s.ready('sig'): return
+        r = s.ask(1); assert len(r) == 2 and not r[1] & 8, r; seid = r[0] & 0xFC; cap = s.ask(2, bytes([seid])); i = cap.index(b'\7\6'); s.their = cap[i + 4:i + 8]
+        s.conf = bytes([0x21 & s.their[0] | 1, 0x15, 2, 40]); s.ask(3, bytes([seid, 2 << 2]) + b'\1\0\7\6\0\0' + s.conf); s.state = 'configured'; s.ask(6, bytes([seid])); s.state = 'open'; s.opens(0x19, 0x71, 'media'); s.ready('media')
+    def heard(s, cid, m):
+        k = next(k for k, v in s.ch.items() if v[1] == cid); c = s.chip
+        if k == 'sdp': s.found = m; return
+        if k == 'media': return s.sound(m)
+        if m[0] & 3: s.ans.put(m); return
+        say = lambda x=b'', bad=0: c.lcap(s, s.ch['sig'][0], bytes([m[0] & 0xF0 | (3 if bad else 2), m[1]]) + x); id = m[1]; d = m[2:]
+        if id == 1: say(bytes([1 << 2, 8, 2 << 2, 8]))
+        elif id in (2, 12): say(s.caps(d[0] >> 2))
+        elif id == 3:
+            i = d.index(b'\7\6'); s.conf = d[i + 4:i + 8]; one = lambda x: x and not x & (x - 1)
+            if d[0] >> 2 != 2 or not all(map(one, (s.conf[0] & 0xF0, s.conf[0] & 15, s.conf[1] & 0xF0, s.conf[1] & 12, s.conf[1] & 3))) or not s.conf[0] & 0xF0 & s.rates or s.conf[3] > s.pool: c.err('not a choice: ' + d.hex()); say(b'\7\xC3', 1); return
+            s.state = 'configured'; say()
+        elif id == 6: s.state = 'open'; say() if s.conf else c.err('opened too early')
+        elif id == 7: (c.err('started while ' + s.state) if s.state != 'open' or s.ch.get('media', [0, 0, 0])[2] != 3 else None); s.state = 'plays'; s.starts += 1; s.last = None; say()
+        elif id == 9: s.state = 'open'; s.stops += 1; say()
+        else: c.err('asked for %d' % id)
+    def sound(s, m):
+        c = s.chip; v, p, seq, ts, src, n = struct.unpack('>BBHIIB', m[:13]); f = m[13:]
+        if s.state != 'plays': c.err('sound while ' + s.state)
+        if v != 0x80 or p != 0x60 or len(m) > s.most or n > 15 or not n or len(f) % n: c.err('a bad packet of sound')
+        if f[0] != 0x9C or f[2] > s.conf[3] or f[1] >> 6 != (3 if s.conf[0] & 0x10 else 2): c.err('not in the way that was agreed on')
+        if s.last and (seq, ts) != ((s.last[0] + 1) & 0xffff, (s.last[1] + s.last[2] * 128) & 0xffffffff): c.err('numbers out of order')
+        s.last = (seq, ts, n); s.packets.append((time.time(), n)); s.sbc += f

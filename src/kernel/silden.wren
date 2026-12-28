@@ -777,9 +777,9 @@ class Search {
 class Bluetooth {
   foreign static state_
   static state { BluetoothState.new_(state_) }
-  foreign static paired                              // [[name, kind, connected], ...] kind: 1 keyboard, 2 mouse, 3 both
+  foreign static paired                              // [[name, kind, connected], ...] kind: 1 keyboard, 2 mouse, 3 both, 4 headphones or a speaker
   foreign static near                                // the same; true: paired already
-  foreign static do(what, i)                         // "look", "pair", "on", "off", "forget", "cancel", "yes", "no"; false: not now
+  foreign static do(what, i)                         // "look", "pair", "on", "off", "forget", "cancel", "yes", "no", "join" (headphones that are paired); false: not now
   static do(what) { do(what, 0) }
 }
 class BluetoothState {

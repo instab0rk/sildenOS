@@ -512,8 +512,9 @@ Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the
 
 | | |
 |---|---|
-| `bluetooth add` | looks around for ten seconds and lists keyboards and mice in pairing mode; a digit chooses one. For most keyboards a number appears, to be typed there, then Enter |
+| `bluetooth add` | looks around for ten seconds and lists keyboards, mice and headphones in pairing mode; a digit chooses one. For most keyboards a number appears, to be typed there, then Enter |
 | `bluetooth` | what is paired, and whether it is there |
+| `bluetooth connect` | calls the headphones that are paired |
 | `bluetooth remove 1` | forgets one |
 | `bluetooth off`, `on` | nothing is started until it is on again |
 | `bluetooth window` | the window, as Start+K |
@@ -525,9 +526,12 @@ Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the
 - The firmware of some PCs never speaks to the chip. Then sildenOS takes the USB controller over with a driver of its own (`src/kernel/xhci.c`), and
   gives it back when Bluetooth is switched off or the chip is not there. Meanwhile other things at that controller's ports do not work; if something is in use there already, it is left alone and you are
   asked to unplug it.
+- Headphones and speakers (`sbc.c`, and AVDTP in `bluetooth.c`): AirPods are in pairing mode when their light blinks white (AirPods Max: hold the noise control button). While they are connected, all sound goes to them at 44.1 or 48 kHz in SBC, about 330 kbit/s, and
+  the sound chip is left alone. They have their own volume, `headphones=` in `/system/sound.cfg`. sildenOS calls the first ones in the list when it starts, twice, and four times after the line broke. If a phone holds them, disconnect them there first. After five seconds of silence the stream pauses, to
+  save their battery. `bluetooth report` shows what was agreed on, packets sent, gaps (the PC was too slow) and waits (the air was too full). Their microphone and buttons are not used.
 - Only what is paired gets in, and nothing counts as a key before the line is encrypted. Keys for that stand in `/system/bluetooth.cfg`; like Wi-Fi's they are readable for whoever has the disk.
 - Not there yet: sound. A few media keys work: louder, quieter, mute.
-- Test: `tests/vm/bluetooth.py`, with a chip, keyboards and mice written in Python (needs python-cryptography and a QEMU with usb-redir), `tests/host/btcrypt_test.c` with the examples of the standard, and
+- Test: `tests/vm/bluetooth.py`, with a chip, keyboards, mice and headphones written in Python (what these hear is decoded by `sbcdec`, from sbc-tools) (needs python-cryptography and a QEMU with usb-redir), `tests/host/btcrypt_test.c` with the examples of the standard, and
   `tests/host/bluetooth_fuzz.sh`, where chip and devices say anything at all.
 
 ## Mouse and touchpad

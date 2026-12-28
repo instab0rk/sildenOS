@@ -152,7 +152,7 @@ static EFI_STATUS on_ctrl_c(EFI_KEYEX *k) { if (!brk_flag) brk_time = rdtsc_(); 
 int interrupted(void) { return brk_flag; }
 void key_break(void) { on_ctrl_c(0); }                     /* Ctrl+C from the built-in keyboard (kbd.c) */
 int fib_on(void);
-void audio_wait(void); void check_break(void) { audio_wait(); if (brk_flag && guard_on && !nobreak_ && !fib_on()) { brk_flag = 0; longjmp(guard_jb, 2); } }
+void audio_wait(void), bt_feed(void); void check_break(void) { audio_wait(); bt_feed(); if (brk_flag && guard_on && !nobreak_ && !fib_on()) { brk_flag = 0; longjmp(guard_jb, 2); } }
 /* A program stuck in a loop never looks at the flag. After a second it is pulled out by force. */
 static void on_timer(EFI_EVENT e, void *c) {
     if (brk_flag && guard_on && !nobreak_ && rdtsc_() - brk_time > tsc_per_ms * 1000) kill_req = 1;

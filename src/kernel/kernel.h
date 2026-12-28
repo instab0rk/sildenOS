@@ -4,7 +4,7 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "sildenOS"
-#define OS_VERSION "1.75"
+#define OS_VERSION "1.76"
 
 extern Sys sys;
 void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
@@ -21,7 +21,7 @@ int guarded(int (*fn)(void *), void *arg, const char *what);    /* run code that
 void check_break(void);
 void kbd_init(void); int c_keyboard(int c, char **v);
 int c_wifi(int c, char **v); void wifi_halt(void); int c_bluetooth(int c, char **v); void bt_tick(void); void bt_halt(void); int bt_state(void);
-typedef struct { char chip[60]; const char *why, *said, *name; int on, up, job, percent, number, asked, talks, result; } BtView; enum { BT_LOOKS = 1, BT_PAIRS, BT_STARTS, BT_STOPS, BT_BUSY }; enum { BT_LOOK, BT_PAIR, BT_ON, BT_OFF, BT_FORGET, BT_CANCEL, BT_YES, BT_NO };
+typedef struct { char chip[60]; const char *why, *said, *name; int on, up, job, percent, number, asked, talks, result; } BtView; enum { BT_LOOKS = 1, BT_PAIRS, BT_STARTS, BT_STOPS, BT_BUSY }; enum { BT_LOOK, BT_PAIR, BT_ON, BT_OFF, BT_FORGET, BT_CANCEL, BT_YES, BT_NO, BT_JOIN };
 void bt_view(BtView *o); int bt_paired(int i, const char **name, int *kind), bt_near(int i, const char **name, int *kind), bt_do(int what, int i), bt_wanted(char *o);      /* bluetooth.c */
 int c_mouse(int, char **); int c_battery(int, char **); int c_cookies(int, char **); int c_js(int, char **); int c_linux(int, char **); int c_web(int, char **); int c_user(int, char **); int c_programs(int, char **); int c_pkill(int, char **); int c_plist(int, char **);
 typedef struct { int id; char name[64], kind[16]; int cpu; u64 ms, mem; int busy; } Proc;   /* something that runs (proc.c); cpu: in 1/10 percent of one thread */

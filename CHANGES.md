@@ -1,5 +1,11 @@
 # What is new
 
+## 1.76
+- **Bluetooth headphones and speakers.** They are found like keyboards and mice: Start+K, LOOK FOR DEVICES, PAIR. All sound goes to them while they are connected: Firefox, the jingle, notifications. This also works on a PC whose own sound chip does nothing.
+- They are called when sildenOS starts, and after they were out of reach for a moment. Otherwise choose them in the window, or `bluetooth connect`. Many come by themselves when they are switched on.
+- They have a volume of their own, which starts low. When they go while something plays in Firefox, the sound is switched off rather than being loud in the room; the mute key turns it on.
+- Not yet: the headphones' microphone and their buttons, and AAC. The sound goes over in SBC, which all of them know. Made with the AirPods Max in mind; not tried on real headphones yet.
+
 ## 1.75
 - **USB drives open by themselves.** Plug one in and it is a folder in `/usb`, called as the drive is; a click on the message opens it. FAT32 and exFAT, for reading and writing; SD cards in a reader too. **`eject`** before you pull it out, or Eject in the menu of FILES. `drives` lists them. Drives with NTFS or ext4 are named, but cannot be read. Not tried on a real PC yet.
 - **Zip files.** FILES shows what is in one, and Enter unpacks it into a folder with its name. `zip <folder>`, `unzip <file.zip>` and `unzip -l` do it in the terminal. Zip files with a password cannot be opened.
