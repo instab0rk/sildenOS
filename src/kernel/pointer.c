@@ -143,13 +143,14 @@ void pad_pinch(int r) { tp_seen = ticks_ms(); pinch(r, px / 256, py / 256); }
 
 /* the touch screen: things happen where the finger is; the pointer stays away */
 int ev_x, ev_y, ev_sx, ev_sy;
+extern int glass_draw;                                            /* gesture.c: a drag begins at once, and every step of it counts */
 static struct { char what; int x, y, px, py; } tq[32]; static int tqh, tqt, scr_w = 28700, scr_h = 17900, tcx, tcy; static volatile int tscroll; static u64 scr_seen, tap_at; static int tapx, tapy;
 static int lpx, lpy;
 static void cell_px(int x, int y, int *cx, int *cy) {               /* 1/100 mm on the glass -> character cell */
     int w = sys.fw ? sys.fw : 8, h = sys.fh ? sys.fh : 16, X = (int)((i64)x * sys.xres / scr_w) - (sys.xres - sys.cols * w) / 2, Y = (int)((i64)y * sys.yres / scr_h) - (sys.yres - sys.rows * h) / 2;
     lpx = X < 0 ? 0 : X; lpy = Y < 0 ? 0 : Y; *cx = X < 0 ? 0 : X / w >= sys.cols ? sys.cols - 1 : X / w; *cy = Y < 0 ? 0 : Y / h >= sys.rows ? sys.rows - 1 : Y / h; if (Y > 0) *cy = scroll_row(*cx, *cy, Y);
 }
-static void tput(char what, int x, int y) { int n = (tqh + 1) & 31; if (what == 'd' && tqh != tqt && tq[(tqh - 1) & 31].what == 'd') { cell_px(x, y, &tq[(tqh - 1) & 31].x, &tq[(tqh - 1) & 31].y); tq[(tqh - 1) & 31].px = lpx; tq[(tqh - 1) & 31].py = lpy; return; } if (n == tqt) return; tq[tqh].what = what; cell_px(x, y, &tq[tqh].x, &tq[tqh].y); tq[tqh].px = lpx; tq[tqh].py = lpy; tqh = n; }
+static void tput(char what, int x, int y) { int n = (tqh + 1) & 31; if (what == 'd' && (!glass_draw || ((tqh - tqt) & 31) > 24) && tqh != tqt && tq[(tqh - 1) & 31].what == 'd') { cell_px(x, y, &tq[(tqh - 1) & 31].x, &tq[(tqh - 1) & 31].y); tq[(tqh - 1) & 31].px = lpx; tq[(tqh - 1) & 31].py = lpy; return; } if (n == tqt) return; tq[tqh].what = what; cell_px(x, y, &tq[tqh].x, &tq[tqh].y); tq[tqh].px = lpx; tq[tqh].py = lpy; tqh = n; }
 void scr_contact(void) { gesture_reset(); side_glass(); if (visible) { visible = 0; sys.mouse = 0; flush(); } }
 void scr_tap(int x, int y) { tput('t', x, y); } void scr_hold(int x, int y) { tput('h', x, y); } void scr_drag(int x, int y) { tput('d', x, y); } void scr_drop(void) { tput('u', 0, 0); }
 void scr_scroll(int dy, int x, int y) { cell_px(x, y, &tcx, &tcy); tscroll -= (int)((i64)dy * sys.yres * 256 / scr_h); moved_at = ticks_ms(); }      /* 1/256 pixel: the text stays under the finger */
@@ -319,7 +320,7 @@ int pointer_poll(Key *k) {
     }
     if (held) {
         moved_at = ticks_ms();
-        if (!drag && (abs(px - hx) > sys.fw * 192 || abs(py - hy) > sys.fh * 128) && (sys.mx != hcx || sys.my != hcy)) drag = 1, dx = 1;
+        if (!drag && (glass_draw ? abs(px - hx) > 256 || abs(py - hy) > 256 : (abs(px - hx) > sys.fw * 192 || abs(py - hy) > sys.fh * 128) && (sys.mx != hcx || sys.my != hcy))) drag = 1, dx = 1;
         if (drag && (dx || dy || (ticks_ms() - drag_at > 50 && (sys.my <= sys.view.y || sys.my >= sys.view.y + sys.view.h - 1)))) {       /* at the edge it goes on, so the text scrolls */
             drag_at = ticks_ms(); sys.sx = hcx; sys.sy = hcy; ev_x = px / 256; ev_y = py / 256; ev_sx = hx / 256; ev_sy = hy / 256; k->key = K_DRAG; return 1;
         }

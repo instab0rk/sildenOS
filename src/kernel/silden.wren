@@ -162,6 +162,10 @@ class Sys {
   foreign static touch                               // true when the last click, drag or scroll came from the touch screen
   foreign static clipboard                           // the copied text, "" when empty; Ctrl+V gives the tab the key "paste"
   foreign static copy(text)
+  foreign static hasPicture                          // a picture is on the clipboard instead: a screenshot, or one that was copied in Firefox
+  foreign static savePicture(path)                   // writes it to a file (PNG); true when that worked
+  foreign static copyPicture(path)                   // puts a PNG file on the clipboard
+  foreign static clipNumber                          // grows whenever something is copied
   foreign static scrollLines                         // with the keys "wheelup" and "wheeldown": how many lines to scroll
   foreign static mouseX                              // the mouse pointer's cell; keys "click", "doubleclick" (after a click), "rightclick", "wheelup", "wheeldown"
   foreign static mouseY

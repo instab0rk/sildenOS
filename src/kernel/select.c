@@ -15,7 +15,12 @@ static int pop, pop_x, pop_y, pop_copy, pop_paste;
 
 const char *clipboard(void) { return clip ? clip : ""; }
 u32 clip_count;                                                                  /* changes, for whoever wants to notice (linux.c) */
-void set_clipboard(const char *t) { char *n = strdup(t); free(clip); clip = n; clip_count++; }
+/* the clipboard holds one thing: text, or a picture as a PNG file */
+static u8 *pic_; static int pic_n;
+void set_clipboard(const char *t) { char *n = strdup(t); free(clip); clip = n; free(pic_); pic_ = 0; pic_n = 0; clip_count++; }
+const u8 *clip_image(int *n) { *n = pic_n; return pic_; }
+int is_png(const u8 *d, int n) { return d && n > 24 && !memcmp(d, "\x89PNG\r\n\x1a\n", 8); }
+void set_clip_image(u8 *png, int n) { if (!is_png(png, n)) { free(png); return; } free(clip); clip = 0; free(pic_); pic_ = png; pic_n = n; clip_count++; }          /* takes it: from malloc */
 
 /* ---- what is on the screen ---- */
 static int side(int c) { return c == 0x2502 || c == 0x250c || c == 0x2510 || c == 0x2514 || c == 0x2518 || c == 0x251c || c == 0x2524 || c == 0x2551; }

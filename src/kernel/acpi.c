@@ -150,7 +150,7 @@ static void start(void) {
  * Answers from the embedded controller take milliseconds, sometimes many. So lid, battery, temperature and fan are asked
  * on another processor thread, one job at a time: work() runs there, apply() draws the conclusions on the main core.
  * With only the main core in use, the asking waits until the pointer rests. */
-enum { W_LID = 1, W_BAT = 2, W_TEMP = 4, W_COOL = 8, W_WARM = 16, W_DONE = 32 };
+enum { W_LID = 1, W_BAT = 2, W_TEMP = 4, W_COOL = 8, W_WARM = 16, W_DONE = 32, W_FOLD = 64 }; int fold_due(void); void fold_read(void);      /* fold.c */
 static int w_id = -1, w_done, owed, busy, lid_r, bat_r; static u64 w_at, w_owed; int acpi_cost, acpi_most, acpi_elsewhere;
 static int work(void *a) {
     int w = (int)(u64)a; u64 t = ticks_ms();
@@ -158,6 +158,7 @@ static int work(void *a) {
     if (w & W_BAT) { bat_r = guarded(bat_read, 0, "battery"); lai_deadline = 0; }
     if (w & (W_COOL | W_WARM)) thermal_cool(w & W_COOL);
     if (w & W_TEMP) thermal_read();
+    if (w & W_FOLD) fold_read();
     acpi_cost = (int)(ticks_ms() - t); if (acpi_cost > acpi_most) acpi_most = acpi_cost;
     return w | W_DONE;
 }
@@ -188,6 +189,7 @@ static int due(void) {
     u64 t = ticks_ms(); int w = 0;
     if (state == 1 && t >= next) { next = t + 1000; if (lid) w |= W_LID; }
     if (state == 1 && (nbat || acad) && t >= bat_next) { bat_next = t + (bat_flags & 4 ? 20000 : 30000); w |= W_BAT; }
+    if (state == 1 && ns_ready && fold_due()) w |= W_FOLD;
     return w | thermal_due();
 }
 void acpi_tick(void) {

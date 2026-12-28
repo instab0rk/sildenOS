@@ -330,7 +330,8 @@ void monitor_report(void);
 int c_monitor(int c, char **v) {
     int i, r; char n[40];
     if (c > 1 && !strcmp(v[1], "report")) monitor_report(), c = 1;
-    if (c > 1 && !strcmp(v[1], "turn")) { int on = c < 3 ? -1 : !strcmp(v[2], "on") ? 1 : !strcmp(v[2], "off") ? 0 : -2; if (on == -2) { printf("usage: monitor turn [on | off]\n"); return 1; } screen_turn(on); printf("The laptop's screen is %s.\n", screen_turned ? "turned upside down" : "the usual way up"); return 0; }
+    if (c > 2 && !strcmp(v[1], "turn") && !strcmp(v[2], "auto")) { extern int fold_auto; void fold_set(int); void fold_line(char *, int); char b[400]; if (c > 3) fold_set(strcmp(v[3], "off") != 0); fold_line(b, sizeof b); printf("The picture %s when the laptop is folded.\n" T_SUB "%s" T_TEXT "\n", fold_auto ? "turns by itself" : "does not turn by itself", b); return 0; }
+    if (c > 1 && !strcmp(v[1], "turn")) { int on = c < 3 ? -1 : !strcmp(v[2], "on") ? 1 : !strcmp(v[2], "off") ? 0 : -2; if (on == -2) { printf("usage: monitor turn [on | off | auto [on | off]]\n"); return 1; } screen_turn(on); printf("The laptop's screen is %s.\n", screen_turned ? "turned upside down" : "the usual way up"); return 0; }
     if (c > 1 && !strcmp(v[1], "find")) {
         int in, lit, k; found_[0] = 0; monitor_lines(&in, &lit); if (own_lit) { printf("The monitor is on already.\n"); return 0; }
         if (in & ~lit) { printf("Lighting the monitor ...\n"); redraw(); k = light_self(in & ~lit); say_found(); printf("%s", found_); if (k) { printf(T_OK "The monitor should show this now." T_TEXT "\n"); return 0; } printf(T_GW "That did not work. The firmware can try once more." T_TEXT "\n"); }
