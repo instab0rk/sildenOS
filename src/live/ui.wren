@@ -1,5 +1,5 @@
 // The sildenOS interface: top bar, LIVE_STATS and the status line. The first tab is the desktop: only terminals, as tiles.
-// The search window (Start+Space) comes on top of it: src/kernel/spot.c.
+// The search window (Start+Space) comes on top of it: search.wren.
 // Save this file and the screen changes at once. If it stops with an error, the built-in one takes over.
 import "silden" for Screen, Sys, Color, Rect, Text, Tabs, Interface
 
@@ -14,7 +14,7 @@ class UI {
     var side = (cols >= 120 && !desktop && active != "EDITOR" && active != "WEB") ? (Tabs.panel > 0 ? Tabs.panel : 36) : 0
 
     // top bar: who, then from the right, with a line between them: power, quick settings, time, battery, heat, memory, processor, sound, Bluetooth, network.
-    // A click on a part opens its menu (src/kernel/menu.c)
+    // A click on a part opens its menu (menus.wren)
     Screen.fill(0, 0, cols, 1, " ", Color.text, Color.node)
     Screen.hotspot(0, 0, cols, 1, "bar")                 // what comes later lies on top
     _end = cols + 2

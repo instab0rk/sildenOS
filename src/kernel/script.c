@@ -199,6 +199,15 @@ static void p_reader(WrenVM *vm) { page_reader(wrenGetSlotBool(vm, 1)); } static
 /* Commands, tabs, interface, session, themes: these keep references into the module */
 static Ref *ref(WrenVM *vm, int slot) { Ref *r = calloc(1, sizeof *r); r->m = me(vm); r->obj = wrenGetSlotHandle(vm, slot); return r; }
 static int call_cmd(int argc, char **argv);
+/* for windows.c and settings.c */
+int windows_api(WrenVM *vm, const char *cls, const char *sig, WrenForeignMethodFn *out);
+void *wren_keep(WrenVM *vm, int slot) { return ref(vm, slot); } void *wren_owner(void *r) { return ((Ref *)r)->m; } int wren_calling(void) { return calling != 0; } int wren_busy(void *r) { return ((Ref *)r)->m->busy; }
+static void tb_system(WrenVM *vm) { system_set(ref(vm, 1)); } static void s_later(WrenVM *vm) { want_redraw = 1; } static void y_log(WrenVM *vm) { klog("%s\n", STR(1)); } static void y_openfile(WrenVM *vm) { char c[600]; snprintf(c, sizeof c, "open \"%s\"", STR(1)); run_command(c); }
+static void y_dragx(WrenVM *vm) { ret_num(vm, sys.sx); } static void y_dragy(WrenVM *vm) { ret_num(vm, sys.sy); } static void y_fh(WrenVM *vm) { ret_num(vm, sys.fh); } static void y_firmware(WrenVM *vm) { ret_str(vm, sys.firmware); } static void y_safe(WrenVM *vm) { ret_bool(vm, sys.safemode); }
+static void y_unsaved(WrenVM *vm) { ret_bool(vm, ed_modified()); } void firefox_open(const char *what); static void y_ffopen(WrenVM *vm) { firefox_open(0); } static void y_term(WrenVM *vm) { go_tab("TERMINAL"); term_new(); }
+static void c_has(WrenVM *vm) { int i; for (i = 0; i < ncmds && strcmp(cmds[i].name, STR(1)); i++); ret_bool(vm, i < ncmds); }
+int program_names(char names[][64], int max, int running); static void pg_names(WrenVM *vm) { static char b[60][64]; const char *n[60]; int i, k = program_names(b, 60, 0); for (i = 0; i < k; i++) n[i] = b[i]; ret_list_str(vm, n, k); }
+static void x_lower(WrenVM *vm) { char *t = strdup(STR(1)); u8 *p; for (p = (u8 *)t; *p; p++) if (*p >= 'A' && *p <= 'Z') *p += 32; else if (*p == 0xC3 && p[1] >= 0x80 && p[1] <= 0x9E && p[1] != 0x97) *++p += 32; ret_str(vm, t); free(t); }
 static void c_add(WrenVM *vm) { void *o = cur_owner; cur_owner = me(vm); add_command(strdup(STR(1)), strdup(STR(2)), call_cmd); cmds[ncmds - 1].ctx = ref(vm, 3); cur_owner = o; }
 static void tab_draw(Rect v); static int tab_keyfn(Key k); static void ui_draw(void);
 static void tb_add(WrenVM *vm) { void *o = cur_owner; int i; cur_owner = me(vm); add_tab(STR(1), tab_draw, tab_keyfn); for (i = 0; i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, STR(1)) && sys.tabs[i].owner == me(vm)) sys.tabs[i].ctx = ref(vm, 2), sys.tabs[i].panel = 0; cur_owner = o; }
@@ -209,7 +218,7 @@ static void se_get(WrenVM *vm) { const char *v = session_get(STR(1)); if (v) ret
 static void se_set(WrenVM *vm) { session_set(STR(1), STR(2)); }
 static void run_sleep(void *a);
 static void se_sleep(WrenVM *vm) { session_on_sleep(me(vm), run_sleep, ref(vm, 1)); }
-static void tm_add(WrenVM *vm); static void tm_add0(WrenVM *vm) { tm_add(vm); }
+static void tm_once(WrenVM *vm); static void tm_add(WrenVM *vm); static void tm_add0(WrenVM *vm) { tm_add(vm); }
 static void pg_folder(WrenVM *vm) { char p[256], *e; strcpy(p, me(vm)->path); if ((e = strrchr(p, '/'))) *e = 0; ret_str(vm, p); }
 #define PROGS "/home/programs/"
 /* the files in built-in are no programs with a folder of their own: each adds a command, like a live file (shell.c) */
@@ -235,7 +244,7 @@ static const struct { const char *cls, *sig; WrenForeignMethodFn fn; } binds[] =
     { "Web", "fetch_(_,_)", w_fetch }, { "Web", "fetch_(_,_,_)", w_fetch }, { "Web", "join(_,_)", w_join }, { "Web", "network", y_net },
     { "Page", "open(_)", p_open }, { "Page", "show(_,_,_,_)", p_show }, { "Page", "move(_)", p_move }, { "Page", "past(_)", p_past }, { "Page", "stop()", p_stop }, { "Page", "view(_,_,_,_)", p_view }, { "Page", "click()", p_click }, { "Page", "key()", p_key }, { "Page", "next(_)", p_next }, { "Page", "enter()", p_enter },
     { "Page", "glide(_)", p_glide }, { "Page", "side(_)", p_side }, { "Page", "find(_,_)", p_find }, { "Page", "info_(_)", p_info }, { "Page", "state_(_)", p_state }, { "Page", "reader_(_)", p_reader }, { "Page", "scripts_(_)", p_scripts }, { "Page", "save(_)", p_save },
-    { "Commands", "add(_,_,_)", c_add }, { "Tabs", "add(_,_)", tb_add }, { "Tabs", "add(_,_,_)", tb_add3 }, { "Tabs", "panel", tb_panel }, { "Sys", "processes_", y_procs }, { "Sys", "threads", y_threads }, { "Interface", "set(_)", ui_set },
+    { "Commands", "add(_,_,_)", c_add }, { "Tabs", "add(_,_)", tb_add }, { "Tabs", "add(_,_,_)", tb_add3 }, { "Tabs", "panel", tb_panel }, { "Tabs", "system(_)", tb_system }, { "Screen", "later()", s_later }, { "Sys", "log(_)", y_log }, { "Sys", "open(_)", y_openfile }, { "Sys", "dragX", y_dragx }, { "Sys", "dragY", y_dragy }, { "Sys", "fontSize", y_fh }, { "Sys", "firmware", y_firmware }, { "Sys", "safeMode", y_safe }, { "Sys", "unsaved", y_unsaved }, { "Sys", "openFirefox()", y_ffopen }, { "Term", "open()", y_term }, { "Commands", "has(_)", c_has }, { "Programs", "names", pg_names }, { "Text", "lower(_)", x_lower }, { "Timer", "after(_,_)", tm_once }, { "Sys", "processes_", y_procs }, { "Sys", "threads", y_threads }, { "Interface", "set(_)", ui_set },
     { "Timer", "every(_,_)", tm_add0 }, { "Programs", "folder", pg_folder }, { "Programs", "running", pg_running },
     { "Session", "get(_)", se_get }, { "Session", "set(_,_)", se_set }, { "Session", "onSleep(_)", se_sleep },
     { "Themes", "clear()", th_clear }, { "Themes", "add_(_,_,_)", th_add }, { 0, 0, 0 } };
@@ -245,7 +254,7 @@ static WrenForeignMethodFn bind(WrenVM *vm, const char *module, const char *cls,
     if (!strcmp(cls, "Net")) { net_api(vm, sig, &f); return f; }
     if (!strcmp(cls, "Html")) { html_api(vm, sig, &f); return f; }
     for (i = 0; binds[i].cls; i++) if (!strcmp(binds[i].cls, cls) && !strcmp(binds[i].sig, sig)) return binds[i].fn;
-    return 0;
+    windows_api(vm, cls, sig, &f); return f;
 }
 
 /* ---- errors, output, imports ---- */
@@ -344,6 +353,16 @@ static int tab_keyfn(Key k) {
     if (!wcall(r->m, r->m->h_key, t->name)) return 1;
     return !r->m->dead && wrenGetSlotType(r->m->vm, 0) == WREN_TYPE_BOOL && wrenGetSlotBool(r->m->vm, 0);
 }
+/* the same for an object that is no tab */
+int wren_draw(void *p, Rect v) {
+    Ref *r = p; if (!host(r->m)) return 0; if (r->m->busy) { want_redraw = 1; return -1; }
+    wrenSetSlotHandle(r->m->vm, 1, r->obj); wrenSetSlotDouble(r->m->vm, 2, v.x); wrenSetSlotDouble(r->m->vm, 3, v.y); wrenSetSlotDouble(r->m->vm, 4, v.w); wrenSetSlotDouble(r->m->vm, 5, v.h); return wcall(r->m, r->m->h_draw, short_name(r->m));
+}
+int wren_key(void *p, Key k) {                                    /* 1 it was used, 0 not, -1 an error */
+    Ref *r = p; if (!host(r->m)) return -1; if (r->m->busy) return 0; lastk = k; wrenSetSlotHandle(r->m->vm, 1, r->obj); key_slots(r->m->vm, k, 2);
+    if (!wcall(r->m, r->m->h_key, short_name(r->m)) || r->m->dead) return -1; return wrenGetSlotType(r->m->vm, 0) == WREN_TYPE_BOOL && wrenGetSlotBool(r->m->vm, 0);
+}
+int wren_open(void *p, const char *arg) { Ref *r = p; WrenHandle *h; int ok; if (!host(r->m)) return 0; if (r->m->busy) return 1; wrenSetSlotHandle(r->m->vm, 1, r->obj); wrenSetSlotString(r->m->vm, 2, arg); h = wrenMakeCallHandle(r->m->vm, "open(_,_)"); ok = wcall(r->m, h, short_name(r->m)); if (!r->m->dead) wrenReleaseHandle(r->m->vm, h); return ok; }
 extern void (*safe_chrome)(void);
 static void ui_draw(void) {
     Ref *r = chrome_ref;
@@ -354,14 +373,16 @@ static void ui_draw(void) {
 static void run_sleep(void *a) { Ref *r = a; if (host(r->m)) { wrenSetSlotHandle(r->m->vm, 0, r->m->host); wrenSetSlotHandle(r->m->vm, 1, r->obj); { WrenHandle *h = wrenMakeCallHandle(r->m->vm, "sleep(_)"); wcall(r->m, h, "sleep"); if (!r->m->dead) wrenReleaseHandle(r->m->vm, h); } } }
 
 /* ---- timers: Timer.every(milliseconds) { ... } goes on while the module is loaded, whatever tab is open ---- */
-typedef struct Tm { struct Tm *next; Ref *r; int ms; u64 due; } Tm; static Tm *tms;
+typedef struct Tm { struct Tm *next; Ref *r; int ms, once; u64 due; } Tm; static Tm *tms;
 static void tm_add(WrenVM *vm) { Tm *t = calloc(1, sizeof *t); t->r = ref(vm, 2); t->ms = NUM(1) < 20 ? 20 : NUM(1); t->due = ticks_ms() + t->ms; t->next = tms; tms = t; }
+static void tm_once(WrenVM *vm) { tm_add(vm); tms->once = 1; }
 static void timers_drop(void *m) { Tm **p = &tms, *t; while ((t = *p)) if (t->r->m == m) { *p = t->next; free(t->r); free(t); } else p = &t->next; }
 /* from the main loop; how long until the next one wants to run */
 int wren_tick(void) {
     Tm *t; u64 n = ticks_ms(); int least = 500, d; WMod *bad = 0, *m; if (calling) return least;
     for (m = wmods; m; m = m->next) if (m->quit && !m->busy) { wren_quit(m); redraw(); break; }
-    for (t = tms; t; t = t->next) { if (t->due <= n && !t->r->m->busy && host(t->r->m)) { WMod *m = t->r->m; t->due = n + t->ms; wrenSetSlotHandle(m->vm, 1, t->r->obj); { WrenHandle *h = wrenMakeCallHandle(m->vm, "sleep(_)"); if (!wcall(m, h, "timer")) { bad = m; break; } wrenReleaseHandle(m->vm, h); } } d = (int)(t->due > ticks_ms() ? t->due - ticks_ms() : 0); if (d < least) least = d; }
+    { Tm **p = &tms; while ((t = *p)) if (t->once == 2) { *p = t->next; free(t->r); free(t); } else p = &t->next; }
+    for (t = tms; t; t = t->next) { if (t->once == 2) continue; if (t->due <= n && !t->r->m->busy && host(t->r->m)) { WMod *m = t->r->m; t->due = n + t->ms; if (t->once) t->once = 2; wrenSetSlotHandle(m->vm, 1, t->r->obj); { WrenHandle *h = wrenMakeCallHandle(m->vm, "sleep(_)"); if (!wcall(m, h, "timer")) { bad = m; break; } wrenReleaseHandle(m->vm, h); } } d = (int)(t->due > ticks_ms() ? t->due - ticks_ms() : 0); if (d < least) least = d; }
     if (bad) { WMod *m; for (m = wmods; m && m != bad; m = m->next); if (m) { timers_drop(m); set_status(C_BAD, "A timer of %s stopped after an error", short_name(m)); } return 500; }
     return least < 10 ? 10 : least;
 }
@@ -373,7 +394,7 @@ int is_wren_module(void *o) { WMod *m; for (m = wmods; m; m = m->next) if (m == 
 int wren_owns_chrome(void *o) { return chrome_ref && chrome_ref->m == o; }
 void wren_unload(const char *path) {
     WMod **pp, *m;
-    for (pp = &wmods; (m = *pp); pp = &m->next) if (!stricmp(m->path, path)) { *pp = m->next; unregister(m); if (chrome_ref && chrome_ref->m == m) chrome_ref = 0; free_vm(m); sys.nmodules--; return; }
+    for (pp = &wmods; (m = *pp); pp = &m->next) if (!stricmp(m->path, path)) { *pp = m->next; unregister(m); win_forget(m); if (chrome_ref && chrome_ref->m == m) chrome_ref = 0; free_vm(m); sys.nmodules--; return; }
 }
 struct interp { WMod *m; const char *src; };
 static int do_interp(void *a) { struct interp *i = a; return wrenInterpret(i->m->vm, i->m->path, i->src); }

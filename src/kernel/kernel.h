@@ -4,7 +4,7 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "sildenOS"
-#define OS_VERSION "1.63"
+#define OS_VERSION "1.64"
 
 extern Sys sys;
 void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
@@ -22,7 +22,7 @@ void check_break(void);
 void kbd_init(void); int c_keyboard(int c, char **v);
 int c_wifi(int c, char **v); void wifi_halt(void); int c_bluetooth(int c, char **v); void bt_tick(void); void bt_halt(void); int bt_state(void);
 typedef struct { char chip[60]; const char *why, *said, *name; int on, up, job, percent, number, asked, talks, result; } BtView; enum { BT_LOOKS = 1, BT_PAIRS, BT_STARTS, BT_STOPS, BT_BUSY }; enum { BT_LOOK, BT_PAIR, BT_ON, BT_OFF, BT_FORGET, BT_CANCEL, BT_YES, BT_NO };
-void bt_view(BtView *o); int bt_paired(int i, const char **name, int *kind), bt_near(int i, const char **name, int *kind), bt_do(int what, int i), bt_wanted(char *o); void bt_window(void), bt_window_draw(void), bt_window_tick(void); int bt_window_key(Key k);      /* bluetooth.c, btwin.c */
+void bt_view(BtView *o); int bt_paired(int i, const char **name, int *kind), bt_near(int i, const char **name, int *kind), bt_do(int what, int i), bt_wanted(char *o);      /* bluetooth.c */
 int c_mouse(int, char **); int c_battery(int, char **); int c_cookies(int, char **); int c_js(int, char **); int c_linux(int, char **); int c_web(int, char **); int c_user(int, char **); int c_programs(int, char **); int c_pkill(int, char **); int c_plist(int, char **);
 typedef struct { int id; char name[64], kind[16]; int cpu; u64 ms, mem; int busy; } Proc;   /* something that runs (proc.c); cpu: in 1/10 percent of one thread */
 int proc_list(Proc *p, int max); int wren_procs(Proc *p, int max); int wren_task(int job, char *who); void wren_sample(u64 d); u64 main_busy_ms(void); u64 idle_cycles(void); int vm_load(u64 *ms); int vm_task(int job); int linux_memory(void); int smp_count(void); int smp_job(int i); int smp_load(int i); int smp_core(int i); int task_load(int id, u64 *ms); void smp_asleep(int on); void slow_step(const char *what, u64 since); int c_log(int, char **); int c_update(int, char **); int c_power(int, char **); void update_tick(void); void update_boot(void); int c_lock(int, char **); void popup_close(void); int c_browser(int, char **); void vm_halt(void); int vm_running(void); int linux_tab(void); int c_temp(int, char **); int c_fan(int, char **); void thermal_tick(void); void thermal_watch(void); void fan_release(void); void hotspot_clear(void);
@@ -35,17 +35,16 @@ int smp_exception(u64 vec, u64 *rip, u64 *rsp); int smp_guarded(int (*fn)(void *
 void *smp_page(void *p, size_t n); void smp_pages(void); void smp_serve(void); int smp_write(const char *s, size_t n); void smp_forget(u64 base, u64 size); void smp_stop(void);
 int smp_ready(void); int smp_active(void); int waiting(int id); void smp_sample(u64 d, int load); int c_cores(int, char **);
 void udelay(u64 us); int tick_fine(int on); int mapped(u64 a); extern int screen_hold, screen_held; void screen_keep(void); void splash_draw(void); void splash_go_on(int percent); void splash_step(int percent, const char *what); void splash_hint(const char *s); void splash_end(void); int zoom_show(int scale); void zoom_done(void); int zoom_on(void); int font_steps(int scale, int *exact, int *lo, int *hi); void pointer_early(void); extern void (*load_step)(int i, int n, const char *name); void scroll_off(void); void scroll_still(void); int scroll_in(int x, int y); int scroll_feed(int d); int scroll_settle(void); int scroll_row(int x, int y, int py_); void gesture_halt(void); void blackbox_init(void); void blackbox_begin(void); void blackbox_where(u64 rip, u64 rsp); void blackbox_show(void); const char *blackbox_text(void); void bb(const char *f, ...); int code_name(u64 a, char *o, int n); void raw_text(int row, const char *s); extern volatile u64 irq_rip, irq_rsp, irq_handler; extern volatile u32 irq_n; extern volatile int in_irq; extern void (*irq_lookout)(void); extern const char *volatile where; extern int blackbox_seen; void acpi_wait(void); void acpi_now(int w); int thermal_due(void); void thermal_read(void); void thermal_apply(void); int thermal_cool(int on); int pointer_busy(void);
-/* spot.c: the search window */
-extern int spot_on; int spot_key(Key k); void spot_draw(void); void spot_command(const char *c, int show);
-/* light.c: the brightness. wall.c: the picture behind the terminals. trash.c, cal.c: the calendar and reminders. quick.c: quick settings */
+/* windows.c: the windows from Wren. settings.c: what can be changed. script.c: how the two reach an object in a Wren machine: 0 it stopped with an error */
+extern int tray_on; int tray_key(Key k); void tray_draw(void), spot_command(const char *c, int show), open_path(const char *p), win_toggle(const char *name), win_forget(void *owner), win_after(void), win_tick(void), windows_init(void); int win_open(const char *name, const char *arg); const char *win_name(void);
+int setting_get(const char *what, char *o), setting_answer(char *o); void setting_do(const char *c, const char *name), system_set(void *ref), system_forget(void *owner);
+struct WrenVM; void *wren_keep(struct WrenVM *vm, int slot), *wren_owner(void *ref); int wren_busy(void *ref), wren_open(void *ref, const char *arg), wren_draw(void *ref, Rect v), wren_key(void *ref, Key k), wren_calling(void);
+/* light.c: the brightness. wall.c: the picture behind the terminals. trash.c */
 int light_get(void); int light_set(int p); int c_brightness(int c, char **v); const char *wall_name(void); void wall_tick(void); int wall_set(const char *n); void wall_next(int d); int c_wallpaper(int c, char **v);
 int trash_wants(const char *p); int trash_put(const char *path, char *id, int n); int trash_list(void); int trash_get(int i, char *id, char *from, int *dir); int trash_back(const char *id, char *to, int n); int trash_drop(const char *id); void trash_tick(void); int c_trash(int c, char **v);
-void cal_tick(void); void cal_open(void); void cal_draw(void); int cal_key(Key k); int c_calendar(int c, char **v); int c_remind(int c, char **v); void quick_open(void); void quick_draw(void); int quick_key(Key k);
 /* audio.c: sound */
 void audio_tick(void); void audio_off(void); int audio_on(void); int audio_busy(void); int audio_volume(int *mute); int audio_blips(void); int audio_jingles(void); const char *audio_why(void); int audio_key(Key k); void audio_draw(void); void audio_blip(int bad); int audio_file(const char *f); const char *audio_song(int *at, int *all, int *stopped);
 void audio_pause(void); void audio_stop(void); const char *audio_wrong(void); int c_volume(int c, char **v); int c_play(int c, char **v); int c_sound(int c, char **v);
-/* menu.c: the menus of the top bar and the power window */
-extern int tray_on; int tray_key(Key k); void tray_draw(void); void power_window(void);
 /* notify.c: messages in the corner. shot.c: pictures of the screen */
 extern int notify_new, notify_wanted; extern char user_name[]; void notify_draw(void); int notify_key(Key k); void notify_tick(void); int notify_get(int i, char *o, int n); void notify_open(int i); int c_notify(int c, char **v);
 int shot_key(Key k); int c_screenshot(int c, char **v); int c_draw(int c, char **v); void flush_keys(void);
@@ -56,8 +55,6 @@ int term_select(Key k); char *term_selected(void); void term_unselect(void); voi
 /* screen.c. Two screens beside each other: side_on, in_other while something is drawn on the one that the keys are not on; DESK2: the number of an empty desk among the tabs */
 extern int side_on, in_other, monitor_side, monitor_main, monitor_show; int side_tab(void); void side_focus(void), side_glass(void), side_exchange(void), side_paint(void (*f)(void)), side_black(void), side_swap(void); int side_cross(int *x, int *y);
 int monitor_at(int i, char *name, int *w, int *h, int *what), monitor_use(int s), monitor_set(int s); void monitor_place(int side, int the_main), monitor_save(void); const char *monitor_side_word(void);
-/* monwin.c: the picture of the screens, as a window and in SETTINGS */
-void mon_window(void), mon_draw(void), mon_tick(void), mon_picture(Rect r, int on); int mon_key(Key k), mon_picture_key(Key k), mon_dragging(void);
 int screen_init(void); void set_font(int h); void invalidate(void); void load_themes(void);
 int mode_count(void); void mode_info(int i, int *w, int *h); int native_mode(void);
 extern int font_choice; int font_next(int d); void zoom_tick(void); int kbd_ctrl(void); int gestures_wanted(void);

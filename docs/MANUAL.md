@@ -85,6 +85,29 @@ Interface, Session, Themes). The smallest program is `/home/programs/built-in/he
 `modules` lists what is loaded. Every file runs in its own Wren VM: an error or Ctrl+C stops that file only.
 Wren wants one definition per line inside a class and a line break after `{` when a block has several statements.
 
+The windows on top of everything are Wren too: the menus of the top bar and the power window (`menus.wren`), SETTINGS, quick settings and the screens
+(`settings.wren`), the calendar, the search and Bluetooth. `src/kernel/windows.c` opens them, gives them the keys, and has what they need from the drivers.
+A window of your own, in a file in `/src/live`, or in a program:
+
+```wren
+import "silden" for Windows, Window, Commands, Screen, Color, Sys
+
+class Hello is Window {
+  construct new() { super() }
+  draw(view) {
+    var r = frame((Screen.cols - 40) / 2, 8, 40, 5, "HELLO")
+    Screen.text(r.x + 2, r.y + 2, Color.hi, Color.node, "Press G for a greeting, Esc to close")
+  }
+  key(k) {                                  // true: it used the key. Esc and a click beside it close it otherwise
+    if (k.char != "g") return false
+    Sys.status(Color.ok, "Hello!")
+    return true
+  }
+}
+Windows.add("hello", Hello.new())
+Commands.add("greet", "a window that says hello") {|args| Windows.open("hello") }
+```
+
 ## All cores, with hyperthreading
 
 sildenOS uses every thread of the processor. The first one, the main core, runs the screen, keyboard, files, network and
@@ -409,7 +432,7 @@ Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the
 | `bluetooth report` | the chip, the USB ports that were looked at, and counters. For a photo |
 
 - **The window**: Start+K, or the sign in the top bar, which is dark while the chip rests and bright when something is connected. Up and Down choose, Enter does it, Del twice forgets
-  a device, Esc stops a pairing or closes the window. It may be closed while something is being paired; a notification says how it ended (`src/kernel/btwin.c`).
+  a device, Esc stops a pairing or closes the window. It may be closed while something is being paired; a notification says how it ended (`src/live/bluetooth.wren`).
 - What is paired comes back by itself, also after a restart. The chip starts a few seconds after the PC, and only when something is paired.
 - The firmware of some PCs never speaks to the chip. Then sildenOS takes the USB controller over with a driver of its own (`src/kernel/xhci.c`), and
   gives it back when Bluetooth is switched off or the chip is not there. Meanwhile other things at that controller's ports do not work; if something is in use there already, it is left alone and you are
@@ -613,7 +636,7 @@ The first tab is the desktop: one terminal, or several as tiles. Everything else
 | Start+B | Firefox (or SildenWeb) |
 | Start+Shift+arrows | the next or the previous workspace: 1 the terminals, 2 Firefox, then everything else in the order you opened it, until Start+Q closes it |
 
-**Search** (`src/kernel/spot.c`): type parts of a name, in any order; words may also be in the path (`holiday list`). Arrow keys choose, Enter opens, Esc closes.
+**Search** (`src/live/search.wren`): type parts of a name, in any order; words may also be in the path (`holiday list`). Arrow keys choose, Enter opens, Esc closes.
 Programs and places come first, then `/home`, then `/src`. The list of files is made anew in the background each time the window opens. Text opens
 in the editor, a folder in FILES, web pages, pictures, PDF, music and film in Firefox, and anything else shows its folder in FILES.
 
@@ -634,7 +657,7 @@ take up space until they are gone. The code is in `src/kernel/trash.c`.
 ## Quick settings
 
 **Start+A**, or the button with the three sliders in the top bar. Up and Down choose, Left and Right change, the mouse and a finger do both. What the PC does not
-have is not shown. The rows are settings of SETTINGS: `quick[]` in `src/kernel/settings.c` says which, `src/kernel/quick.c` draws them.
+have is not shown. The rows are settings of SETTINGS: the class `Quick` in `src/live/settings.wren` says which.
 
 The brightness works through the ACPI tables (`_BCM`), so only where the firmware offers it; `brightness` says whether it does. See `src/kernel/light.c`.
 
@@ -648,7 +671,7 @@ than that already), `remind tomorrow 8:15 call home`, `remind friday 9:00 every 
 `remind in 2 hours bread`. "every" can be day, week, month or year.
 
 A reminder is a notification in the corner; what was due while the PC was off comes up after the start. The PC does not wake up for one. They are lines such as
-`2026-12-27 09:00 every week text` in `/home/reminders.txt`, which you can edit. The code is in `src/kernel/cal.c`.
+`2026-12-27 09:00 every week text` in `/home/reminders.txt`, which you can edit. The code is in `src/live/calendar.wren`.
 
 ## Wallpaper
 
@@ -667,7 +690,7 @@ and Enter work in a menu too; Esc or a click beside it closes it.
 The power symbol at the right end, or **Start+P**, opens a window in the middle: LOCK, SLEEP, RESTART and POWER OFF, with the arrow keys and Enter, their
 first letters (L, S, R, P) or a click. With unsaved changes in the editor, restarting and switching off ask once more; sleep keeps them.
 
-The menus are in `src/kernel/menu.c`. `ui.wren` says where the parts of the bar are, with `Screen.hotspot(x, y, w, h, "network")`. Test: `tests/vm/topbar.py`.
+The menus are in `src/live/menus.wren`. `ui.wren` says where the parts of the bar are, with `Screen.hotspot(x, y, w, h, "network")`. Test: `tests/vm/topbar.py`.
 
 ## Notifications
 
@@ -735,7 +758,7 @@ Up and Down choose, Left and Right change, Tab goes to the next group, and Enter
 setting, then the arrows beside its value. Changes work at once and are saved; the firewall is the exception, it is on again after a restart.
 
 Every setting is changed with the command the terminal has for it (`mouse speed 12`, `fan max`), so both always agree. Those commands can do a little
-more, such as `net dns` and `firewall allow`. Another setting is one line in `set[]` and one in `value()` in `src/kernel/settings.c`.
+more, such as `net dns` and `firewall allow`. Another setting is one line in `Settings.all` in `src/live/settings.wren`; what it is now comes from `setting_get()` in `src/kernel/settings.c`.
 Test: `tests/vm/settings.py`.
 
 ## Keys

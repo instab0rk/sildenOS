@@ -241,9 +241,9 @@ static void knock(void) {                                                  /* a 
     if (r == 1 && begin_hid(c, b)) { klog("bluetooth: %s is there, every %d x 1.25 ms\n", b->name, c->interval); return; } if (r == -6) notify(C_GW, "bluetooth window", "Bluetooth", "%s has forgotten this PC. Pair it again", b->name); klog("bluetooth: %s does not get in (%x)\n", b->name, -r); b->not_before = ticks_ms() + (r == -6 ? 60000 : 5000); if (c->on) drop(c, 0x13);
 }
 static void in_(void) { Con *c = jc; if (!c->on || !c->b) return; if (lock_old(c, 10000) && channels(c, 2500) && begin_hid(c, c->b)) klog("bluetooth: %s is there\n", c->b->name); else { klog("bluetooth: %s does not get in: %s\n", c->b ? c->b->name : "?", why); c->b = 0; if (c->on) drop(c, 0x13); } }
-/* what the window (btwin.c) shows of it */
+/* what the window (/src/live/bluetooth.wren) shows of it */
 static int result_, asked_, number_, windowed, wish_; static char said_[160]; static void look_(int say);
-static void result(int ok, const char *f, ...) { va_list ap; va_start(ap, f); vsnprintf(said_, sizeof said_, f, ap); va_end(ap); result_ = ok ? 1 : 2; if (tray_on != 6 && !cancel_) notify(ok ? C_OK : C_BAD, "bluetooth window", "Bluetooth", "%s", said_); }
+static void result(int ok, const char *f, ...) { va_list ap; va_start(ap, f); vsnprintf(said_, sizeof said_, f, ap); va_end(ap); result_ = ok ? 1 : 2; if (strcmp(win_name(), "bluetooth") && !cancel_) notify(ok ? C_OK : C_BAD, "bluetooth window", "Bluetooth", "%s", said_); }
 static void first(void) { strcpy(state_, "trying"); save(); starting = 1; job_ok = start_(); starting = 0; state_[0] = 0; save(); if (!job_ok) { klog("bluetooth: %s. %s\n", why, seen_); next_try = ticks_ms() + 600000; } }
 static void work(void *a) {
     const char *n;
@@ -256,7 +256,7 @@ static void begin(int j) { Fib *f; job_ok = 0; job = j; f = fib_go(work, 0); if 
 static int pairing_ends(void) { int i; job = pumping = 0; if (pairing) for (i = 0; i < CONS; i++) if (con[i].on && !con[i].ready) drop(&con[i], 0x13); pairing = 0; return 0; }
 void bt_tick(void) {
     static int read_, caps = -1; static u64 at; int i, want = 0; if (sys.safemode || sys.installer) return; if (!read_) { if (ticks_ms() < 2500) return; read_ = 1; load(); if (!strcmp(state_, "trying")) { state_[0] = 0; on_ = 0; save(); if (bonds()) printf(T_GW "Bluetooth: the last start stopped while starting the chip; type " T_HI "bluetooth on" T_GW " to try again." T_TEXT "\n"); return; } }
-    bt_window_tick(); if (!up) { if (!job && on_ && bonds() && ticks_ms() > next_try) begin(J_START); return; } pump(); if (adding && ticks_ms() > alive + 5000) adding = pairing_ends();      /* the command was stopped with Ctrl+C */
+    { static int was = -1; int s = bt_state(); if (s != was) { was = s; redraw(); } } if (!up) { if (!job && on_ && bonds() && ticks_ms() > next_try) begin(J_START); return; } pump(); if (adding && ticks_ms() > alive + 5000) adding = pairing_ends();      /* the command was stopped with Ctrl+C */
     if (job || adding) return;
     if (btusb_lost()) { klog("bluetooth: the chip is gone\n"); for (i = 0; i < CONS; i++) if (con[i].on) gone(&con[i], 0x16); btusb_close(); up = scanning_ = 0; next_try = ticks_ms() + 5000; return; }
     if (knocks) { begin(J_KNOCK); return; } for (i = 0; i < CONS; i++) if (con[i].on && !con[i].b && con[i].interval >= 0) { con[i].interval = -1; drop(&con[i], 0x13); }      /* came after we had given up */
@@ -304,7 +304,7 @@ int bt_do(int what, int i) {                                              /* 0: 
 int bt_wanted(char *o) { if (strstr(why, "no Bluetooth chip")) { strcpy(o, "no Bluetooth chip that sildenOS knows"); return -1; } return on_; }
 int c_bluetooth(int n, char **v) {
     const char *a = n > 1 ? v[1] : ""; int i, k; char s[60]; void usb_ports(void); if (sys.safemode || sys.installer) { printf("Not in safe mode, and not in the installer.\n"); return 1; } bt_tick();
-    if (!strcmp(a, "add")) return c_add(); if (!strcmp(a, "window")) { bt_window(); return 0; }
+    if (!strcmp(a, "add")) return c_add(); if (!strcmp(a, "window")) { win_open("bluetooth", 0); return 0; }
     if (!strcmp(a, "on")) { on_ = 1; next_try = 0; state_[0] = 0; save(); if (!ready_()) return 1; printf(T_OK "Bluetooth is on." T_TEXT " Pair a keyboard or mouse with " T_HI "bluetooth add" T_TEXT "\n"); return 0; }
     if (!strcmp(a, "off")) { settle(); stop_(); on_ = 0; save(); printf("Bluetooth is off.\n"); return 0; }
     if (!strcmp(a, "remove")) { k = n > 2 ? atoi(v[2]) : 0; for (i = 0; i < BONDS && !(bond[i].have && !--k); i++); if (i == BONDS || n < 3) { printf("usage: bluetooth remove <number>   (the number that \"bluetooth\" shows)\n"); return 1; } settle(); printf("%s is forgotten.\n", bond[i].name); forget(i); return 0; }

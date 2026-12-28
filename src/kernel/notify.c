@@ -1,5 +1,5 @@
 /* Notifications: a message that slides nobody out of what they are doing. It lies in the upper right corner for some seconds, over anything, and is then in
- * the menu of the clock (menu.c) and in the list of "notify". A click opens what it is about. Anything in the system can send one with notify(). */
+ * the menu of the clock (menus.wren) and in the list of "notify". A click opens what it is about. Anything in the system can send one with notify(). */
 #include "kernel.h"
 void open_path(const char *p); int utf8_next(const char **s); extern int locked; int net_link(char *o, int n, int *percent); int wifi_wanted(char *land, char *name);
 typedef struct { int col; Clock at; u64 until; char title[48], text[200], cmd[420]; Rect r; } Note;      /* cmd: a command for the terminal, or open:<file> */
@@ -42,6 +42,7 @@ void notify_tick(void) {
     told = 1; notify(C_GW, "net", "Network", "The connection is gone. sildenOS keeps trying");
 }
 int c_notify(int c, char **v) {
+    if (c == 3 && !strcmp(v[1], "open")) { act(atoi(v[2])); return 0; }
     int i; char b[200];
     if (c == 2 && (!strcmp(v[1], "on") || !strcmp(v[1], "off"))) { notify_wanted = v[1][1] == 'n'; settings_save(); printf(notify_wanted ? "Notifications come up in the corner.\n" : "Notifications only go into the list. Warnings still come up.\n"); return 0; }
     if (c == 2 && !strcmp(v[1], "clear")) { nn = notify_new = 0; return 0; }

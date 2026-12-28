@@ -64,8 +64,6 @@ kernel/thermal.c
 kernel/light.c
 kernel/wall.c
 kernel/trash.c
-kernel/cal.c
-kernel/quick.c
 kernel/power.c
 kernel/kbd.c
 kernel/usbhid.c
@@ -73,11 +71,8 @@ kernel/btcrypt.c
 kernel/xhci.c
 kernel/btusb.c
 kernel/bluetooth.c
-kernel/btwin.c
-kernel/monwin.c
 kernel/fold.c
 kernel/select.c
-kernel/spot.c
 kernel/pointer.c
 kernel/gesture.c
 kernel/blackbox.c
@@ -87,7 +82,7 @@ kernel/dock.c
 kernel/atom.c
 kernel/dcn.c
 kernel/settings.c
-kernel/menu.c
+kernel/windows.c
 kernel/notify.c
 kernel/shot.c
 kernel/sound.c

@@ -76,7 +76,7 @@ void redraw(void) {
     if (sys.chrome == safe_chrome) sys.chrome();
     else if (guarded(do_chrome, 0, "interface (chrome)") == -1000) { sys.chrome = safe_chrome; sys.chrome(); prompt_again = 1; set_status(C_BAD, "Live interface crashed: using the built-in one"); }
     scroll_off(); draw_tab();
-    scroll_end(); spot_draw(); popup_draw(); notify_draw(); tray_draw(); audio_draw();
+    scroll_end(); popup_draw(); notify_draw(); tray_draw(); audio_draw();
     if (way) slide_to(way); if (side_on && !screen_hold && ticks_ms() - other_at >= 150) side_paint(draw_other), other_at = ticks_ms();
     (*nobreak)--; busy = 0;
     flush();
@@ -97,15 +97,16 @@ int linux_tab(void); void firefox_open(const char *what); void firefox_rest(void
 static void home(void) { sys.tab = 0; }
 static int desktop_key(Key k) {
     int c = k.ch < 128 ? tolower(k.ch) : 0; Tab *t = &sys.tabs[sys.tab];
+    if (k.key == K_SEARCH || (c == ' ' && !k.alt && (k.logo || k.ctrl))) { win_toggle("search"); return 1; }
     if (!k.logo || k.ctrl || k.alt) return 0;
     if (c == 'd') { home(); return 1; }
-    if (c == 'p') { power_window(); return 1; }
-    if (c == 'a') { quick_open(); return 1; }
-    if (c == 'm') { static const char *const say[] = { "The same on every screen", "Only on the laptop", "Only on the monitor", "The screens are beside each other: something of its own on each" }; int r; if (k.shift || k.ch == 'M') { mon_window(); return 1; } r = monitor_use(-1); if (r > 0) set_status(C_TEXT, "%s. Start+M: the next choice", say[monitor_show]); else set_status(C_GW, r ? "That screen does not take a picture" : "There is one screen. For a monitor plugged in just now: monitor find"); return 1; }
+    if (c == 'p') { win_toggle("power"); return 1; }
+    if (c == 'a') { win_toggle("quick"); return 1; }
+    if (c == 'm') { static const char *const say[] = { "The same on every screen", "Only on the laptop", "Only on the monitor", "The screens are beside each other: something of its own on each" }; int r; if (k.shift || k.ch == 'M') { win_toggle("screens"); return 1; } r = monitor_use(-1); if (r > 0) set_status(C_TEXT, "%s. Start+M: the next choice", say[monitor_show]); else set_status(C_GW, r ? "That screen does not take a picture" : "There is one screen. For a monitor plugged in just now: monitor find"); return 1; }
     if (c == 'o' || c == 9) { if (!side_on) { set_status(C_GW, "That is for two screens beside each other: Start+M, or Start+Shift+M for the window"); return 1; } if (c == 9) { void pointer_center(void); side_focus(); pointer_center(); } else side_exchange(); return 1; }
     if (c == 't') { void screen_turn(int on); extern int screen_turned; screen_turn(-1); set_status(C_TEXT, screen_turned ? "The laptop's screen is turned upside down. Start+T turns it back" : "The laptop's screen is the usual way up"); return 1; }
-    if (c == 'c') { cal_open(); return 1; }
-    if (c == 'k') { bt_window(); return 1; }
+    if (c == 'c') { win_toggle("calendar"); return 1; }
+    if (c == 'k') { win_toggle("bluetooth"); return 1; }
     if (c == 'w' && (k.shift || k.ch == 'W')) { if (!sys.safemode && !sys.installer) wall_next(1); return 1; }
     if (c == '\n') { if (sys.tab) home(); else term_new(); return 1; }
     if (c == 'b') { for (int i = 0; i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, "WEB")) { firefox_open(0); return 1; } set_status(C_GW, "There is no browser in this start of sildenOS"); return 1; }
@@ -116,7 +117,7 @@ static int desktop_key(Key k) {
 int handle_global_key(Key k) {
     int i;
     if (k.logo && k.ch == 'l') { void lock_soon(void); lock_soon(); return 1; }
-    if (audio_key(k) || shot_key(k) || notify_key(k) || tray_key(k) || spot_key(k) || desktop_key(k)) return 1;
+    if (audio_key(k) || shot_key(k) || notify_key(k) || tray_key(k) || desktop_key(k)) return 1;
     if (select_key(k)) return 1;
     if (k.key == K_ZOOMIN || k.key == K_ZOOMOUT) return zoom(k.key == K_ZOOMIN ? 1 : -1);
     if (k.ctrl && !k.alt && (k.ch == '+' || k.ch == '=' || k.ch == '-' || k.ch == '0')) return zoom(k.ch == '0' ? 0 : k.ch == '-' ? -1 : 1);
@@ -365,7 +366,7 @@ static int c_font(int c, char **v) { if (c < 2) { printf("font size is %d px. Us
 static int c_keymap(int c, char **v) { if (c < 2) { printf("keyboard is %s. Use: keymap us | no\n", sys.keymap); if (!strcmp(sys.keymap, "no")) printf(T_SUB "AltGr+, and AltGr+. type < and > if the key next to Z does not." T_TEXT "\n"); return 0; } if (!set_keymap(v[1])) { printf("us or no\n"); return 1; } settings_save(); return 0; }
 static int c_clear(int c, char **v) { term_clear(); return 0; }
 static int c_date(int c, char **v) { Clock t = now(); printf("%04d-%02d-%02d %02d:%02d:%02d\n", t.year, t.month, t.day, t.hour, t.min, t.sec); return 0; }
-int c_lag(int c, char **v); int c_monitor(int c, char **v); int c_hardware(int c, char **v); int c_settings(int c, char **v);
+int c_lag(int c, char **v); int c_monitor(int c, char **v); int c_hardware(int c, char **v);
 static int c_sysinfo(int c, char **v) {
     printf(T_SUB "%-10s" T_HI "%s %s" T_TEXT "  snapshot %s%s\n", "system", OS_NAME, OS_VERSION, sys.snapshot, sys.safemode ? "  SAFE MODE" : "");
     printf(T_SUB "%-10s" T_TEXT "%s\n" T_SUB "%-10s" T_TEXT "%s\n" T_SUB "%-10s" T_TEXT "%d MB, %d MB in use by sildenOS\n", "cpu", sys.cpu, "firmware", sys.firmware, "memory", (int)(sys.mem_total >> 20), (int)(mem_used() >> 20));
@@ -383,14 +384,14 @@ void shell_init(void) {
         { "snap", "list snapshots; snap delete <name>", c_snap }, { "rollback", "go back to a snapshot (default: the one before this)", c_rollback }, { "install", "install sildenOS on an internal disk (erases it)", cmd_install }, { "reboot", "restart", c_reboot }, { "poweroff", "turn the machine off", c_reboot },
         { "monitor", "a second screen: monitor window, or both | beside | only | laptop, and monitor find for one plugged in just now (Start+M). monitor turn: the laptop's screen upside down (Start+T)", c_monitor },
         { "js", "JavaScript on web pages: js on | off | log, or js <code>", c_js }, { "lag", "what kept this PC busy in the first two minutes after the start", c_lag }, { "log", "what happened since the start; log last: the start before (after a freeze)", c_log }, { "programs", "what is in /home/programs: programs open | stop | boot | new <name>", c_programs }, { "pkill", "stop a program: pkill network_tool (kill does the same)", c_pkill }, { "kill", "the same as pkill", c_pkill }, { "plist", "what is running: ID, processor use, memory; plist <name>", c_plist }, { "user", "your name and password: user new | password | name | remove", c_user }, { "lock", "lock the PC (or Start+L); lock after 10: by itself after 10 minutes", c_lock }, { "browser", "Firefox or SildenWeb: browser firefox | silden | boot | share | install", c_browser }, { "web", "open the browser: web <address or search words>", c_web }, { "linux", "the Linux that Firefox runs in: linux status | stop | test", c_linux }, { "theme", "list themes or switch (also in the SYSTEM tab)", c_theme }, { "res", "list resolutions or switch", c_res }, { "video", "screen speed test; video fast | safe", c_video }, { "font", "text size: 16 20 24 32 auto", c_font }, { "keymap", "keyboard layout: us, no", c_keymap }, { "keyboard", "built-in keyboard driver: keyboard own | firmware", c_keyboard }, { "wifi", "Wi-Fi: wifi scan, wifi connect, wifi off, wifi log", c_wifi }, { "bluetooth", "keyboards and mice on Bluetooth: bluetooth add, bluetooth remove, bluetooth off", c_bluetooth }, { "mouse", "pointer and touchpad: mouse speed 1-40, mouse off, mouse log", c_mouse }, { "cookies", "cookies kept for web sites; cookies clear [site]", c_cookies }, { "clear", "empty the terminal", c_clear },
-        { "ls", "list a directory", c_ls }, { "cd", "change directory", c_cd }, { "pwd", "show current directory", c_pwd }, { "cat", "print a file", c_cat }, { "cp", "copy files or directories", c_cp }, { "mv", "move or rename", c_mv }, { "trash", "what was deleted: trash back <number> | delete <number> | empty", c_trash }, { "calendar", "the calendar with your reminders", c_calendar }, { "remind", "reminders: remind 18:30 dinner, remind friday 9:00 every week meeting", c_remind }, { "wallpaper", "the picture behind the terminals: wallpaper [name | off | next]", c_wallpaper }, { "play", "music: play <file.mp3 or .wav>, play pause, play stop", c_play }, { "volume", "how loud: volume 60, volume +10, volume mute, volume on", c_volume }, { "sound", "the sound chip; sound test, sound blips on or off, sound jingle on or off", c_sound }, { "brightness", "of the screen, where the firmware can: brightness 60", c_brightness }, { "rm", "delete, into the trash; rm -f: for good", c_rm }, { "mkdir", "make a directory", c_mkdir },
+        { "ls", "list a directory", c_ls }, { "cd", "change directory", c_cd }, { "pwd", "show current directory", c_pwd }, { "cat", "print a file", c_cat }, { "cp", "copy files or directories", c_cp }, { "mv", "move or rename", c_mv }, { "trash", "what was deleted: trash back <number> | delete <number> | empty", c_trash }, { "wallpaper", "the picture behind the terminals: wallpaper [name | off | next]", c_wallpaper }, { "play", "music: play <file.mp3 or .wav>, play pause, play stop", c_play }, { "volume", "how loud: volume 60, volume +10, volume mute, volume on", c_volume }, { "sound", "the sound chip; sound test, sound blips on or off, sound jingle on or off", c_sound }, { "brightness", "of the screen, where the firmware can: brightness 60", c_brightness }, { "rm", "delete, into the trash; rm -f: for good", c_rm }, { "mkdir", "make a directory", c_mkdir },
         { "find", "find files by name", c_find }, { "grep", "search for text in files", c_grep }, { "hexdump", "show bytes", c_hex }, { "echo", "print text", c_echo },
         { "alias", "make your own command: alias ll=\"ls /home\"; kept after restart", c_alias }, { "unalias", "remove an alias", c_unalias },
         { "net", "connection status; net dns <address>", c_net }, { "firewall", "what may pass in and out: firewall allow | block tcp 8080", c_firewall }, { "ping", "test a connection", c_ping }, { "dns", "look up a host name", c_dns }, { "get", "download a web address to a file", c_get }, { "forgot", "from the USB stick: remove a forgotten password from the installed sildenOS", cmd_forgot }, { "upgrade", "from USB: update an installed sildenOS, keeping its files", cmd_upgrade },
         { "cores", "the processor's cores and threads: cores [all | cores | off | test]", c_cores }, { "sleep", "save everything and switch off; starts where you left off", c_sleep }, { "lid", "what closing the lid does: lid sleep | lid nothing", c_lid }, { "battery", "charge, time left and battery health", c_battery }, { "temp", "processor temperature and fan speed", c_temp }, { "power", "how fast the processor may run, and what it uses: power auto | quiet | full", c_power }, { "fan", "fan control: fan auto | max | firmware | test", c_fan }, { "installer", "what a start from a USB stick runs: installer on | off", c_installer },
-        { "help", "this list", c_help }, { "sysinfo", "machine details", c_sysinfo }, { "settings", "mouse, themes, power and everything else that can be changed while it runs: settings [mouse | power | ...]", c_settings }, { "hardware", "what this PC is made of, and what sildenOS can use; for a photo", c_hardware }, { "notify", "the last notifications: notify clear | on | off, or notify <text>", c_notify }, { "screenshot", "a picture of the screen: screenshot [area | <file.png>]", c_screenshot }, { "draw", "draw on the screen, then take a picture of it (Start+Shift+D)", c_draw }, { "disks", "list disks", c_disks }, { "date", "date and time", c_date } };
+        { "help", "this list", c_help }, { "sysinfo", "machine details", c_sysinfo }, { "hardware", "what this PC is made of, and what sildenOS can use; for a photo", c_hardware }, { "notify", "the last notifications: notify clear | on | off, or notify <text>", c_notify }, { "screenshot", "a picture of the screen: screenshot [area | <file.png>]", c_screenshot }, { "draw", "draw on the screen, then take a picture of it (Start+Shift+D)", c_draw }, { "disks", "list disks", c_disks }, { "date", "date and time", c_date } };
     int i; for (i = 0; i < (int)(sizeof t / sizeof *t); i++) add_command(t[i].n, t[i].h, t[i].f);
-    ui_init(); safe_chrome = sys.chrome;
+    windows_init(); ui_init(); safe_chrome = sys.chrome;
     add_tab("TERMINAL", term_draw, 0); add_tab("EDITOR", ed_draw, ed_key); add_tab("SNAPSHOTS", snap_draw, snap_key); add_tab("SYSTEM", system_draw, system_key);
     sys.status_col = C_TEXT;
 }
