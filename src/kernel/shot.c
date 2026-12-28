@@ -166,7 +166,7 @@ void draw_screen(void) {
     if (!under) { set_status(C_BAD, "Not enough memory to draw on the screen"); go = 0; }
     if (go) { copy_rows(base, pic, 0, H); copy_rows(under, pic, 0, H); hold_(); glass_draw = 1; da = H; db = 0; tools_bar(); rows(0, H); klog("draw: on the screen\n"); }
     while (go) {
-        int ox = cx, oy = cy, act = 0, x, y, more; k = getkey(db > da ? 1 : 15); more = k.key || k.ch; x = ev_x; y = ev_y; if (!pointer_pixel(&cx, &cy)) cx = cy = -1; { int g = wide * 3 + 4; if (cx != ox || cy != oy) { if (oy >= 0) rows(oy - g, oy + g); if (cy >= 0) rows(cy - g, cy + g); } }
+        int ox = cx, oy = cy, act = 0, x, y, more; k = getkey(db > da ? 1 : 15); if (keys_change(0, &k)) memset(&k, 0, sizeof k); more = k.key || k.ch; x = ev_x; y = ev_y; if (!pointer_pixel(&cx, &cy)) cx = cy = -1; { int g = wide * 3 + 4; if (cx != ox || cy != oy) { if (oy >= 0) rows(oy - g, oy + g); if (cy >= 0) rows(cy - g, cy + g); } }
         if (k.key == K_CLICK || k.key == K_DCLICK || k.key == K_HOLD) { if (y >= H - hh) { int c = x / sys.fw; act = c >= 0 && c < sys.cols && c < (int)sizeof zone ? zone[c] : 0; } else { if (s) copy_rows(under, pic, 0, H); if ((s = begin(x, y))) { whole_(s); if (k.key != K_HOLD) copy_rows(under, pic, y - 60, y + 60), s = 0; } } }
         else if (k.key == K_DRAG) { if (!s && ev_sy < H - hh) { s = begin(ev_sx, ev_sy); if (s) whole_(s); } if (s) go_to(s, x, y); }
         else if (k.key == K_DROP) { if (s) copy_rows(under, pic, 0, H); s = 0; }

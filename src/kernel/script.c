@@ -208,6 +208,13 @@ static void y_unsaved(WrenVM *vm) { ret_bool(vm, ed_modified()); } void firefox_
 static void c_has(WrenVM *vm) { int i; for (i = 0; i < ncmds && strcmp(cmds[i].name, STR(1)); i++); ret_bool(vm, i < ncmds); }
 int program_names(char names[][64], int max, int running); static void pg_names(WrenVM *vm) { static char b[60][64]; const char *n[60]; int i, k = program_names(b, 60, 0); for (i = 0; i < k; i++) n[i] = b[i]; ret_list_str(vm, n, k); }
 static void x_lower(WrenVM *vm) { char *t = strdup(STR(1)); u8 *p; for (p = (u8 *)t; *p; p++) if (*p >= 'A' && *p <= 'Z') *p += 32; else if (*p == 0xC3 && p[1] >= 0x80 && p[1] <= 0x9E && p[1] != 0x97) *++p += 32; ret_str(vm, t); free(t); }
+int theme_get(const char *n, u32 *c); void themes_keep(void); extern void (*load_step)(int i, int n, const char *name);
+static void th_get(WrenVM *vm) { u32 c[C_COUNT]; int i, k = theme_get(STR(1), c); if (k < 0) { wrenSetSlotNull(vm, 0); return; } wrenEnsureSlots(vm, 4); wrenSetSlotNewList(vm, 0); wrenSetSlotNewList(vm, 1); for (i = 0; i < C_COUNT; i++) { wrenSetSlotDouble(vm, 2, c[i]); wrenInsertInList(vm, 1, -1, 2); } wrenInsertInList(vm, 0, -1, 1); wrenSetSlotDouble(vm, 1, k); wrenInsertInList(vm, 0, -1, 1); }
+static void th_add(WrenVM *vm); static void th_set(WrenVM *vm) { th_add(vm); themes_keep(); }
+static void f_changes(WrenVM *vm) { ret_num(vm, file_changes(STR(1))); } static void y_booting(WrenVM *vm) { ret_bool(vm, load_step != 0); }
+static void ks_clear(WrenVM *vm) { keys_clear(); } static void ks_set(WrenVM *vm) { const char *s = keys_set(NUM(1), STR(2), STR(3)); if (s) ret_str(vm, s); else wrenSetSlotNull(vm, 0); } static void ks_run(WrenVM *vm) { ret_bool(vm, keys_run(NUM(1), STR(2), STR(3))); }
+static void ks_list(WrenVM *vm) { int s = NUM(1), i, j; const char *t[4]; char now[200]; wrenEnsureSlots(vm, 4); wrenSetSlotNewList(vm, 0); for (i = 0; keys_at(s, i, &t[0], &t[1], &t[3], now); i++) { t[2] = now; wrenSetSlotNewList(vm, 1); for (j = 0; j < 4; j++) { wrenSetSlotString(vm, 2, t[j]); wrenInsertInList(vm, 1, -1, 2); } wrenInsertInList(vm, 0, -1, 1); } }
+static void ks_of(WrenVM *vm) { int i; const char *a, *b, *c; char now[200], *p; for (i = 0; keys_at(0, i, &a, &b, &c, now); i++) if (!strcmp(a, STR(1))) { if ((p = strchr(now, ','))) *p = 0; ret_str(vm, now); return; } ret_str(vm, "none"); }
 static void c_add(WrenVM *vm) { void *o = cur_owner; cur_owner = me(vm); add_command(strdup(STR(1)), strdup(STR(2)), call_cmd); cmds[ncmds - 1].ctx = ref(vm, 3); cur_owner = o; }
 static void tab_draw(Rect v); static int tab_keyfn(Key k); static void ui_draw(void);
 static void tb_add(WrenVM *vm) { void *o = cur_owner; int i; cur_owner = me(vm); add_tab(STR(1), tab_draw, tab_keyfn); for (i = 0; i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, STR(1)) && sys.tabs[i].owner == me(vm)) sys.tabs[i].ctx = ref(vm, 2), sys.tabs[i].panel = 0; cur_owner = o; }
@@ -247,7 +254,7 @@ static const struct { const char *cls, *sig; WrenForeignMethodFn fn; } binds[] =
     { "Commands", "add(_,_,_)", c_add }, { "Tabs", "add(_,_)", tb_add }, { "Tabs", "add(_,_,_)", tb_add3 }, { "Tabs", "panel", tb_panel }, { "Tabs", "system(_)", tb_system }, { "Screen", "later()", s_later }, { "Sys", "log(_)", y_log }, { "Sys", "open(_)", y_openfile }, { "Sys", "dragX", y_dragx }, { "Sys", "dragY", y_dragy }, { "Sys", "fontSize", y_fh }, { "Sys", "firmware", y_firmware }, { "Sys", "safeMode", y_safe }, { "Sys", "unsaved", y_unsaved }, { "Sys", "openFirefox()", y_ffopen }, { "Term", "open()", y_term }, { "Commands", "has(_)", c_has }, { "Programs", "names", pg_names }, { "Text", "lower(_)", x_lower }, { "Timer", "after(_,_)", tm_once }, { "Sys", "processes_", y_procs }, { "Sys", "threads", y_threads }, { "Interface", "set(_)", ui_set },
     { "Timer", "every(_,_)", tm_add0 }, { "Programs", "folder", pg_folder }, { "Programs", "running", pg_running },
     { "Session", "get(_)", se_get }, { "Session", "set(_,_)", se_set }, { "Session", "onSleep(_)", se_sleep },
-    { "Themes", "clear()", th_clear }, { "Themes", "add_(_,_,_)", th_add }, { 0, 0, 0 } };
+    { "Themes", "clear()", th_clear }, { "Themes", "get(_)", th_get }, { "Themes", "set(_,_,_)", th_set }, { "File", "changes(_)", f_changes }, { "Sys", "booting", y_booting }, { "Keys", "clear()", ks_clear }, { "Keys", "set(_,_,_)", ks_set }, { "Keys", "run(_,_,_)", ks_run }, { "Keys", "list(_)", ks_list }, { "Keys", "of(_)", ks_of }, { "Themes", "add_(_,_,_)", th_add }, { 0, 0, 0 } };
 static WrenForeignMethodFn bind(WrenVM *vm, const char *module, const char *cls, bool isStatic, const char *sig) {
     int i; WrenForeignMethodFn f = 0;
     if (strcmp(module, "silden")) return 0;
@@ -277,13 +284,15 @@ static int err_main(void *a) { struct err *e = a; on_error(e->vm, e->type, e->mo
 static void free_src(WrenVM *vm, const char *name, WrenLoadModuleResult r) { free((void *)r.source); }
 struct lm { WrenVM *vm; const char *name; WrenLoadModuleResult r; };
 static int load_main(void *a);
+extern void (*load_step)(int i, int n, const char *name);
 static WrenLoadModuleResult load_mod(WrenVM *vm, const char *name) {
     WrenLoadModuleResult r; char p[400];
     if (thread_id()) { struct lm l; l.vm = vm; l.name = name; on_main(load_main, &l); return l.r; }     /* files are for the main core */
     memset(&r, 0, sizeof r);
     if (!strcmp(name, "silden")) { snprintf(p, sizeof p, "/silden/snap/%s/src/kernel/silden.wren", sys.snapshot); r.source = read_file(p, 0); if (!r.source) r.source = read_file("/src/kernel/silden.wren", 0); r.onComplete = free_src; return r; }
     snprintf(p, sizeof p, "%s%s%s", name[0] == '/' ? "" : "/src/live/", name, strstr(name, ".wren") ? "" : ".wren");
-    r.source = read_file(p, 0); r.onComplete = free_src;
+    if (load_step && !strncmp(p, "/src/", 5)) { char q[500]; snprintf(q, sizeof q, "/silden/snap/%s%s", sys.snapshot, p); r.source = read_file(q, 0); }      /* at the start: as it was in the snapshot */
+    if (!r.source) r.source = read_file(p, 0); r.onComplete = free_src;
     return r;
 }
 /* what a program imports lies in its own folder: import "Modules/Core/text" */
@@ -401,6 +410,7 @@ static int do_interp(void *a) { struct interp *i = a; return wrenInterpret(i->m-
 /* load or replace a .wren file; the old version keeps running if the new one has an error */
 int wren_load(const char *path, const char *src) {
     WMod *m, *old; char *b = (char *)src; int r; struct interp in; void *o = cur_owner; Tab save[12]; int ns = sys.ntabs, st = sys.tab, keep_id;
+    if (!stricmp(path, "/src/config/settings.wren")) return wren_load("/src/live/settings.wren", 0) && wren_load("/src/live/config.wren", 0);      /* those two use it */
     if (!b && !(b = read_file(path, 0))) { printf(T_BAD "cannot read %s" T_TEXT "\n", path); return 0; }
     cc_errline = 0; cc_errfile[0] = cc_errmsg[0] = 0;
     for (old = wmods; old && stricmp(old->path, path); old = old->next);
@@ -495,6 +505,7 @@ void wren_reload(WMod *m) { char p[256]; strcpy(p, m->path); printf(T_SUB "  res
 /* run a .wren file once, like a program: the arguments are in Sys.args */
 int wren_run(const char *path, const char *src, int argc, char **argv) {
     WMod *m = new_vm(path); struct interp in; char *b = (char *)src; int r;
+    if (!stricmp(path, "/src/config/settings.wren")) return wren_load("/src/live/settings.wren", 0) && wren_load("/src/live/config.wren", 0);      /* those two use it */
     if (!b && !(b = read_file(path, 0))) { printf(T_BAD "cannot read %s" T_TEXT "\n", path); free_vm(m); return -1; }
     cc_errline = 0; run_args = argv + 1; run_argc = argc - 1; in.m = m; in.src = b;
     m->next = wmods; wmods = m;                                      /* registered while it runs, so its own commands work */

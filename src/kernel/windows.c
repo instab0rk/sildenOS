@@ -43,14 +43,14 @@ int tray_key(Key k) {
 }
 
 /* ---- commands that wait until Wren is done ---- */
-enum { QUIET, SHOWN, SETTING, PAGE }; static struct { int how; char c[300], name[80]; } later[8]; static int nlater;
-static void put_off(int how, const char *c, const char *name) { if (nlater == 8) return; later[nlater].how = how; snprintf(later[nlater].c, 300, "%s", c); snprintf(later[nlater].name, 80, "%s", name); nlater++; }
+enum { QUIET, SHOWN, SETTING, PAGE }; static struct { int how; char c[300], name[80]; } later[64]; static int nlater;
+static void put_off(int how, const char *c, const char *name) { if (nlater == 64) return; later[nlater].how = how; snprintf(later[nlater].c, 300, "%s", c); snprintf(later[nlater].name, 80, "%s", name); nlater++; }
 void spot_command(const char *c, int show) { u32 o = term_out; if (show) { go_tab("TERMINAL"); redraw(); printf("\n" T_SUB "> %s" T_TEXT "\n", c); } run_command(c); if (term_out != o) prompt_again = 1; }
 void win_after(void) {
     static int going; if (going || !nlater || wren_calling()) return; going = 1;
     while (nlater) { int how = later[0].how; char c[300], n[80]; strcpy(c, later[0].c); strcpy(n, later[0].name); memmove(later, later + 1, --nlater * sizeof *later); redraw(); if (how >= SETTING) setting_do(c, how == SETTING ? n : 0); else spot_command(c, how == SHOWN); } going = 0;
 }
-void win_tick(void) { win_after(); if (tray_on == 4 && win[cur].again && ticks_ms() - drawn >= (u64)win[cur].again) redraw(); }
+void win_tick(void) { extern int locked; if (locked) return; win_after(); if (tray_on == 4 && win[cur].again && ticks_ms() - drawn >= (u64)win[cur].again) redraw(); }
 
 /* ---- the files for the search: a folder ends with /, and the list is at the same time the list of folders still to be looked into ---- */
 typedef struct { char **p; int n, cap; } List; static List files, news; static int busy; static u64 made;

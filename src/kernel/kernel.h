@@ -4,7 +4,7 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "sildenOS"
-#define OS_VERSION "1.64"
+#define OS_VERSION "1.65"
 
 extern Sys sys;
 void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
@@ -38,6 +38,8 @@ void udelay(u64 us); int tick_fine(int on); int mapped(u64 a); extern int screen
 /* windows.c: the windows from Wren. settings.c: what can be changed. script.c: how the two reach an object in a Wren machine: 0 it stopped with an error */
 extern int tray_on; int tray_key(Key k); void tray_draw(void), spot_command(const char *c, int show), open_path(const char *p), win_toggle(const char *name), win_forget(void *owner), win_after(void), win_tick(void), windows_init(void); int win_open(const char *name, const char *arg); const char *win_name(void);
 int setting_get(const char *what, char *o), setting_answer(char *o); void setting_do(const char *c, const char *name), system_set(void *ref), system_forget(void *owner);
+/* keys.c: other keys (scope 0: everywhere, 1: in the editor). fs.c: how often a file was written, for scripts that want to know */
+void keys_clear(void); const char *keys_set(int scope, const char *act, const char *list); int keys_run(int scope, const char *key, const char *what), keys_change(int scope, Key *k), keys_at(int scope, int i, const char **name, const char **what, const char **usual, char *now), file_changes(const char *path); void file_written(const char *a);
 struct WrenVM; void *wren_keep(struct WrenVM *vm, int slot), *wren_owner(void *ref); int wren_busy(void *ref), wren_open(void *ref, const char *arg), wren_draw(void *ref, Rect v), wren_key(void *ref, Key k), wren_calling(void);
 /* light.c: the brightness. wall.c: the picture behind the terminals. trash.c */
 int light_get(void); int light_set(int p); int c_brightness(int c, char **v); const char *wall_name(void); void wall_tick(void); int wall_set(const char *n); void wall_next(int d); int c_wallpaper(int c, char **v);

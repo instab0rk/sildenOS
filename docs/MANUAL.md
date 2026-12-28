@@ -56,6 +56,49 @@ copy. `installer off` (on a stick made with `tools/write-usb.sh`) makes that sti
 `build [note]` saves everything as the next snapshot: `update1`, `update2`, ...
 A live file that does not compile or crashes never replaces the version that works.
 
+### The config file
+
+`config` opens `/home/config/sildenOS.conf`. Everything that can be changed is in it as a note; take the `#` away in front of a line to use it. It counts when it is
+saved, and at every start. Updates and `rollback` leave it alone, and it can be copied to another PC.
+
+```
+[keys]
+search = Start+J, Ctrl+Space      # another key, or several
+power = none                      # no key at all
+Start+X = matrix                  # a key for a command
+Start+Y = calendar                # one more key for something that has a name
+
+[editor keys]
+save = Ctrl+E
+
+[appearance]
+theme = mine
+text size = 24
+
+[mouse]
+pointer speed = 15
+
+[theme mine]                      # a theme of your own: only what differs
+based on = blue
+text = #40ff80
+
+[start]
+run = clock                       # when the PC has started
+```
+
+A key is made of `Start`, `Ctrl`, `Alt`, `Shift` and a letter, digit, sign, `F1` to `F12`, `Enter`, `Space`, `Tab`, `Esc`, `Backspace`, `Plus`, `Minus`, `Comma`, `Up`, `Down`, `Left`,
+`Right`, `Home`, `End`, `PgUp`, `PgDn`, `Insert`, `Delete`, `Print`, `VolumeUp`, `VolumeDown` or `Mute`. While Firefox is in front, only those with Start and the F keys reach sildenOS.
+
+| Command | |
+|---|---|
+| `config` | opens the file |
+| `config check` | what is wrong in it, with the line, and what this PC does not have |
+| `config keys` | everything that has a key, and which one it is now |
+| `config new` | makes the file again as it came; the old one is `sildenOS.conf.old` |
+
+A setting that is in the file and is changed in SETTINGS, with a command or with a key is changed in the file too. What is not in the file is kept as before, in `/silden`.
+The file is read by `/src/live/config.wren`; the keys are in `src/kernel/keys.c`, and the list of settings is `/src/config/settings.wren`. Test: `tests/vm/config.py`.
+
 ### The editor
 
 `F3`, or `edit <file>`. Esc goes to the list of files on the left, Enter opens one. Up to twelve files stay open; their names are at the top, with a star when there
@@ -758,7 +801,7 @@ Up and Down choose, Left and Right change, Tab goes to the next group, and Enter
 setting, then the arrows beside its value. Changes work at once and are saved; the firewall is the exception, it is on again after a restart.
 
 Every setting is changed with the command the terminal has for it (`mouse speed 12`, `fan max`), so both always agree. Those commands can do a little
-more, such as `net dns` and `firewall allow`. Another setting is one line in `Settings.all` in `src/live/settings.wren`; what it is now comes from `setting_get()` in `src/kernel/settings.c`.
+more, such as `net dns` and `firewall allow`. Another setting is one line in `Settings.all` in `src/config/settings.wren` (and its name for the config file in `Settings.keys`); what it is now comes from `setting_get()` in `src/kernel/settings.c`.
 Test: `tests/vm/settings.py`.
 
 ## Keys

@@ -347,6 +347,7 @@ int ed_key(Key k) {
         return 1;
     }
     if (k.key >= K_CLICK) return ed_mouse(k);
+    if (keys_change(1, &k)) return 1;
     if (asking == 2) { replace_key(k); return 1; }
     if (asking) {
         int seeks = !strcmp(ask, "Find:");

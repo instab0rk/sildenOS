@@ -102,14 +102,14 @@ int cc_load(const char *path, const char *src) {
 }
 void (*load_step)(int i, int n, const char *name);
 int cc_load_all(const char *dir, int stop) {
-    Entry *e; int n = list_dir(dir, &e), i, bad = 0; char p[400], q[400];
+    Entry *e; int n = list_dir(dir, &e), i, bad = 0; char p[400], q[400]; u64 t = ticks_ms();
     for (i = 0; i < n; i++) if (!e[i].dir && ((strlen(e[i].name) > 2 && !stricmp(e[i].name + strlen(e[i].name) - 2, ".c")) || is_wren(e[i].name))) {
         /* modules come from the snapshot but answer to their /src/live name, so edits replace them */
         char *b; snprintf(p, sizeof p, "%s/%s", dir, e[i].name); snprintf(q, sizeof q, "/src/live/%s", e[i].name);
         if (load_step) load_step(i, n, e[i].name);
         if ((b = read_file(p, 0))) { if (!cc_load(q, b)) bad++; free(b); if (bad && stop) break; }
     }
-    if (n >= 0) free(e);
+    if (n >= 0) free(e); klog("live: %d files, %d ms\n", n, (int)(ticks_ms() - t));
     return bad;
 }
 int cc_modules(char names[][64], int max) { Mod *m; int n = wren_modules(names, max); for (m = mods; m && n < max; m = m->next) { const char *p = strrchr(m->path, '/'); strncpy(names[n++], p ? p + 1 : m->path, 63); } return n; }

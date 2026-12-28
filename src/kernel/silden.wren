@@ -249,6 +249,7 @@ class Sys {
   foreign static fontSize                            // pixels
   foreign static firmware
   foreign static safeMode
+  foreign static booting                             // this file is loaded because the PC starts, not because it was saved
   foreign static notify(title, text)                 // a message in the corner for some seconds, for what somebody should know wherever they are
   foreign static unread                              // how many of those nobody has looked at
   foreign static statusText
@@ -313,6 +314,7 @@ class File {
   foreign static untrash(name)                       // out of the trash; where it is now, or null
   foreign static trashDrop(name)                     // one of the trash for good; "": all
   foreign static trashList                           // [[name, where it was, true for a folder], ...], the newest first
+  foreign static changes(path)                       // how often it was written since the first question about it
   foreign static makeDir(path)
   foreign static exists(path)                        // 0 no, 1 file, 2 folder
   foreign static copy(from, to)
@@ -734,8 +736,19 @@ class Session {
   foreign static onSleep(fn)
 }
 
+// The keys that work everywhere (0) and in the editor (1): src/kernel/keys.c. /src/live/config.wren sets them.
+class Keys {
+  foreign static clear()
+  foreign static set(scope, name, keys)              // "search", "Start+J, Ctrl+Space". null: there is no such thing; "": good; otherwise what is wrong
+  foreign static run(scope, key, what)               // a key for a command, or one more for something that has a name. false: that is no key
+  foreign static list(scope)                         // [[name, what it does, its keys, the usual ones], ...]
+  foreign static of(name)                            // the first key of something, for a hint
+}
+
 class Themes {
   foreign static clear()
+  foreign static get(name)                           // [its 13 colors, scan], or null
+  foreign static set(name, scan, colors)             // the same way round
   foreign static add_(name, scan, list)
   static add(name, scan, c) {
     add_(name, scan, [c["back"], c["node"], c["text"], c["sub"], c["line"], c["inet"], c["gw"], c["pc"], c["ok"], c["unk"], c["bad"], c["hi"], c["input"]])

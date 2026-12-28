@@ -77,7 +77,13 @@ static int over(const char *a, const void *d, size_t len) { EFI_FILE *f = fo(a, 
 /* a note that changes at every start ("trying", "ok"): empty lines make it always as long */
 int write_note(const char *path, const char *t) { char b[640]; int n = (int)strlen(t), k = (n + 63) & ~63; if (n > 512) return write_file(path, t, n); memset(b, '\n', k); memcpy(b, t, n); return write_file(path, b, k); }
 /* write to a temporary name first, so a power cut never leaves half a file under the real name */
-int write_file(const char *path, const void *d, size_t len) {
+/* how often a file was written since the first question about it */
+static struct { char path[120]; int n; } seen_[8]; static int nseen_;
+void file_written(const char *a) { int i; for (i = 0; i < nseen_; i++) if (!stricmp(seen_[i].path, a)) seen_[i].n++; }
+int file_changes(const char *path) { char a[512]; int i; abs_path(a, path); for (i = 0; i < nseen_; i++) if (!stricmp(seen_[i].path, a)) return seen_[i].n; if (nseen_ < 8 && strlen(a) < 120) strcpy(seen_[nseen_++].path, a); return 0; }
+static int write_file_(const char *path, const void *d, size_t len);
+int write_file(const char *path, const void *d, size_t len) { int ok = write_file_(path, d, len); if (ok && nseen_) { char a[512]; abs_path(a, path); file_written(a); } return ok; }
+static int write_file_(const char *path, const void *d, size_t len) {
     char a[512], t[520]; u64 b[160]; EFI_FILE_INFO *i = (void *)b; EFI_FILE *f; int ok = 0;
     abs_path(a, path); snprintf(t, sizeof t, "%s~", a);
     if (sys.readonly || exists(a) == 2) return 0; if (len <= 65536) { size_t n; char *o = read_file(a, &n); int same = o && n == len; if (same) same += !memcmp(o, d, len); free(o); if (same == 2 || (same && len <= 4096 && over(a, d, len))) return 1; }      /* nothing new: the disk is left alone. As long as before, and short: right over it, which is one step for the disk; everything else takes a dozen */
@@ -181,9 +187,9 @@ void settings_load(void) {
     if (!t) return;
     if (cfg_get(t, "font", v, 40)) font_choice = atoi(v);
     if (cfg_get(t, "resolution", v, 40) && (x = strchr(v, 'x'))) { if (!res_load(atoi(v), atoi(x + 1))) set_font(font_choice); } else set_font(font_choice);
-    if (cfg_get(t, "theme", v, 40) && !set_theme(v)) strncpy(sys.theme, v, 15);       /* themes.wren may not have run yet */
+    if (cfg_get(t, "theme", v, 40) && !set_theme(v)) theme_want(v);       /* themes.wren may not have run yet */
     if (cfg_get(t, "keymap", v, 40)) set_keymap(v);
     if (cfg_get(t, "notify", v, 40)) notify_wanted = strcmp(v, "off") != 0;
     free(t);
 }
-int copy_path(const char *a, const char *b) { char x[512], y[512]; int n; abs_path(x, a); abs_path(y, b); n = strlen(x); if (sys.readonly || (!strnicmp(x, y, n) && (!y[n] || y[n] == 47))) return 0; return copy_between(root, x, root, y, 0); }
+int copy_path(const char *a, const char *b) { char x[512], y[512]; int n; abs_path(x, a); abs_path(y, b); n = strlen(x); if (sys.readonly || (!strnicmp(x, y, n) && (!y[n] || y[n] == 47))) return 0; n = copy_between(root, x, root, y, 0); file_written(y); return n; }

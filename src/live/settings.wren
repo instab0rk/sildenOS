@@ -1,147 +1,9 @@
 // The tab SYSTEM: an overview of the PC, and SETTINGS, everything that can be changed while it runs, sorted. Also quick settings (Start+A) and the window
 // for the screens (Start+Shift+M).
 // Every setting is changed with the command that the terminal has for it, so the two always agree, and the command saves it. What it is now comes from
-// the kernel (src/kernel/settings.c). Another one: a line in Settings.all.
+// the kernel (src/kernel/settings.c). The list of them is /src/config/settings.wren.
 import "silden" for Screen, Sys, Color, Text, Rect, File, Programs, Commands, Term, Tabs, Timer, Setting, Screens, Windows, Window, Later
-
-class Item {
-  // group, name for Setting.get, what people read, the command (% is the new value), the words for it (or a range of numbers), what they are called here, help
-  construct new(group, id, name, command, words, shown, help) {
-    _group = group
-    _id = id
-    _name = name
-    _command = command
-    _words = words is String ? words.split("|") : words
-    _shown = shown is String ? shown.split("|") : null
-    _help = help
-  }
-  group { _group }
-  id { _id }
-  name { _name }
-  command { _command }
-  words { _words }
-  help { _help }
-  isNumber { _words is Range }
-  isSwitch { _words is List && _words.count == 2 && _words[0] == "on" && (_words[1] == "off" || _words[1] == "mute") }
-  isChoice { _words != null || _id == "theme" || _id == "wallpaper" || _id == "resolution" }
-  // [does this PC have it, the word]
-  value { _id == "program" ? [true, Settings.boots(_name) ? "on" : "off"] : Setting.get_(_id) }
-  // what the word is called for people
-  say(word) {
-    if (_id == "size") return word == "auto" ? "auto (%(Sys.fontSize))" : "%(Sys.fontSize)"
-    if (_id == "lock-now" && word == "") return "Enter"
-    if (!(_words is List) || _shown == null) return word
-    var i = _words.indexOf(word)
-    return i < 0 ? word : _shown[i]
-  }
-  // the word after or before the one that is in force; null when there is none
-  next(d) {
-    var now = value[1]
-    if (_id == "theme") {
-      var l = Sys.themes
-      return l[(l.indexOf(now).max(0) + d) % l.count]
-    }
-    if (_id == "wallpaper") return d > 0 ? "next" : "back"
-    if (_words is Range) {
-      var n = Num.fromString(now) + d * (_words.to >= 100 ? 5 : 1)
-      if (_words.to < 100 && (n < _words.from || n > _words.to)) return null
-      return "%(n.max(_words.from).min(_words.to))"
-    }
-    if (_words == null) return null
-    var i = _words.indexOf(now)
-    if (i < 0) i = d > 0 ? -1 : 0
-    while (true) {
-      i = (i + d) % _words.count
-      // all tab names need 86 columns
-      if (_id != "size" || _words[i] == "auto" || Screen.width / (Num.fromString(_words[i]) / 2) >= 86) return _words[i]
-    }
-  }
-  line(word) { _command.replace("\%", word) }
-  // changes it. page: SETTINGS shows the answer itself; otherwise it goes to the bottom line
-  change(d, page) {
-    var word = next(d)
-    if (word == null) return
-    if (page) {
-      Setting.change(line(word))
-    } else {
-      Setting.change(line(word), "%(_name): %(say(word))")
-    }
-  }
-}
-
-class Settings {
-  static groups { ["Appearance", "Screens", "Mouse and touchpad", "Keyboard", "Sound", "Power and cooling", "Network and updates", "Browser", "User and lock", "Start with the PC"] }
-  static words { ["appearance", "screens", "mouse", "keyboard", "sound", "power", "network", "browser", "lock", "start"] }
-  static all {
-    if (__all != null) return __all
-    __all = [
-      Item.new(0, "theme", "Theme", "theme \%", null, null, "The colors of everything. F12 takes the next one; E here opens themes.wren, where you can make your own"),
-      Item.new(0, "wallpaper", "Wallpaper", "wallpaper \%", null, null, "Behind the terminals. Start+Shift+W takes the next one; your pictures go into /home/pictures/wallpapers"),
-      Item.new(0, "size", "Text size", "font \%", "auto|14|16|18|20|22|24|28|32|36|40|48", null, "In pixels; auto fits it to the screen. Also Ctrl with + - and 0, or two fingers"),
-      Item.new(0, "video", "Drawing", "video \%", "fast|safe", "fast|safe, through the firmware", "Safe is slower. Only for a screen that shows rubbish"),
-      Item.new(0, "toasts", "Notifications", "notify \%", "on|off", "come up in the corner|only go into the list", "The list is in the menu of the clock. Warnings always come up"),
-      Item.new(0, "brightness", "Brightness", "brightness \%", 1..100, null, "Of the screen, if the firmware of the PC offers it"),
-      Item.new(1, "monitor", "Monitor", "monitor \%", "beside|both|only|laptop", "beside the laptop|the same on every screen|only the monitor|only the laptop", "A second screen, at USB-C or HDMI. Also Start+M"),
-      Item.new(1, "side", "It stands", "monitor beside \%", "right|above|left|below", "to the right|above|to the left|below", "The pointer goes over to it there. In the picture a screen can be moved with the pointer or a finger"),
-      Item.new(1, "main", "Main screen", "monitor main \%", "laptop|monitor", "the laptop|the monitor", "The login page and the terminals come there first"),
-      Item.new(1, "monitor-window", "In a window", "monitor window", null, null, "Enter opens this as a window; it also looks for a monitor that was plugged in later. Also Start+Shift+M"),
-      Item.new(1, "resolution", "Resolution", null, null, null, "Of the screen that this is on. Choose with the arrows, then press Enter. It goes back by itself if the screen stays dark"),
-      Item.new(1, "turn-auto", "Turns by itself", "monitor turn auto \%", "on|off", null, "The laptop's own picture, when it is folded into a tent or a tablet and back. By the sensors of the laptop; hardware shows what they say"),
-      Item.new(1, "turn", "Upside down", "monitor turn \%", "on|off", null, "The laptop's own screen, for standing it up like a tent or folding it. Touch turns with it. Also Start+T, and quick settings"),
-      Item.new(4, "mute", "Sound", "volume \%", "on|mute", "on|off", "Of everything. Also the key for it on the laptop"),
-      Item.new(4, "volume", "Volume", "volume \%", 0..100, null, "Also the keys for it on the laptop, and volume in the terminal"),
-      Item.new(4, "blips", "Notifications", "sound blips \%", "on|off", "make a sound|are silent", "The tone when a message comes up in the corner"),
-      Item.new(4, "jingle", "Jingle", "sound jingle \%", "on|off", "plays when sildenOS starts|off", "Four seconds like from a synthesizer of the eighties"),
-      Item.new(2, "pointer", "Pointer", "mouse \%", "on|off", null, "Off: no mouse, touchpad or touch at all. The keyboard brings it back"),
-      Item.new(2, "speed", "Pointer speed", "mouse speed \%", 1..40, null, "How far the pointer goes, for the mouse and the touchpad"),
-      Item.new(2, "scroll", "Scroll direction", "mouse scroll \%", "natural|classic", "natural: the text follows the fingers|classic: the fingers move the window", "For two fingers on the touchpad"),
-      Item.new(2, "scroll-speed", "Scroll speed", "mouse scroll \%", 1..40, null, "For two fingers on the touchpad"),
-      Item.new(2, "gestures", "Gestures", "mouse gestures \%", "on|off", null, "Two fingers scroll and pinch. Off: the touchpad is a simple mouse"),
-      Item.new(2, "touchpad", "Touchpad", "mouse touchpad \%", "on|off", null, "sildenOS's own touchpad driver"),
-      Item.new(2, "firmware-mice", "Firmware's mice", "mouse firmware \%", "on|off", null, "Mice that the PC's firmware drives, such as USB mice"),
-      Item.new(3, "layout", "Layout", "keymap \%", "no|us", "Norwegian|US", "What the keys write"),
-      Item.new(3, "keyboard", "Laptop keyboard", "keyboard \%", "own|firmware", "sildenOS's own driver|the firmware's driver", "The own driver knows every key of the layout and Start. For USB: keyboard usb own or firmware, in the terminal"),
-      Item.new(5, "power", "Speed", "power \%", "auto|quiet|full", "auto: quick, but cool|quiet: cool and silent, slower|full: as fast as the heat allows", "What the processor may do"),
-      Item.new(5, "fan", "Fan", "fan \%", "auto|max|firmware", "auto: extra cooling when hot|max: extra cooling all the time|only the laptop itself", "The laptop runs its fan by itself; sildenOS can ask for more"),
-      Item.new(5, "lid", "Closing the lid", "lid \%", "sleep|nothing", "saves everything and switches off|does nothing", "Opening it starts where you left off, if the firmware has Flip to Start on"),
-      Item.new(5, "cores", "Processor threads", "cores \%", "all|cores|off", "all|one on every core|only the main core", "All is the fastest"),
-      Item.new(6, "wifi", "Wi-Fi", "wifi \%", "on|off", null, "On joins the saved network by itself. Switching it on can take some seconds"),
-      Item.new(6, "bluetooth", "Bluetooth", "bluetooth \%", "on|off", null, "For keyboards and mice. What is paired comes back by itself"),
-      Item.new(6, "bluetooth-window", "Bluetooth devices", "bluetooth window", null, null, "Enter opens the window for pairing keyboards and mice. Also Start+K"),
-      Item.new(6, "wifi-choose", "Choose a network", "!wifi connect", null, null, "Enter looks for networks and asks for the password, in the terminal"),
-      Item.new(6, "country", "Wi-Fi country", "wifi country \%", "NO|SE|DK|FI|IS|DE|FR|NL|GB|US", "Norway|Sweden|Denmark|Finland|Iceland|Germany|France|Netherlands|United Kingdom|United States", "Every country has its own rules for channels and power. Another one: wifi country XX"),
-      Item.new(6, "firewall", "Firewall", "firewall \%", "on|off", "on|off until the next start", "What may pass: type firewall in the terminal"),
-      Item.new(6, "updates", "Look for updates", "update notify \%", "on|off", "once a day|never", "Only says that there is a new version. update installs it"),
-      Item.new(7, "browser", "Browser (F5)", "browser \%", "firefox|silden", "Firefox|SildenWeb", "SildenWeb is small and starts at once; Firefox can do everything"),
-      Item.new(7, "firefox-boot", "Start Firefox with the PC", "browser boot \%", "on|off", null, "It is ready sooner then, but takes memory"),
-      Item.new(7, "share", "Firefox may use", "browser share \%", "home|downloads|off", "/home|only /home/downloads|none of your files", "Counts from the next start of Firefox"),
-      Item.new(7, "js", "JavaScript in SildenWeb", "js \%", "on|off", null, "From the next page on. Firefox has its own settings"),
-      Item.new(8, "lock-after", "Lock by itself", "lock after \%", "off|1|2|5|10|15|30|60", "never|after 1 minute|after 2 minutes|after 5 minutes|after 10 minutes|after 15 minutes|after 30 minutes|after an hour", "When nobody uses the PC"),
-      Item.new(8, "lock-now", "Lock now", "lock", null, null, "Enter locks the PC. Also Start+L"),
-      Item.new(8, "password", "Password", "user password", null, null, "Enter opens the form"),
-      Item.new(8, "name", "User name", "user name", null, null, "Enter opens the form")
-    ]
-    return __all
-  }
-  static find(id) { all.where {|i| i.id == id }.toList[0] }
-  static group(g) { g == 9 ? programs : all.where {|i| i.group == g }.toList }
-
-  // the programs, and which of them start with the PC
-  static programs {
-    if (__programs == null) {
-      __programs = Programs.names.map {|n| Item.new(9, "program", n, "programs boot \"%(n)\" \%", "on|off", "starts with the PC|only when you open it", "Programs in /home/programs") }.toList
-    }
-    return __programs
-  }
-  static boots(name) {
-    if (__boots == null) __boots = Text.lower(File.read("/silden/programs.cfg") || "").replace("\r", "").split("\n")
-    return __boots.contains(Text.lower(name))
-  }
-  static forget() {                                   // they may have changed
-    __programs = null
-    __boots = null
-  }
-}
+import "/src/config/settings" for Settings
 
 // a bar of 20 parts
 class Bar {
@@ -568,7 +430,7 @@ class Quick is Window {
   draw(view) {
     var node = Color.node
     var w = (Screen.cols - 2).min(50)
-    _rows = ["mute", "volume", "brightness", "turn", "wifi", "bluetooth", "theme", "wallpaper", "size", "power", "fan", "toasts", "firewall"].where {|id| Setting.has(id) }.map {|id| Settings.find(id) }.take(Screen.rows - 8).toList
+    _rows = ["sound", "volume", "brightness", "turn", "wifi", "bluetooth", "theme", "wallpaper", "size", "power", "fan", "toasts", "firewall"].where {|id| Setting.has(id) }.map {|id| Settings.find(id) }.take(Screen.rows - 8).toList
     var n = _rows.count
     if (_sel >= n + 4) _sel = 0
     var r = frame(Screen.cols - w - 1, 1, w, n + 6, "QUICK SETTINGS")

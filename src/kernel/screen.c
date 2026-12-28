@@ -59,7 +59,7 @@ static Cell *scr, *shown; static u32 *line; static int ox, oy, scan;
 static u16 *gmap;                                               /* character -> glyph */
 static const u8 *font; static int bpr, mag = 1;                    /* mag 2: every dot of the font is drawn 2 x 2 */
 int font_choice;                                                /* 0 = pick by resolution */
-typedef struct { char name[16]; u32 c[C_ALL]; int scan; } Theme;
+typedef struct { char name[16]; u32 c[C_ALL]; int scan; } Theme; static char keep_name[16];
 static Theme themes[40] = {{ "amber", { 0x0c0700,0x1a1000,0xffb000,0xc27f00,0x7a4f00,0xffe2a6,0xff6a1a,0xfff0b8,0xffc23d,0x5e3d00,0xff3b30,0xfff4d8,0x3d2700 }, 46 }};
 static int nthemes = 1, cur;
 static u32 dark[C_ALL];
@@ -79,22 +79,27 @@ static void use_theme(int i) {
     invalidate();
 }
 /* themes come from /src/config/themes.wren; the boot manager reads the copy in /silden/themes.cfg */
-static int adding; static char keep_name[16];
+static int adding;
+void theme_want(const char *n) { strncpy(keep_name, n, 15); strncpy(sys.theme, n, 15); }      /* it may still come: one from /home/config */
 void theme_clear(void) { strcpy(keep_name, sys.theme); nthemes = 0; adding = 1; }
 void theme_add(const char *name, int scan, const u32 *c) {
-    Theme *t; if (nthemes >= 40) return;
-    t = &themes[nthemes++]; memset(t, 0, sizeof *t); strncpy(t->name, name, 15); memcpy(t->c, c, C_COUNT * sizeof *c); t->scan = scan < 0 ? 0 : scan > 255 ? 255 : scan;
+    Theme *t; int i; for (i = 0; i < nthemes && stricmp(themes[i].name, name); i++); if (i < nthemes && !adding) { memcpy(themes[i].c, c, C_COUNT * sizeof *c); themes[i].scan = scan; if (cur == i) use_theme(i); return; }      /* new colours for it */
+    if (nthemes >= 40) return; t = &themes[nthemes++]; memset(t, 0, sizeof *t); strncpy(t->name, name, 15); memcpy(t->c, c, C_COUNT * sizeof *c); t->scan = scan < 0 ? 0 : scan > 255 ? 255 : scan;
     if (!stricmp(t->name, keep_name) || nthemes == 1) use_theme(nthemes - 1);
 }
+void themes_keep(void);
 void themes_done(void) {                                       /* after themes.wren ran */
-    char b[4096]; int n = 0, i, k;
     if (!adding) return; adding = 0;
     if (!nthemes) { nthemes = 1; strcpy(themes[0].name, "amber"); }
-    if (!set_theme(keep_name)) use_theme(0);
+    { char k[16]; strcpy(k, keep_name); if (!set_theme(k)) { use_theme(0); strcpy(keep_name, k); } } themes_keep();
+}
+void themes_keep(void) {
+    char b[4096]; int n = 0, i, k;
     for (i = 0; i < nthemes && n < 3900; i++) { n += sprintf(b + n, "%s", themes[i].name); for (k = 0; k < C_COUNT; k++) n += sprintf(b + n, " %06x", themes[i].c[k]); n += sprintf(b + n, " %d\n", themes[i].scan); }
     { size_t ol; char *o = read_file("/silden/themes.cfg", &ol); if (!o || ol != (size_t)n || memcmp(o, b, n)) write_file("/silden/themes.cfg", b, n); free(o); }
 }
-int set_theme(const char *n) { int i; for (i = 0; i < nthemes; i++) if (!stricmp(themes[i].name, n)) { use_theme(i); return 1; } for (i = 0; *n && i < nthemes; i++) if (!strnicmp(themes[i].name, n, strlen(n))) { use_theme(i); return 1; } return 0; }
+int theme_get(const char *n, u32 *c) { int i; for (i = 0; i < nthemes; i++) if (!stricmp(themes[i].name, n)) { memcpy(c, themes[i].c, C_COUNT * sizeof *c); return themes[i].scan; } return -1; }
+int set_theme(const char *n) { int i; for (i = 0; i < nthemes; i++) if (!stricmp(themes[i].name, n)) { use_theme(i); strcpy(keep_name, themes[i].name); return 1; } for (i = 0; *n && i < nthemes; i++) if (!strnicmp(themes[i].name, n, strlen(n))) { use_theme(i); return 1; } return 0; }
 
 /* config/themes.cfg:  name  13 colours as rrggbb  scanline strength */
 void load_themes(void) {
