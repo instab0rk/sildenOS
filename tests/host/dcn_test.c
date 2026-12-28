@@ -73,6 +73,7 @@ static int run(const char *name, int expect) {
         T(O + 0x2554, 0) T(O + 0x254C, 2200 << 16 | 1125) T(O + 0x254D, 192 << 16 | 41) T(O + 0x254E, 44 << 16 | 5) T(O + 0x254F, 1920 << 16 | 1080) T(O + 0x250B, 1) T(O + 0x2511, 0x8000) T(O + 0x2512, 0x8000ULL * 148500 / (dpcd[0x100] * 27000)) T(O + 0x250C, 1) T(O + 0x1BC2, 0) T(O + 0x73B, 162600ULL * 154760 / 148500)
         T(O + 0x6CF, 0x2010) T(O + 0x1389, 1) T(O + 0x128C, 1) T(O + 0x128D, 15) if (dpcd[0x101] != 0x82 || dpcd[0x102] || dpcd[0x600] != 1 || w != 1920 || h != 1080) bad_ = 4; }
     else if (R[O + 0x1BC1] & 1 || R[O + 0x250C] & 1) bad_ = 5; if (R[O + 0x28DC] & 0x10000) bad_ = 6;
+    if (expect && !bad_) { dcn_dark(); if (R[O + 0x1BC1] & 1 || R[O + 0x250C] & 1) bad_ = 8; R[O + 0x24B0] |= 1; if (dcn_light(R, 0x20000, bios, sizeof bios, 3, 0xF400A00000ULL, e, say, sizeof say, &w, &h) != 1 || errors) bad_ = 9; dcn_dark(); }      /* pulled out and plugged in again; the line still counts as in use */
     printf("%s %s (%d)\n%s", bad_ ? "FAIL" : "ok  ", name, bad_, bad_ ? say : ""); return bad_;
 }
 int main(void) { int b = 0; b |= run("a dock with a monitor", 1); want = 0x02; b |= run("it wants more", 1); want = 0x0A; b |= run("and more emphasis", 1); want = 0; onlyfast = 1; b |= run("only at the higher speed", 1); onlyfast = 0; never = 1; b |= run("never in step", 0); never = 0; puts(b ? "FAILED" : "ALL PASSED"); return b; }

@@ -8,10 +8,10 @@ static GOP *gop; static int mode_known;
  * such resolution (w: how wide the picture is there; 0: this one stays dark). in: built into the laptop */
 typedef struct { GOP *g; EFI_EDID *e; EFI_HANDLE h; int in, w, ht, x, y; } Disp; enum { NDISP = 5 }; static Disp disp[NDISP]; static int ndisp, lead; static u32 *stretch;
 void copy8(void *d, const void *s, u64 n);              /* n * 8 bytes, 8 at a time */
-asm(".text\n.globl copy8\ncopy8:\n push %rdi\n push %rsi\n mov %rcx,%rdi\n mov %rdx,%rsi\n mov %r8,%rcx\n rep movsq\n pop %rsi\n pop %rdi\n ret\n");
+asm(".text\n.globl copy8\ncopy8:\n push %rdi\n push %rsi\n mov %rcx,%rdi\n mov %rdx,%rsi\n mov %r8,%rcx\n.globl copy8_at\ncopy8_at:\n rep movsq\n.globl copy8_out\ncopy8_out:\n pop %rsi\n pop %rdi\n ret\n");
 /* n * 4 pixels, the last one first (SSE2; the assembler has no name for pshufd): from has to be behind the last one */
 void turn4(void *d, const void *from, u64 n);
-asm(".text\n.globl turn4\nturn4:\n sub $16,%rdx\n .byte 0xF3,0x0F,0x6F,0x02\n .byte 0x66,0x0F,0x70,0xC0,0x1B\n .byte 0xF3,0x0F,0x7F,0x01\n add $16,%rcx\n dec %r8\n jnz turn4\n ret\n");
+asm(".text\n.globl turn4\nturn4:\n sub $16,%rdx\n .byte 0xF3,0x0F,0x6F,0x02\n .byte 0x66,0x0F,0x70,0xC0,0x1B\n.globl turn4_at\nturn4_at:\n .byte 0xF3,0x0F,0x7F,0x01\n add $16,%rcx\n dec %r8\n jnz turn4\n.globl turn4_out\nturn4_out:\n ret\n");
 /* The laptop stands on its edge like a tent, or is folded into a tablet the other way up: its own screen is turned by half a turn. A monitor stays as it is */
 int screen_turned; enum { WIDEST = 8192 }; static u32 tline[WIDEST];
 /* the laptop's own screen, or the first that says what it is; and the other one, -1: there is none */
@@ -20,12 +20,13 @@ static int far_disp(void) { int i, o = own_disp(); for (i = 0; i < ndisp; i++) i
 static int turned(GOP *g) { return screen_turned && g == disp[own_disp()].g; }
 int touch_turned(void) { return screen_turned; }                 /* the glass is on the laptop's own screen */
 int video_direct = 1;                                            /* 0: let the firmware copy every pixel (slower, for odd hardware) */
+u64 fb_row;                                                      /* the row of a screen that is being written now, 0: none. For draw_fault() in cpu.c */
 static void to_screen(GOP *g, u32 *buf, int op, int x, int y, int w, int h) {
     GOP_INFO *f = g->Mode->Info; int i, j;
     if (turned(g) && w <= WIDEST) {
         x = f->HRes - x - w; y = f->VRes - y - h; if (op) {
             for (j = 0; j < h; j++) { u32 *s = buf + (h - 1 - j) * w, *d = tline; int k = w >> 2, own = video_direct && f->PixelFormat == 1 && g->Mode->FbBase; if (own) d = (u32 *)g->Mode->FbBase + (u64)(y + j) * f->PixelsPerScanLine + x;
-                if (k) turn4(d, s + w, k); for (i = k * 4; i < w; i++) d[i] = s[w - 1 - i]; if (own) continue;
+                if (own) fb_row = (u64)d; if (k) turn4(d, s + w, k); fb_row = 0; for (i = k * 4; i < w; i++) d[i] = s[w - 1 - i]; if (own) continue;
                 if ((!video_direct || f->PixelFormat > 1 || !g->Mode->FbBase) && !EFI_ERR(g->Blt(g, tline, op, 0, 0, x, y + j, w, 1, w * 4))) continue; if (f->PixelFormat > 1) return;
                 d = (u32 *)g->Mode->FbBase + (u64)(y + j) * f->PixelsPerScanLine + x; for (i = 0; i < w; i++) { u32 c = tline[i]; d[i] = f->PixelFormat ? c : (c & 0xff00) | c >> 16 & 255 | (c & 255) << 16; } }
             return; } }
@@ -33,12 +34,13 @@ static void to_screen(GOP *g, u32 *buf, int op, int x, int y, int w, int h) {
     if (f->PixelFormat > 1) return;
     for (j = 0; j < h; j++) {                                    /* whole rows in order: fastest for write-combining memory */
         u32 *d = (u32 *)g->Mode->FbBase + (u64)(y + j) * f->PixelsPerScanLine + x, *src = op ? buf + j * w : 0;
-        if (f->PixelFormat == 1 && op) { copy8(d, src, w >> 1); if (w & 1) d[w - 1] = src[w - 1]; }
+        if (f->PixelFormat == 1 && op) { fb_row = (u64)d; copy8(d, src, w >> 1); fb_row = 0; if (w & 1) d[w - 1] = src[w - 1]; }
         else for (i = 0; i < w; i++) { u32 c = op ? src[i] : *buf; d[i] = f->PixelFormat ? c : (c & 0xff00) | c >> 16 & 255 | (c & 255) << 16; }
     }
 }
 void fb_range(int i, u64 *base, u64 *size) { GOP *g = i < ndisp ? disp[i].g : i ? 0 : gop; *base = g && g->Mode->Info->PixelFormat <= 1 ? g->Mode->FbBase : 0; *size = g ? g->Mode->FbSize : 0; }
 #ifndef BOOTMGR
+void fb_say(u64 a, char *o, int n) { int i, k = 0; k = snprintf(o, n, "screen %d of %d, %dx%d%s", lead, ndisp, sys.xres, sys.yres, in_other ? ", the other one" : ""); for (i = 0; i < ndisp && k < n; i++) { u64 b, z; fb_range(i, &b, &z); k += snprintf(o + k, n - k, ", %d at %llx + %llx, row %u", i, b, z, disp[i].g->Mode->Info->PixelsPerScanLine); } }
 /* time for drawing the whole screen, in microseconds */
 u64 video_bench(void) { u64 t; invalidate(); t = rdtsc_(); flush(); return (rdtsc_() - t) * 1000 / tsc_ms(); }
 #endif
@@ -286,7 +288,8 @@ const char *monitor_get(void) { return ndisp > 1 ? shows[monitor_show] : 0; }
 /* on -1: the other way round */
 void screen_turn(int on) { screen_turned = on < 0 ? !screen_turned : on; if (!sys.readonly) write_file("/system/turned.cfg", screen_turned ? "on" : "off", screen_turned ? 2 : 3); invalidate(); redraw(); }
 /* 0: there is only one. s -1: the next choice */
-void monitor_save(void) { char b[80]; int n = sprintf(b, "%s %s %s", shows[monitor_show], sides[monitor_side], monitor_main ? "monitor" : "laptop"); if (far_w) n += sprintf(b + n, " %dx%d", far_w, far_h); wanted = monitor_show; if (!sys.readonly) write_file("/system/monitor.cfg", b, n); }
+void monitor_save(void) { char b[80]; int n; if (ndisp > 1) wanted = monitor_show; else if (wanted < 0) wanted = 0; n = sprintf(b, "%s %s %s", shows[wanted],      /* without a monitor: what is to come when there is one again */
+        sides[monitor_side], monitor_main ? "monitor" : "laptop"); if (far_w) n += sprintf(b + n, " %dx%d", far_w, far_h); if (!sys.readonly) write_file("/system/monitor.cfg", b, n); }
 int monitor_use(int s) { static const int next[] = { 3, 0, 1, 2 }; if (ndisp < 2) return 0; if (s < 0) s = next[monitor_show]; if (!monitor_set(s)) return -1; monitor_save(); return 1; }
 /* side: 0 to 3, -1 as it is; the_main likewise. The screens go on as they are when only the side changes */
 void monitor_place(int side, int the_main) { int again = the_main >= 0 && the_main != monitor_main; if (side >= 0) monitor_side = side; if (again) monitor_main = the_main; if (again && monitor_show == 3) monitor_set(3); else redraw(); monitor_save(); }
@@ -305,16 +308,16 @@ static int light(EFI_HANDLE c, u32 *a, int n, int dark) {
     return gop ? lit & dark : 0;
 }
 /* A monitor that sildenOS lights itself: a screen like those of the firmware, with one resolution */
-u64 monitor_light(int i, u64 fb, u64 size, u8 *e, char *say, int n, int *w, int *h); void dcn_dark(void); static int own_lit;
+u64 monitor_light(int i, u64 fb, u64 size, u8 *e, char *say, int n, int *w, int *h); void dcn_dark(void); static int own_lit, own_con;
 static GOP own_g; static GOP_INFO own_i; static EFI_EDID own_e; static u8 own_ed[128];
 static EFI_STATUS own_query(void *g, u32 m, u64 *n, GOP_INFO **f) { if (m || EFI_ERR(BS->AllocatePool(4, sizeof own_i, (void **)f))) return 1ULL << 63 | 2; **f = own_i; *n = sizeof own_i; return 0; }
 static EFI_STATUS own_blt(void *g, u32 *b, int op, u64 sx, u64 sy, u64 dx, u64 dy, u64 w, u64 h, u64 delta) { return 1ULL << 63 | 3; }
 static EFI_STATUS own_set(void *g, u32 m) { return m ? 1ULL << 63 | 3 : 0; }
 static int light_self(int dark) {
     static struct { u32 MaxMode, Mode; GOP_INFO *Info; u64 InfoSize, FbBase, FbSize; } m; GOP_INFO *f; Disp *d; int i, w, h; u64 at = 0; if (own_lit || ndisp != 1 || !(f = gop->Mode->Info) || f->PixelFormat > 1 || f->PixelsPerScanLine < 1920) return 0;
-    for (i = 0; i < 5 && !at; i++) if (dark >> i & 1) { static char say[1200]; at = monitor_light(i, gop->Mode->FbBase, (u64)f->PixelsPerScanLine * f->VRes * 4, own_ed, say, sizeof say, &w, &h); note("%s", say); } if (!at) return 0;
+    for (i = 0; i < 5 && !at; i++) if (dark >> i & 1) { static char say[1200]; at = monitor_light(i, gop->Mode->FbBase, (u64)f->PixelsPerScanLine * f->VRes * 4, own_ed, say, sizeof say, &w, &h); own_con = i; note("%s", say); } if (!at) return 0;
     own_i = *f; own_i.HRes = w; own_i.VRes = h; m.MaxMode = 1; m.Mode = 0; m.Info = &own_i; m.InfoSize = sizeof own_i; m.FbBase = at; m.FbSize = (u64)f->PixelsPerScanLine * h * 4; own_g = *gop; own_g.QueryMode = own_query; own_g.SetMode = own_set; *(void **)&own_g.Mode = &m; own_g.Blt = own_blt;
-    own_e.Size = 128; own_e.Edid = own_ed; d = &disp[ndisp++]; memset(d, 0, sizeof *d); d->g = &own_g; d->e = &own_e; own_lit = 1; mode_known = 1; disp[0].in = 1; if (wanted > 0) { side_end(); monitor_show = wanted; lead = lead_for(wanted); gop = disp[lead].g; } if (!use_mode(best_mode())) use_mode(gop->Mode->Mode); if (wc_on) video_wc(); redraw(); return 1;
+    own_e.Size = 128; own_e.Edid = own_ed; d = &disp[ndisp++]; memset(d, 0, sizeof *d); d->g = &own_g; d->e = &own_e; own_lit = 1; mode_known = 1; disp[0].in = 1; if (wanted > 0) { side_end(); monitor_show = wanted; lead = lead_for(wanted); gop = disp[lead].g; } if (!use_mode(best_mode())) use_mode(gop->Mode->Mode); if (wc_on && !video_wc()) klog("monitor: not all of its memory is fast\n"); redraw(); return 1;
 }
 static void say_found(void) { char *q = found_, *e; klog("monitor find:\n"); for (; *q; q = e) { e = strchr(q, '\n'); e = e ? e + 1 : q + strlen(q); klog("%.*s", (int)(e - q), q); } }
 static int look_again(void) {
@@ -332,15 +335,17 @@ static int look_again(void) {
     if (wanted > 0 && ndisp > 1) monitor_show = wanted, lead = lead_for(wanted), gop = disp[lead].g; mode_known = 0; if (!use_mode(best_mode())) use_mode(gop->Mode->Mode); if (wc_on) video_wc(); redraw(); BS->SetWatchdogTimer(0, 0, 0, 0); klog("monitor: %d screens now, %dx%d before, %dx%d now\n", ndisp, w, h, sys.xres, sys.yres); return 1;
 }
 void monitor_report(void);
+static int au_light(int dark); extern int monitor_auto; void monitor_auto_set(int on); static int au_was, au_hold, au_fails;
 int c_monitor(int c, char **v) {
     int i, r; char n[40];
+    if (c > 1 && !strcmp(v[1], "auto")) { if (c > 2) { if (strcmp(v[2], "on") && strcmp(v[2], "off")) { printf("usage: monitor auto [on | off]\n"); return 1; } monitor_auto_set(v[2][1] == 'n'); } printf("A monitor that is plugged in %s.\n", !monitor_auto ? "waits for: monitor find" : au_hold ? "stays dark, because the PC stopped while one was lit. monitor find, or monitor auto on" : "is switched on by itself"); return 0; }
     if (c > 1 && !strcmp(v[1], "report")) monitor_report(), c = 1;
     if (c > 2 && !strcmp(v[1], "turn") && !strcmp(v[2], "auto")) { extern int fold_auto; void fold_set(int); void fold_line(char *, int); char b[400]; if (c > 3) fold_set(strcmp(v[3], "off") != 0); fold_line(b, sizeof b); printf("The picture %s when the laptop is folded.\n" T_SUB "%s" T_TEXT "\n", fold_auto ? "turns by itself" : "does not turn by itself", b); return 0; }
     if (c > 2 && !strcmp(v[1], "turn") && !strcmp(v[2], "report")) { void fold_report(void); fold_report(); return 0; }
     if (c > 1 && !strcmp(v[1], "turn")) { int on = c < 3 ? -1 : !strcmp(v[2], "on") ? 1 : !strcmp(v[2], "off") ? 0 : -2; if (on == -2) { printf("usage: monitor turn [on | off | auto [on | off] | report]\n"); return 1; } screen_turn(on); printf("The laptop's screen is %s.\n", screen_turned ? "turned upside down" : "the usual way up"); return 0; }
     if (c > 1 && !strcmp(v[1], "find")) {
         int in, lit, k; found_[0] = 0; monitor_lines(&in, &lit); if (own_lit) { printf("The monitor is on already.\n"); return 0; }
-        if (in & ~lit) { printf("Lighting the monitor ...\n"); redraw(); k = light_self(in & ~lit); say_found(); printf("%s", found_); if (k) { extern int dcn_seen; printf(dcn_seen ? T_OK "The monitor says that it gets a picture." : T_GW "The line works, but the monitor or dock does not say that a picture arrives. If it is dark, a photo of this helps." T_TEXT "\n"); return 0; } printf(T_GW "That did not work. The firmware can try once more." T_TEXT "\n"); }
+        if (in & ~(lit & ~au_was)) { printf("Lighting the monitor ...\n"); redraw(); k = au_light(in & ~(lit & ~au_was)); printf("%s", found_); if (k) { printf(T_OK "The monitor is on." T_TEXT " Should it be dark all the same, a photo of this helps.\n"); au_hold = 0; return 0; } au_fails = 9; printf(T_GW "That did not work. The firmware can try once more." T_TEXT "\n"); }
         printf(T_HI "Every screen goes dark, for up to half a minute. Press Enter when you can read this again; without it the PC restarts after 20 seconds." T_TEXT "\n" "Save your work first. Go on? (y/n) "); redraw(); { Key k = getkey(-1); printf("\n"); if (k.ch != 'y' && k.ch != 'Y') return 0; }
         if (!look_again()) { printf(T_BAD "The firmware does not let its graphics driver start again. Plug the monitor in, then restart the PC." T_TEXT "\n"); return 1; }
         printf("%s" T_HI "Can you read this? Press Enter within 20 seconds." T_TEXT "\n", found_); redraw(); { u64 e = ticks_ms() + 20000; for (;;) { Key k = getkey(1000); if (k.ch == '\n') break; if (ticks_ms() > e) reboot(0); } }
@@ -348,11 +353,45 @@ int c_monitor(int c, char **v) {
     } else if (c > 1 && !strcmp(v[1], "swap")) { void side_exchange(void); if (!side_on) { printf("The screens are not beside each other: monitor beside\n"); return 1; } side_exchange(); return 0;
     } else if (c > 2 && !strcmp(v[1], "main") && (!strcmp(v[2], "laptop") || !strcmp(v[2], "monitor"))) monitor_place(-1, v[2][0] == 'm');
     else if (c > 1) { int side = -1; for (i = 0; i < 4; i++) if (!strcmp(v[c > 2 && !strcmp(v[1], "beside") ? 2 : 1], sides[i])) side = i; for (i = 0; i < 4 && strcmp(v[1], shows[i]); i++); if (side >= 0) i = 3; if (i == 4 || (c > 2 && side < 0)) { printf("usage: monitor [both | beside [left | right | above | below] | only | laptop | main laptop | main monitor | swap | window | turn | find | report]\n"); return 1; }
-        if (side >= 0 && side_on) { monitor_place(side, -1); r = 1; } else { if (side >= 0) monitor_side = side; r = monitor_use(i); } if (r <= 0) { printf(r ? T_BAD "That screen does not take a picture." T_TEXT "\n" : T_GW "There is only one screen. After plugging one in: monitor find, or restart the PC." T_TEXT "\n"); return 1; } }
+        if (side >= 0 && side_on) { monitor_place(side, -1); r = 1; } else { if (side >= 0) monitor_side = side; if (ndisp < 2) { wanted = i; monitor_save(); printf("There is only one screen now. This is how it will be with a monitor.\n"); return 0; } r = monitor_use(i); } if (r <= 0) { printf(r ? T_BAD "That screen does not take a picture." T_TEXT "\n" : T_GW "There is only one screen. After plugging one in: monitor find, or restart the PC." T_TEXT "\n"); return 1; } }
     for (i = 0; i < ndisp; i++) { Disp *d = &disp[i]; int w = 0, h = 0; screen_name(d, n); size_of(d, native_of(d), &w, &h); printf("%s%-17s" T_TEXT "%-9s made for %dx%d, ", i == lead ? T_HI "> " : "  ", n, d->in ? "built in" : "monitor", w, h); if (i == lead) printf("shows %dx%d\n", sys.xres, sys.yres); else if (d->w) printf(d->w == sys.xres && d->ht == sys.yres ? "shows the same\n" : "shows the same as %dx%d\n", d->w, d->ht); else if (side_on && i == (lead == own_disp() ? far_disp() : own_disp())) printf("shows %dx%d, something of its own\n", d->g->Mode->Info->HRes, d->g->Mode->Info->VRes); else printf("dark\n"); }
+    { extern int fb_faults; if (fb_faults) printf(T_GW "%d times a place in the picture could not be written: log drawing" T_TEXT "\n", fb_faults); }
     if (side_on) printf("The monitor stands %s the laptop; the main screen is the %s.\n", monitor_side == 0 ? "to the right of" : monitor_side == 1 ? "to the left of" : sides[monitor_side], monitor_main ? "monitor" : "laptop's");
-    printf(T_SUB "monitor window  a picture of them, to move them about: Start+Shift+M\nmonitor both | beside | only | laptop    Start+M takes the next one\nmonitor left | right | above | below     where the monitor stands\nmonitor main laptop | monitor, monitor swap\nmonitor turn    the laptop's screen upside down, and back: Start+T\nmonitor find    one that was plugged in after the start\nmonitor report  what the graphics chip says about its connectors" T_TEXT "\n"); return 0;
+    printf(T_SUB "monitor window  a picture of them, to move them about: Start+Shift+M\nmonitor both | beside | only | laptop    Start+M takes the next one\nmonitor left | right | above | below     where the monitor stands\nmonitor main laptop | monitor, monitor swap\nmonitor turn    the laptop's screen upside down, and back: Start+T\nmonitor find    one that stays dark; monitor auto on | off: by itself\nmonitor report  what the graphics chip says about its connectors" T_TEXT "\n"); return 0;
 }
+/* ---- by itself ----
+ * A monitor is lit when it is plugged in, and at the start before the login page, so that everything comes up where it was last time. When it goes, everything moves to the laptop.
+ * Should the PC stop while that happens, or within 20 seconds after it, the next start leaves it dark, the one after tries once more, and then it stays off until somebody asks:
+ * monitor-auto.cfg says "on", "off", "trying", "skipped", "trying again" or "failed" */
+#define AUTOF "/system/monitor-auto.cfg"
+extern int locked; int monitor_auto = 1; static int au_hold, au_again, au_fails, au_gone, au_seen, au_was; static u64 au_ok, au_next;
+static void au_note(const char *s) { if (!sys.readonly) write_note(AUTOF, s); }
+static void au_mark(void) { au_note(au_again ? "trying again\n" : "trying\n"); au_ok = ticks_ms() + 20000; }
+static void au_good(void) { au_ok = 0; au_again = au_hold = 0; au_note(monitor_auto ? "on\n" : "off\n"); }
+void monitor_auto_set(int on) { monitor_auto = on; au_fails = au_seen = 0; au_good(); }
+static int au_light(int dark) { int r; au_mark(); found_[0] = 0; r = light_self(dark); if (r) au_was |= 1 << own_con, au_gone = au_fails = 0; else au_ok = 1; say_found(); klog(r ? "monitor: lit by itself, %s\n" : "monitor: not lit\n", shows[monitor_show]); return r; }
+/* what is plugged in and dark. A line that was lit here may still count as lit after the cable was pulled out */
+static int au_dark(void) { int in, lit; monitor_lines(&in, &lit); return in & ~(lit & ~au_was); }
+/* of these, where a monitor answers: a dock may have none, or one that is switched on later */
+static int au_there(int d) { int i; char o[60]; for (i = 0; i < 5; i++) if (d >> i & 1 && monitor_wake(i, o) != 1) d &= ~(1 << i); return d; }
+/* at the start, behind the splash screen */
+int monitor_start(void) {
+    char *t = read_file(AUTOF, 0), *q; int d; if (t) { if ((q = strpbrk(t, "\r\n"))) *q = 0; monitor_auto = strcmp(t, "off") != 0; if (!strcmp(t, "trying")) au_hold = 1, au_note("skipped\n"); else if (!strcmp(t, "skipped")) au_again = 1; else if (!strcmp(t, "trying again") || !strcmp(t, "failed")) au_hold = 2, au_note("failed\n"); free(t); }
+    if (au_hold) klog("monitor: the PC stopped while one was lit; it stays dark in this start\n"); if (!monitor_auto || au_hold || ndisp != 1 || !(d = au_there(au_dark()))) return 0; return au_light(d);
+}
+static void au_lost(void) {
+    klog("monitor: unplugged\n"); dcn_dark(); side_end(); own_lit = 0; au_seen = 0; ndisp = 1; lead = 0; monitor_show = 0; gop = disp[0].g; if (!use_mode(best_mode())) use_mode(gop->Mode->Mode); redraw(); set_status(C_TEXT, "The monitor is gone: everything is on the laptop again");
+}
+/* from getkey() */
+void monitor_tick(void) {
+    static u64 at; static int told; u64 t = ticks_ms(); int in, lit, d; if (sys.safemode || sys.installer || t - at < 700) return; at = t; if (au_ok && t > au_ok) au_good();
+    if (au_hold && !told && !screen_hold && !locked) { told = 1; set_status(C_GW, "The PC stopped while a monitor was switched on, so it stays dark %s: monitor find tries it", au_hold > 1 ? "from now on" : "this time"); }
+    if (own_lit) { monitor_lines(&in, &lit); if (in >> own_con & 1) au_gone = 0; else if (++au_gone > 2) au_lost(); return; }      /* a dock may let go of the line for a moment */
+    if (!monitor_auto || au_hold || screen_hold || locked || ndisp != 1) return; if (!(d = au_dark())) { au_seen = au_fails = 0; return; } if (d != au_seen) { au_seen = d; au_fails = 0; au_next = t + 1400; return; }
+    if (t < au_next || au_fails > 3) return; if (!(d = au_there(d))) { au_next = t + 5000; return; } if (au_light(d)) set_status(C_TEXT, monitor_show == 3 ? "A monitor: it is beside the laptop as before. Start+Shift+M arranges the screens" : "A monitor. Start+M changes what it shows, Start+Shift+M arranges the screens"), redraw(); else au_next = ticks_ms() + 4000 * ++au_fails;
+}
+/* before the PC restarts or goes off: the firmware finds the line as it left it */
+void monitor_bye(void) { if (au_ok) au_good(); if (own_lit) dcn_dark(), own_lit = 0; }
 #endif
 
 #ifndef BOOTMGR

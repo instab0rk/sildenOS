@@ -90,6 +90,7 @@ class Settings {
       Item.new(1, "resolution", "Resolution", "res \%", null, null, "Of the screen that this is on. Choose with the arrows, then press Enter. It goes back by itself if the screen stays dark"),
       Item.new(1, "turn-auto", "Turns by itself", "monitor turn auto \%", "on|off", null, "The laptop's own picture, when it is folded into a tent or a tablet and back. By the sensors of the laptop; hardware shows what they say"),
       Item.new(1, "turn", "Upside down", "monitor turn \%", "on|off", null, "The laptop's own screen, for standing it up like a tent or folding it. Touch turns with it. Also Start+T, and quick settings"),
+      Item.new(1, "monitor-auto", "By itself", "monitor auto \%", "on|off", "it comes on when it is plugged in|it waits for: monitor find", "On laptops with AMD Ryzen 4000 to 7030. It comes back the way the screens stood last time"),
       Item.new(4, "sound", "Sound", "volume \%", "on|mute", "on|off", "Of everything. Also the key for it on the laptop"),
       Item.new(4, "volume", "Volume", "volume \%", 0..100, null, "Also the keys for it on the laptop, and volume in the terminal"),
       Item.new(4, "blips", "Notifications", "sound blips \%", "on|off", "make a sound|are silent", "The tone when a message comes up in the corner"),

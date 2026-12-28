@@ -681,14 +681,15 @@ snapshots stay, and the old source is copied to `/home/before-upgrade`.
 | `monitor laptop` | only the laptop's own |
 | `monitor turn` | the laptop's own screen upside down, and back: for standing it up like a tent, or folded as a tablet. Touch turns with it, a monitor stays as it is. Also **Start+T**, quick settings (Start+A, or a finger on its button) and SETTINGS; it stays that way after a restart. There is no keyboard on the screen yet. Test: `tests/vm/turn.py` |
 | `monitor turn auto on` or `off` | the picture turns by itself when the laptop is folded (on from the start): in a tent it is upside down, as a tablet it goes by where down is, as an ordinary laptop it is always the usual way up. A turn by hand holds until the laptop is folded again. It asks the AMD Sensor Fusion Hub (1022:15e4) and the hinge of Lenovo's Yogas; `hardware` shows what they say, and `monitor turn report` what they said during the last changes, for a photo. Code: `src/kernel/fold.c`, test: `tests/vm/fold.py` |
-| `monitor find` | looks for one that was plugged in after the start. On AMD Ryzen 4000 to 7030 sildenOS lights it itself (`src/kernel/dcn.c`), up to 1920x1080 at 60, and says what came of every step; once per start, it does not come on by itself yet. When that does not work, or on another PC, it asks first and then starts the firmware's graphics driver again: every screen goes dark for up to half a minute, and without Enter within 20 seconds the PC restarts |
+| `monitor auto on` or `off` | on laptops with AMD Ryzen 4000 to 7030 sildenOS lights a monitor itself (`src/kernel/dcn.c`), one, at up to 1920x1080 at 60: at the start and when it is plugged in (on from the start). It comes back the way the screens stood last time. If the PC stops while that happens, or within 20 seconds after it, the next start leaves the monitor dark, the one after tries once more, and then it waits for `monitor find`. Test: `tests/vm/hotplug.py` |
+| `monitor find` | tries one that stays dark, and says what came of every step. When that does not work, or on another PC, it asks first and then starts the firmware's graphics driver again: every screen goes dark for up to half a minute, and without Enter within 20 seconds the PC restarts |
 | `monitor report` | what the graphics chip says about its connectors: what is plugged in, and where a picture goes (AMD Ryzen 4000 to 7030). A monitor or dock that stays dark is asked what it is. For a photo |
 
 Beside each other: the pointer goes over the edge where the other screen stands, and the keys go where the pointer goes. **Start+Tab** jumps there, **Start+O** changes
 the two over. A workspace is on one screen at a time; when you ask for one that the other screen shows, the keys go there.
 
-**Start+M** takes the next one: beside each other, only the monitor, only the laptop, the same on both. Apart from `monitor find` on AMD, sildenOS has no graphics driver of its own: it draws where the PC's
-firmware has lit a screen. So a monitor at USB-C or HDMI should be plugged in when the PC starts. When it is pulled out while it is the only one in use: Start+M. Tests: `tests/vm/monitor.py`, `tests/vm/screens.py`,
+**Start+M** takes the next one: beside each other, only the monitor, only the laptop, the same on both. Apart from `monitor auto` on AMD, sildenOS has no graphics driver of its own: it draws where the PC's
+firmware has lit a screen. So on other PCs a monitor at USB-C or HDMI should be plugged in when the PC starts, and when it is pulled out while it is the only one in use: Start+M. Tests: `tests/vm/monitor.py`, `tests/vm/screens.py`,
 `tests/host/stretch_test.c`, `tests/host/dock_test.c` and `tests/host/dcn_test.c`.
 
 ## Screen speed
