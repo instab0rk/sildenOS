@@ -24,7 +24,7 @@ int win_open(const char *name, const char *arg) {
 /* for a key: the same one again closes it */
 void win_toggle(const char *name) { if (!strcmp(shut, name)) return; if (!strcmp(win_name(), name)) tray_on = 0; else win_open(name, 0); }
 void win_forget(void *owner) { int i, j; char was[16]; strcpy(was, win_name()); for (i = j = 0; i < nwin; i++) if (wren_owner(win[i].ref) != owner) win[j++] = win[i]; nwin = j; if (was[0]) { if ((i = find(was)) < 0) tray_on = 0; else cur = i; } system_forget(owner); }
-static void broken(void) { set_status(C_BAD, "The window %s stopped after an error", win[cur].name); tray_on = 0; }
+static void broken(void) { set_status(C_BAD, "The window %s stopped after an error", win[cur].name); tray_on = 0; invalidate(); }      /* whatever it was doing to the screens: all of it is drawn anew */
 void tray_draw(void) {                                             /* at the end of redraw() */
     int r; if (!tray_on) return; scroll_off(); if (tray_on != 4) { hotspot_only_bar(0); return; } hotspot_only_bar(!strcmp(win_name(), "power")); drawn = ticks_ms();
     if (fresh && !wren_busy(win[cur].ref)) { fresh = 0; if (!wren_open(win[cur].ref, arg_)) { broken(); return; } } r = wren_draw(win[cur].ref, rect(0, 0, sys.cols, sys.rows)); if (!r) broken();
@@ -126,7 +126,8 @@ static void m_state(WrenVM *vm) { static const char *const s[] = { "both", "lapt
 static void m_set(WrenVM *vm) { static const char *const s[] = { "both", "laptop", "only", "beside" }; int i; for (i = 0; i < 4 && strcmp(s[i], STR(1)); i++); wrenSetSlotBool(vm, 0, i < 4 && monitor_set(i)); }
 static void m_place(WrenVM *vm) { static const char *const s[] = { "right", "left", "above", "below" }; int i; for (i = 0; i < 4 && strcmp(s[i], STR(1)); i++); monitor_place(i < 4 ? i : -1, wrenGetSlotType(vm, 2) == WREN_TYPE_BOOL ? wrenGetSlotBool(vm, 2) : -1); }
 static void m_save(WrenVM *vm) { monitor_save(); } static void m_turn(WrenVM *vm) { screen_turn(-1); } static void m_swap(WrenVM *vm) { side_exchange(); }
-static void m_modes(WrenVM *vm) { int i, k, w, h, a, b; list(vm); for (i = 0; i < mode_count(); i++) { mode_info(i, &w, &h); if (!w) continue; for (k = 0; k < i; k++) { mode_info(k, &a, &b); if (a == w && b == h) break; } if (k < i) continue; wrenSetSlotNewList(vm, 2); wrenSetSlotDouble(vm, 1, w); wrenInsertInList(vm, 2, -1, 1); wrenSetSlotDouble(vm, 1, h); wrenInsertInList(vm, 2, -1, 1); wrenInsertInList(vm, 0, -1, 2); } }
+int mode_fixed(void);      /* the resolution cannot be changed now: only that one */
+static void m_modes(WrenVM *vm) { int i, k, w, h, a, b, f = mode_fixed(); list(vm); for (i = 0; i < mode_count(); i++) { mode_info(i, &w, &h); if (!w || (f && (w != sys.xres || h != sys.yres))) continue; for (k = 0; k < i; k++) { mode_info(k, &a, &b); if (a == w && b == h) break; } if (k < i) continue; wrenSetSlotNewList(vm, 2); wrenSetSlotDouble(vm, 1, w); wrenInsertInList(vm, 2, -1, 1); wrenSetSlotDouble(vm, 1, h); wrenInsertInList(vm, 2, -1, 1); wrenInsertInList(vm, 0, -1, 2); } }
 static void m_mode(WrenVM *vm) { wrenSetSlotBool(vm, 0, set_resolution(NUM(1), NUM(2)) != 0); } static void m_keep(WrenVM *vm) { settings_save(); }
 static const struct { const char *cls, *sig; Fn fn; } binds[] = {
     { "Windows", "add(_,_,_)", w_add }, { "Windows", "open(_,_)", w_open }, { "Windows", "close()", w_close }, { "Windows", "current", w_name }, { "Windows", "column(_)", w_bar },

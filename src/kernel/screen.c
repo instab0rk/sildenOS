@@ -32,9 +32,10 @@ static void to_screen(GOP *g, u32 *buf, int op, int x, int y, int w, int h) {
             return; } }
     if ((!video_direct || f->PixelFormat > 1 || !g->Mode->FbBase) && !EFI_ERR(g->Blt(g, buf, op, 0, 0, x, y, w, h, op ? w * 4 : 0))) return;
     if (f->PixelFormat > 1) return;
+    if (!op && f->PixelFormat == 1 && w <= WIDEST) for (i = 0; i < w; i++) tline[i] = *buf;      /* one colour goes the same way as a picture: a place that cannot be written stops nothing */
     for (j = 0; j < h; j++) {                                    /* whole rows in order: fastest for write-combining memory */
-        u32 *d = (u32 *)g->Mode->FbBase + (u64)(y + j) * f->PixelsPerScanLine + x, *src = op ? buf + j * w : 0;
-        if (f->PixelFormat == 1 && op) { fb_row = (u64)d; copy8(d, src, w >> 1); fb_row = 0; if (w & 1) d[w - 1] = src[w - 1]; }
+        u32 *d = (u32 *)g->Mode->FbBase + (u64)(y + j) * f->PixelsPerScanLine + x, *src = op ? buf + j * w : w <= WIDEST ? tline : 0;
+        if (f->PixelFormat == 1 && src) { fb_row = (u64)d; copy8(d, src, w >> 1); fb_row = 0; if (w & 1) d[w - 1] = src[w - 1]; }
         else for (i = 0; i < w; i++) { u32 c = op ? src[i] : *buf; d[i] = f->PixelFormat ? c : (c & 0xff00) | c >> 16 & 255 | (c & 255) << 16; }
     }
 }
@@ -215,15 +216,19 @@ static int common_mode(void) {
     int m, i, w, h, nw, nh, best = -1, area = 0; if (ndisp < 2 || !size_of(&disp[lead], native_mode(), &nw, &nh)) return -1;
     for (m = 0; m < mode_count(); m++) { if (!size_of(&disp[lead], m, &w, &h) || w * h <= area || w * h < nw * nh / 4 * 3 || w > nw || h > nh) continue; for (i = 0; i < ndisp && (i == lead || mode_of(disp[i].g, w, h) >= 0); i++); if (i == ndisp) best = m, area = w * h; } return best;
 }
+/* While a monitor is lit that the firmware knows nothing of, the firmware must not change the laptop's resolution: it would set up the chip as if it were alone. The picture is made to fit instead */
+static int own_lit; static GOP own_g; static int fixed(GOP *g) { return own_lit && g != &own_g; }
+static EFI_STATUS set_mode(GOP *g, int m) { return fixed(g) && mode_known ? 1ULL << 63 | 3 : g->SetMode(g, m); }
+int mode_fixed(void) { return fixed(gop); }
 static int use_mode(int i) {
     int w, h, k, m, a, b, wide = 0; u32 black = 0; side_end();
     /* A boot menu such as Ventoy or GRUB may have changed the screen without the firmware noticing,
      * so the first time the mode is always set, even if it claims to be set already. */
-    if ((!mode_known || i != (int)gop->Mode->Mode) && EFI_ERR(gop->SetMode(gop, i)) && i != (int)gop->Mode->Mode) return 0;
+    if ((!mode_known || i != (int)gop->Mode->Mode) && EFI_ERR(set_mode(gop, i)) && i != (int)gop->Mode->Mode) return 0;
     mode_info(i, &w, &h);
     if (!w) { w = gop->Mode->Info->HRes; h = gop->Mode->Info->VRes; }
-    for (k = 0; k < ndisp; k++) { Disp *d = &disp[k]; int same; if (k == lead) continue; d->w = 0; same = mode_of(d->g, w, h); m = same >= 0 && !monitor_show ? same : native_of(d);
-        if ((!mode_known || m != (int)d->g->Mode->Mode) && EFI_ERR(d->g->SetMode(d->g, m)) && m != (int)d->g->Mode->Mode) continue;
+    for (k = 0; k < ndisp; k++) { Disp *d = &disp[k]; int same; if (k == lead) continue; d->w = 0; same = mode_of(d->g, w, h); m = fixed(d->g) ? (int)d->g->Mode->Mode : same >= 0 && !monitor_show ? same : native_of(d);
+        if ((!mode_known || m != (int)d->g->Mode->Mode) && EFI_ERR(set_mode(d->g, m)) && m != (int)d->g->Mode->Mode) continue;
         a = d->g->Mode->Info->HRes; b = d->g->Mode->Info->VRes; to_screen(d->g, &black, 0, 0, 0, a, b); if (monitor_show) continue;
         if (a * h > b * w) d->ht = b, d->w = (int)((u64)b * w / h); else d->w = a, d->ht = (int)((u64)a * h / w); d->x = (a - d->w) / 2; d->y = (b - d->ht) / 2; if (a > wide) wide = a; }
     free(stretch); stretch = wide ? malloc((u64)wide * 4 + 64) : 0; if (wide && !stretch) for (k = 0; k < ndisp; k++) if (k != lead) disp[k].w = 0;
@@ -231,11 +236,11 @@ static int use_mode(int i) {
     sys.xres = w; sys.yres = h; set_font(font_choice); if (monitor_show == 3) side_make();
     return 1;
 }
-static int best_mode(void) { int m = want_w ? mode_of(gop, want_w, want_h) : -1; if (m < 0 && !monitor_show) m = common_mode(); return m >= 0 ? m : native_mode(); }
+static int best_mode(void) { int m; if (fixed(gop)) return gop->Mode->Mode; m = want_w ? mode_of(gop, want_w, want_h) : -1; if (m < 0 && !monitor_show) m = common_mode(); return m >= 0 ? m : native_mode(); }
 int set_resolution(int w, int h) {
     int i, a, b;
     if (side_on) {                                                /* only the screen that one is on; the other stays as it is */
-        int m = w ? mode_of(gop, w, h) : native_mode(), was = gop->Mode->Mode; if (m < 0 || (m != was && EFI_ERR(gop->SetMode(gop, m)) && m != (int)gop->Mode->Mode)) return 0; mode_info(m, &a, &b); if (!a) return 0;
+        int m = w ? mode_of(gop, w, h) : native_mode(), was = gop->Mode->Mode; if (m < 0 || (m != was && EFI_ERR(set_mode(gop, m)) && m != (int)gop->Mode->Mode)) return 0; mode_info(m, &a, &b); if (!a) return 0;
         if (m == native_mode()) w = h = 0; if (side_second) far_w = w, far_h = h; else want_w = w, want_h = h; sys.xres = a; sys.yres = b; set_font(font_choice); redraw(); return 1; }
     want_w = want_h = 0; if (!w) { if (!use_mode(best_mode())) return 0; redraw(); return 1; }
     for (i = 0; i < mode_count(); i++) { mode_info(i, &a, &b); if (a == w && b == h) { if (i == native_mode() && ndisp < 2) ; else if (i != best_mode()) want_w = w, want_h = h; if (!use_mode(i)) return 0; redraw(); return 1; } }
@@ -308,8 +313,8 @@ static int light(EFI_HANDLE c, u32 *a, int n, int dark) {
     return gop ? lit & dark : 0;
 }
 /* A monitor that sildenOS lights itself: a screen like those of the firmware, with one resolution */
-u64 monitor_light(int i, u64 fb, u64 size, u8 *e, char *say, int n, int *w, int *h); void dcn_dark(void); static int own_lit, own_con;
-static GOP own_g; static GOP_INFO own_i; static EFI_EDID own_e; static u8 own_ed[128];
+u64 monitor_light(int i, u64 fb, u64 size, u8 *e, char *say, int n, int *w, int *h); void dcn_dark(void); static int own_con;
+static GOP_INFO own_i; static EFI_EDID own_e; static u8 own_ed[128];
 static EFI_STATUS own_query(void *g, u32 m, u64 *n, GOP_INFO **f) { if (m || EFI_ERR(BS->AllocatePool(4, sizeof own_i, (void **)f))) return 1ULL << 63 | 2; **f = own_i; *n = sizeof own_i; return 0; }
 static EFI_STATUS own_blt(void *g, u32 *b, int op, u64 sx, u64 sy, u64 dx, u64 dy, u64 w, u64 h, u64 delta) { return 1ULL << 63 | 3; }
 static EFI_STATUS own_set(void *g, u32 m) { return m ? 1ULL << 63 | 3 : 0; }
@@ -641,7 +646,7 @@ void side_swap(void) {
     sw(&sa, rest.sa, sizeof sa); sw(pr, rest.pr, sizeof pr); hotspot_swap(); gop = disp[lead].g; strcpy(rest_name, n);
 }
 static void side_make(void) {                                        /* the main one has its resolution already; now the other */
-    int k = lead == own_disp() ? far_disp() : own_disp(), m, a, b, tab = sys.tab; Disp *d; if (k < 0 || side_on) return; d = &disp[k]; m = far_w ? mode_of(d->g, far_w, far_h) : -1; if (m >= 0 && m != (int)d->g->Mode->Mode) d->g->SetMode(d->g, m);
+    int k = lead == own_disp() ? far_disp() : own_disp(), m, a, b, tab = sys.tab; Disp *d; if (k < 0 || side_on) return; d = &disp[k]; m = far_w ? mode_of(d->g, far_w, far_h) : -1; if (m >= 0 && m != (int)d->g->Mode->Mode) set_mode(d->g, m);
     a = d->g->Mode->Info->HRes; b = d->g->Mode->Info->VRes; memset(&rest, 0, sizeof rest); rest.lead = k; rest.wall_n = -1; in_other = 1; side_swap(); sys.xres = a; sys.yres = b; set_font(font_choice); sys.view = rect(0, 1, sys.cols, sys.rows - 2); rest.fc = font_choice; side_swap(); sys.tab = tab; in_other = 0; side_on = 1; side_second = 0; klog("monitor: beside each other, %dx%d and %dx%d\n", sys.xres, sys.yres, a, b);
 }
 void side_end(void) {                                                /* one screen again: with what was worked on last */

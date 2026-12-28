@@ -1,5 +1,10 @@
 # What is new
 
+## 1.71
+- **A dock can be unplugged and plugged in again.** Many have a network port, and sildenOS held on to it when the dock was gone; the firmware then stopped the PC when the dock came back. Now it lets go at once, and the Wi-Fi takes over.
+- **"The same" in the window SCREENS** no longer ends with an error and half a picture. sildenOS does not let the firmware change the laptop's resolution any more while a monitor is on that the firmware does not know; the picture is made larger or smaller for the monitor instead. The laptop's resolution can be changed while no monitor is on.
+- After an error in a window the whole screen is drawn again.
+
 ## 1.70
 - **A monitor at USB-C comes on by itself**, on laptops with AMD Ryzen 4000 to 7030: at the start, before the login page, and whenever one is plugged in. No more `monitor find`. When it is unplugged, everything moves to the laptop. `monitor auto off`, or SETTINGS, Screens, switches this off.
 - **The arrangement is remembered**: beside each other or the same picture, on which side, and which is the main screen, also when the monitor was gone in between. It can be chosen while no monitor is there: `monitor beside left`.

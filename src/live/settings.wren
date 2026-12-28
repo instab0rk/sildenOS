@@ -312,7 +312,7 @@ class SystemTab {
     var want = _want
     _want = null
     if (want == null || (want[0] == w && want[1] == h)) {
-      _note = [Color.sub, "Choose another one with the arrows first"]
+      _note = [Color.sub, Screens.modes.count < 2 ? "It cannot be changed while the monitor is on" : "Choose another one with the arrows first"]
     } else if (!Screens.resolution(want[0], want[1])) {
       _note = [Color.bad, "This screen or its firmware does not offer %(want[0])x%(want[1])"]
     } else {
