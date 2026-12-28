@@ -194,12 +194,13 @@ static int run_one(char *b, int depth, const char *skip) {
         if (!write_file(redir, t, k)) printf(T_BAD "cannot write %s" T_TEXT "\n", redir); else touched(redir); free(t); } }
     return r;
 }
-/* Built-in programs: /home/programs/built-in/<name>.wren or .c adds the command <name>. The names are known from the start, but a file is
+/* Built-in programs: /home/programs/built-in/<name>.wren, .c, .py, .js or .lua adds the command <name>. The names are known from the start, but a file is
  * read only when its command is first used: they are not in the snapshots, so a bad one must not be able to stop the PC from starting. */
 #define BUILTIN "/home/programs/built-in/"
+int lang_of(const char *path); extern const char *const lang_ends[];
 static char builtin;                                            /* the owner of the names */
 static int c_builtin(int c, char **v) {
-    char p[300]; struct Cmd *k; snprintf(p, sizeof p, BUILTIN "%.200s.wren", v[0]); if (exists(p) != 1) snprintf(p, sizeof p, BUILTIN "%.200s.c", v[0]);
+    char p[300]; struct Cmd *k; int i; snprintf(p, sizeof p, BUILTIN "%.200s.wren", v[0]); if (exists(p) != 1) snprintf(p, sizeof p, BUILTIN "%.200s.c", v[0]); for (i = 0; lang_ends[i] && exists(p) != 1; i++) snprintf(p, sizeof p, BUILTIN "%.200s%s", v[0], lang_ends[i]); if (lang_of(p) >= 0 && exists(p) == 1) return cc_run(p, 0, c, v);
     if (exists(p) != 1) { printf(T_BAD "%s is no longer in " BUILTIN T_TEXT "\n", v[0]); return 1; }
     if (!cc_load(p, 0)) return 1;
     if (!(k = find_cmd(v[0])) || k->fn == c_builtin) { printf(T_BAD "%s has no command called %s" T_TEXT "\n", p, v[0]); return 1; }
@@ -208,8 +209,8 @@ static int c_builtin(int c, char **v) {
 void builtin_init(void) {
     Entry *e; int i, n = list_dir("/home/programs/built-in", &e); void *o = cur_owner; cur_owner = &builtin;
     for (i = 0; i < n; i++) {                                   /* the first line of the file says what it does */
-        char p[300], name[64], *d, *t, *q, *z; if (e[i].dir || strlen(e[i].name) > 60) continue; strcpy(name, e[i].name); if (!(d = strrchr(name, '.')) || (stricmp(d, ".wren") && stricmp(d, ".c"))) continue; *d = 0; if (find_cmd(name)) continue;
-        snprintf(p, sizeof p, BUILTIN "%s", e[i].name); if (!(t = read_file(p, 0))) continue; for (q = t; *q == '/' || *q == '*' || *q == ' '; q++); if ((z = strpbrk(q, "\r\n"))) *z = 0; if (strlen(q) > 120) q[120] = 0; add_command(name, strdup(q), c_builtin); free(t);
+        char p[300], name[64], *d, *t, *q, *z; if (e[i].dir || strlen(e[i].name) > 60) continue; strcpy(name, e[i].name); if (!(d = strrchr(name, '.')) || (stricmp(d, ".wren") && stricmp(d, ".c") && lang_of(name) < 0)) continue; *d = 0; if (find_cmd(name)) continue;
+        snprintf(p, sizeof p, BUILTIN "%s", e[i].name); if (!(t = read_file(p, 0))) continue; for (q = t; *q && strchr("/* #-\"'", *q); q++); if ((z = strpbrk(q, "\r\n"))) *z = 0; if (strlen(q) > 120) q[120] = 0; add_command(name, strdup(q), c_builtin); free(t);
     }
     if (n >= 0) free(e); cur_owner = o;
 }
@@ -234,7 +235,7 @@ int open_in_editor(const char *p) { int r = ed_open(p); go_tab("EDITOR"); return
 /* ---- completion ---- */
 /* What can follow a command. %P programs, %R those that run, %T themes, %S snapshots, %C commands, %A aliases, %W Wi-Fi networks, %F files. A command that is not here takes files. */
 static const struct { const char *at, *words; } follow[] = {
-    { "programs", "open stop boot new" }, { "programs open", "%P" }, { "programs stop", "%R" }, { "programs boot", "%P" }, { "programs boot *", "on off" }, { "programs new", "" }, { "pkill", "%R firefox" }, { "kill", "%R firefox" }, { "pkill *", "%R" }, { "plist", "%R" }, { "help", "%C" }, { "unalias", "%A" }, { "alias", "%A" },
+    { "programs", "open stop boot new" }, { "programs open", "%P" }, { "programs stop", "%R" }, { "programs boot", "%P" }, { "programs boot *", "on off" }, { "programs new", "" }, { "programs new *", "wren python javascript lua c" }, { "languages", "functions" }, { "python", "%F" }, { "javascript", "%F" }, { "lua", "%F" }, { "pkill", "%R firefox" }, { "kill", "%R firefox" }, { "pkill *", "%R" }, { "plist", "%R" }, { "help", "%C" }, { "unalias", "%A" }, { "alias", "%A" },
     { "theme", "%T" }, { "rollback", "%S" }, { "snap", "delete" }, { "snap delete", "%S" }, { "js", "on off log" }, { "log", "last all" }, { "user", "new password name remove" }, { "lock", "after" }, { "lock after", "off 5 10 30" },
     { "browser", "firefox silden boot share install report" }, { "browser boot", "on off" }, { "browser share", "home downloads off" }, { "linux", "start stop status about test" }, { "video", "fast safe" }, { "monitor", "both beside only laptop left right above below main swap window turn find report" }, { "monitor main", "laptop monitor" }, { "keyboard usb", "own firmware" }, { "font", "auto 14 16 18 20 22 24 28 32 36 40 48" }, { "keymap", "us no" }, { "keyboard", "own firmware" }, { "res", "auto" },
     { "wifi", "scan connect on off forget log country" }, { "bluetooth", "add remove on off window report" }, { "wifi connect", "%W" }, { "mouse", "on off speed touchpad firmware gestures scroll log save" }, { "mouse touchpad", "on off" }, { "mouse firmware", "on off" }, { "mouse gestures", "on off" }, { "mouse scroll", "natural classic" }, { "mouse log", "all" }, { "cookies", "clear" },
@@ -338,7 +339,7 @@ static int c_find(int c, char **v) { if (!need(c, 2, "find <part of name> [direc
 static int c_hex(int c, char **v) { u8 *t; size_t n, i, j; if (!need(c, 2, "hexdump <file>")) return 1; if (!(t = (u8 *)read_file(v[1], &n))) return fail(v[1]); for (i = 0; i < n; i += 16) { printf(T_SUB "%08x " T_TEXT, (u32)i); for (j = 0; j < 16; j++) if (i + j < n) printf(" %02x", t[i + j]); else printf("   "); printf(T_PC "  "); for (j = 0; j < 16 && i + j < n; j++) printf("%c", t[i + j] >= 32 && t[i + j] < 127 ? t[i + j] : '.'); printf(T_TEXT "\n"); } free(t); return 0; }
 static int c_edit(int c, char **v) { go_tab("EDITOR"); if (c > 1) ed_open(v[1]); return 0; }
 static int c_fix(int c, char **v) { if (!cc_errline) { printf("No compile error to fix.\n"); return 0; } { int l = cc_errline; char m[256], f[256]; strcpy(m, cc_errmsg); strcpy(f, cc_errfile); if (ed_open(f)) { Key k; char t[12]; memset(&k, 0, sizeof k); go_tab("EDITOR"); k.ctrl = 1; k.ch = 'g'; ed_key(k); k.ctrl = 0; snprintf(t, 12, "%d", l); { int i; for (i = 0; t[i]; i++) k.ch = t[i], ed_key(k); } k.ch = '\n'; ed_key(k); set_status(C_BAD, "line %d: %s", l, m); } } return 0; }
-static int c_run(int c, char **v) { char a[512]; if (!need(c, 2, "run <file.wren or file.c> [arguments]")) return 1; abs_path(a, v[1]); return cc_run(a, 0, c - 1, v + 1); }
+static int c_run(int c, char **v) { char a[512]; if (!need(c, 2, "run <file.py, .js, .lua, .c or .wren> [arguments]")) return 1; abs_path(a, v[1]); return cc_run(a, 0, c - 1, v + 1); }
 static void join(char *o, int c, char **v, int from) { int i; o[0] = 0; for (i = from; i < c; i++) { if (strlen(o) + strlen(v[i]) > 76) break; strcat(o, v[i]); if (i < c - 1) strcat(o, " "); } }
 static int c_build(int c, char **v) { char n[100]; if (ed_modified()) { printf(T_GW "The editor has unsaved changes: press F3 then Ctrl+S first." T_TEXT "\n"); return 1; } join(n, c, v, 1); return !snap_update(n); }
 static int c_diff(int c, char **v) { if (ro()) return 1; if (!src_diff(1)) printf("/src matches " T_HI "%s" T_TEXT "\n", sys.snapshot); return 0; }
@@ -379,7 +380,7 @@ static int c_disks(int c, char **v) { cmd_disks(); return 0; }
 
 void shell_init(void) {
     static const struct { const char *n, *h; CmdFn f; } t[] = {
-        { "edit", "open the editor, or a file in it", c_edit }, { "run", "run a .wren or .c file once", c_run }, { "fix", "open the editor at the last compile error", c_fix }, { "diff", "what changed in /src since this snapshot", c_diff },
+        { "edit", "open the editor, or a file in it", c_edit }, { "run", "run a .py, .js, .lua, .c or .wren file", c_run }, { "fix", "open the editor at the last compile error", c_fix }, { "diff", "what changed in /src since this snapshot", c_diff },
         { "build", "save your changes in /src as the next snapshot (update1, update2, ...), rebuilding the kernel if needed", c_build }, { "update", "is there a new version of sildenOS on the internet? Then install it", c_update }, { "modules", "list loaded live files", c_modules }, { "unload", "remove a live file until next start", c_unload },
         { "snap", "list snapshots; snap delete <name>", c_snap }, { "rollback", "go back to a snapshot (default: the one before this)", c_rollback }, { "install", "install sildenOS on an internal disk (erases it)", cmd_install }, { "reboot", "restart", c_reboot }, { "poweroff", "turn the machine off", c_reboot },
         { "monitor", "a second screen: monitor window, or both | beside | only | laptop, and monitor find for one plugged in just now (Start+M). monitor turn: the laptop's screen upside down (Start+T)", c_monitor },
@@ -391,7 +392,7 @@ void shell_init(void) {
         { "cores", "the processor's cores and threads: cores [all | cores | off | test]", c_cores }, { "sleep", "save everything and switch off; starts where you left off", c_sleep }, { "lid", "what closing the lid does: lid sleep | lid nothing", c_lid }, { "battery", "charge, time left and battery health", c_battery }, { "temp", "processor temperature and fan speed", c_temp }, { "power", "how fast the processor may run, and what it uses: power auto | quiet | full", c_power }, { "fan", "fan control: fan auto | max | firmware | test", c_fan }, { "installer", "what a start from a USB stick runs: installer on | off", c_installer },
         { "help", "this list", c_help }, { "sysinfo", "machine details", c_sysinfo }, { "hardware", "what this PC is made of, and what sildenOS can use; for a photo", c_hardware }, { "notify", "the last notifications: notify clear | on | off, or notify <text>", c_notify }, { "screenshot", "a picture of the screen: screenshot [area | <file.png>]", c_screenshot }, { "draw", "draw on the screen, then take a picture of it (Start+Shift+D)", c_draw }, { "disks", "list disks", c_disks }, { "date", "date and time", c_date } };
     int i; for (i = 0; i < (int)(sizeof t / sizeof *t); i++) add_command(t[i].n, t[i].h, t[i].f);
-    windows_init(); ui_init(); safe_chrome = sys.chrome;
+    { void lang_init(void); lang_init(); } windows_init(); ui_init(); safe_chrome = sys.chrome;
     add_tab("TERMINAL", term_draw, 0); add_tab("EDITOR", ed_draw, ed_key); add_tab("SNAPSHOTS", snap_draw, snap_key); add_tab("SYSTEM", system_draw, system_key);
     sys.status_col = C_TEXT;
 }

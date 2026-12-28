@@ -9,7 +9,7 @@ its own source code, editor and compiler. Save a file and the change is on the s
 - **A desktop from the keyboard**: terminals as tiles, workspaces, search, a calendar, wallpapers.
 - **Wi-Fi, sound, touchpad, firewall**: drivers of its own.
 - **Firefox**, in a small Linux behind the glass.
-- **Programs in [Wren](https://wren.io)**: a few lines make a new one.
+- **Programs in Python, JavaScript, Lua, C or [Wren](https://wren.io)**: write them in its editor, press Ctrl+R and they run.
 
 | The system's own source, in its own editor | NETWORK_TOOL: what is on your network |
 |---|---|

@@ -61,6 +61,14 @@ size_t fread(void *p, size_t s, size_t n, FILE *f) {
 int fseek(FILE *f, long off, int wh) { f->pos = off + (wh == SEEK_CUR ? f->pos : wh == SEEK_END ? f->len : 0); return 0; }
 long ftell(FILE *f) { return (long)f->pos; }
 int fflush(FILE *f) { return 0; }
+int feof(FILE *f) { return f->pos >= f->len; }
+int ferror(FILE *f) { return 0; }
+int fgetc(FILE *f) { return f->pos < f->len ? (u8)f->buf[f->pos++] : EOF; }
+int ungetc(int c, FILE *f) { if (c != EOF && f->pos) f->pos--; return c; }
+char *fgets(char *b, int n, FILE *f) { int i = 0, c; if (f == stdin) { char *l = read_line(""); if (!l) return 0; snprintf(b, n, "%s\n", l); return b; } while (i < n - 1 && (c = fgetc(f)) != EOF) { b[i++] = c; if (c == '\n') break; } if (!i) return 0; b[i] = 0; return b; }
+char *getenv(const char *name) { return 0; }
+#include "locale.h"
+struct lconv *localeconv(void) { static struct lconv l = { "." }; return &l; }
 int fclose(FILE *f) {
     int r = 0;
     if (f == stdout || f == stderr || f == stdin) return 0;

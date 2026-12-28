@@ -1,0 +1,25 @@
+import s, { exists, output, size } from "silden";
+import { twice } from "./helper.js";
+import data from "./data.json";
+let n = 0;
+const ok = (name, got, want = true) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) console.log("BAD", name, got, "wanted", want); };
+ok("args", args.slice(1), ["one", "two words"]);
+ok("module", [twice(21), data.a[1]], [42, 2]);
+ok("numbers", [0.1 + 0.2, (1234.5678).toFixed(2), 2n ** 100n + "", Math.sin(1), Math.max(1, 2)], [0.30000000000000004, "1234.57", "1267650600228229401496703205376", 0.8414709848078965, 2]);
+class A { #v; constructor(v) { this.#v = v; } get v() { return this.#v; } static of(v) { return new A(v); } }
+ok("class", A.of(5).v, 5);
+ok("spread", [...new Set([1, 1, 2]), ...[3]].map((x) => x ** 2), [1, 4, 9]);
+ok("re", "me@home".replace(/(\w+)@(\w+)/, "$2 at $1"), "home at me");
+ok("text", ["æøå".length, "a-b".split("-"), `x${1 + 1}`], [3, ["a", "b"], "x2"]);
+ok("silden", [exists("/home"), size().length, output("echo hi").trim()], [2, 2, "hi"]);
+s.write("/home/lang/js.txt", "fine æ"); ok("files", s.read("/home/lang/js.txt"), "fine æ"); s.remove("/home/lang/js.txt"); ok("none", s.read("/home/lang/js.txt"), null);
+let why = ""; try { s.get("http://127.0.0.1:1/"); } catch (e) { why = "caught"; } ok("error", why, "caught");
+const order = [];
+setTimeout(() => order.push("c"), 60); setTimeout(() => order.push("b"), 5); Promise.resolve().then(() => order.push("a"));
+let k = 0; const every = setInterval(() => { if (++k === 3) clearInterval(every); }, 5);
+await new Promise((r) => setTimeout(r, 120));
+ok("timers", [order, k], [["a", "b", "c"], 3]);
+ok("date", new Date(0).toISOString(), "1970-01-01T00:00:00.000Z");
+console.log({ a: 1, b: [1, 2, { c: "x" }], f() {} }, new Map([["k", 1]]), "%d%%", null);
+console.log("javascript did", n);
+exit(4);

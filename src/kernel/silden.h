@@ -97,6 +97,7 @@ int  cursor_shown(void);                                     /* for text cursors
 
 /* input and time */
 Key  getkey(int timeout_ms);                                 /* -1 waits forever; ch and key are 0 on timeout */
+char *read_line(const char *prompt);                         /* lets a line be typed in the terminal; it is there until the next call */
 int  interrupted(void);                                      /* 1 after Ctrl+C */
 void sleep_ms(int ms); void drowse(int us);
 u64  ticks_ms(void); u64 ticks_us(void);                                         /* since boot */
@@ -146,6 +147,8 @@ const u8 *clip_image(int *n); void set_clip_image(u8 *png, int n); int is_png(co
 
 /* system */
 int  open_in_editor(const char *path);
+void open_path(const char *path);                            /* opens a file with what fits it */
+void audio_beep(int hz, int ms);                             /* a tone */
 void add_command(const char *name, const char *help, CmdFn fn);
 void go_tab(const char *name);
 void add_tab(const char *name, DrawFn draw, KeyFn key);

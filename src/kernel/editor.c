@@ -86,6 +86,7 @@ static void beside(void) {                                      /* one more next
 static int ends_(const char *s, const char *e) { int a = strlen(s), b = strlen(e); return a >= b && !stricmp(s + a - b, e); }
 static int is_live(void) { return ((!strncmp(path, "/src/live/", 10) || is_builtin(path)) && (ends_(path, ".c") || ends_(path, ".wren"))) || (!strncmp(path, "/src/config/", 12) && ends_(path, ".wren")); }
 static void goto_error(void) { if (cc_errline && !stricmp(cc_errfile, path)) { cl = cc_errline - 1; if (cl >= nl) cl = nl - 1; cc = 0; errline = cc_errline; } }
+int lang_of(const char *p); void builtin_init(void);
 static void do_save(void) {
     size_t n; char *t; int saved;
     if (!path[0]) return;
@@ -96,6 +97,7 @@ static void do_save(void) {
         if (ok) set_status(C_OK, !saved ? "Applied live (read-only disc: not saved)." : is_builtin(path) ? "Saved and applied live." : "Saved and applied live. Type 'build' to keep it as the next snapshot.");
         else { goto_error(); set_status(C_BAD, "%s line %d: %s  (the old version keeps running)", saved ? "Saved, but" : "Error,", cc_errline, cc_errline ? cc_errmsg : "it crashed or has no main()/init()"); }
     } else if (!saved) set_status(C_BAD, sys.readonly ? "Read-only disc: cannot save. Install to a disk or use a USB stick." : "Could not save %s", path);
+    else if (is_builtin(path) && lang_of(path) >= 0) { char *e = strrchr(path, '/') + 1; builtin_init(); set_status(C_OK, "Saved. In the terminal it is the command %.*s", (int)(strrchr(e, '.') - e), e); }      /* a new one */
     else if (!strnicmp(path, "/home/programs/", 15)) { int program_saved(const char *), k; char *o; size_t on; capture(0, 0); k = program_saved(path); capture(&o, &on); free(o); if (k > 0) set_status(C_OK, "Saved, and the program was started again."); else if (k < 0) { goto_error(); set_status(C_BAD, "Saved, but %s line %d: %s  (the program has stopped)", cc_errfile, cc_errline, cc_errmsg); } else set_status(C_OK, "Saved %s", path); }
     else if (!strncmp(path, "/src/", 5)) set_status(C_OK, "Saved. Type 'build' in the terminal to make this into the next snapshot.");
     else set_status(C_OK, "Saved %s", path);
@@ -112,10 +114,10 @@ static void do_run(void) {
 }
 
 /* ---- colours ---- */
-enum { L_NONE, L_C, L_WREN, L_JS, L_PY, L_SH, L_HTML, L_CSS, L_JSON, L_MD, L_CONF };
-static const char *const lang_name[] = { "text", "C", "Wren", "JavaScript", "Python", "shell", "HTML", "CSS", "JSON", "Markdown", "settings" };
+enum { L_NONE, L_C, L_WREN, L_JS, L_PY, L_SH, L_HTML, L_CSS, L_JSON, L_MD, L_CONF, L_LUA };
+static const char *const lang_name[] = { "text", "C", "Wren", "JavaScript", "Python", "shell", "HTML", "CSS", "JSON", "Markdown", "settings", "Lua" };
 static int lang(void) {
-    static const struct { const char *e; int l; } x[] = { { ".c", L_C }, { ".h", L_C }, { ".cpp", L_C }, { ".rs", L_C }, { ".go", L_C }, { ".java", L_C }, { ".wren", L_WREN }, { ".js", L_JS }, { ".ts", L_JS }, { ".mjs", L_JS }, { ".py", L_PY }, { ".sh", L_SH }, { ".html", L_HTML }, { ".htm", L_HTML }, { ".xml", L_HTML }, { ".svg", L_HTML }, { ".css", L_CSS }, { ".json", L_JSON }, { ".md", L_MD }, { ".cfg", L_CONF }, { ".conf", L_CONF }, { ".ini", L_CONF }, { ".toml", L_CONF }, { ".yml", L_CONF }, { ".yaml", L_CONF }, { ".lst", L_CONF } }; int i;
+    static const struct { const char *e; int l; } x[] = { { ".c", L_C }, { ".h", L_C }, { ".cpp", L_C }, { ".rs", L_C }, { ".go", L_C }, { ".java", L_C }, { ".wren", L_WREN }, { ".js", L_JS }, { ".ts", L_JS }, { ".mjs", L_JS }, { ".py", L_PY }, { ".lua", L_LUA }, { ".sh", L_SH }, { ".html", L_HTML }, { ".htm", L_HTML }, { ".xml", L_HTML }, { ".svg", L_HTML }, { ".css", L_CSS }, { ".json", L_JSON }, { ".md", L_MD }, { ".cfg", L_CONF }, { ".conf", L_CONF }, { ".ini", L_CONF }, { ".toml", L_CONF }, { ".yml", L_CONF }, { ".yaml", L_CONF }, { ".lst", L_CONF } }; int i;
     for (i = 0; i < (int)(sizeof x / sizeof *x); i++) if (ends_(path, x[i].e)) return x[i].l; return nl && !strncmp(ln[0], "#!", 2) ? strstr(ln[0], "python") ? L_PY : L_SH : L_NONE;
 }
 /* words with a space on both sides */
@@ -125,12 +127,13 @@ static const char key_w[] = " class construct var static foreign import for in i
 static const char key_j[] = " var let const function return if else for while do break continue switch case default new delete typeof instanceof in of class extends import export from async await try catch finally throw yield static get set interface type ", type_j[] = " this super null undefined true false NaN string number boolean any void ";
 static const char key_p[] = " def class return if elif else for while in is not and or import from as with try except finally raise lambda pass break continue yield global nonlocal assert del async await ", type_p[] = " self None True False int str list dict set tuple float bool bytes print len range open ";
 static const char key_s[] = " if then else elif fi for while until do done case esac in function return exit local export set shift unset source ", type_s[] = " echo cd test read printf sudo rm cp mv mkdir cat grep sed ";
+static const char key_l[] = " and break do else elseif end for function global goto if in local not or repeat return then until while ", type_l[] = " self nil true false string table math io os print pairs ipairs ";
 static int among(const char *l, const char *w, int n) { const char *q = l; while (*q) { q++; if (!strncmp(q, w, n) && q[n] == ' ') return 1; while (*q && *q != ' ') q++; } return 0; }
 static u8 *hue; static int nhue;                                  /* a colour for every byte of the line */
 static int blank_to(const char *s) { int i = 0; while (s[i] == ' ' || s[i] == '\t') i++; return i; }
 /* st: what goes on from the line before. 0 nothing, 1 a comment, 2 a string with ` or """, 3 with three ', 4 inside <...>, 5 a block of code in Markdown. Gives what goes on after it */
 static int paint(const char *s, int L, int st) {
-    int n = (int)strlen(s), i = 0, k, b = blank_to(s), pre = 0; const char *keys = L == L_WREN ? key_w : L == L_JS ? key_j : L == L_PY ? key_p : L == L_SH ? key_s : key_c, *types = L == L_WREN ? type_w : L == L_JS ? type_j : L == L_PY ? type_p : L == L_SH ? type_s : type_c;
+    int n = (int)strlen(s), i = 0, k, b = blank_to(s), pre = 0; const char *keys = L == L_WREN ? key_w : L == L_JS ? key_j : L == L_PY ? key_p : L == L_SH ? key_s : L == L_LUA ? key_l : key_c, *types = L == L_WREN ? type_w : L == L_JS ? type_j : L == L_PY ? type_p : L == L_SH ? type_s : L == L_LUA ? type_l : type_c;
     if (n >= nhue) { u8 *q = realloc(hue, n + 256); if (!q) return st; hue = q; nhue = n + 256; } memset(hue, C_TEXT, n + 1); if (L == L_NONE) return 0;
 #define DYE(a, z, c) memset(hue + (a), (c), (z) - (a))
     if (L == L_MD) {
@@ -141,13 +144,15 @@ static int paint(const char *s, int L, int st) {
     pre = L == L_C && s[b] == '#';
     while (i < n) {
         char c = s[i];
-        if (st == 1) { const char *e = L == L_HTML ? "-->" : "*/", *z = strstr(s + i, e); k = z ? (int)(z - s) + (int)strlen(e) : n; DYE(i, k, C_NOTE); i = k; if (z) st = 0; continue; }
-        if (st == 2 || st == 3) { const char *e = L == L_JS ? "`" : st == 2 ? "\"\"\"" : "'''", *z = strstr(s + i, e); k = z ? (int)(z - s) + (int)strlen(e) : n; DYE(i, k, C_STR); i = k; if (z) st = 0; continue; }
+        if (st == 1) { const char *e = L == L_HTML ? "-->" : L == L_LUA ? "]]" : "*/", *z = strstr(s + i, e); k = z ? (int)(z - s) + (int)strlen(e) : n; DYE(i, k, C_NOTE); i = k; if (z) st = 0; continue; }
+        if (st == 2 || st == 3) { const char *e = L == L_JS ? "`" : L == L_LUA ? "]]" : st == 2 ? "\"\"\"" : "'''", *z = strstr(s + i, e); k = z ? (int)(z - s) + (int)strlen(e) : n; DYE(i, k, C_STR); i = k; if (z) st = 0; continue; }
         if (L == L_HTML && !st) { if (!strncmp(s + i, "<!--", 4)) { st = 1; continue; } if (c == '&') { for (k = i + 1; isalnum((u8)s[k]) || s[k] == '#'; k++); if (s[k] == ';') { DYE(i, k + 1, C_NUM); i = k + 1; continue; } } if (c != '<') { i++; continue; } k = i + 1; if (s[k] == '/' || s[k] == '!' || s[k] == '?') k++; hue[i] = C_OPS; while (isalnum((u8)s[k]) || s[k] == '-' || s[k] == ':') k++; DYE(i + 1, k, C_KEYW); i = k; st = 4; continue; }
         if (st == 4) { if (c == '>') { hue[i++] = C_OPS; st = 0; } else if (c == '"' || c == '\'') { const char *z = strchr(s + i + 1, c); k = z ? (int)(z - s) + 1 : n; DYE(i, k, C_STR); i = k; } else { hue[i] = c == '=' || c == '/' ? C_OPS : C_FUNC; i++; } continue; }
         if ((L == L_C || L == L_WREN || L == L_JS) && c == '/' && s[i + 1] == '/') { DYE(i, n, C_NOTE); break; }
         if ((L == L_PY || L == L_CONF || L == L_SH) && c == '#' && (!i || s[i - 1] == ' ' || s[i - 1] == '\t' || L == L_PY)) { DYE(i, n, C_NOTE); break; }
         if ((L == L_C || L == L_WREN || L == L_JS || L == L_CSS) && c == '/' && s[i + 1] == '*') { DYE(i, i + 2, C_NOTE); i += 2; st = 1; continue; }
+        if (L == L_LUA && c == '-' && s[i + 1] == '-') { if (s[i + 2] == '[' && s[i + 3] == '[') { DYE(i, i + 4, C_NOTE); i += 4; st = 1; continue; } DYE(i, n, C_NOTE); break; }
+        if (L == L_LUA && c == '[' && s[i + 1] == '[') { DYE(i, i + 2, C_STR); i += 2; st = 2; continue; }
         if (L == L_JS && c == '`') { hue[i++] = C_STR; st = 2; continue; }
         if (L == L_PY && (c == '"' || c == '\'') && s[i + 1] == c && s[i + 2] == c) { DYE(i, i + 3, C_STR); i += 3; st = c == '"' ? 2 : 3; continue; }
         if (c == '"' || (c == '\'' && L != L_WREN)) {
@@ -165,7 +170,7 @@ static int paint(const char *s, int L, int st) {
             i = k; continue; }
         if (c != ' ' && c != '\t') hue[i] = strchr("(){}[];,", c) ? C_SUB : C_OPS; i++;
     }
-    return st == 2 && L != L_JS && L != L_PY ? 0 : st;
+    return st == 2 && L != L_JS && L != L_PY && L != L_LUA ? 0 : st;
 }
 /* the bracket that belongs to the one beside the cursor */
 static int partner(int *pl, int *pc, int *ql, int *qc) {

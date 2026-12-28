@@ -1,5 +1,13 @@
 # What is new
 
+## 1.66
+- **Write programs in Python, JavaScript, Lua, C or Wren.** They run in sildenOS itself, not in the Linux for Firefox. `run file.py` starts one, Ctrl+R in the editor too; an error says where it is, and `fix` goes there.
+- **`python`, `javascript` and `lua`** take one line after the other.
+- **The same functions in every language**, in the module `silden`: text and pictures on the screen, keys, files, the web, sound, the clipboard, commands. `languages functions` lists them.
+- **`programs new Weather python`** makes a program to begin with (also `javascript`, `lua`, `c`). A folder with a `main.py`, `main.js`, `main.lua` or `main.c` is a program now, and a single file in `/home/programs/built-in` a command.
+- New small ones to look at and change: `snake` (Python), `life` (JavaScript), `stars` (Lua).
+- Python is MicroPython 1.26: the language and the most used modules are there, packages from PyPI mostly are not. C++, Rust, Go and Java need compilers that are far too large for this; the editor has their colors.
+
 ## 1.65
 - **One file for everything: `/home/config/sildenOS.conf`.** `config` opens it. It lists all that can be changed, as notes: take the # away in front of a line, change it, press Ctrl+S, and it counts. It stays when sildenOS is updated or a snapshot is taken back.
 - **Your own keys.** Every key that works everywhere can be another one, several, or none (`search = Start+J`), and so can those of the editor. `Start+X = matrix` gives a key to any command. `config keys` shows what is in force; the hints at the bottom right follow it.
