@@ -1,0 +1,139 @@
+/* Windows that lie on top of whatever is open: the menus of the top bar, power, quick settings, the calendar, the search, Bluetooth, the screens. What they
+ * look like and do is written in Wren, in /src/live. Here is what they need from the kernel: which one is open, who gets the keys, and what they ask for.
+ * A Wren machine cannot be entered twice, so the commands that a window gives wait until it is done with its key: later(). */
+#include "kernel.h"
+#include "fiber.h"
+#include "../vendor/wren/wren.h"
+typedef WrenForeignMethodFn Fn; int utf8_next(const char **s); void hotspot_only_bar(int all); int hotspot_at(int x, int y); void scroll_off(void); extern int prompt_again; extern u32 term_out; int firefox_tab(void); void firefox_open(const char *what); int firefox_file(const char *path);
+#define NUM(i) (wrenGetSlotType(vm, i) == WREN_TYPE_NUM ? (int)wrenGetSlotDouble(vm, i) : 0)
+#define STR(i) (wrenGetSlotType(vm, i) == WREN_TYPE_STRING ? wrenGetSlotString(vm, i) : "")
+static void list(WrenVM *vm) { wrenEnsureSlots(vm, 4); wrenSetSlotNewList(vm, 0); }
+static void num(WrenVM *vm, double d) { wrenSetSlotDouble(vm, 1, d); wrenInsertInList(vm, 0, -1, 1); }
+static void str(WrenVM *vm, const char *s) { wrenSetSlotString(vm, 1, s ? s : ""); wrenInsertInList(vm, 0, -1, 1); }
+static void yes(WrenVM *vm, int b) { wrenSetSlotBool(vm, 1, b != 0); wrenInsertInList(vm, 0, -1, 1); }
+
+/* ---- which window ---- */
+int tray_on;                                                        /* 3 the frame of a screenshot (shot.c), 4 a window from Wren */
+static struct { char name[16]; void *ref; int again; } win[16]; static int nwin, cur, fresh, part_; static char arg_[80], shut[16]; static u64 opened, drawn;
+static int find(const char *n) { int i; for (i = 0; i < nwin; i++) if (!strcmp(win[i].name, n)) return i; return -1; }
+const char *win_name(void) { return tray_on == 4 ? win[cur].name : ""; }
+int win_open(const char *name, const char *arg) {
+    int i = find(name); if (i < 0) { set_status(C_GW, !strcmp(name, "power") ? "Type poweroff or reboot" : sys.safemode || sys.installer ? "That is not there in this start of sildenOS" : "That window is not loaded: look in /src/live", name); return 0; }
+    cur = i; tray_on = 4; part_ = 0; opened = ticks_ms(); snprintf(arg_, sizeof arg_, "%s", arg ? arg : ""); fresh = wren_busy(win[i].ref); if (!fresh && !wren_open(win[i].ref, arg_)) tray_on = 0; return tray_on == 4;
+}
+/* for a key: the same one again closes it */
+void win_toggle(const char *name) { if (!strcmp(shut, name)) return; if (!strcmp(win_name(), name)) tray_on = 0; else win_open(name, 0); }
+void win_forget(void *owner) { int i, j; char was[16]; strcpy(was, win_name()); for (i = j = 0; i < nwin; i++) if (wren_owner(win[i].ref) != owner) win[j++] = win[i]; nwin = j; if (was[0]) { if ((i = find(was)) < 0) tray_on = 0; else cur = i; } system_forget(owner); }
+static void broken(void) { set_status(C_BAD, "The window %s stopped after an error", win[cur].name); tray_on = 0; }
+void tray_draw(void) {                                             /* at the end of redraw() */
+    int r; if (!tray_on) return; scroll_off(); if (tray_on != 4) { hotspot_only_bar(0); return; } hotspot_only_bar(!strcmp(win_name(), "power")); drawn = ticks_ms();
+    if (fresh && !wren_busy(win[cur].ref)) { fresh = 0; if (!wren_open(win[cur].ref, arg_)) { broken(); return; } } r = wren_draw(win[cur].ref, rect(0, 0, sys.cols, sys.rows)); if (!r) broken();
+}
+static int bar_open(int key) {
+    static const char *const part[] = { "power", "network", "load", "heat", "battery", "clock", "quick", "bluetooth", "bar" }; const char *n = part[key - K_POWER]; int ok = key == K_POWER || key == K_BARQUICK || key == K_BARBT ? win_open(n, "") : win_open("menu", n); if (ok) part_ = key; return 1;
+}
+/* before anything else gets the key. 1: done with it */
+int tray_key(Key k) {
+    int i, r; shut[0] = 0; if (k.key == K_RCLICK && strcmp(win_name(), "power") && (i = hotspot_at(sys.mx, sys.my)) >= K_POWER) k.key = i;      /* the right button does the same as the left one */
+    if (k.key >= K_POWER && k.key <= K_BAR) { if (tray_on && part_ == k.key) { if (ticks_ms() - opened > 450) tray_on = 0; return 1; } return bar_open(k.key); }      /* a double click does not close it again */
+    if (!tray_on) return 0; if (tray_on != 4) return 1; if (k.key == K_F12 || k.key == K_ZOOMIN || k.key == K_ZOOMOUT) return 0;
+    if (k.logo || k.key == K_SEARCH || (k.ctrl && k.ch == ' ') || (k.key >= K_F1 && k.key <= K_F11)) { strcpy(shut, win_name()); tray_on = 0; return 0; }      /* that key goes somewhere else */
+    r = wren_key(win[cur].ref, k); if (r < 0) { broken(); return 1; } win_after(); if (r || !tray_on) return 1;
+    if (k.key == K_ESC || (k.ctrl && k.ch == 'c') || k.key == K_RCLICK || ((k.key == K_CLICK || k.key == K_DCLICK) && ticks_ms() - opened > 450)) tray_on = 0; return 1;
+}
+
+/* ---- commands that wait until Wren is done ---- */
+enum { QUIET, SHOWN, SETTING, PAGE }; static struct { int how; char c[300], name[80]; } later[8]; static int nlater;
+static void put_off(int how, const char *c, const char *name) { if (nlater == 8) return; later[nlater].how = how; snprintf(later[nlater].c, 300, "%s", c); snprintf(later[nlater].name, 80, "%s", name); nlater++; }
+void spot_command(const char *c, int show) { u32 o = term_out; if (show) { go_tab("TERMINAL"); redraw(); printf("\n" T_SUB "> %s" T_TEXT "\n", c); } run_command(c); if (term_out != o) prompt_again = 1; }
+void win_after(void) {
+    static int going; if (going || !nlater || wren_calling()) return; going = 1;
+    while (nlater) { int how = later[0].how; char c[300], n[80]; strcpy(c, later[0].c); strcpy(n, later[0].name); memmove(later, later + 1, --nlater * sizeof *later); redraw(); if (how >= SETTING) setting_do(c, how == SETTING ? n : 0); else spot_command(c, how == SHOWN); } going = 0;
+}
+void win_tick(void) { win_after(); if (tray_on == 4 && win[cur].again && ticks_ms() - drawn >= (u64)win[cur].again) redraw(); }
+
+/* ---- the files for the search: a folder ends with /, and the list is at the same time the list of folders still to be looked into ---- */
+typedef struct { char **p; int n, cap; } List; static List files, news; static int busy; static u64 made;
+static void add(List *l, char *s) { if (l->n == l->cap) { char **p = realloc(l->p, (l->cap + 1024) * sizeof *p); if (!p) { free(s); return; } l->p = p; l->cap += 1024; } l->p[l->n++] = s; }
+static void drop(List *l) { while (l->n) free(l->p[--l->n]); }
+static void look(void *a) {
+    int i, k, n; u64 t = ticks_ms(); Entry *e; drop(&news); add(&news, strdup("/home/")); add(&news, strdup("/src/"));
+    for (i = 0; i < news.n && news.n < 40000; i++) {
+        char d[600]; int l = strlen(news.p[i]); if (news.p[i][l - 1] != '/' || l > 400) continue; snprintf(d, sizeof d, "%.*s", l - 1, news.p[i]); if ((n = list_dir(d, &e)) < 0) continue;
+        for (k = 0; k < n; k++) { char *s = malloc(l + strlen(e[k].name) + 2); if (s) sprintf(s, "%s%s%s", news.p[i], e[k].name, e[k].dir ? "/" : ""), add(&news, s); } free(e);
+        if (fib_on() && ticks_ms() - t >= 4) { fib_yield(); t = ticks_ms(); }
+    }
+    { List o = files; files = news; news = o; } drop(&news); made = ticks_ms(); busy = 0;
+}
+static void died(void *a) { busy = 0; }
+static void q_look(WrenVM *vm) { Fib *f; if (busy || (made && ticks_ms() - made < 3000)) return; busy = 1; if ((f = fib_go(look, 0))) fib_dead(f, died); else look(0); }
+static void q_busy(WrenVM *vm) { wrenSetSlotBool(vm, 0, busy != 0); }
+static int low(const u8 *s, int i) { int c = s[i]; return c >= 'A' && c <= 'Z' ? c + 32 : i && s[i - 1] == 0xC3 && c >= 0x80 && c <= 0x9E && c != 0x97 ? c + 32 : c; }      /* also the letters of Norwegian */
+static int in_(const char *s, int n, const char *w, int k) { int i, j; for (i = 0; i + k <= n; i++) { for (j = 0; j < k && low((u8 *)s, i + j) == low((u8 *)w, j); j++); if (j == k) return i; } return -1; }
+/* how well all the words of p fit; less is better, -1 not at all. name: the part that counts most, path: all of it */
+static int fits(const char *p, const char *name, int n, const char *path) {
+    int worst = 0, words = 0;
+    for (;;) {
+        int k = 0, i, r; while (*p == ' ') p++; if (!*p) break; while (p[k] && p[k] != ' ') k++;
+        i = in_(name, n, p, k); if (i < 0) { if (!path || in_(path, strlen(path), p, k) < 0) return -1; r = 4; } else r = !i ? k == n ? 0 : 1 : strchr(" _-.", name[i - 1]) ? 2 : 3;
+        if (r > worst) worst = r; words++; p += k;
+    }
+    return words > 1 && !worst ? 1 : worst;
+}
+static void q_fits(WrenVM *vm) { const char *n = STR(2); wrenSetSlotDouble(vm, 0, fits(STR(1), n, strlen(n), 0)); }
+static void q_files(WrenVM *vm) {                                 /* Search.files_(words, most): [[path, where its name begins, rank], ...], the best first */
+    enum { MOST = 40 }; struct { int rank, i, at; } h[MOST]; char q[200]; int n = 0, most = NUM(2), i, k; snprintf(q, sizeof q, "%s", STR(1)); if (most > MOST) most = MOST;
+    if (most > 0 && q[strspn(q, " ")]) for (i = 2; i < files.n; i++) {                       /* the first two are /home and /src themselves */
+        const char *p = files.p[i]; int l = strlen(p), e = l - (p[l - 1] == '/'), s = e, deep = 0, r; while (s && p[s - 1] != '/') s--; if ((r = fits(q, p + s, e - s, p)) < 0) continue;
+        for (k = 1; k < s; k++) deep += p[k] == '/'; r = r * 10 + 14 + (p[1] == 's' ? 3 : 0) + (deep > 5 ? 5 : deep);      /* your own files before those of the system, and those that lie deep last */
+        if (n == most && h[n - 1].rank <= r) continue; if (n < most) n++; for (k = n - 1; k && h[k - 1].rank > r; k--) h[k] = h[k - 1]; h[k].rank = r; h[k].i = i; h[k].at = s;
+    }
+    list(vm); for (i = 0; i < n; i++) { wrenSetSlotNewList(vm, 2); wrenSetSlotString(vm, 1, files.p[h[i].i]); wrenInsertInList(vm, 2, -1, 1); wrenSetSlotDouble(vm, 1, h[i].at); wrenInsertInList(vm, 2, -1, 1); wrenSetSlotDouble(vm, 1, h[i].rank); wrenInsertInList(vm, 2, -1, 1); wrenInsertInList(vm, 0, -1, 2); }
+}
+static int same(const char *a, const char *b) { return !stricmp(a, b); }
+static int kind_of(const char *p) {                                /* 1 for the browser, 2 text, 0 something else */
+    static const char *web[] = { ".html", ".htm", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".mp4", ".webm", ".mp3", ".ogg", ".opus", ".wav", ".flac", 0 }; const char *d = strrchr(p, '.'); char b[2048]; u64 n = sizeof b, i; EFI_FILE *f;
+    for (i = 0; d && web[i]; i++) if (same(d, web[i]) && (i < 2 || firefox_tab())) return 1;
+    if (!(f = file_open(p, 0))) return 0; if (EFI_ERR(f->Read(f, &n, b))) n = 0; f->Close(f); for (i = 0; i < n; i++) if (!b[i]) return 0; return 2;
+}
+void open_path(const char *p) {                                    /* a file, with what fits: the browser, the editor or the file manager in its folder */
+    char c[640]; int k, there = exists(p); const char *s = strrchr(p, '/'), *d = strrchr(p, '.'); if (!there) { made = 0; set_status(C_GW, "%s is no longer there", p); return; }
+    if (there == 2) { k = strlen(p); snprintf(c, sizeof c, "%s \"%.*s\"", sys.safemode ? "cd" : "files", k > 1 && p[k - 1] == '/' ? k - 1 : k, p); spot_command(c, sys.safemode); return; }
+    if (d && (same(d, ".mp3") || same(d, ".wav")) && audio_file(p)) { set_status(C_OK, "Plays %s", s ? s + 1 : p); return; } k = kind_of(p);
+    if (k == 1) { if (firefox_tab() ? firefox_file(p) : 1) { if (!firefox_tab()) { snprintf(c, sizeof c, "web \"%s\"", p); spot_command(c, 0); } return; } k = 0; }
+    if (k == 2) open_in_editor(p); else { snprintf(c, sizeof c, "%s \"%.*s\"", sys.safemode ? "cd" : "files", s && s > p ? (int)(s - p) : 1, p); spot_command(c, sys.safemode); }
+}
+static int c_open(int c, char **v) { char a[512]; if (c < 2) { printf("usage: open <file or folder>\n"); return 1; } abs_path(a, v[1]); if (!exists(a)) { printf(T_BAD "%s is not there" T_TEXT "\n", a); return 1; } open_path(a); return 0; }
+void windows_init(void) { add_command("open", "a file with what fits it: the editor, the browser, music, or FILES for a folder", c_open); }
+
+/* ---- what the windows ask for ---- */
+static void w_add(WrenVM *vm) { const char *n = STR(1); int i = find(n), again = NUM(3); if (i < 0) { if (nwin == 16) return; i = nwin++; } snprintf(win[i].name, 16, "%s", n); win[i].ref = wren_keep(vm, 2); win[i].again = again; }
+static void w_open(WrenVM *vm) { win_open(STR(1), STR(2)); } static void w_close(WrenVM *vm) { tray_on = 0; } static void w_name(WrenVM *vm) { wrenSetSlotString(vm, 0, win_name()); }
+static void w_bar(WrenVM *vm) { int i, k = K_BARBT; const char *n = STR(1); if (!strcmp(n, "network")) k = K_BARNET; for (i = 0; i < sys.cols && hotspot_at(i, 0) != k; i++); wrenSetSlotDouble(vm, 0, i < sys.cols ? i : -1); }
+static void o_run(WrenVM *vm) { put_off(QUIET, STR(1), ""); } static void o_show(WrenVM *vm) { put_off(SHOWN, STR(1), ""); } static void o_set(WrenVM *vm) { put_off(SETTING, STR(1), STR(2)); } static void o_page(WrenVM *vm) { put_off(PAGE, STR(1), ""); }
+static void o_get(WrenVM *vm) { char o[160]; int ok = setting_get(STR(1), o); list(vm); yes(vm, ok); str(vm, o); }
+static void o_answer(WrenVM *vm) { char t[160]; int c = setting_answer(t); if (c < 0) { wrenSetSlotNull(vm, 0); return; } list(vm); num(vm, c); str(vm, t); }
+static void n_list(WrenVM *vm) { char t[64]; int i; list(vm); for (i = 0; i < 6 && notify_get(i, t, sizeof t); i++) str(vm, t); }
+static void n_seen(WrenVM *vm) { notify_new = 0; } static void n_open(WrenVM *vm) { char c[40]; snprintf(c, sizeof c, "notify open %d", NUM(1)); put_off(QUIET, c, ""); }
+static void n_send(WrenVM *vm) { notify(NUM(1), STR(2), STR(3), "%s", STR(4)); }
+static void b_state(WrenVM *vm) { BtView v; bt_view(&v); list(vm); str(vm, v.chip); str(vm, v.why); str(vm, v.said); str(vm, v.name); yes(vm, v.on); yes(vm, v.up); num(vm, v.job); num(vm, v.percent); num(vm, v.number); yes(vm, v.asked); yes(vm, v.talks); num(vm, v.result); }
+static void b_devs(WrenVM *vm, int (*f)(int, const char **, int *)) { const char *q; int i, r, k; list(vm); for (i = 0; i < 40 && (r = f(i, &q, &k)); i++) { wrenSetSlotNewList(vm, 2); wrenSetSlotString(vm, 1, q); wrenInsertInList(vm, 2, -1, 1); wrenSetSlotDouble(vm, 1, k); wrenInsertInList(vm, 2, -1, 1); wrenSetSlotBool(vm, 1, r == 2); wrenInsertInList(vm, 2, -1, 1); wrenInsertInList(vm, 0, -1, 2); } }
+static void b_paired(WrenVM *vm) { b_devs(vm, bt_paired); } static void b_near(WrenVM *vm) { b_devs(vm, bt_near); }
+static void b_do(WrenVM *vm) { static const char *const w[] = { "look", "pair", "on", "off", "forget", "cancel", "yes", "no" }; int i; for (i = 0; i < 8 && strcmp(w[i], STR(1)); i++); wrenSetSlotBool(vm, 0, i < 8 && bt_do(i, NUM(2)) != 0); }
+extern int screen_turned; void screen_turn(int on);
+static void m_at(WrenVM *vm) { char n[40]; int w, h, what; if (!monitor_at(NUM(1), n, &w, &h, &what)) { wrenSetSlotNull(vm, 0); return; } list(vm); str(vm, n); num(vm, w); num(vm, h); yes(vm, what & 2); yes(vm, what & 4); yes(vm, what & 8); }
+static void m_state(WrenVM *vm) { static const char *const s[] = { "both", "laptop", "only", "beside" }, *const side[] = { "right", "left", "above", "below" }; list(vm); str(vm, s[monitor_show & 3]); str(vm, side[monitor_side & 3]); yes(vm, monitor_main); yes(vm, screen_turned); yes(vm, side_on); str(vm, !side_on || side_tab() == DESK2 ? "" : sys.tabs[side_tab()].name); }
+static void m_set(WrenVM *vm) { static const char *const s[] = { "both", "laptop", "only", "beside" }; int i; for (i = 0; i < 4 && strcmp(s[i], STR(1)); i++); wrenSetSlotBool(vm, 0, i < 4 && monitor_set(i)); }
+static void m_place(WrenVM *vm) { static const char *const s[] = { "right", "left", "above", "below" }; int i; for (i = 0; i < 4 && strcmp(s[i], STR(1)); i++); monitor_place(i < 4 ? i : -1, wrenGetSlotType(vm, 2) == WREN_TYPE_BOOL ? wrenGetSlotBool(vm, 2) : -1); }
+static void m_save(WrenVM *vm) { monitor_save(); } static void m_turn(WrenVM *vm) { screen_turn(-1); } static void m_swap(WrenVM *vm) { side_exchange(); }
+static void m_modes(WrenVM *vm) { int i, k, w, h, a, b; list(vm); for (i = 0; i < mode_count(); i++) { mode_info(i, &w, &h); if (!w) continue; for (k = 0; k < i; k++) { mode_info(k, &a, &b); if (a == w && b == h) break; } if (k < i) continue; wrenSetSlotNewList(vm, 2); wrenSetSlotDouble(vm, 1, w); wrenInsertInList(vm, 2, -1, 1); wrenSetSlotDouble(vm, 1, h); wrenInsertInList(vm, 2, -1, 1); wrenInsertInList(vm, 0, -1, 2); } }
+static void m_mode(WrenVM *vm) { wrenSetSlotBool(vm, 0, set_resolution(NUM(1), NUM(2)) != 0); } static void m_keep(WrenVM *vm) { settings_save(); }
+static const struct { const char *cls, *sig; Fn fn; } binds[] = {
+    { "Windows", "add(_,_,_)", w_add }, { "Windows", "open(_,_)", w_open }, { "Windows", "close()", w_close }, { "Windows", "current", w_name }, { "Windows", "column(_)", w_bar },
+    { "Later", "run(_)", o_run }, { "Later", "show(_)", o_show }, { "Setting", "get_(_)", o_get }, { "Setting", "change(_,_)", o_set }, { "Setting", "change(_)", o_page }, { "Setting", "answer", o_answer },
+    { "Notes", "list", n_list }, { "Notes", "seen()", n_seen }, { "Notes", "open(_)", n_open }, { "Notes", "send(_,_,_,_)", n_send },
+    { "Search", "look()", q_look }, { "Search", "busy", q_busy }, { "Search", "fits(_,_)", q_fits }, { "Search", "files(_,_)", q_files },
+    { "Bluetooth", "state_", b_state }, { "Bluetooth", "paired", b_paired }, { "Bluetooth", "near", b_near }, { "Bluetooth", "do(_,_)", b_do },
+    { "Screens", "at(_)", m_at }, { "Screens", "state_", m_state }, { "Screens", "show(_)", m_set }, { "Screens", "place_(_,_)", m_place }, { "Screens", "save()", m_save }, { "Screens", "turn()", m_turn }, { "Screens", "swap()", m_swap },
+    { "Screens", "modes", m_modes }, { "Screens", "resolution(_,_)", m_mode }, { "Screens", "keepResolution()", m_keep }, { 0, 0, 0 } };
+int windows_api(WrenVM *vm, const char *cls, const char *sig, Fn *out) { int i; for (i = 0; binds[i].cls; i++) if (!strcmp(binds[i].cls, cls) && !strcmp(binds[i].sig, sig)) { *out = binds[i].fn; return 1; } return 0; }

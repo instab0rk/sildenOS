@@ -82,7 +82,7 @@ static void show(int a, int b) {
 }
 /* the row at the bottom: words, over the picture */
 static int start_(void) { if (tray_on == 3) return 0; if (!(pic = take())) { set_status(C_BAD, "No picture of the screen: not enough memory"); return 0; } W = sys.cols * sys.fw; H = sys.rows * sys.fh; hh = sys.fh; hint = malloc((size_t)W * hh * 4); strip = malloc((size_t)W * ROWS * 4); cx = cy = -1; return hint && strip; }
-static void hold_(void) { spot_on = 0; tray_on = 3; hotspot_clear(); screen_hold = 1; flush_keys(); }
+static void hold_(void) { tray_on = 3; hotspot_clear(); screen_hold = 1; flush_keys(); }
 static void end_(int held) { if (tray_on == 3) tray_on = 0; if (held) { screen_hold = 0; invalidate(); } free(pic); free(hint); free(strip); pic = hint = strip = 0; }
 static void frame_bar(const char *t) { fill(rect(0, sys.rows - 1, sys.cols, 1), ' ', C_HI, C_NODE); text(1, sys.rows - 1, C_HI, C_NODE, "%.*s", sys.cols - 2, t); screen_line(hint, sys.rows - 1); }
 /* 1: there is a frame, x0 to y1_; 0: Esc */

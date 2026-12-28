@@ -8,7 +8,7 @@
 #define MINIMP3_NO_SIMD
 #define MINIMP3_ONLY_MP3
 #include "../web/lib/minimp3.h"
-uint32_t laihost_pci_readd(uint16_t seg, uint8_t b, uint8_t s, uint8_t f, uint16_t o); void laihost_pci_writed(uint16_t seg, uint8_t b, uint8_t s, uint8_t f, uint16_t o, uint32_t v); void settings_open(int c); int utf8_next(const char **s);
+uint32_t laihost_pci_readd(uint16_t seg, uint8_t b, uint8_t s, uint8_t f, uint16_t o); void laihost_pci_writed(uint16_t seg, uint8_t b, uint8_t s, uint8_t f, uint16_t o, uint32_t v); int utf8_next(const char **s);
 enum { RATE = 48000, RING = 65536, PAGES = RING * 4 / 4096, SOON = 1200, AHEAD = RATE * 6 / 5 };      /* in frames of two times 16 bits */
 enum { GCAP = 0, GCTL = 8, STATESTS = 0x0E, INTCTL = 0x20, ICOI = 0x60, ICII = 0x64, ICIS = 0x68, CORBBASE = 0x40, CORBWP = 0x48, CORBRP = 0x4A, CORBCTL = 0x4C, CORBSIZE = 0x4E, RIRBBASE = 0x50, RIRBWP = 0x58, RINTCNT = 0x5A, RIRBCTL = 0x5C, RIRBSIZE = 0x5E };
 static volatile u8 *io; static int sd, state; static char why[120] = "not started yet"; static u32 *corb; static volatile u64 *rirb; static int ring, wp, rp, csize, rsize, misses;      /* state: 1 works, 2 cannot */

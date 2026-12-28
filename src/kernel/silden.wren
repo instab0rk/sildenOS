@@ -100,6 +100,56 @@ class Text {
   }
   static size(b) { b < 10240 ? "%(b) B" : (b < 10485760 ? "%((b / 1024).floor) KB" : "%((b / 1048576).floor) MB") }
   static two(n) { n < 10 ? "0%(n)" : "%(n)" }
+  foreign static lower(s)                           // "ÆBLE" -> "æble"
+  // broken into lines of at most  width  characters, at the spaces
+  static wrap(s, width) {
+    var out = []
+    var line = ""
+    for (word in s.split(" ")) {
+      if (line != "" && line.count + 1 + word.count > width) {
+        out.add(line)
+        line = word
+      } else {
+        line = line == "" ? word : line + " " + word
+      }
+    }
+    out.add(line)
+    return out
+  }
+}
+
+// Days as numbers, counted from 1970-01-01, so they can be added and compared.
+class Day {
+  static number(y, m, d) {
+    if (m <= 2) y = y - 1
+    var era = (y / 400).floor
+    var yoe = y - era * 400
+    var doy = ((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5).floor + d - 1
+    return era * 146097 + yoe * 365 + (yoe / 4).floor - (yoe / 100).floor + doy - 719468
+  }
+  // [year, month, day]
+  static parts(n) {
+    var z = n + 719468
+    var era = (z / 146097).floor
+    var doe = z - era * 146097
+    var yoe = ((doe - (doe / 1460).floor + (doe / 36524).floor - (doe / 146096).floor) / 365).floor
+    var doy = doe - (365 * yoe + (yoe / 4).floor - (yoe / 100).floor)
+    var mp = ((5 * doy + 2) / 153).floor
+    var m = mp < 10 ? mp + 3 : mp - 9
+    return [yoe + era * 400 + (m <= 2 ? 1 : 0), m, doy - ((153 * mp + 2) / 5).floor + 1]
+  }
+  static weekday(n) { (n + 3) % 7 }                  // 0 is Monday
+  static inMonth(y, m) { (m == 12 ? number(y + 1, 1, 1) : number(y, m + 1, 1)) - number(y, m, 1) }
+  static week(n) {                                   // the number of the week, as in most of Europe
+    var thursday = n - weekday(n) + 3
+    return ((thursday - number(parts(thursday)[0], 1, 1)) / 7).floor + 1
+  }
+  static today {
+    var t = Sys.time
+    return number(t.year, t.month, t.day)
+  }
+  static names { ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] }
+  static months { ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] }
 }
 
 // Drawing goes into an off-screen grid; the system shows it after each key, or when you call flush().
@@ -118,6 +168,7 @@ class Screen {
   static box(r, fg, title) { box(r.x, r.y, r.w, r.h, fg, Color.back, title) }
   foreign static flush()
   foreign static redraw()
+  foreign static later()                            // draw everything again as soon as this script is done
   foreign static scrollBegin(x, y, w, h, top, lines)  // what follows scrolls smoothly under fingers: line "top" of "lines" is the first one shown.
   foreign static scrollEnd()                          // Draw from the line above the area to the line below it, both included
   foreign static scrollTo(line)                       // glides there, by way of "wheelup" and "wheeldown"; false when it cannot: then go there at once
@@ -166,6 +217,8 @@ class Sys {
   foreign static savePicture(path)                   // writes it to a file (PNG); true when that worked
   foreign static copyPicture(path)                   // puts a PNG file on the clipboard
   foreign static clipNumber                          // grows whenever something is copied
+  foreign static dragX                               // with the key "drag": the cell where the button went down
+  foreign static dragY
   foreign static scrollLines                         // with the keys "wheelup" and "wheeldown": how many lines to scroll
   foreign static mouseX                              // the mouse pointer's cell; keys "click", "doubleclick" (after a click), "rightclick", "wheelup", "wheeldown"
   foreign static mouseY
@@ -189,6 +242,13 @@ class Sys {
   foreign static clock_
   static time { Time.new_(clock_) }
   foreign static status(color, text)
+  foreign static log(text)                           // a line in the log of this start (the command  log )
+  foreign static open(path)                          // a file or folder, with what fits it
+  foreign static openFirefox()
+  foreign static unsaved                             // the editor has changes that are not saved
+  foreign static fontSize                            // pixels
+  foreign static firmware
+  foreign static safeMode
   foreign static notify(title, text)                 // a message in the corner for some seconds, for what somebody should know wherever they are
   foreign static unread                              // how many of those nobody has looked at
   foreign static statusText
@@ -224,6 +284,7 @@ class Process {
 }
 
 class Term {
+  foreign static open()                              // one more terminal
   foreign static write(s)
   static print(s) { write("%(s)\n") }
   static print() { write("\n") }
@@ -383,6 +444,7 @@ class Task {
 // Timer.every(1000) { ... } runs every second as long as this file or program is loaded, whatever tab is open.
 class Timer {
   foreign static every(ms, fn)
+  foreign static after(ms, fn)                      // once
 }
 
 // Programs live in /home/programs, a folder for each, and start with main.wren. import "Modules/x" is a file in that folder.
@@ -390,6 +452,7 @@ class Timer {
 class Programs {
   foreign static folder                              // the folder this program is in
   foreign static running                             // the names of those that run
+  foreign static names                               // all of them
 }
 
 // One question to the network; ask  done  now and then. what: "ok", "closed", "timeout", "unreachable", "expired" (ttl), "blocked".
@@ -504,6 +567,7 @@ class WifiNet {
 // Commands.add("name", "help") {|args| ... }
 class Commands {
   foreign static add(name, help, fn)
+  foreign static has(name)
 }
 
 // Tabs.add("NAME", object): the object needs draw(view) and key(key); key returns true when it used the key.
@@ -511,6 +575,151 @@ class Tabs {
   foreign static add(name, tab)
   foreign static add(name, tab, panel)               // it draws in Screen.panel as well, that many columns, instead of LIVE_STATS
   foreign static panel                               // of the tab that is shown; 0: none
+  foreign static system(tab)                         // the object behind the tab SYSTEM
+}
+
+// A window that lies on top of everything. Windows.add("name", object) makes it known, Windows.open("name") opens it; the object comes from Window:
+//   open(text)   it was opened, with a word that says what for
+//   draw(view)   view is the whole screen
+//   key(k)       true: it used the key. Esc and a click beside it close it, unless it used them
+class Windows {
+  foreign static add(name, object, again)            // again: draw it anew after so many milliseconds; 0: only when something happens
+  static add(name, object) { add(name, object, 0) }
+  foreign static open(name, text)
+  static open(name) { open(name, "") }
+  foreign static close()
+  foreign static current                             // "" when there is none
+  foreign static column(part)                        // where "network" or "bluetooth" begins in the top bar, or -1
+}
+class Window {
+  construct new() {}
+  open(text) {}
+  draw(view) {}
+  key(k) { false }
+  rect { _r }
+  // the frame of it, kept inside the screen
+  frame(x, y, w, h, title) {
+    x = x.min(Screen.cols - w).max(0).floor
+    y = y.max(1).floor
+    _r = Rect.new(x, y, w, h)
+    Screen.fill(x, y, w, h, " ", Color.text, Color.node)
+    Screen.box(x, y, w, h, Color.text, Color.node, title)
+    return _r
+  }
+  static hit(r) { r != null && Sys.mouseX >= r.x && Sys.mouseY >= r.y && Sys.mouseX < r.right && Sys.mouseY < r.bottom }
+  // a finger is less exact than an arrow: the row above and below count too
+  static near(r) { hit(Rect.new(r.x, r.y - 1, r.w, 3)) }
+  hit { Window.hit(_r) }
+  // a button; gives its rectangle
+  static button(x, y, label, on) {
+    var w = label.count + 4
+    Screen.fill(x, y, w, 1, " ", Color.text, on ? Color.text : Color.line)
+    Screen.text(x + 2, y, on ? Color.back : Color.hi, on ? Color.text : Color.line, label)
+    return Rect.new(x, y, w, 1)
+  }
+}
+
+// One line that is being typed.
+class Input {
+  construct new(most) {
+    _most = most
+    _text = ""
+  }
+  text { _text }
+  text=(t) { _text = t }
+  // true when the key changed it
+  key(k) {
+    if (k.name == "backspace") {
+      _text = Text.cut(_text, _text.count - 1)
+    } else if (k.ctrl && k.char == "u") {
+      _text = ""
+    } else if (k.name == "paste") {
+      _text = Text.cut(_text + Sys.clipboard.replace("\n", " "), _most)
+    } else if (k.isChar && !k.ctrl && !k.alt && _text.count < _most) {
+      _text = _text + k.char
+    } else {
+      return false
+    }
+    return true
+  }
+}
+
+// Commands that wait until this script is done with its key: a command may want to draw this window again.
+class Later {
+  foreign static run(line)
+  foreign static show(line)                          // in the terminal, where one can see it
+}
+
+// What can be changed while the PC runs: src/kernel/settings.c has the names.
+class Setting {
+  foreign static get_(name)
+  static get(name) { get_(name)[1] }                 // the word for the command that is in force now
+  static has(name) { get_(name)[0] }                 // false: not on this PC, or not in this start. get says why
+  static on(name) { get_(name)[0] && get_(name)[1] == "on" }
+  foreign static change(command, say)                // changes it with its command, later; the bottom line says how it went
+  foreign static change(command)                     // the same, but the answer is for  answer
+  foreign static answer                              // [color, text] once, or null
+}
+
+// The messages that came up in the corner.
+class Notes {
+  foreign static list                                // the newest first
+  foreign static seen()
+  foreign static open(i)
+  foreign static send(color, command, title, text)   // command: what a click does
+}
+
+class Search {
+  foreign static look()                              // goes through /home and /src again, in the background
+  foreign static busy
+  foreign static fits(words, name)                   // how well: 0 is best, -1 not at all
+  foreign static files(words, most)                  // [[path, where its name begins, rank], ...]
+}
+
+class Bluetooth {
+  foreign static state_
+  static state { BluetoothState.new_(state_) }
+  foreign static paired                              // [[name, kind, connected], ...] kind: 1 keyboard, 2 mouse, 3 both
+  foreign static near                                // the same; true: paired already
+  foreign static do(what, i)                         // "look", "pair", "on", "off", "forget", "cancel", "yes", "no"; false: not now
+  static do(what) { do(what, 0) }
+}
+class BluetoothState {
+  construct new_(l) { _l = l }
+  chip { _l[0] }
+  why { _l[1] }
+  said { _l[2] }
+  name { _l[3] }
+  on { _l[4] }
+  up { _l[5] }
+  job { ["", "looks", "pairs", "starts", "stops", "busy"][_l[6]] }
+  percent { _l[7] }
+  number { _l[8] }
+  asked { _l[9] }
+  talks { _l[10] }
+  result { _l[11] }                                  // 1 it worked, 2 it did not, 3 it was stopped
+}
+
+// The laptop's screen and the monitor.
+class Screens {
+  foreign static at(i)                               // [name, width, height, main, the keys are here, lit], or null
+  foreign static state_
+  static shows { state_[0] }                         // "beside", "both", "only" (the monitor), "laptop"
+  static side { state_[1] }                          // the monitor is "right", "left", "above" or "below"
+  static monitorIsMain { state_[2] }
+  static turned { state_[3] }
+  static split { state_[4] }                         // each has something of its own
+  static otherTab { state_[5] }
+  foreign static show(what)
+  foreign static place_(side, main)
+  static place(side) { place_(side, null) }
+  static main(monitor) { place_("", monitor) }
+  foreign static save()
+  foreign static turn()
+  foreign static swap()
+  foreign static modes                               // [[width, height], ...]
+  foreign static resolution(w, h)
+  foreign static keepResolution()
 }
 
 // Interface.set(object): object.draw() paints the frame around the tabs and sets Screen.view.
@@ -539,5 +748,6 @@ class Host_ {
   static key(o, ch, name, c, a, s) { o.key(Key.new_(ch, name, c, a, s)) == true }
   static call(f, args) { f.call(args) }
   static chrome(o) { o.draw() }
+  static open(o, text) { o.open(text) }
   static sleep(f) { f.call() }
 }

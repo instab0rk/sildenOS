@@ -1,5 +1,10 @@
 # What is new
 
+## 1.64
+- **The windows and SETTINGS are written in Wren now**, in `/src/live`: `menus.wren` (the menus of the top bar and the power window), `settings.wren` (SYSTEM, SETTINGS, quick settings, the screens), `calendar.wren`, `search.wren` and `bluetooth.wren`. Open one in the editor, change it and press Ctrl+S: it counts at once, without building anything. If there is a mistake in it, the version that worked goes on.
+- **Your own windows.** `Windows.add("name", object)` makes one, with `open`, `draw` and `key`. New for every Wren program: `Window`, `Input` (a line to type in), `Day` (dates), `Setting`, `Screens`, `Bluetooth`, `Search`, `Notes`, `Timer.after`. The manual has an example.
+- What stays in C: drivers, the login page, the installer, the editor, and a plain interface for when a live file is broken. In safe mode the windows are not there; every setting has its command.
+
 ## 1.63
 - **Draw on the screen: Start+Shift+D.** Pen, line, arrow, box and marker in eight colors, with the pointer or a finger. Ctrl+Z takes one back, Delete all of them. Start+Shift+S takes a part of the picture with the drawings on it, Start+S the whole screen, and then they are gone. Esc puts them away without a picture. Also `draw`.
 - **Screenshots go on the clipboard too, and Firefox shares it.** Take one and press Ctrl+V in a page. The other way round, a picture copied in Firefox is saved with V in FILES. C on a PNG in FILES copies the picture as well.

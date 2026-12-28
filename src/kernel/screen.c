@@ -338,7 +338,7 @@ int c_monitor(int c, char **v) {
         printf(T_HI "Every screen goes dark, for up to half a minute. Press Enter when you can read this again; without it the PC restarts after 20 seconds." T_TEXT "\n" "Save your work first. Go on? (y/n) "); redraw(); { Key k = getkey(-1); printf("\n"); if (k.ch != 'y' && k.ch != 'Y') return 0; }
         if (!look_again()) { printf(T_BAD "The firmware does not let its graphics driver start again. Plug the monitor in, then restart the PC." T_TEXT "\n"); return 1; }
         printf("%s" T_HI "Can you read this? Press Enter within 20 seconds." T_TEXT "\n", found_); redraw(); { u64 e = ticks_ms() + 20000; for (;;) { Key k = getkey(1000); if (k.ch == '\n') break; if (ticks_ms() > e) reboot(0); } }
-    } else if (c > 1 && !strcmp(v[1], "window")) { void mon_window(void); mon_window(); return 0;
+    } else if (c > 1 && !strcmp(v[1], "window")) { win_open("screens", 0); return 0;
     } else if (c > 1 && !strcmp(v[1], "swap")) { void side_exchange(void); if (!side_on) { printf("The screens are not beside each other: monitor beside\n"); return 1; } side_exchange(); return 0;
     } else if (c > 2 && !strcmp(v[1], "main") && (!strcmp(v[2], "laptop") || !strcmp(v[2], "monitor"))) monitor_place(-1, v[2][0] == 'm');
     else if (c > 1) { int side = -1; for (i = 0; i < 4; i++) if (!strcmp(v[c > 2 && !strcmp(v[1], "beside") ? 2 : 1], sides[i])) side = i; for (i = 0; i < 4 && strcmp(v[1], shows[i]); i++); if (side >= 0) i = 3; if (i == 4 || (c > 2 && side < 0)) { printf("usage: monitor [both | beside [left | right | above | below] | only | laptop | main laptop | main monitor | swap | window | turn | find | report]\n"); return 1; }
@@ -611,7 +611,7 @@ void side_glass(void) { if (side_on && lead != own_disp()) { side_focus(); redra
 void side_exchange(void) { char n[16]; int t; if (!side_on || in_other) return; t = side_tab(); strcpy(n, sys.tab == DESK2 ? "" : sys.tabs[sys.tab].name); sys.tab = t; strcpy(rest_name, n); tab_seen(); redraw(); }
 /* The pointer is at x, y (1/256 pixels), outside of this screen, which is w by h. When the other screen is there: the place on that one. The whole edge leads over, so nothing depends on sizes */
 int side_cross(int *x, int *y) {
-    int w = sys.cols * sys.fw * 256, h = sys.rows * sys.fh * 256, way = lead == own_disp() ? monitor_side : monitor_side ^ 1, over = way == 0 ? *x >= w : way == 1 ? *x < 0 : way == 2 ? *y < 0 : *y >= h, W, H; if (!side_on || in_other || screen_hold || !over || screen_hold || locked || tray_on || spot_on) return 0;
+    int w = sys.cols * sys.fw * 256, h = sys.rows * sys.fh * 256, way = lead == own_disp() ? monitor_side : monitor_side ^ 1, over = way == 0 ? *x >= w : way == 1 ? *x < 0 : way == 2 ? *y < 0 : *y >= h, W, H; if (!side_on || in_other || screen_hold || !over || screen_hold || locked || tray_on) return 0;
     side_focus(); W = sys.cols * sys.fw * 256; H = sys.rows * sys.fh * 256; if (*x < 0) *x = 0; if (*y < 0) *y = 0; if (*x >= w) *x = w - 1; if (*y >= h) *y = h - 1;
     *x = way == 0 ? 0 : way == 1 ? W - 1 : (int)((i64)*x * W / w); *y = way == 2 ? H - 1 : way == 3 ? 0 : (int)((i64)*y * H / h); return 1;
 }

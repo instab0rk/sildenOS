@@ -86,7 +86,7 @@ static void copy(void) {
 }
 int select_key(Key k) {
     int c = k.ctrl && !k.alt ? k.ch : 0, was = pop, mine; static int target;    /* 1 terminal, 2 editor, 3 the screen */
-    if (!target && (k.key == K_DRAG || k.key == K_DROP) && mon_picture_key(k)) return 1;      /* the screens in SETTINGS are moved about */
+    if (!target && (k.key == K_DRAG || k.key == K_DROP) && !strcmp(sys.tabs[sys.tab].name, "SYSTEM") && system_key(k)) return 1;      /* the screens in SETTINGS are moved about */
     if (sys.tab == 0 && (k.key == K_CLICK || k.key == K_DCLICK || k.key == K_RCLICK || k.key == K_HOLD || (k.key == K_DRAG && !target))) { if (k.key == K_DRAG) term_touch(sys.sx, sys.sy); else term_touch(sys.mx, sys.my); }
     if (k.key == K_COPY) { pop = 0; copy(); return 1; }
     if (k.key == K_PASTE || c == 'v') {

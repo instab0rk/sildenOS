@@ -45,7 +45,7 @@ static int at; static int part(int w, int key) { if (at < os()->cols) put(at - 2
 static void chrome(void) {
     Sys *s = os(); int i, x, W = s->cols, H = s->rows, side = W >= 120 && s->tab && s->tab != DESK2 && strcmp(s->tabs[s->tab].name, "EDITOR") && strcmp(s->tabs[s->tab].name, "WEB")  ? s->tabs[s->tab].panel ? s->tabs[s->tab].panel : 36 : 0; Clock c = now(); Rect r;
     fill(rect(0, 0, W, 1), ' ', C_TEXT, C_NODE);
-    hotspot(rect(0, 0, W, 1), K_BAR);                              /* right-click, click or tap: menu.c; what comes later lies on top */
+    hotspot(rect(0, 0, W, 1), K_BAR);                              /* right-click, click or tap: windows.c; what comes later lies on top */
     at = W + 2; text(part(1, K_POWER), 0, C_HI, C_NODE, "\xe2\x8f\xbb"); text(part(1, K_BARQUICK), 0, C_HI, C_NODE, "\xe2\x89\xa1");
     text(part(notify_new ? 22 : 20, K_BARCLOCK), 0, C_TEXT, C_NODE, "%s%04d-%02d-%02d  %02d:%02d:%02d", notify_new ? T_GW "\xe2\x80\xa2 " T_TEXT : "", c.year, c.month, c.day, c.hour, c.min, c.sec);
     { int f, m, p = battery(&f, &m); if (p >= 0) text(part(f & 5 ? 10 : 8, K_BARBAT), 0, f & 8 ? C_BAD : f & 1 ? C_OK : p <= 25 ? C_GW : C_TEXT, C_NODE, "BAT %3d%%%s", p, f & 1 ? " \xe2\x86\x91" : f & 4 ? " \xe2\x86\x93" : ""); }

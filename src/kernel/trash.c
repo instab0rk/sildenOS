@@ -2,7 +2,9 @@
  * the time (20261226-143001-1) and has two things in it: from.txt, where it was, and f, the folder with the file itself. Firefox does not see it. */
 #include "kernel.h"
 #define BIN "/silden/trash"
-int file_rename(const char *from, const char *to); i64 day_no(int y, int m, int d);
+int file_rename(const char *from, const char *to);
+/* days, counted from 1970-01-01 */
+i64 day_no(int y, int m, int d) { i64 era; int yoe, doy; y -= m <= 2; era = y / 400; yoe = (int)(y - era * 400); doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1; return era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468; }
 int trash_wants(const char *p) { return !strnicmp(p, "/home/", 6) || !strnicmp(p, "/src/", 5); }
 /* 1: done, and id says where it went */
 int trash_put(const char *path, char *id, int n) {
