@@ -2,7 +2,7 @@
  *
  * Temperature: the sensor inside AMD Ryzen processors (as Linux k10temp reads it), or the laptop's ACPI thermal zones.
  * Fan speed: Lenovo laptops keep it in the embedded controller, as ACPI fields FANS, FAN0 or FA2S (Linux yogafan);
- * other makes may have an ACPI fan device with _FST.
+ * other makes may have an ACPI fan device with _FST. On a desktop the chip on the board knows both (board.c).
  *
  * The laptop's embedded controller runs the fan by itself, also without an operating system, and the processor slows
  * itself down at its limit. sildenOS adds a second pair of eyes: when it is hot, or warm with the fan standing still,
@@ -14,7 +14,7 @@
 #include <lai/host.h>
 void cpuid_(u32 leaf, u32 *out); int acpi_ready(void); int acpi_call(lai_nsnode_t *dev, const char *name, lai_variable_t *out); void key_break(void);
 extern uint64_t lai_deadline;
-enum { HOT = 65, COOL = 52, WARM = 56, WARN = 90, LIMIT = 100 };
+static int HOT = 65, COOL = 52, WARM = 56, WARN = 90; enum { LIMIT = 100, GPU_WARN = 92 };      /* a laptop; a desktop has room for more: start() */
 void power_show(void); int power_mode(void); int power_watts10(void); void power_tick(void);
 
 static lai_nsnode_t *zone[6], *spd[2], *fandev[4], *vpc; static char zpath[6][48], spath[2][48]; static int nzone, nspd, nfan, ztemp[6];
@@ -103,13 +103,13 @@ static int read_acpi(void *a) {
     for (i = 0; i < nspd; i++) if (value(spd[i], &v)) { int x = v < 256 ? (int)v * 100 : (int)v; if (x > r && x < 15000) r = x; }       /* 8 bits: hundreds */
     for (i = 0; r < 0 && i < nfan; i++) { lai_variable_t p = LAI_VAR_INITIALIZER, e = LAI_VAR_INITIALIZER; if (acpi_call(fandev[i], "_FST", &p) && p.type == LAI_PACKAGE && lai_exec_pkg_size(&p) >= 3 && !lai_obj_get_pkg(&p, 2, &e) && !lai_obj_get_integer(&e, &v) && v < 15000) r = (int)v; lai_var_finalize(&e); lai_var_finalize(&p); }
     if (tp) { int l = tp_byte(0x84), h = tp_byte(0x85); tpnow = tp_byte(0x2F); if (l >= 0 && h >= 0 && (l | h << 8) < 15000) r = l | h << 8; }
-    rpm = r; return best + 1;
+    if (!board_there()) rpm = r; return best + 1;
 }
 static int do_cool(void *a) {
     int on = a != 0, i, ok = 0; lai_variable_t v;
     if (known(mode0)) { int m = on ? 4 : mode0; if (fan_mode_set(m)) { mode = fan_mode_get(); ok = mode == m; } klog("fan: mode %s: %s\n", mode_name(m), ok ? "set" : "refused"); }
     if (tp) { int m = on ? 0x40 : 0x80; ok |= tp_set(m); klog("fan: ThinkPad, %s: %s\n", tp_name(m), tpnow == m ? "set" : "refused"); }
-    for (i = 0; i < nfan; i++) { memset(&v, 0, sizeof v); if (acpi_call(fandev[i], on ? "_PS0" : "_PS3", &v)) ok = 1; lai_var_finalize(&v); }
+    ok |= board_full(on); for (i = 0; i < nfan; i++) { memset(&v, 0, sizeof v); if (acpi_call(fandev[i], on ? "_PS0" : "_PS3", &v)) ok = 1; lai_var_finalize(&v); }
     return ok;
 }
 static int want;                                                 /* 8 more cooling, 16 back to normal: for the next round of acpi.c */
@@ -122,7 +122,7 @@ static int use_acpi, acpi_found, zmax = -1;
 static void start(void) {
     char *t = read_file("/system/fan.cfg", 0); inited = 1;
     if (t) { policy = strstr(t, "firmware") ? 0 : strstr(t, "max") ? 2 : 1; free(t); }
-    use_acpi = acpi_ready(); cpu_temp();
+    if (pc_kind() == 2) HOT = 82, COOL = 66, WARM = 72, WARN = 94; use_acpi = acpi_ready(); cpu_temp();
 }
 /* on another processor thread, if there is one: everything that has to be asked through ACPI */
 void thermal_read(void) {
@@ -131,6 +131,7 @@ void thermal_read(void) {
         guarded(init_acpi, 0, "temperature"); lai_deadline = 0; acpi_found = 1;
         klog("temperature: %s, %d ACPI zones, %d fan speeds, %d ACPI fans, Lenovo fan mode %d, profiles %s, ThinkPad fan %d\n", amd > 0 ? "Ryzen sensor" : "no Ryzen sensor", nzone, nspd, nfan, mode0, dytc > 0 ? "yes" : "no", tp0);
     }
+    { int b = board_read(); if (b >= 0) rpm = b; }
     if (nzone || nspd || nfan || tp) { z = guarded(read_acpi, 0, "temperature"); lai_deadline = 0; if (z == -1000) { nzone = nspd = nfan = 0; tp = 0; rpm = -1; z = 0; } }
     zmax = z - 1;
     if (dytc > 0) { int m = policy == 2 ? 2 : power_mode() == 0 ? 3 : 0; if (m != prof) { int r = guarded(profile_set, (void *)(u64)m, "fan"); lai_deadline = 0; prof = m; klog("fan: Lenovo profile %s: %s\n", m == 2 ? "performance" : m == 3 ? "quiet" : "usual", r == 1 ? "set" : "refused"); } }
@@ -150,6 +151,7 @@ void thermal_apply(void) {
         else if (cool_n >= 10) cool(0);
     } else if (!policy) cool(0);
     if (temp >= WARN && !warned) { warned = 1; notify(C_BAD, "", "Too hot", "The processor is at %d\xc2\xb0""C%s", temp, cooling && rpm == 0 ? " and the fan does not turn: switch the PC off and let it cool" : ": the processor slows itself down to stay safe"); }
+    { static int gn, gw; int g = gpu_temp(); gn = g >= GPU_WARN ? gn + 1 : 0; if (gn == 3 && !gw) { gw = 1; notify(C_BAD, "", "Too hot", "The graphics card is at %d\xc2\xb0""C. Its own fans should be running: look whether they turn", g); } if (g >= 0 && g < GPU_WARN - 12) gw = 0; }
     if (temp >= 0 && temp < WARN - 10) warned = 0;
     lim_n = temp >= LIMIT ? lim_n + 1 : 0;
     if (lim_n >= 5) { lim_n = 0; go_sleep("the processor is too hot"); }
@@ -165,7 +167,7 @@ void thermal_watch(void) {
     if (n >= 20) { n = 0; key_break(); set_status(C_BAD, "Stopped the program: the processor was at %d\xc2\xb0""C for 20 seconds", c); }
 }
 /* degrees C, or -1 when there is no sensor; *fan: turns per minute, -1 when not known */
-const char *fan_kind(void) { return tp ? "ThinkPad controller" : vpc ? "Lenovo VPC2004" : nspd ? "speed only" : nfan ? "ACPI fan" : "nothing known"; }
+const char *fan_kind(void) { return board_there() ? "the board's own chip" : tp ? "ThinkPad controller" : vpc ? "Lenovo VPC2004" : nspd ? "speed only" : nfan ? "ACPI fan" : "nothing known"; }
 int temperature(int *fan) { if (fan) *fan = rpm; return temp; }
 
 /* ---- commands ---- */
@@ -177,7 +179,8 @@ int c_temp(int c, char **v) {
     printf(T_SUB "%-12s" T_TEXT "%d\xc2\xb0""C%s, highest since the start %d\xc2\xb0""C\n", "processor", temp, amd > 0 ? "" : " (from ACPI)", peak);
     power_show();
     for (i = 0; i < nzone; i++) if (ztemp[i] >= 0) printf(T_SUB "%-12s" T_TEXT "%d\xc2\xb0""C  %s\n", "zone", ztemp[i], zpath[i]);
-    if (rpm >= 0) printf(T_SUB "%-12s" T_TEXT "%d turns a minute%s\n", "fan", rpm, rpm ? "" : " (standing still)"); else printf(T_SUB "%-12s" T_TEXT "this laptop does not say how fast it turns\n", "fan");
+    if (rpm >= 0) printf(T_SUB "%-12s" T_TEXT "%d turns a minute%s\n", "fan", rpm, rpm ? "" : " (standing still)"); else printf(T_SUB "%-12s" T_TEXT "this %s does not say how fast it turns\n", "fan", pc_word());
+    board_show(); if ((i = gpu_temp()) >= 0) printf(T_SUB "%-12s" T_TEXT "%d\xc2\xb0""C, by its own sensor; it runs its own fans\n", "graphics", i);
     { extern int acpi_cost, acpi_most, acpi_elsewhere; printf(T_SUB "%-12s" T_TEXT "%d ms (at most %d), %s\n", "asking", acpi_cost, acpi_most, acpi_elsewhere ? "on another processor thread: nothing waits for it" : "on the main core"); }
     return 0;
 }
@@ -200,7 +203,7 @@ static int fan_test(void) {
 }
 int fan_policy(void) { if (!inited) start(); return policy; }
 int c_fan(int c, char **v) {
-    if (sys.installer || sys.safemode) { printf("The fan is looked after on the installed system in a normal start. The laptop runs it by itself meanwhile.\n"); return 0; }
+    if (sys.installer || sys.safemode) { printf("The fan is looked after on the installed system in a normal start. The %s runs it by itself meanwhile.\n", pc_word()); return 0; }
     if (!inited) start(); sample();
     if (c > 1) {
         if (!strcmp(v[1], "test")) return fan_test();
@@ -209,12 +212,13 @@ int c_fan(int c, char **v) {
         hot_n = still_n = cool_n = 0; if (policy == 2 || cooling) { cooling = policy != 2; cool(policy == 2); } sample();
         { char b[24]; int n = snprintf(b, sizeof b, "fan=%s\n", policy == 2 ? "max" : policy ? "auto" : "firmware"); if (!write_file("/system/fan.cfg", b, n)) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n"); }
     }
-    if (rpm >= 0) printf(T_SUB "%-12s" T_TEXT "%d turns a minute%s\n", "speed", rpm, rpm ? "" : " (standing still)"); else printf(T_SUB "%-12s" T_TEXT "not known on this laptop\n", "speed");
+    if (rpm >= 0) printf(T_SUB "%-12s" T_TEXT "%d turns a minute%s\n", "speed", rpm, rpm ? "" : " (standing still)"); else printf(T_SUB "%-12s" T_TEXT "not known on this %s\n", "speed", pc_word());
+    board_show();
     if (temp >= 0) printf(T_SUB "%-12s" T_TEXT "%d\xc2\xb0""C\n", "processor", temp);
-    printf(T_SUB "%-12s" T_TEXT "%s%s\n", "control", policy == 2 ? "max: extra cooling all the time" : policy ? "auto: the laptop runs the fan; extra cooling when hot" : "firmware: only the laptop itself", cooling ? T_GW "  (extra cooling is on)" T_TEXT : "");
+    printf(T_SUB "%-12s" T_TEXT "%s%s%s%s\n", "control", policy == 2 ? "max: extra cooling all the time" : policy ? "auto: the " : "firmware: only the ", policy == 2 ? "" : pc_word(), policy == 2 ? "" : policy ? " runs the fan; extra cooling when hot" : " itself", cooling ? T_GW "  (extra cooling is on)" T_TEXT : "");
     if (known(mode0)) printf(T_SUB "%-12s" T_TEXT "%s\n", "Lenovo mode", mode_name(mode)); else if (vpc) printf(T_SUB "%-12s" T_TEXT "%d, not one that is documented: left alone\n", "Lenovo mode", mode0);
     if (tp) printf(T_SUB "%-12s" T_TEXT "%s\n", "ThinkPad", tp_name(tpnow));
-    if (!known(mode0) && !nfan && !tp) printf(T_SUB "%-12s" T_TEXT "no way to ask this laptop for more cooling: it decides alone\n", "extra");
+    if (!known(mode0) && !nfan && !tp && !board_there()) printf(T_SUB "%-12s" T_TEXT "no way to ask this %s for more cooling: it decides alone\n", "extra", pc_word());
     if (dytc > 0) printf(T_SUB "%-12s" T_TEXT "%s\n", "profile", prof == 2 ? "performance, with the most cooling" : prof == 3 ? "quiet" : "the usual one (also Fn+Q)");
     if (nspd) printf(T_SUB "%-12s" T_TEXT "%s\n", "read from", spath[0]);
     printf(T_SUB "%-12s" T_TEXT "power quiet makes less heat in the first place\n", "see also");

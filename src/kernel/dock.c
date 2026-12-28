@@ -30,10 +30,11 @@ static int take(void) {                                               /* the eng
     wr(A + A_ARB, rd(A + A_ARB) | 0x10000); return (rd(A + A_ARB) >> 2 & 3) == 1;
 }
 static void give(void) { wr(A + A_ARB, (rd(A + A_ARB) & ~0x10000u) | 0x20000); }
-static int edid(u8 *e) {                                              /* the monitor's own description, 128 bytes */
-    int k = 0, r = 0, z = 0; u8 at = 0; if ((r = ask(MOT, 0x50, &at, 1)) >= 0) while (k < 128) { r = ask(READ | (k + 16 >= 128 ? 0 : MOT), 0x50, e + k, 128 - k > 16 ? 16 : 128 - k); if (r < 0 || (!r && ++z > 20)) break; k += r; }
-    if (k < 128) { ask(READ, 0x50, 0, 0); return r < 0 ? r : -1; } for (r = z = 0; r < 128; r++) z += e[r]; return e[0] || e[1] != 255 || e[7] || z & 255 ? 0 : 1;
+static int edid_(u8 *e, int from) {                                    /* the monitor's own description, 128 bytes of it */
+    int k = 0, r = 0, z = 0; u8 at = (u8)from; if ((r = ask(MOT, 0x50, &at, 1)) >= 0) while (k < 128) { r = ask(READ | (k + 16 >= 128 ? 0 : MOT), 0x50, e + k, 128 - k > 16 ? 16 : 128 - k); if (r < 0 || (!r && ++z > 20)) break; k += r; }
+    if (k < 128) { ask(READ, 0x50, 0, 0); return r < 0 ? r : -1; } for (r = z = 0; r < 128; r++) z += e[r]; return (!from && (e[0] || e[1] != 255 || e[7])) || z & 255 ? 0 : 1;
 }
+static int edid(u8 *e) { return edid_(e, 0); }
 static const char *why(int r) { return r == -2 ? "it says no" : r == -3 ? "it says later, again and again" : "no answer"; }
 static void dock_ask(int i) {
     static const char *const kind[] = { "DisplayPort", "VGA", "DVI or HDMI", "something else" }; u8 c[16], s[16], e[128], x, m = 0; int r, k; u32 hz;
@@ -69,4 +70,5 @@ void dock_let(void) { let(); }
 int dock_get(u32 at, u8 *b, int n) { return get(at, b, n); }
 int dock_put(u32 at, u8 *b, int n) { return ask(NATIVE, at, b, n); }
 int dock_edid(u8 *e) { return edid(e); }
+int dock_edid_more(u8 *e) { return edid_(e, 128); }
 #endif

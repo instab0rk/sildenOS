@@ -22,6 +22,7 @@ kernel/share.c
 kernel/linux.c
 kernel/login.c
 kernel/wc.c
+kernel/edid.c
 kernel/screen.c
 kernel/input.c
 kernel/term.c
@@ -62,6 +63,7 @@ kernel/script.c
 kernel/html.c
 kernel/session.c
 kernel/acpi.c
+kernel/board.c
 kernel/thermal.c
 kernel/light.c
 kernel/wall.c

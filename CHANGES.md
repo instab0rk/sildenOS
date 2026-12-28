@@ -1,5 +1,14 @@
 # What is new
 
+## 1.73
+- **Desktop PCs.** sildenOS notices that it runs on one: two monitors stand beside each other from the first start, the larger one is the main screen, and they go by their own names. Made with a Gigabyte B650E EAGLE WIFI6E, a Ryzen 7 9800X3D and a GeForce RTX 5080 in mind; not tried on them yet.
+- **Sizes and refresh rates are read from the monitor**, also from the newer parts of its description, where wide and fast monitors keep theirs. Each screen starts with the largest size that the monitor is made for and the graphics card's firmware offers.
+- **The window SCREENS has a line for each screen**, to choose its size, and its refresh rate where sildenOS drives the monitor itself (USB-C on laptops with AMD Ryzen 4000 to 7030). What is chosen goes back after 12 seconds unless you keep it. `monitor size` does the same, and lists what the monitor can do.
+- On other graphics cards the firmware sets the rate, and there is no way to ask it for another one. sildenOS shows the rate that it measures, on AMD and NVIDIA cards that let it, and the fastest that the monitor lists.
+- **Wi-Fi and Bluetooth with the MediaTek MT7902**, which sits on that Gigabyte board. New, and not tried on a real card yet.
+- **Temperatures and fans of a desktop**: the sensor chip on Gigabyte boards (IT8689E) and the graphics card's own sensor, in `temp`, `fan` and `hardware`. The fans follow the curves of the firmware setup. When the processor reaches 82 °C, or with `fan max`, all of them are asked for full speed, and get their curves back afterwards. sildenOS never slows a fan down. It warns when the graphics card is at 92 °C.
+- The limits for the processor fit a desktop's larger cooler: about 75 °C with `power auto`, 65 with `quiet`, 88 with `full`.
+
 ## 1.72
 - **Gestures on the touchpads of ThinkPads**, such as the T14 of 2020: two fingers scroll and zoom, three change the workspace, taps click. Synaptics touchpads on the PS/2 port were only a simple mouse so far.
 - **The middle button of the TrackPoint scrolls**: hold it and push the red point up or down, also in Firefox. The pointer stands still meanwhile. Pressed and let go without moving, it is a middle click. Mice at the PS/2 port do the same.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A monitor that sildenOS lights itself, plugged in and out. Needs a build of its own, from a copy of the project (pretend_monitor.py).
-tests/vm/hotplug.py plug | only (built with 0) | boot | same (with 8) | crash (with 8, and monitor_light() made to crash)"""
+tests/vm/hotplug.py plug | only (built with 0) | boot | same | rate (with 8) | crash (with 8, and monitor_light() made to crash)"""
 import re
 from vm import *
 from PIL import Image
@@ -34,6 +34,10 @@ if part == 'same':      # built with the monitor there: the window for the scree
         t = said('monitor'); assert '1920x1200, shows 1920x1200' in t, t; said('monitor ' + ('beside', 'only', 'main monitor')[k], 2); said('monitor beside', 2)
         if k: v.key('meta_l', 'tab'); time.sleep(.5)
     v.key('meta_l', 'd'); time.sleep(.5); assert 'alive' in said('echo alive'); ok('the same on both, and back, without the firmware'); v.quit()
+if part == 'rate':      # built with the monitor there: another rate and size, by command and in the window, also after a restart
+    boot(1); said('monitor beside left', 3); t = said('monitor size', 2); assert '1920x1080@60,50' in t and '1280x720@60' in t, t; t = said('monitor size 2 1920x1080@50', 5); assert '50.0 pictures a second' in t and 'EXCEPTION' not in t and 'left out' not in t, t; ok('50 pictures a second')
+    v.key('meta_l', 'shift', 'm'); time.sleep(1); [v.key('tab') for _ in range(9)]; shot('own_rate0'); m = len(v.text()); v.key('right'); v.key('tab'); shot('own_rate1'); v.key('ret'); time.sleep(3); t = v.text()[m:]; shot('own_rate2'); assert '1280x720' in t or '1920x1080, 60' in t, t; time.sleep(12); v.key('esc'); t = said('monitor size', 2); assert '50.0 pictures' in t and 'to the left' in said('monitor'), t; ok('another one in the window goes back by itself')
+    m = len(v.text()); v.type('reboot\n'); time.sleep(4); v.wait('READY', 60); v.wait('$ '); t = said('monitor size', 2); assert '50.0 pictures' in t and 'to the left' in said('monitor'), t; ok('after a restart: the same rate'); v.quit()
 if part == 'crash':     # it stops while the monitor is lit
     boot(1, 'PANIC'); [v.wait('monitor: the PC stopped', 80)]; v.wait('READY', 60); v.wait('$ '); assert 'made for' in said('monitor'); t = said('type /system/monitor-auto.cfg'); print(t[-200:]); ok('dark the next time')
     m = len(v.text()); v.type('reboot\n'); v.wait('PANIC', 60); v.wait('stays dark', 80); time.sleep(8); t = said('monitor auto'); assert 'stays dark' in t, t; ok('tried once more, then left alone'); v.quit()

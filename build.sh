@@ -25,7 +25,7 @@ mapfile -t KSRC < <(grep -Ev '^[-#+]|^\s*$' src/build.lst | sed 's,^,src/,')
 say "compiling the kernel (${#KSRC[@]} files)"
 $B/tcc-host -w "${FLAGS[@]}" "${INC[@]}" -o $B/kernel.efi "${KSRC[@]}"
 say "compiling the boot manager"
-$B/tcc-host -w -DBOOTMGR "${FLAGS[@]}" "${INC[@]}" -o $B/bootx64.efi src/boot/loader.c src/kernel/{screen,wc,input,fs,snapmeta}.c \
+$B/tcc-host -w -DBOOTMGR "${FLAGS[@]}" "${INC[@]}" -o $B/bootx64.efi src/boot/loader.c src/kernel/{screen,edid,wc,input,fs,snapmeta}.c \
   src/lib/lib.c src/vendor/tcc/lib/{libtcc1.c,chkstk.S,alloca.S}
 
 say "assembling the system tree"

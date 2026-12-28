@@ -16,8 +16,8 @@ static void model(char *o, int max) {
     for (e = s + len; s + 4 < e && s[0] != 127; ) { if (s[0] == 1 && s[1] >= 8) { snprintf(o, max, "%.40s %.40s, %.60s", smb_str(s, s[4]), smb_str(s, s[5]), smb_str(s, s[6])); return; } s += s[1]; while (s + 1 < e && (s[0] || s[1])) s++; s += 2; }
 }
 static const struct { u32 id; const char *name; int ok; } cards[] = {                         /* device << 16 | maker */
-    { 0x796114C3, "MediaTek MT7921", 1 }, { 0x060814C3, "MediaTek MT7921", 1 }, { 0x061614C3, "MediaTek MT7922", 0 }, { 0x27238086, "Intel AX200", 0 }, { 0x25268086, "Intel 9260", 0 }, { 0x24FD8086, "Intel 8265", 0 }, { 0x02F08086, "Intel AX201", 0 }, { 0x06F08086, "Intel AX201", 0 },
-    { 0x27258086, "Intel AX210", 0 }, { 0xC82210EC, "Realtek RTL8822CE", 0 }, { 0xC85210EC, "Realtek RTL8852AE", 0 }, { 0xB85210EC, "Realtek RTL8852BE", 0 }, { 0x816810EC, "Realtek RTL8111/8168", 0 }, { 0x10001AF4, "virtio (an emulator)", 0 }, { 0x100E8086, "Intel 82540", 0 }, { 0x10D38086, "Intel 82574", 0 } };
+    { 0x796114C3, "MediaTek MT7921", 1 }, { 0x060814C3, "MediaTek MT7921", 1 }, { 0x790214C3, "MediaTek MT7902", 1 }, { 0x061614C3, "MediaTek MT7922", 0 }, { 0x27238086, "Intel AX200", 0 }, { 0x25268086, "Intel 9260", 0 }, { 0x24FD8086, "Intel 8265", 0 }, { 0x02F08086, "Intel AX201", 0 }, { 0x06F08086, "Intel AX201", 0 },
+    { 0x27258086, "Intel AX210", 0 }, { 0xC82210EC, "Realtek RTL8822CE", 0 }, { 0xC85210EC, "Realtek RTL8852AE", 0 }, { 0xB85210EC, "Realtek RTL8852BE", 0 }, { 0x816810EC, "Realtek RTL8111/8168", 0 }, { 0x812510EC, "Realtek RTL8125, 2.5 Gbit/s", 0 }, { 0x10001AF4, "virtio (an emulator)", 0 }, { 0x100E8086, "Intel 82540", 0 }, { 0x10D38086, "Intel 82574", 0 } };
 static int listed(void *a) {                                          /* the devices in the ACPI tables that are not one of the standard ones */
     struct lai_ns_iterator it = LAI_NS_ITERATOR_INITIALIZER; lai_nsnode_t *n; static char seen[60][12]; int k = 0, i, x = 12;
     printf(T_SUB "%-12s" T_TEXT, "ACPI");
@@ -52,6 +52,8 @@ static int dcn_open(int say) {
 }
 /* for "monitor find" (screen.c): bit i: connector i has something plugged in, and a line to it is on. Both 0 on other graphics */
 void monitor_lines(int *in, int *lit) { int i; static int none; *in = *lit = 0; if (!dcn && !none) dcn_open(0), none = !dcn; if (!dcn || dc(0x1F14) == 0xffffffff) return; for (i = 0; i < 5; i++) { if (dc(0x1F14 + i * 8) & 2) *in |= 1 << i; if (dc(0x20B0 + i * 0x100) & 1) *lit |= 1 << (dc(0x20AF + i * 0x100) >> 28 & 7); } }
+/* for monitor_rate() in board.c: the engine that draws a picture of this size, and how many it has drawn so far */
+int amd_pictures(int w, int h, u32 *n) { int i; static int none; if (!dcn && !none) dcn_open(0), none = !dcn; if (!dcn) return 0; for (i = 0; i < 4; i++) { u32 a = dc(0x1B2B + i * 0x80), b = dc(0x1B36 + i * 0x80); if (dc(0x1B41 + i * 0x80) & 0x10000 && (int)((a & 0x7FFF) - (a >> 16 & 0x7FFF)) == w && (int)((b & 0x7FFF) - (b >> 16 & 0x7FFF)) == h) { *n = dc(0x1B4C + i * 0x80); return 1; } } return 0; }
 int dock_wake(volatile u32 *regs, int i, char *o);
 int monitor_wake(int i, char *o) { return dcn ? dock_wake(dcn, i, o) : -1; }
 /* Lights the monitor at connector i without the firmware (dcn.c), with a picture of its own behind the laptop's in the chip's memory. fb, size: the laptop's picture. Back: its place, 0: it did not work, and why is in say */
@@ -73,7 +75,7 @@ static void graphics_plan(void) {
 }
 void monitor_report(void) {
     int i, any = dcn_open(1); u32 v;
-    if (!dcn) { printf(any ? "Its connectors cannot be read by this version.\n" : "No AMD graphics in this PC.\n"); return; }
+    gpu_report(); if (!dcn) { printf(any ? "Its connectors cannot be read by this version.\n" : "No AMD graphics in this PC.\n"); return; }
     for (i = 0; i < 5; i++) { static const char *const mode[] = { "DisplayPort", "LVDS", "DVI", "HDMI", "SDVO", "DisplayPort MST", "6", "7" }; u32 h = dc(0x1F14 + i * 8), be = dc(0x20AF + i * 0x100), en = dc(0x20B0 + i * 0x100), ln = dc(0x2108 + i * 0x100), vs = dc(0x210C + i * 0x100);
         printf("connector %d: %s" T_TEXT "  %08x aux %08x\n", i, h & 2 ? T_OK "something is plugged in" : T_SUB "nothing plugged in", h, dc(0x1F50 + i * 0x1C));
         printf("     link %d: %s, %s, at connector %d, from picture %02x, %s, %s  %08x %08x %08x %08x\n", i, en & 1 ? "on" : "off", mode[be >> 16 & 7], be >> 28 & 7, be >> 8 & 0x7F, ln & 16 ? "trained" : "not trained", vs & 1 ? "sending" : "not sending", be, en, ln, vs);
@@ -127,6 +129,6 @@ int c_hardware(int c, char **v) {
     { void usbhid_show(void); usbhid_show(); } guarded(bluetooth, 0, "the list of USB devices"); usb_ports(); L("touchpad"); printf("%s\n", touchpad_status()); { void fold_line(char *, int); char b[400]; fold_line(b, sizeof b); L("folding"); printf("%s\n", b); } L("screen"); printf("%s\n", touchscreen_status() ? touchscreen_status() : "no touch screen on I2C"); { const char *touch_seen(void); if (touch_seen()[0]) printf("%-12s%s\n", "", touch_seen()); }
     { char b[300]; void linux_keys(char *, int); const char *kbd_why(void); L("keyboard"); printf("%s\n", kbd_why()); linux_keys(b, sizeof b); L("  Firefox"); printf("%s; ", b); { void vm_late(char *, int); vm_late(b, sizeof b); } printf("%s\n", b); }
     L("PS/2"); printf("%s\n", kbd_mouse_status()); if (kbd_aux_name()[0]) { L(""); printf("%s\n", kbd_aux_name()); }
-    { int fan, t = temperature(&fan); L("heat"); if (t >= 0) printf("%d\xc2\xb0""C, ", t); else printf("no sensor, "); if (fan >= 0) printf("fan %d, ", fan); printf("%s\n", fan_kind()); }
+    { int fan, t = temperature(&fan); L("heat"); if (t >= 0) printf("%d\xc2\xb0""C, ", t); else printf("no sensor, "); if (fan >= 0) printf("fan %d, ", fan); printf("%s\n", fan_kind()); if ((t = gpu_temp()) >= 0) { L("graphics"); printf("%d\xc2\xb0""C\n", t); } board_show(); }
     if (acpi_ready()) { guarded(listed, 0, "hardware"); lai_deadline = 0; } return 0;
 }
