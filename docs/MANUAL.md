@@ -452,7 +452,7 @@ processor's virtualization (AMD-V, so AMD processors only for now).
   checksum, and opens it. From then on Firefox keeps itself up to date.
 - **At every start** Linux and Firefox get ready in the background, while the desktop is there already. `browser boot off`
   starts Firefox only when you open it. The splash screen
-  stays until Wi-Fi is connected, Firefox shows itself and the processor has calmed down, at most half a minute; any key ends that. `log` has a line `start:` that says how long it took.
+  stays until Firefox shows itself and the processor has calmed down, at most half a minute; any key ends that. `log` has a line `start:` that says how long it took.
 - **Start+Q puts it away**: Firefox works on unseen for 40 seconds, to write everything to the disk (longer while something large is
   being downloaded), and then its Linux is held: no processor time, only its memory. Start+B, F5 or `web` brings it back as it was.
   When less than a twelfth of the PC's memory is free, it is closed for good. Ctrl+Q in Firefox, or `browser close`, does that at once.
@@ -572,7 +572,7 @@ firmware tells it: one finger at a time, so no pinching. `mouse` shows which it 
   AMD DesignWare I2C controller. A precision touchpad is asked to report every finger; if it refuses, it is used as the
   simple mouse it pretends to be. `mouse` says which. Many laptops (Lenovo, AMD) switch their touchpads on in ACPI only
   for a modern Windows, so ACPI is told so first (`\OSTP`), and devices that still count as switched off are asked
-  directly. It starts about three seconds after the prompt appears; `mouse log` shows what it found, step by step (also in
+  directly. It starts about three seconds after the login or the prompt appears; `mouse log` shows what it found, step by step (also in
   `/system/touchpad.log`), `mouse log all` the last movements too.
 - **Taking over from the firmware.** Laptops with a mouse pointer in their setup screens (the Yoga) read the touchpad and
   the touch screen themselves, and do not always stop when asked. So sildenOS does not ask: it puts its own functions
@@ -900,7 +900,7 @@ sildenOS has its own driver for HD Audio, the kind of sound controller that near
 | `sound` | which chip there is, what is connected to it, and how often something went wrong |
 | `sound test` | a tone on every connector, left and then right. `sound test 21` only on connector 21 |
 | `sound facts` | how the sound chip is set up. Plays and changes nothing |
-| `sound on`, `sound off` | chips by Realtek are off until `sound on` has tried them out, a quarter of a second at a time, because they made loud noise on a Yoga 6 |
+| `sound on`, `sound off` | switches chips by Realtek off, also after a restart. `sound on` then tries them out first, a quarter of a second at a time |
 | `sound test chip` | a tone from the sound chip alone, which nothing else touches for three seconds. If this is harsh too, the reason is the chip's settings or the amplifier |
 | `sound jingle on` | four seconds of the eighties at every start (`src/kernel/jingle.c`); `sound jingle` plays them once, `off` is how it comes |
 | `sound blips off` | notifications make no tone |
