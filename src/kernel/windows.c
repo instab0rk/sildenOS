@@ -126,10 +126,17 @@ static void m_state(WrenVM *vm) { static const char *const s[] = { "both", "lapt
 static void m_set(WrenVM *vm) { static const char *const s[] = { "both", "laptop", "only", "beside" }; int i; for (i = 0; i < 4 && strcmp(s[i], STR(1)); i++); wrenSetSlotBool(vm, 0, i < 4 && monitor_set(i)); }
 static void m_place(WrenVM *vm) { static const char *const s[] = { "right", "left", "above", "below" }; int i; for (i = 0; i < 4 && strcmp(s[i], STR(1)); i++); monitor_place(i < 4 ? i : -1, wrenGetSlotType(vm, 2) == WREN_TYPE_BOOL ? wrenGetSlotBool(vm, 2) : -1); }
 static void m_save(WrenVM *vm) { monitor_save(); } static void m_turn(WrenVM *vm) { screen_turn(-1); } static void m_swap(WrenVM *vm) { side_exchange(); }
+int screen_now(int i, int *w, int *h, int *hz, int *nw, int *nh, int *most); int screen_sizes(int i, int *o, int max); int screen_rates(int i, int w, int h, int *o, int max); int screen_use(int i, int w, int h, int hz); int pc_kind(void);
 int mode_fixed(void);      /* the resolution cannot be changed now: only that one */
 static void m_modes(WrenVM *vm) { int i, k, w, h, a, b, f = mode_fixed(); list(vm); for (i = 0; i < mode_count(); i++) { mode_info(i, &w, &h); if (!w || (f && (w != sys.xres || h != sys.yres))) continue; for (k = 0; k < i; k++) { mode_info(k, &a, &b); if (a == w && b == h) break; } if (k < i) continue; wrenSetSlotNewList(vm, 2); wrenSetSlotDouble(vm, 1, w); wrenInsertInList(vm, 2, -1, 1); wrenSetSlotDouble(vm, 1, h); wrenInsertInList(vm, 2, -1, 1); wrenInsertInList(vm, 0, -1, 2); } }
 static void m_mode(WrenVM *vm) { wrenSetSlotBool(vm, 0, set_resolution(NUM(1), NUM(2)) != 0); } static void m_keep(WrenVM *vm) { settings_save(); }
+/* [width, height, a second * 10 (0: not known), 0 to 2 (what can be changed), made for: width, height, the fastest it lists * 10] */
+static void m_now(WrenVM *vm) { int a[7], i, c = screen_now(NUM(1), &a[0], &a[1], &a[2], &a[4], &a[5], &a[6]); if (!a[0]) { wrenSetSlotNull(vm, 0); return; } a[3] = c; list(vm); for (i = 0; i < 7; i++) num(vm, a[i]); }
+static void m_sizes(WrenVM *vm) { static int o[80]; int i, k, n = screen_sizes(NUM(1), o, 40); list(vm); for (i = 0; i < n; i++) { wrenSetSlotNewList(vm, 2); for (k = 0; k < 2; k++) { wrenSetSlotDouble(vm, 1, o[i * 2 + k]); wrenInsertInList(vm, 2, -1, 1); } wrenInsertInList(vm, 0, -1, 2); } }
+static void m_rates(WrenVM *vm) { int o[32], i, n = screen_rates(NUM(1), NUM(2), NUM(3), o, 32); list(vm); for (i = 0; i < n; i++) num(vm, o[i]); }
+static void m_use(WrenVM *vm) { wrenSetSlotBool(vm, 0, screen_use(NUM(1), NUM(2), NUM(3), NUM(4)) != 0); } static void m_desk(WrenVM *vm) { wrenSetSlotBool(vm, 0, pc_kind() == 2); }
 static const struct { const char *cls, *sig; Fn fn; } binds[] = {
+    { "Screens", "now(_)", m_now }, { "Screens", "sizes(_)", m_sizes }, { "Screens", "rates(_,_,_)", m_rates }, { "Screens", "use(_,_,_,_)", m_use }, { "Screens", "desktop", m_desk },
     { "Windows", "add(_,_,_)", w_add }, { "Windows", "open(_,_)", w_open }, { "Windows", "close()", w_close }, { "Windows", "current", w_name }, { "Windows", "column(_)", w_bar },
     { "Later", "run(_)", o_run }, { "Later", "show(_)", o_show }, { "Setting", "get_(_)", o_get }, { "Setting", "change(_,_)", o_set }, { "Setting", "change(_)", o_page }, { "Setting", "answer", o_answer },
     { "Notes", "list", n_list }, { "Notes", "seen()", n_seen }, { "Notes", "open(_)", n_open }, { "Notes", "send(_,_,_,_)", n_send },

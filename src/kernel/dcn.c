@@ -4,9 +4,10 @@
  * The transmitter is started by the graphics firmware's own programs (atom.c). Test, with a chip and a dock made of paper: tests/host/dcn_test.c */
 #ifndef DCN_TEST
 #include "kernel.h"
+#include "edid.h"
 static volatile u32 *mm; static u32 g(u32 r) { return mm[r]; } static void s(u32 r, u32 v) { mm[r] = v; }
 int atom_open(u8 *bios, u32 n, volatile u32 *regs, u32 nregs); int atom_run(int table, u32 *ps, int nps); int atom_errors(void);
-int dock_hold(volatile u32 *r, int i); void dock_let(void); int dock_get(u32 at, u8 *b, int n); int dock_put(u32 at, u8 *b, int n); int dock_edid(u8 *e);
+int dock_hold(volatile u32 *r, int i); void dock_let(void); int dock_get(u32 at, u8 *b, int n); int dock_put(u32 at, u8 *b, int n); int dock_edid(u8 *e); int dock_edid_more(u8 *e);
 #endif
 #define C(r) (0xC0 + (r))                                                                   /* clocks */
 #define D(r) (0x34C0 + (r))                                                                 /* everything else */
@@ -72,9 +73,20 @@ static void plane(u64 at) {
     s(hubp + 14, (v & 0x0300E300u) | (u32)pipe_ << 4 | 1u << 31); up(hubp + 14, 1u << 31, 0);
 }
 int dcn_seen;                                                          /* the other end says that it gets a picture. A dock says nothing, though the monitor behind it shows one */
-static int time_of(u8 *e) {                                            /* the monitor's own resolution when the line and the engine carry it without effort, else Full HD at 60 */
+extern MonMode own_want; int dcn_hz;                                   /* what somebody chose, and how fast the picture is that is shown, a second * 10 */
+static int easy(MonMode *m) { return m->khz >= 25000 && m->khz <= 170000 && m->w <= 1920 && m->h <= 1200 && m->H > m->h + m->vf + m->vs && m->W > m->w + m->hf + m->hs && m->hf > 0 && m->hs > 0 && m->vs > 0; }
+/* of all that the monitor lists: what the line and the engine carry without effort. Full HD at 60 is always among them */
+int dcn_modes(const u8 *e, int size, MonMode *o, int max) {
+    static const MonMode fhd = { 1920, 1080, 600, 148500, 2200, 1125, 88, 44, 4, 5 }; int i, k = 0, n = edid_modes(e, size, o, max - 1), had = 0; for (i = 0; i < n; i++) if (easy(&o[i])) { had |= o[i].w == 1920 && o[i].h == 1080 && o[i].hz > 590 && o[i].hz < 610; o[k++] = o[i]; }
+    if (!had) { for (i = 0; i < k && o[i].w * o[i].h > 1920 * 1080; i++); for (n = k++; n > i; n--) o[n] = o[n - 1]; o[i] = fhd; } return k;
+}
+static int time_of_(u8 *e) {                                            /* the monitor's own resolution when the line and the engine carry it without effort, else Full HD at 60 */
     static const u8 fhd[18] = { 0x02, 0x3A, 0x80, 0x18, 0x71, 0x38, 0x2D, 0x40, 0x58, 0x2C, 0x45, 0, 0, 0, 0, 0, 0, 0x1E }; u8 *t = e + 54; int k, W, w; k = (t[0] | t[1] << 8) * 10; w = t[2] | (t[4] & 0xF0) << 4; W = w + (t[3] | (t[4] & 15) << 8); if (k < 25000 || k > 170000 || w > 1920 || (t[17] & 0x98) != 0x18) { t = (u8 *)fhd; k = 148500; w = 1920; W = 2200; }
     t_.khz = k; t_.w = w; t_.W = W; t_.h = t[5] | (t[7] & 0xF0) << 4; t_.H = t_.h + (t[6] | (t[7] & 15) << 8); t_.hf = t[8] | (t[11] & 0xC0) << 2; t_.hs = t[9] | (t[11] & 0x30) << 4; t_.vf = t[10] >> 4 | (t[11] & 12) << 2; t_.vs = (t[10] & 15) | (t[11] & 3) << 4; t_.hneg = !(t[17] & 2); t_.vneg = !(t[17] & 4); if (t_.vf < 2) t_.vf = 2; return t_.H > t_.h + t_.vf + t_.vs && W > w + t_.hf + t_.hs;
+}
+static int time_of(u8 *e) {
+    static MonMode m[64]; int i, n, ok = time_of_(e); if (own_want.w) { n = dcn_modes(e, e[126] ? 256 : 128, m, 64); for (i = 0; i < n; i++) if (m[i].w == own_want.w && m[i].h == own_want.h && abs(m[i].hz - own_want.hz) < 5) { MonMode *q = &m[i]; t_.khz = q->khz; t_.w = q->w; t_.W = q->W; t_.h = q->h; t_.H = q->H; t_.hf = q->hf; t_.hs = q->hs; t_.vf = q->vf < 2 ? 2 : q->vf; t_.vs = q->vs; t_.hneg = q->hneg; t_.vneg = q->vneg; ok = 1; break; } }
+    dcn_hz = ok ? (int)((u64)t_.khz * 10000 / ((u64)t_.W * t_.H)) : 0; return ok;
 }
 /* the part that makes the stream -> the part that sends it. After the line is set up: the firmware's program for the transmitter takes this away again */
 static void join(void) { up(dig + 0x47, 0x70077F00, (u32)con << 28 | 0x100u << tx); }
@@ -83,7 +95,7 @@ static void stream(void) {                                             /* what t
     up(dp + 4, 1, 0); till(dp + 4, 1 << 16, 0, 50000); up(dp + 8, 256, 0); s(dp + 9, 0x8000); s(dp + 10, m); up(dp + 8, 0xD00, 256); up(dig, 1024, 1024); udelay(1); up(dig, 1024, 0); up(dp + 5, 1, 1); udelay(10); up(dp + 5, 1, 0); udelay(100); up(dp + 4, 1, 1);
 }
 static void dark_(void) { u8 b = 2; up(dp + 4, 1, 0); till(dp + 4, 1 << 16, 0, 50000); up(dp + 5, 1, 1); transmitter(0, 0); dock_put(0x600, &b, 1); up(hubp + 14, 0x1001, 0x1001); up(otg + 0x17, 0x301, 0x300); udelay(40000); s(D(0x528 + pipe_), 0); s(mpcc, 15); s(mpcc + 2, 15); s(D(0x1385 + pipe_ * 4), 15); lit_ = 0; }
-/* the size it shows, or 0. at: where in the chip's memory its picture begins; e: its description (128 bytes); say: what happened, a line each */
+/* the size it shows, or 0. at: where in the chip's memory its picture begins; e: its description (room for 256 bytes); say: what happened, a line each */
 int dcn_light(volatile u32 *r, u32 nregs, u8 *bios, u32 nb, int c, u64 at, u8 *e, char *say, int n, int *w, int *h) {
     u8 cap[16], b; int i, ok = 0; u32 f1, f2;
 #ifndef DCN_TEST
@@ -95,7 +107,7 @@ int dcn_light(volatile u32 *r, u32 nregs, u8 *bios, u32 nb, int c, u64 at, u8 *e
     if (g(D(0x81 + pipe_ * 4)) >> 30 || g(D(0x83 + pipe_ * 4)) >> 30) { tell("picture engine %d has no power\n", pipe_); return 0; } if (g(dig + 0x48) & 1 && !(ours_ >> tx & 1)) { tell("transmitter %d is in use\n", tx); return 0; }
     if (!atom_open(bios, nb, r, nregs)) { tell("the graphics firmware has no programs\n"); return 0; }
     if (!dock_hold(r, c)) { tell("connector %d: its side channel is in use\n", c); dock_let(); return 0; }
-    b = 1; dock_put(0x600, &b, 1); udelay(20000); memset(cap, 0, 16); if (dock_get(0, cap, 16) < 15 || dock_edid(e) != 1 || !time_of(e)) { tell("no monitor to be seen behind connector %d\n", c); goto end; }
+    b = 1; dock_put(0x600, &b, 1); udelay(20000); memset(cap, 0, 16); if (dock_get(0, cap, 16) < 15 || dock_edid(e) != 1 || (e[126] && dock_edid_more(e + 128) != 1 && (memset(e + 128, 0, 128), 0)) || !time_of(e)) { tell("no monitor to be seen behind connector %d\n", c); goto end; }
     b = 0; dock_put(0x111, &b, 1); lanes = cap[2] & 31; f1 = g(phy); if (lanes > 4) lanes = 4; if (obj == 0x13 && f1 & 1 << 17) { tell("the USB-C port is not switched to video  %08x\n", f1); goto end; } if (lanes > 2 && !(f1 >> 16 & 1) && f1 & 3 << 19) lanes = 2;
     rate = 10; if (cap[1] < 10 || t_.khz * 24ULL > (u64)rate * 27000 * 8 * lanes) rate = cap[1]; if (t_.khz * 24ULL > (u64)rate * 27000 * 8 * lanes) { tell("the line is too slow for %d x %d\n", t_.w, t_.h); goto end; }
     tell("connector %d, transmitter %d, engine %d, phy %08x: %d x %d, %d kHz\n", c, tx, pipe_, f1, t_.w, t_.h, t_.khz);

@@ -266,6 +266,10 @@ chooses Lenovo's performance profile, which cools the most; `fan firmware` leave
 and shows temperature and watts. From 90 °C the status line warns; if 100 °C lasts, sildenOS saves and switches off. A program that never calls the system is
 stopped after 20 seconds at 95 °C (Ryzen only).
 
+**Desktop PCs** (by what the firmware says about the case) get other limits, for their larger coolers: about 75, 65 and 88 °C for `power auto`, `quiet` and `full`. On Gigabyte boards sildenOS reads the chip that watches fans and temperatures
+(ITE IT8689E, IT8628E, IT8620E; `src/kernel/board.c`). It runs the fans by the curves of the firmware setup. From 82 °C, or with `fan max`, all are asked for full speed, and below 66 °C they get back what was set before; some boards of this maker
+are known not to obey, and then `fan max` changes nothing. An NVIDIA card is asked for its temperature, if it tells; it runs its own fans. Test: `tests/host/board_test.c`.
+
 **ThinkPads** have a fan register in their controller instead (0x2F, as Linux thinkpad_acpi uses it): "by itself" normally, "full speed" for extra cooling.
 It is only touched when the laptop's own ACPI tables name exactly that register `HFSP`. A restart gives it back.
 
@@ -280,7 +284,7 @@ Tests: `tests/vm/power.py` (a laptop made of numbers, then a pretend Ryzen), `te
 - **a phone with USB tethering** (Android: Settings > Hotspot & tethering > USB tethering), also when the phone is on Wi-Fi
 - **a USB network adapter** that supports the CDC-ECM or CDC-NCM standard, directly or as its second mode
 - **a built-in network port** that the PC's firmware has a driver for
-- **Wi-Fi** with a MediaTek MT7921 card (PCI 14c3:7961, also sold as AMD RZ608; in the Lenovo Yoga 6 13ABR8)
+- **Wi-Fi** with a MediaTek MT7921 card (PCI 14c3:7961, also sold as AMD RZ608; in the Lenovo Yoga 6 13ABR8) or an MT7902 (14c3:7902; on the Gigabyte B650E EAGLE WIFI6E, not tried on a real one yet)
 
 A cable comes before Wi-Fi. When it gives no address within 6 seconds, or is pulled, Wi-Fi takes over; `net` then says what was left out. Tests: `tests/vm/twonets.py`, and `tests/vm/netpull.py` for a dock that is unplugged.
 
@@ -504,7 +508,7 @@ hidden; from then on the laptop sends its name out whenever it looks for it, as 
   an access point written in Python, needs python-cryptography), `tests/host/mt7921_layout.c` (message layouts against mt76).
 
 ## Bluetooth
-Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the MediaTek MT7921 (USB, inside the Lenovo Yoga 6 13ABR8); ordinary sticks that need no program of their own work the same way.
+Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the MediaTek MT7921 (USB, inside the Lenovo Yoga 6 13ABR8) and its relative MT7902; ordinary sticks that need no program of their own work the same way.
 
 | | |
 |---|---|
@@ -678,13 +682,16 @@ snapshots stay, and the old source is copied to `/home/before-upgrade`.
 | `monitor main laptop` / `monitor` | which of the two is the main one: there the login is, and the terminals after a start. While the PC is locked the other one is dark |
 | `monitor swap` | the workspaces of the two change over |
 | `monitor both` | the same picture on all of them. In a resolution that they share, if there is a good one; otherwise, and always with a monitor that sildenOS lit itself, it is made larger or smaller for the monitor |
+| `monitor size` | the sizes each screen can have here, how many pictures a second it shows, and what the monitor lists. `monitor size 2 2560x1440` gives the second one another size, `monitor size 2 1920x1080@50` another rate too, where sildenOS drives the monitor itself (`monitor auto`). Everywhere else the firmware of the graphics card has a rate of its own for each size, and UEFI has no way to ask for another. The same choices are in `monitor window`. Code: `src/kernel/edid.c`, tests: `tests/host/edid_test.c`, `tests/vm/sizes.py` |
 | `monitor only` | only the monitor, in its own resolution; the laptop's screen is dark |
 | `monitor laptop` | only the laptop's own |
 | `monitor turn` | the laptop's own screen upside down, and back: for standing it up like a tent, or folded as a tablet. Touch turns with it, a monitor stays as it is. Also **Start+T**, quick settings (Start+A, or a finger on its button) and SETTINGS; it stays that way after a restart. There is no keyboard on the screen yet. Test: `tests/vm/turn.py` |
 | `monitor turn auto on` or `off` | the picture turns by itself when the laptop is folded (on from the start): in a tent it is upside down, as a tablet it goes by where down is, as an ordinary laptop it is always the usual way up. A turn by hand holds until the laptop is folded again. It asks the AMD Sensor Fusion Hub (1022:15e4) and the hinge of Lenovo's Yogas; `hardware` shows what they say, and `monitor turn report` what they said during the last changes, for a photo. Code: `src/kernel/fold.c`, test: `tests/vm/fold.py` |
-| `monitor auto on` or `off` | on laptops with AMD Ryzen 4000 to 7030 sildenOS lights a monitor itself (`src/kernel/dcn.c`), one, at up to 1920x1080 at 60: at the start and when it is plugged in (on from the start). It comes back the way the screens stood last time. If the PC stops while that happens, or within 20 seconds after it, the next start leaves the monitor dark, the one after tries once more, and then it waits for `monitor find`. Test: `tests/vm/hotplug.py` |
+| `monitor auto on` or `off` | on laptops with AMD Ryzen 4000 to 7030 sildenOS lights a monitor itself (`src/kernel/dcn.c`), one, at up to 1920x1080 at 60 unless another rate is chosen: at the start and when it is plugged in (on from the start). It comes back the way the screens stood last time. If the PC stops while that happens, or within 20 seconds after it, the next start leaves the monitor dark, the one after tries once more, and then it waits for `monitor find`. Test: `tests/vm/hotplug.py` |
 | `monitor find` | tries one that stays dark, and says what came of every step. When that does not work, or on another PC, it asks first and then starts the firmware's graphics driver again: every screen goes dark for up to half a minute, and without Enter within 20 seconds the PC restarts |
 | `monitor report` | what the graphics chip says about its connectors: what is plugged in, and where a picture goes (AMD Ryzen 4000 to 7030). A monitor or dock that stays dark is asked what it is. For a photo |
+
+**A desktop PC** with two monitors shows them beside each other from the first start, the larger one as the main screen. Whether both light up is up to the graphics card's firmware.
 
 Beside each other: the pointer goes over the edge where the other screen stands, and the keys go where the pointer goes. **Start+Tab** jumps there, **Start+O** changes
 the two over. A workspace is on one screen at a time; when you ask for one that the other screen shows, the keys go there.
@@ -891,4 +898,4 @@ servers), `tests/host/inflate_test.py`, `tests/host/cookie_test.c`, `tests/host/
 ## Licences
 
 Included: the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/vendor/js/LICENSE`), MicroPython (MIT, `src/vendor/micropython/LICENSE`; in it re1.5, BSD-3-Clause, `lib/re1.5/LICENSE`, and Brad Conte's SHA-256, public domain), Lua (MIT, `src/vendor/lua/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/vendor/js/libm/LICENSE.md`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `assets/fonts/`, stb_image and stb_truetype (public domain), minimp3 (CC0), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `assets/fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/vendor/tcc/COPYING`), BearSSL (MIT, `src/vendor/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/vendor/wren/LICENSE.txt`), LAI (MIT, `src/vendor/lai/LICENSE.txt`), code ported from Linux mt76
-(BSD-3-Clause-Clear, MediaTek Inc.), loading the Bluetooth chip's program follows btmtk (ISC, MediaTek Inc.) and the MediaTek MT7961 firmware for Wi-Fi and Bluetooth (`assets/firmware/mediatek/LICENSE-mediatek.txt`).
+(BSD-3-Clause-Clear, MediaTek Inc.), loading the Bluetooth chip's program follows btmtk (ISC, MediaTek Inc.) and the MediaTek MT7961 and MT7902 firmware for Wi-Fi and Bluetooth (`assets/firmware/mediatek/LICENSE-mediatek.txt`).

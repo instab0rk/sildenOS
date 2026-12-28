@@ -29,8 +29,9 @@ int power_target(int mode, int battery_) { return mode == FULL ? 85 : (mode == Q
 static int past[8], pasti; static int kind, mode = AUTO, inited, limit = 100, lowest, sweet, nominal, highest, pmax, unit, have_e, have_f, soft = -1, ncap; static u64 next_, e_at, f_a, f_m; static u32 e_was; static int mw = -1, mhz = -1, blocked;
 static volatile u64 word, word0; static volatile u32 gen, mine;                              /* what every thread writes into its registers, and the number of this change */
 int live_on(void);                                                              /* audio.c: Firefox plays something */
-static int target(int battery_) { return power_target(mode, battery_) + (mode == AUTO && live_on() ? 12 : 0); }      /* films are work for the processor, and stutter when it is held back */
-int power_hot(int film) { return mode == QUIET || (soft >= 0 && soft > (film && mode == AUTO ? 85 : power_target(mode, 0) + 5) * 8); }      /* pictures of Firefox may come at half the pace; not in a film, unless it is really hot */
+static int room(void) { return pc_kind() != 2 ? 0 : mode == FULL ? 3 : 7; }      /* a desktop has a large cooler and nobody's lap under it */
+static int target(int battery_) { return power_target(mode, battery_) + room() + (mode == AUTO && live_on() ? 12 - room() : 0); }      /* films are work for the processor, and stutter when it is held back */
+int power_hot(int film) { return mode == QUIET || (soft >= 0 && soft > (film && mode == AUTO ? 85 : power_target(mode, 0) + room() + 5) * 8); }      /* pictures of Firefox may come at half the pace; not in a film, unless it is really hot */
 /* on every processor thread, also those that run Linux: from smp.c and vm.c. The main core has a word of its own: keys, the pointer, the screen, disks and network all
  * wait for it, so it does not go below the speed that the processor can always hold, however much the others are held back. One core at that speed is a few watts */
 void power_here(u32 *seen) {

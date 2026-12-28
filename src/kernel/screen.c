@@ -1,6 +1,7 @@
 /* Screen: resolutions (UEFI graphics output), fonts, themes and the character grid. */
 #include "kernel.h"
 #include "../font/fontdata.h"
+#include "edid.h"
 
 typedef struct { u16 ch; u8 fg, bg; } Cell;
 static GOP *gop; static int mode_known;
@@ -197,9 +198,14 @@ int c_video(int c, char **v) {
 int mode_count(void) { return gop->Mode->MaxMode; }
 void mode_info(int i, int *w, int *h) { GOP_INFO *f; u64 n; *w = *h = 0; if (!EFI_ERR(gop->QueryMode(gop, i, &n, &f))) { *w = f->HRes; *h = f->VRes; BS->FreePool(f); } }
 static int mode_of(GOP *g, int w, int h) { GOP_INFO *f; u64 z; int m, r = -1, a, b; for (m = 0; m < (int)g->Mode->MaxMode && r < 0; m++) if (!EFI_ERR(g->QueryMode(g, m, &z, &f))) { a = f->HRes; b = f->VRes; BS->FreePool(f); if (a == w && b == h) r = m; } return r; }
+static int size_of(Disp *d, int m, int *w, int *h) { GOP_INFO *f; u64 z; if (EFI_ERR(d->g->QueryMode(d->g, m, &z, &f))) return 0; *w = f->HRes; *h = f->VRes; BS->FreePool(f); return 1; }
 /* the resolution that a screen is made for */
 static int native_of(Disp *d) {
-    GOP *g = d->g; int m, w = 0, h = 0; EFI_EDID *e = d->e; u8 *t; if (e && (t = e->Edid + 54, t[0] | t[1])) { w = t[2] | (t[4] & 0xf0) << 4; h = t[5] | (t[7] & 0xf0) << 4; if (w && (m = mode_of(g, w, h)) >= 0) return m; }
+    static int s[400]; GOP *g = d->g; int m, w = 0, h = 0, n = (int)g->Mode->MaxMode; EFI_EDID *e = d->e; if (n > 200) n = 200;
+    if (e && edid_native(e->Edid, e->Size, &w, &h)) {
+        for (m = 0; m < n; m++) { s[m * 2] = s[m * 2 + 1] = 0; size_of(d, m, &s[m * 2], &s[m * 2 + 1]); }
+        if (e->Edid[126] && e->Size < 256 && w > h * 3) for (m = 0; m < n; m++) if (s[m * 2] > w && s[m * 2] <= w * 2 && abs(s[m * 2] * h - w * s[m * 2 + 1]) < w * h / 40) w = s[m * 2], h = s[m * 2 + 1];      /* a very wide one whose own mode is in a part that the firmware keeps for itself */
+        if ((m = edid_pick(s, n, w, h)) >= 0) return m; }
     /* it did not say: keep what the firmware chose, but go to Full HD if that is available and larger */
     if (g->Mode->Info && g->Mode->Info->HRes * g->Mode->Info->VRes < 1920 * 1080 && (m = mode_of(g, 1920, 1080)) >= 0) return m; return g->Mode->Mode;
 }
@@ -210,7 +216,6 @@ int monitor_show; int want_w, want_h; static int far_w, far_h; static const char
 int monitor_side, monitor_main; static const char *const sides[] = { "right", "left", "above", "below" };      /* where the monitor stands, seen from the laptop; 1: the monitor is the main screen, where the login page and the terminals come first */
 int side_on, side_second, in_other;                              /* side_on: beside each other. side_second: the keys and the pointer are on the screen that is not the main one. in_other: just drawing on the one they are not on */
 static void side_make(void); void side_end(void); static int lead_for(int s) { int f = far_disp(); return f >= 0 && (s == 2 || (s == 3 && monitor_main)) ? f : own_disp(); }
-static int size_of(Disp *d, int m, int *w, int *h) { GOP_INFO *f; u64 z; if (EFI_ERR(d->g->QueryMode(d->g, m, &z, &f))) return 0; *w = f->HRes; *h = f->VRes; BS->FreePool(f); return 1; }
 /* a resolution that all of them have is sharp everywhere, if it is not much smaller than what the first one can do. -1: none */
 static int common_mode(void) {
     int m, i, w, h, nw, nh, best = -1, area = 0; if (ndisp < 2 || !size_of(&disp[lead], native_mode(), &nw, &nh)) return -1;
@@ -241,7 +246,7 @@ int set_resolution(int w, int h) {
     int i, a, b;
     if (side_on) {                                                /* only the screen that one is on; the other stays as it is */
         int m = w ? mode_of(gop, w, h) : native_mode(), was = gop->Mode->Mode; if (m < 0 || (m != was && EFI_ERR(set_mode(gop, m)) && m != (int)gop->Mode->Mode)) return 0; mode_info(m, &a, &b); if (!a) return 0;
-        if (m == native_mode()) w = h = 0; if (side_second) far_w = w, far_h = h; else want_w = w, want_h = h; sys.xres = a; sys.yres = b; set_font(font_choice); redraw(); return 1; }
+        if (disp[lead].e && m == native_mode()) w = h = 0; if (side_second) far_w = w, far_h = h; else want_w = w, want_h = h; sys.xres = a; sys.yres = b; set_font(font_choice); redraw(); return 1; }
     want_w = want_h = 0; if (!w) { if (!use_mode(best_mode())) return 0; redraw(); return 1; }
     for (i = 0; i < mode_count(); i++) { mode_info(i, &a, &b); if (a == w && b == h) { if (i == native_mode() && ndisp < 2) ; else if (i != best_mode()) want_w = w, want_h = h; if (!use_mode(i)) return 0; redraw(); return 1; } }
     return 0;
@@ -278,9 +283,17 @@ int monitor_set(int s) {
 /* what was chosen last time: "beside left monitor 1280x720". The kernel hears it from the boot manager already, so that the screens do not change twice.
  * wanted: what it was, though there may be no monitor yet */
 static int wanted = -1;
+MonMode own_want;      /* what a monitor that sildenOS lights itself is to show (dcn.c); w 0: what it prefers */
+#ifndef BOOTMGR
+void monitor_save(void); int pc_kind(void);
+#endif
 void monitor_load(void) {
-    char *t = read_file("/system/turned.cfg", 0), *p; int i; screen_turned = t && !strncmp(t, "on", 2); free(t); t = read_file("/system/monitor.cfg", 0); if (!t) return;
-    i = monitor_main; for (p = t; *p; ) { char *e = p; int k; while (*e && *e != ' ' && *e != '\n') e++; if (*e) *e++ = 0; for (k = 0; k < 4; k++) { if (p == t && !strcmp(p, shows[k])) wanted = k; if (!strcmp(p, sides[k])) monitor_side = k; } if (p != t && !strcmp(p, "monitor")) monitor_main = 1; if (*p >= '0' && *p <= '9') { char *q; far_w = strtoul(p, &q, 10); far_h = *q == 'x' ? strtoul(q + 1, 0, 10) : 0; } p = e; }
+    char *t = read_file("/system/turned.cfg", 0), *p; int i; screen_turned = t && !strncmp(t, "on", 2); free(t); t = read_file("/system/monitor.cfg", 0);
+#ifndef BOOTMGR
+    if (!t && ndisp > 1 && pc_kind() == 2) { int w, h, a, b; Disp *o = &disp[own_disp()], *f = &disp[far_disp()]; if (size_of(o, native_of(o), &w, &h) && size_of(f, native_of(f), &a, &b)) monitor_main = (i64)a * b > (i64)w * h; wanted = 3; monitor_set(3); monitor_save(); return; }      /* a desktop PC: two monitors stand beside each other, and the larger one comes first */
+#endif
+    if (!t) return;
+    i = monitor_main; for (p = t; *p; ) { char *e = p; int k; while (*e && *e != ' ' && *e != '\n') e++; if (*e) *e++ = 0; for (k = 0; k < 4; k++) { if (p == t && !strcmp(p, shows[k])) wanted = k; if (!strcmp(p, sides[k])) monitor_side = k; } if (p != t && !strcmp(p, "monitor")) monitor_main = 1; if (*p == '@') { char *q; own_want.w = strtoul(p + 1, &q, 10); own_want.h = *q == 'x' ? strtoul(q + 1, &q, 10) : 0; own_want.hz = *q == '@' ? strtoul(q + 1, 0, 10) : 0; } if (*p >= '0' && *p <= '9') { char *q; far_w = strtoul(p, &q, 10); far_h = *q == 'x' ? strtoul(q + 1, 0, 10) : 0; } p = e; }
     free(t); if (wanted >= 0 && ndisp > 1 && (wanted != monitor_show || (wanted == 3 && (monitor_main != i || far_w)))) monitor_set(wanted);
 }
 /* for the kernel: which ones, and which is the main one */
@@ -293,8 +306,8 @@ const char *monitor_get(void) { return ndisp > 1 ? shows[monitor_show] : 0; }
 /* on -1: the other way round */
 void screen_turn(int on) { screen_turned = on < 0 ? !screen_turned : on; if (!sys.readonly) write_file("/system/turned.cfg", screen_turned ? "on" : "off", screen_turned ? 2 : 3); invalidate(); redraw(); }
 /* 0: there is only one. s -1: the next choice */
-void monitor_save(void) { char b[80]; int n; if (ndisp > 1) wanted = monitor_show; else if (wanted < 0) wanted = 0; n = sprintf(b, "%s %s %s", shows[wanted],      /* without a monitor: what is to come when there is one again */
-        sides[monitor_side], monitor_main ? "monitor" : "laptop"); if (far_w) n += sprintf(b + n, " %dx%d", far_w, far_h); if (!sys.readonly) write_file("/system/monitor.cfg", b, n); }
+void monitor_save(void) { char b[120]; int n; if (ndisp > 1) wanted = monitor_show; else if (wanted < 0) wanted = 0; n = sprintf(b, "%s %s %s", shows[wanted],      /* without a monitor: what is to come when there is one again */
+        sides[monitor_side], monitor_main ? "monitor" : "laptop"); if (far_w) n += sprintf(b + n, " %dx%d", far_w, far_h); if (own_want.w) n += sprintf(b + n, " @%dx%d@%d", own_want.w, own_want.h, own_want.hz); if (!sys.readonly) write_file("/system/monitor.cfg", b, n); }
 int monitor_use(int s) { static const int next[] = { 3, 0, 1, 2 }; if (ndisp < 2) return 0; if (s < 0) s = next[monitor_show]; if (!monitor_set(s)) return -1; monitor_save(); return 1; }
 /* side: 0 to 3, -1 as it is; the_main likewise. The screens go on as they are when only the side changes */
 void monitor_place(int side, int the_main) { int again = the_main >= 0 && the_main != monitor_main; if (side >= 0) monitor_side = side; if (again) monitor_main = the_main; if (again && monitor_show == 3) monitor_set(3); else redraw(); monitor_save(); }
@@ -313,16 +326,42 @@ static int light(EFI_HANDLE c, u32 *a, int n, int dark) {
     return gop ? lit & dark : 0;
 }
 /* A monitor that sildenOS lights itself: a screen like those of the firmware, with one resolution */
-u64 monitor_light(int i, u64 fb, u64 size, u8 *e, char *say, int n, int *w, int *h); void dcn_dark(void); static int own_con;
-static GOP_INFO own_i; static EFI_EDID own_e; static u8 own_ed[128];
+u64 monitor_light(int i, u64 fb, u64 size, u8 *e, char *say, int n, int *w, int *h); void dcn_dark(void); extern int dcn_hz; static int own_con;
+static GOP_INFO own_i; static int own_i_hz; static EFI_EDID own_e; static u8 own_ed[256];
 static EFI_STATUS own_query(void *g, u32 m, u64 *n, GOP_INFO **f) { if (m || EFI_ERR(BS->AllocatePool(4, sizeof own_i, (void **)f))) return 1ULL << 63 | 2; **f = own_i; *n = sizeof own_i; return 0; }
 static EFI_STATUS own_blt(void *g, u32 *b, int op, u64 sx, u64 sy, u64 dx, u64 dy, u64 w, u64 h, u64 delta) { return 1ULL << 63 | 3; }
 static EFI_STATUS own_set(void *g, u32 m) { return m ? 1ULL << 63 | 3 : 0; }
 static int light_self(int dark) {
     static struct { u32 MaxMode, Mode; GOP_INFO *Info; u64 InfoSize, FbBase, FbSize; } m; GOP_INFO *f; Disp *d; int i, w, h; u64 at = 0; if (own_lit || ndisp != 1 || !(f = gop->Mode->Info) || f->PixelFormat > 1 || f->PixelsPerScanLine < 1920) return 0;
     for (i = 0; i < 5 && !at; i++) if (dark >> i & 1) { static char say[1200]; at = monitor_light(i, gop->Mode->FbBase, (u64)f->PixelsPerScanLine * f->VRes * 4, own_ed, say, sizeof say, &w, &h); own_con = i; note("%s", say); } if (!at) return 0;
-    own_i = *f; own_i.HRes = w; own_i.VRes = h; m.MaxMode = 1; m.Mode = 0; m.Info = &own_i; m.InfoSize = sizeof own_i; m.FbBase = at; m.FbSize = (u64)f->PixelsPerScanLine * h * 4; own_g = *gop; own_g.QueryMode = own_query; own_g.SetMode = own_set; *(void **)&own_g.Mode = &m; own_g.Blt = own_blt;
-    own_e.Size = 128; own_e.Edid = own_ed; d = &disp[ndisp++]; memset(d, 0, sizeof *d); d->g = &own_g; d->e = &own_e; own_lit = 1; mode_known = 1; disp[0].in = 1; if (wanted > 0) { side_end(); monitor_show = wanted; lead = lead_for(wanted); gop = disp[lead].g; } if (!use_mode(best_mode())) use_mode(gop->Mode->Mode); if (wc_on && !video_wc()) klog("monitor: not all of its memory is fast\n"); redraw(); return 1;
+    own_i = *f; own_i_hz = dcn_hz; own_i.HRes = w; own_i.VRes = h; m.MaxMode = 1; m.Mode = 0; m.Info = &own_i; m.InfoSize = sizeof own_i; m.FbBase = at; m.FbSize = (u64)f->PixelsPerScanLine * h * 4; own_g = *gop; own_g.QueryMode = own_query; own_g.SetMode = own_set; *(void **)&own_g.Mode = &m; own_g.Blt = own_blt;
+    own_e.Size = own_ed[126] ? 256 : 128; own_e.Edid = own_ed; d = &disp[ndisp++]; memset(d, 0, sizeof *d); d->g = &own_g; d->e = &own_e; own_lit = 1; mode_known = 1; disp[0].in = 1; if (wanted > 0) { side_end(); monitor_show = wanted; lead = lead_for(wanted); gop = disp[lead].g; } if (!use_mode(best_mode())) use_mode(gop->Mode->Mode); if (wc_on && !video_wc()) klog("monitor: not all of its memory is fast\n"); redraw(); return 1;
+}
+/* ---- the sizes and rates of a screen, for the window and for "monitor size" ----
+ * Sizes come from the firmware of the graphics chip, and it runs each of them at a rate of its own: UEFI has no way to ask for another one. The monitor's description says what would be possible.
+ * Only a monitor that sildenOS lights itself (dcn.c) has rates to choose from. i: 0 the first screen (the laptop's), 1 the other one */
+int dcn_modes(const u8 *e, int size, MonMode *o, int max); static void au_mark(void), say_found(void); static MonMode sm_[64];
+static Disp *nth(int i) { int k = i ? far_disp() : own_disp(); return i < 0 || i > 1 || k < 0 || k >= ndisp ? 0 : &disp[k]; }
+static int modes_of(Disp *d) { return !d->e ? 0 : d->g == &own_g ? dcn_modes(d->e->Edid, d->e->Size, sm_, 64) : edid_modes(d->e->Edid, d->e->Size, sm_, 64); }
+int screen_sizes(int i, int *o, int max) {
+    Disp *d = nth(i); int n = 0, k, m, w, h, own; if (!d) return 0; own = d->g == &own_g; k = own ? modes_of(d) : (int)d->g->Mode->MaxMode;
+    for (m = 0; m < k; m++) { int j, at; if (own) w = sm_[m].w, h = sm_[m].h; else if (!size_of(d, m, &w, &h) || w < 800 || h < 600 || (fixed(d->g) && m != (int)d->g->Mode->Mode)) continue; for (j = 0; j < n && (o[j * 2] != w || o[j * 2 + 1] != h); j++); if (j < n || n == max) continue;
+        for (at = n; at && (i64)o[at * 2 - 2] * o[at * 2 - 1] < (i64)w * h; at--) o[at * 2] = o[at * 2 - 2], o[at * 2 + 1] = o[at * 2 - 1]; o[at * 2] = w; o[at * 2 + 1] = h; n++; } return n;
+}
+int screen_rates(int i, int w, int h, int *o, int max) { Disp *d = nth(i); int n = 0, k, m = d ? modes_of(d) : 0; for (k = 0; k < m && n < max; k++) if (sm_[k].w == w && sm_[k].h == h) o[n++] = sm_[k].hz; return n; }
+/* what it shows now, what it is made for, and the fastest rate that it lists. hz: a second * 10, 0 not known. Back: 1 its size can be changed, 2 its rate too */
+int screen_now(int i, int *w, int *h, int *hz, int *nw, int *nh, int *most) {
+    Disp *d = nth(i); int k, m; *w = *h = *hz = *nw = *nh = *most = 0; if (!d || !d->g->Mode->Info) return 0; *w = d->g->Mode->Info->HRes; *h = d->g->Mode->Info->VRes; if (!d->e || !edid_native(d->e->Edid, d->e->Size, nw, nh)) size_of(d, native_of(d), nw, nh);
+    m = modes_of(d); for (k = 0; k < m; k++) if (sm_[k].hz > *most) *most = sm_[k].hz; if (d->e && (k = edid_fastest(d->e->Edid, d->e->Size) * 10) > *most && k <= 5400) *most = k; *hz = d->g == &own_g ? own_i_hz : monitor_rate(*w, *h); return d->g == &own_g ? 2 : !fixed(d->g) && (side_on || d == &disp[lead]);
+}
+static int own_again(int w, int h, int hz) {                          /* the monitor that is lit here goes dark, and comes back with another mode; if that does not work with the one from before */
+    int show = monitor_show, was = wanted, r; MonMode old = own_want; klog("monitor: %dx%d, %d.%d a second\n", w, h, hz / 10, hz % 10); au_mark(); side_end(); dcn_dark(); own_lit = 0; ndisp = 1; lead = 0; monitor_show = 0; gop = disp[0].g; if (!use_mode(best_mode())) use_mode(gop->Mode->Mode);
+    wanted = show; memset(&own_want, 0, sizeof own_want); own_want.w = w; own_want.h = h; own_want.hz = hz; found_[0] = 0; r = light_self(1 << own_con); if (!r) { own_want = old; light_self(1 << own_con); } wanted = was; say_found(); return r;
+}
+int screen_use(int i, int w, int h, int hz) {
+    Disp *d = nth(i); int m, a, b, ok; if (!d) return 0; if (d->g == &own_g) return own_again(w, h, hz); if (fixed(d->g)) return 0; if (d == &disp[lead]) return set_resolution(w, h); if (!side_on || in_other) return 0;
+    if ((m = mode_of(d->g, w, h)) < 0) return 0; ok = m == (int)d->g->Mode->Mode || !EFI_ERR(set_mode(d->g, m)); if (!ok) return 0; if (d->e && m == native_of(d)) w = h = 0; if (side_second) want_w = w, want_h = h; else far_w = w, far_h = h;
+    size_of(d, m, &a, &b); in_other = 1; side_swap(); sys.xres = a; sys.yres = b; set_font(font_choice); side_swap(); in_other = 0; redraw(); return 1;
 }
 static void say_found(void) { char *q = found_, *e; klog("monitor find:\n"); for (; *q; q = e) { e = strchr(q, '\n'); e = e ? e + 1 : q + strlen(q); klog("%.*s", (int)(e - q), q); } }
 static int look_again(void) {
@@ -355,14 +394,23 @@ int c_monitor(int c, char **v) {
         if (!look_again()) { printf(T_BAD "The firmware does not let its graphics driver start again. Plug the monitor in, then restart the PC." T_TEXT "\n"); return 1; }
         printf("%s" T_HI "Can you read this? Press Enter within 20 seconds." T_TEXT "\n", found_); redraw(); { u64 e = ticks_ms() + 20000; for (;;) { Key k = getkey(1000); if (k.ch == '\n') break; if (ticks_ms() > e) reboot(0); } }
     } else if (c > 1 && !strcmp(v[1], "window")) { win_open("screens", 0); return 0;
+    } else if (c > 1 && !strcmp(v[1], "size")) {                      /* monitor size [1 | 2] [2560x1440[@60]] */
+        int at = c > 2 && (v[2][0] == '1' || v[2][0] == '2') && !v[2][1] ? v[2][0] - '1' : -1, j, s[80], q[32], w, h, hz, nw, nh, most, can, m; char *p = c > 3 && at >= 0 ? v[3] : c > 2 && at < 0 ? v[2] : 0, *z;
+        if (p) { if (at < 0) at = &disp[lead] == nth(1); w = strtoul(p, &z, 10); h = *z == 'x' ? strtoul(z + 1, &z, 10) : 0; hz = *z == '@' ? strtoul(z + 1, 0, 10) * 10 : 0; m = screen_rates(at, w, h, q, 32); for (j = 0; j < m && abs(q[j] - hz) > 9; j++); hz = j < m ? q[j] : m && !hz ? q[0] : hz;
+            if (!screen_use(at, w, h, hz)) { printf(T_BAD "This screen does not take %s here." T_TEXT " What it has: monitor size\n", p); return 1; } monitor_save(); settings_save(); }
+        for (i = 0; i < 2; i++) if (nth(i)) { can = screen_now(i, &w, &h, &hz, &nw, &nh, &most); if (!hz && can < 2 && monitor_rate(w, h) == 0) { u64 e = ticks_ms() + 1100; while (ticks_ms() < e) { check_break(); BS->Stall(20000); } can = screen_now(i, &w, &h, &hz, &nw, &nh, &most); } screen_name(nth(i), n);
+            printf("%d  %s" T_TEXT "  %dx%d", i + 1, n, w, h); if (hz) printf(", %d.%d pictures a second", hz / 10, hz % 10); printf(T_SUB "   made for %dx%d", nw, nh); if (most) printf(", up to %d a second", (most + 5) / 10); printf(T_TEXT "\n   "); m = screen_sizes(i, s, 40); for (j = 0; j < m; j++) { printf(" %dx%d", s[j * 2], s[j * 2 + 1]); if (can == 2) { int k, r = screen_rates(i, s[j * 2], s[j * 2 + 1], q, 32); for (k = 0; k < r; k++) printf("%c%d", k ? ',' : '@', (q[k] + 5) / 10); } } printf("\n");
+            if (can < 2 && (m = nth(i)->e ? modes_of(nth(i)) : 0)) { printf(T_SUB "    the monitor itself lists:"); for (j = 0; j < m; j++) { if (!j || sm_[j].w != sm_[j - 1].w || sm_[j].h != sm_[j - 1].h) printf(" %dx%d@", sm_[j].w, sm_[j].h); else printf(","); printf("%d", (sm_[j].hz + 5) / 10); } printf(T_TEXT "\n"); } }
+        printf(T_SUB "monitor size 1 1920x1080, or 1920x1080@60 where a rate can be chosen. Otherwise the graphics card's firmware sets the rate." T_TEXT "\n"); return 0;
     } else if (c > 1 && !strcmp(v[1], "swap")) { void side_exchange(void); if (!side_on) { printf("The screens are not beside each other: monitor beside\n"); return 1; } side_exchange(); return 0;
     } else if (c > 2 && !strcmp(v[1], "main") && (!strcmp(v[2], "laptop") || !strcmp(v[2], "monitor"))) monitor_place(-1, v[2][0] == 'm');
-    else if (c > 1) { int side = -1; for (i = 0; i < 4; i++) if (!strcmp(v[c > 2 && !strcmp(v[1], "beside") ? 2 : 1], sides[i])) side = i; for (i = 0; i < 4 && strcmp(v[1], shows[i]); i++); if (side >= 0) i = 3; if (i == 4 || (c > 2 && side < 0)) { printf("usage: monitor [both | beside [left | right | above | below] | only | laptop | main laptop | main monitor | swap | window | turn | find | report]\n"); return 1; }
+    else if (c > 1) { int side = -1; for (i = 0; i < 4; i++) if (!strcmp(v[c > 2 && !strcmp(v[1], "beside") ? 2 : 1], sides[i])) side = i; for (i = 0; i < 4 && strcmp(v[1], shows[i]); i++); if (side >= 0) i = 3; if (i == 4 || (c > 2 && side < 0)) { printf("usage: monitor [both | beside [left | right | above | below] | only | laptop | main laptop | main monitor | swap | size | window | turn | find | report]\n"); return 1; }
         if (side >= 0 && side_on) { monitor_place(side, -1); r = 1; } else { if (side >= 0) monitor_side = side; if (ndisp < 2) { wanted = i; monitor_save(); printf("There is only one screen now. This is how it will be with a monitor.\n"); return 0; } r = monitor_use(i); } if (r <= 0) { printf(r ? T_BAD "That screen does not take a picture." T_TEXT "\n" : T_GW "There is only one screen. After plugging one in: monitor find, or restart the PC." T_TEXT "\n"); return 1; } }
     for (i = 0; i < ndisp; i++) { Disp *d = &disp[i]; int w = 0, h = 0; screen_name(d, n); size_of(d, native_of(d), &w, &h); printf("%s%-17s" T_TEXT "%-9s made for %dx%d, ", i == lead ? T_HI "> " : "  ", n, d->in ? "built in" : "monitor", w, h); if (i == lead) printf("shows %dx%d\n", sys.xres, sys.yres); else if (d->w) printf(d->w == sys.xres && d->ht == sys.yres ? "shows the same\n" : "shows the same as %dx%d\n", d->w, d->ht); else if (side_on && i == (lead == own_disp() ? far_disp() : own_disp())) printf("shows %dx%d, something of its own\n", d->g->Mode->Info->HRes, d->g->Mode->Info->VRes); else printf("dark\n"); }
     { extern int fb_faults; if (fb_faults) printf(T_GW "%d times a place in the picture could not be written: log drawing" T_TEXT "\n", fb_faults); }
-    if (side_on) printf("The monitor stands %s the laptop; the main screen is the %s.\n", monitor_side == 0 ? "to the right of" : monitor_side == 1 ? "to the left of" : sides[monitor_side], monitor_main ? "monitor" : "laptop's");
-    printf(T_SUB "monitor window  a picture of them, to move them about: Start+Shift+M\nmonitor both | beside | only | laptop    Start+M takes the next one\nmonitor left | right | above | below     where the monitor stands\nmonitor main laptop | monitor, monitor swap\nmonitor turn    the laptop's screen upside down, and back: Start+T\nmonitor find    one that stays dark; monitor auto on | off: by itself\nmonitor report  what the graphics chip says about its connectors" T_TEXT "\n"); return 0;
+    if (side_on && pc_kind() == 2) { char o[40]; screen_name(nth(1), n); screen_name(nth(0), o); printf("%s stands %s %s; the main screen is %s.\n", n, monitor_side == 0 ? "to the right of" : monitor_side == 1 ? "to the left of" : sides[monitor_side], o, monitor_main ? n : o); }
+    else if (side_on) printf("The monitor stands %s the laptop; the main screen is the %s.\n", monitor_side == 0 ? "to the right of" : monitor_side == 1 ? "to the left of" : sides[monitor_side], monitor_main ? "monitor" : "laptop's");
+    printf(T_SUB "monitor window  a picture of them, to move them about: Start+Shift+M\nmonitor both | beside | only | laptop    Start+M takes the next one\nmonitor left | right | above | below     where the monitor stands\nmonitor main laptop | monitor, monitor swap\nmonitor size    the sizes and rates of each screen, and another one\nmonitor turn    the laptop's screen upside down, and back: Start+T\nmonitor find    one that stays dark; monitor auto on | off: by itself\nmonitor report  what the graphics chip says about its connectors" T_TEXT "\n"); return 0;
 }
 /* ---- by itself ----
  * A monitor is lit when it is plugged in, and at the start before the login page, so that everything comes up where it was last time. When it goes, everything moves to the laptop.

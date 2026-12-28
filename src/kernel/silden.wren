@@ -722,6 +722,11 @@ class Screens {
   foreign static modes                               // [[width, height], ...]
   foreign static resolution(w, h)
   foreign static keepResolution()
+  foreign static now(i)                              // [width, height, pictures a second * 10 or 0, 0 to 2: nothing, its size, its rate too can be changed, made for width, height, fastest * 10]
+  foreign static sizes(i)                            // [[width, height], ...], the largest first
+  foreign static rates(i, w, h)                      // pictures a second * 10 that the monitor lists for a size
+  foreign static use(i, w, h, rate)
+  foreign static desktop                             // no laptop: both screens are monitors
 }
 
 // Interface.set(object): object.draw() paints the frame around the tabs and sets Screen.view.

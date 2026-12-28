@@ -1,4 +1,5 @@
-/* Wi-Fi: MediaTek MT7921 (PCI 14c3:7961 and 14c3:0608, "Filogic 330", AMD RZ608).
+/* Wi-Fi: MediaTek MT7921 (PCI 14c3:7961 and 14c3:0608, "Filogic 330", AMD RZ608) and MT7902 (14c3:7902, on desktop boards), which differs in its
+ * firmware and in how its rings are numbered: commands go to ring 15, and all events come to one ring.
  *
  * Ported from the Linux mt76 driver (BSD-3-Clause-Clear, Copyright (C) 2020 MediaTek Inc., Felix Fietkau,
  * Lorenzo Bianconi): register map, DMA rings, firmware download, MCU messages, TX/RX descriptors.
@@ -43,7 +44,8 @@ typedef struct {
 } PCIIO;
 #define G_PCIIO {0x4cf5b200,0x68b8,0x4ca5,{0x9e,0xec,0xb2,0x3e,0x3f,0x50,0x02,0x9a}}
 
-static PCIIO *pci; static u16 pci_dev_id; static u64 pci_bus, pci_slot, pci_fn;
+static PCIIO *pci; static u16 pci_dev_id; static int is7902(void) { return pci_dev_id == 0x7902; } static const char *card_name(void) { return is7902() ? "MT7902" : "MT7921"; }
+static u64 pci_bus, pci_slot, pci_fn;
 static u8 *dma_host; static u64 dma_dev, dma_size, dma_used; static void *dma_map;
 
 static u32 raw_rd(u32 off) { u32 v = 0xffffffff; pci->MemRead(pci, 2, 0, off, 1, &v); return v; }
@@ -297,7 +299,7 @@ static int rx_ring(Ring *r) {
     return k;
 }
 #ifndef WIFI_TEST
-static void rx_poll(void) { if (!W.up && !t17.n) return; rx_ring(&r0); rx_ring(&r4); rx_ring(&r2); tx_clean(&t0); tx_clean(&t17); tx_clean(&t16); }
+static void rx_poll(void) { if (!W.up && !t17.n) return; rx_ring(&r0); if (r4.n) rx_ring(&r4); rx_ring(&r2); tx_clean(&t0); tx_clean(&t17); tx_clean(&t16); }
 
 /* ================================================================ transmit an 802.11 frame */
 static int tx80211(const u8 *f, int len, int wcid, int fixed, int protect) {
@@ -336,8 +338,8 @@ static int send_scatter(const u8 *p, u32 len) {
     return 1;
 }
 static int load_patch(void) {
-    size_t n; u8 *f = (u8 *)read_file("/system/firmware/WIFI_MT7961_patch_mcu_1_2_hdr.bin", &n); u32 req, nreg, i; int s, ok = 0;
-    if (!f) { strcpy(W.why, "firmware file missing: /system/firmware/WIFI_MT7961_patch_mcu_1_2_hdr.bin"); return 0; }
+    const char *file = is7902() ? "/system/firmware/WIFI_MT7902_patch_mcu_1_1_hdr.bin" : "/system/firmware/WIFI_MT7961_patch_mcu_1_2_hdr.bin"; size_t n; u8 *f = (u8 *)read_file(file, &n); u32 req, nreg, i; int s, ok = 0;
+    if (!f) { snprintf(W.why, sizeof W.why, "firmware file missing: %s", file); return 0; }
     req = 1; s = mcu_send(K_MCU, 0x10, 0, 0, &req, 4, 1);
     wlog("patch semaphore: %d (1 = already loaded, 2 = go ahead)\n", s);
     if (s == 1) { free(f); return 1; }
@@ -360,8 +362,8 @@ out:
     free(f); return ok;
 }
 static int load_ram(void) {
-    size_t n; u8 *f = (u8 *)read_file("/system/firmware/WIFI_RAM_CODE_MT7961_1.bin", &n); const u8 *hdr; int nreg, i; u32 off = 0, override = 0;
-    if (!f) { strcpy(W.why, "firmware file missing: /system/firmware/WIFI_RAM_CODE_MT7961_1.bin"); return 0; }
+    const char *file = is7902() ? "/system/firmware/WIFI_RAM_CODE_MT7902_1.bin" : "/system/firmware/WIFI_RAM_CODE_MT7961_1.bin"; size_t n; u8 *f = (u8 *)read_file(file, &n); const u8 *hdr; int nreg, i; u32 off = 0, override = 0;
+    if (!f) { snprintf(W.why, sizeof W.why, "firmware file missing: %s", file); return 0; }
     hdr = f + n - 36; nreg = hdr[2];
     memcpy(W.fwver, hdr + 7, 10); W.fwver[10] = '-'; memcpy(W.fwver + 11, hdr + 17, 15); W.fwver[26] = 0;
     wlog("firmware %s, %d regions\n", W.fwver, nreg);
@@ -385,7 +387,9 @@ static int load_ram(void) {
 static void dma_prefetch(void) {
     static const u32 rx[][2] = { {0x680, 0x0}, {0x688, 0x40}, {0x68c, 0x80}, {0x690, 0xc0}, {0x694, 0x100} };
     static const u32 tx[][2] = { {0x600, 0x140}, {0x604, 0x180}, {0x608, 0x1c0}, {0x60c, 0x200}, {0x610, 0x240}, {0x614, 0x280}, {0x618, 0x2c0}, {0x640, 0x340}, {0x644, 0x380} };
+    static const u32 rx02[] = { 0x680, 0x684, 0x688, 0x68c }, tx02[] = { 0x600, 0x604, 0x608, 0x60c, 0x610, 0x614, 0x618, 0x63c, 0x640 };
     int i;
+    if (is7902()) { for (i = 0; i < 4; i++) wr(WFDMA0(rx02[i]), (u32)i * 0x40 << 16 | 4); for (i = 0; i < 9; i++) wr(WFDMA0(tx02[i]), (u32)(0x100 + i * 0x40) << 16 | 4); return; }
     for (i = 0; i < 5; i++) wr(WFDMA0(rx[i][0]), rx[i][1] << 16 | 4);
     for (i = 0; i < 9; i++) wr(WFDMA0(tx[i][0]), tx[i][1] << 16 | 4);
 }
@@ -395,9 +399,9 @@ static int dma_setup(void) {
     clrb(WFDMA0_GLO_CFG_EXT0, 1u << 6); setb(DMASHDL_SW_CONTROL, 1u << 28);
     clrb(WFDMA0_RST, (1u << 4) | (1u << 5)); setb(WFDMA0_RST, (1u << 4) | (1u << 5));
     if (!ring_init(&t0, TX_RING_BASE + 0 * 16, 64, 2304, 0) || !ring_init(&t16, TX_RING_BASE + 16 * 16, 32, 4096, 0) ||
-        !ring_init(&t17, TX_RING_BASE + 17 * 16, 32, 2048, 0)) { strcpy(W.why, "out of DMA memory"); return 0; }
+        !ring_init(&t17, TX_RING_BASE + (is7902() ? 15 : 17) * 16, 32, 2048, 0)) { strcpy(W.why, "out of DMA memory"); return 0; }
     wr(WFDMA0(0x600), 4);                                           /* TX ring 0 ext ctrl */
-    if (!ring_init(&r0, RX_RING_BASE + 0 * 16, 8, 2048, 1) || !ring_init(&r4, RX_RING_BASE + 4 * 16, 32, 2048, 1) ||
+    memset(&r4, 0, sizeof r4); if (!ring_init(&r0, RX_RING_BASE + 0 * 16, is7902() ? 64 : 8, 2048, 1) || (!is7902() && !ring_init(&r4, RX_RING_BASE + 4 * 16, 32, 2048, 1)) ||
         !ring_init(&r2, RX_RING_BASE + 2 * 16, dma_size >= 480 * 4096 ? 512 : 128, 2048, 1)) { strcpy(W.why, "out of DMA memory"); return 0; }
     dma_prefetch();
     wr(WFDMA0_RST_DTX_PTR, ~0u);
@@ -415,7 +419,7 @@ static int find_card(void) {
     for (i = 0; i < n; i++) {
         PCIIO *p = proto(h[i], g);
         if (!p || EFI_ERR(p->PciRead(p, 2, 0, 1, &id))) continue;
-        if ((id & 0xffff) == 0x14c3 && ((id >> 16) == 0x7961 || (id >> 16) == 0x0608)) { pci = p; pci_dev_id = id >> 16; p->GetLocation(p, &n, &pci_bus, &pci_slot, &pci_fn); break; }
+        if ((id & 0xffff) == 0x14c3 && ((id >> 16) == 0x7961 || (id >> 16) == 0x0608 || (id >> 16) == 0x7902)) { pci = p; pci_dev_id = id >> 16; p->GetLocation(p, &n, &pci_bus, &pci_slot, &pci_fn); break; }
     }
     BS->FreePool(h);
     return pci != 0;
@@ -499,9 +503,9 @@ void wifi_halt(void) { if (W.up) { halt_dma(); W.up = 0; } }
 static int bring_up(void) {
     EFI_STATUS s; u64 attr = 0;
     memset(&W, 0, sizeof W); wln = 0; dbg_lines = 0;
-    wlog("sildenOS %s Wi-Fi driver, MT7921\n", OS_VERSION);
-    if (!find_card()) { strcpy(W.why, "no MediaTek MT7921 Wi-Fi card (14c3:7961) found"); wlog("%s\n", W.why); return 0; }
-    wlog("card 14c3:%04x at PCI %02x:%02x.%x\n", pci_dev_id, (int)pci_bus, (int)pci_slot, (int)pci_fn);
+    wlog("sildenOS %s Wi-Fi driver\n", OS_VERSION);
+    if (!find_card()) { strcpy(W.why, "no MediaTek MT7921 or MT7902 Wi-Fi card found"); wlog("%s\n", W.why); return 0; }
+    wlog("card %s, 14c3:%04x at PCI %02x:%02x.%x\n", card_name(), pci_dev_id, (int)pci_bus, (int)pci_slot, (int)pci_fn);
     pci->Attributes(pci, 4, 0, &attr);
     s = pci->Attributes(pci, 2, attr & 0x600, 0);
     wlog("PCI attributes supported %x, enable memory+bus master: %s\n", (unsigned)attr, EFI_ERR(s) ? "failed" : "ok");
@@ -1016,7 +1020,7 @@ static int join_saved(int quiet) {
 Nic *wifi_nic(void) {
     if (W.state != 3) return 0;
     memset(&wnic, 0, sizeof wnic);
-    snprintf(wnic.name, sizeof wnic.name, "Wi-Fi %s", W.ssid); strcpy(wnic.kind, "MT7921 driver");
+    snprintf(wnic.name, sizeof wnic.name, "Wi-Fi %s", W.ssid); snprintf(wnic.kind, sizeof wnic.kind, "%s driver", card_name());
     memcpy(wnic.mac, W.mac, 6); wnic.send = w_send; wnic.recv = w_recv; wnic.alive = w_alive; wnic.link = w_link;
     return &wnic;
 }
@@ -1182,8 +1186,8 @@ int c_wifi(int argc, char **argv) {
     }
     if (*a && strcmp(a, "status")) { printf("usage: wifi [scan | connect [name] | on | off | forget | log | country XX]\n"); return 1; }
     cfg_load();
-    if (!pci && !find_card()) printf(T_SUB "Wi-Fi card  " T_TEXT "none of the supported kind (MediaTek MT7921) found\n");
-    else printf(T_SUB "Wi-Fi card  " T_TEXT "MediaTek MT7921 (14c3:%04x)%s\n", pci_dev_id, W.up ? "" : T_SUB "  - not started" T_TEXT);
+    if (!pci && !find_card()) printf(T_SUB "Wi-Fi card  " T_TEXT "none of the supported kind (MediaTek MT7921 or MT7902) found\n");
+    else printf(T_SUB "Wi-Fi card  " T_TEXT "MediaTek %s (14c3:%04x)%s\n", card_name(), pci_dev_id, W.up ? "" : T_SUB "  - not started" T_TEXT);
     if (W.up) printf(T_SUB "firmware    " T_TEXT "%s\n" T_SUB "address     " T_TEXT "%02x:%02x:%02x:%02x:%02x:%02x\n", W.fwver, W.mac[0], W.mac[1], W.mac[2], W.mac[3], W.mac[4], W.mac[5]);
     else if (W.why[0]) printf(T_SUB "problem     " T_BAD "%s" T_TEXT "\n", W.why);
     if (W.state == 3) printf(T_SUB "network     " T_OK "%s" T_TEXT "  channel %d, %d dBm, %s%s, %d min, %u frames in / %u out\n", W.ssid, W.chan, W.rssi, W.secure ? "WPA2" : "open", W.ht ? ", 802.11n" : "", (int)((ticks_ms() - W.connected_at) / 60000), W.rxn, W.txn);

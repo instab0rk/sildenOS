@@ -186,7 +186,7 @@ static void rx_frame(u8 *f, int n) {
 static int lossy;                                                 /* net lossy 20: loses every 20th packet, for tests */
 void net_poll(void) { static u8 f[2048]; int n, k; if (in_poll || !nic_ok()) return; in_poll = 1; for (k = 0; k < 64 && nic_ok() && (n = net.nic->recv(net.nic, f, 2048)) > 0; k++) if (n >= 14 && !(lossy && rand() % lossy == 0)) rx_frame(f, n); if (k) frames += k, fib_poke(); tcp_timers(); probe_tick(); in_poll = 0; }
 
-static int is_wifi(void) { return net.nic && !strcmp(net.nic->kind, "MT7921 driver"); }
+static int is_wifi(void) { return net.nic && !strncmp(net.nic->kind, "MT79", 4); }
 static char passed[64]; static u64 taken, link_at;                  /* an adapter that was given up; since when this one is in use, and when it last had a cable in it */
 static void nic_take(void) {
     int i; memcpy(net.mac, net.nic->mac, 6); net.state = 1; net.ip = 0; tries = 0; next_dhcp = 0; taken = link_at = ticks_ms(); memset(arp, 0, sizeof arp); random_bytes(&xid, 4); random_bytes(&i, 4); srand(i);
