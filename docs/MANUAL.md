@@ -113,6 +113,7 @@ are changes that are not saved.
 | Ctrl+H | replaces: Y this one, N the next one, A all the rest, Esc stops. One Ctrl+Z takes back all of it |
 | Ctrl+Z, Ctrl+Y | takes back the last change, does it again |
 | Ctrl+/ | makes the marked lines a comment, or the opposite (also Ctrl+7 and Ctrl+', which are easier on a Norwegian keyboard) |
+| Tab | after the beginning of a word: writes the rest. When several fit, a list opens: arrows and Tab or Enter, or a click; Esc closes it. Otherwise, and right after completing: four spaces |
 | Tab, Shift+Tab | moves marked lines to the right, to the left |
 | Alt+Up, Alt+Down, Ctrl+D | moves the line or the marked lines, writes them twice |
 | Ctrl+G, Ctrl+R, Ctrl+S | goes to a line, runs the program, saves and applies |

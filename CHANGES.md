@@ -1,5 +1,9 @@
 # What is new
 
+## 1.69
+- **Tab completes words in the editor.** It knows the words around the cursor, those of the language, those of the other open files, and what sildenOS offers programs: `Screen.` and Tab lists all that `Screen` can do in Wren, `silden.` the functions for Python, JavaScript and Lua. One that fits is written at once. Several come in a small list: arrows choose, Tab or Enter writes it, more letters make it shorter, Esc closes it.
+- After that, at the start of a line and after a space, **Tab makes spaces as before**. Marked lines still move to the right.
+
 ## 1.68
 - **The folder with what sildenOS needs is called `/system` now**, not `/silden`: drivers' firmware, snapshots, Linux, settings that you do not write yourself. It is renamed when the new version starts, with all that is in it. Go back to an older version, and the boot manager gives the folder the name that one knows. Programs that still say `/silden/...` find their files.
 - The small built-in browser is written **sildenWEB**.
