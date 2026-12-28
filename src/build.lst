@@ -70,6 +70,8 @@ kernel/light.c
 kernel/wall.c
 kernel/trash.c
 kernel/exfat.c
+kernel/stdfs.c
+kernel/home.c
 kernel/drives.c
 kernel/zip.c
 kernel/power.c

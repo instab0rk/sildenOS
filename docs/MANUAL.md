@@ -657,6 +657,33 @@ pretend ACPI tables, I2C controller, touchpad and firmware driver, since the emu
 `F2` is the file manager; your own files belong in `/home`. `alias ll="ls /home"` makes a command that is kept after
 restarts (in `/system/aliases.cfg`), `unalias ll` removes it. `;` separates commands, `command > file` saves what it prints and `>>` adds it to the end.
 
+## STDfs, the file system of /home
+
+`/home` and the trash can be on a partition of their own with STDfs, the Silden Technology Drive file system. On a disk of more than 34 GB the installer does that by
+itself. A system that was installed before 1.77 has `/home` on FAT32, and the rest of a larger disk is unused:
+
+| Command | |
+|---|---|
+| `stdfs setup` | makes the partition in that unused part, copies `/home`, compares every file, and restarts. It asks first. The old folder stays as `/home-before-stdfs` |
+| `stdfs` | how large it is, how much is free, whether damage was seen |
+| `stdfs check` | reads everything and compares all sums |
+| `stdfs speed` | writes and reads 256 MB and 300 small files, in `/home` and on FAT32 |
+| `stdfs tidy` | deletes the old copy of `/home` |
+| `stdfs on` | opens `/home` in safe mode, or tries again when it could not be opened |
+
+How it works (`src/kernel/stdfs.c`, about 360 lines; `src/kernel/home.c` puts it in its place):
+
+- **Nothing is written over what is in use.** Changes go to free blocks; a new head, the last thing written, makes them count. The drive is told to write its cache before and after. So after a power cut
+  there is the state before or after a change, never something between, and no repair at the start. Changes are made certain a second after the last one, or at once when a program asks for it.
+- **Every block has a sum** (CRC-32C), of files as well as of the index. A block that comes back wrong is an error, not wrong data; `log` names it.
+- One index (a B+ tree) holds all: names, files, what is in small files, which blocks are free. Files up to 1 KB lie in it. A large file is a few long pieces, read straight into the program's memory.
+- The heads are there sixteen times, at both ends; the map of free blocks twice.
+- Names keep their upper and lower case, but `Note.txt` and `note.txt` are the same file, as on FAT32.
+
+If it cannot be opened, sildenOS starts anyway, says why, and does not touch it. `/home` is then the old folder. Versions before 1.77 do not know STDfs: after a `rollback` to one, `/home` holds a note about it,
+and the files are there again in a newer version. The system itself (`/efi`, `/system`, `/src`, Linux for Firefox) stays on FAT32, which is all that the firmware of a PC can read.
+There is no encryption and there are no snapshots of `/home` yet. On Linux, `tests/host/stdfs_look.c` lists, reads and checks such a disk.
+
 ## Upgrading an installed system
 
 `update` looks for a newer version on GitHub, shows what is new, and installs it after a `y`. The new version is the next snapshot (`update1`,

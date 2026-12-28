@@ -34,7 +34,7 @@ The goal is an OS without a part that you cannot change. Do whatever you want wi
 - **Drivers of its own**: Wi-Fi, Bluetooth, sound, touchpad, touchscreen, external screens. A firewall that is always on.
 - **USB drives and zip files**, FAT32 and exFAT.
 - **Firefox**, in a small Linux behind the glass. It needs an AMD processor.
-- **Next: STDfs**, the Silden Technology Drive file system. A file system of its own, made for fast M.2 drives. *Being designed, not in the download yet*; today sildenOS is installed on FAT32.
+- **STDfs**, the Silden Technology Drive file system, made for M.2 drives. Your files are on it: a power cut never leaves half a file, and damage is noticed. *It is new: keep copies.* The part the PC starts from stays on FAT32, because firmware reads nothing else.
 
 ## Which PCs
 

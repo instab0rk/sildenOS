@@ -21,7 +21,7 @@ static int info(Drive *d, u64 *b) { u64 n = 640; return !EFI_ERR(d->root->GetInf
 int drive_get(int i, char *name, u64 *size, u64 *free_, int *ex, int *ro) {
     int k; u64 b[80]; for (k = 0; k < MAXD; k++) if (dv[k].root && !i--) { if (!alive(&dv[k])) { gone(&dv[k]); return -1; } strcpy(name, dv[k].name); *size = dv[k].size; *ex = dv[k].ex; *ro = dv[k].ro; *free_ = info(&dv[k], b) ? ((EFI_FS_INFO *)b)->FreeSpace : ~(u64)0; return 1; } return 0;
 }
-int drive_space(const char *a, u64 *f) { EFI_FILE *r; const char *q; u64 b[80], n = sizeof b; if (drive_path(a, &r, &q, 0) == 2) { if (!r || EFI_ERR(r->GetInfo(r, (EFI_GUID *)&gi, &n, b))) return 0; *f = ((EFI_FS_INFO *)b)->FreeSpace; return 1; } fs_stat(); *f = sys.disk_free; return 1; }
+int drive_space(const char *a, u64 *f) { EFI_FILE *r; const char *q; u64 b[80], n = sizeof b; if (drive_path(a, &r, &q, 0) == 2) { if (!r || EFI_ERR(r->GetInfo(r, (EFI_GUID *)&gi, &n, b))) return 0; *f = ((EFI_FS_INFO *)b)->FreeSpace; return 1; } { const char *h = a; int home_path(const char **), home_space(u64 *, u64 *); if (home_path(&h) && home_space(b, f)) return 1; } fs_stat(); *f = sys.disk_free; return 1; }
 
 /* ---- looking for them ---- */
 static int is_usb(EFI_DP *p) { for (; p && p->Type != 0x7f && p->Len >= 4; p = (EFI_DP *)((u8 *)p + p->Len)) if (p->Type == 3 && (p->SubType == 5 || p->SubType == 15 || p->SubType == 16 || p->SubType == 26)) return 1; return 0; }      /* on a USB port, or an SD card */

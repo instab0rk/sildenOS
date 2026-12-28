@@ -56,13 +56,15 @@ static EFI_FILE *fopen_in(EFI_FILE *r, const char *path, u64 mode, u64 attr) {
 #ifdef BOOTMGR
 static int drive_path(const char *a, EFI_FILE **r, const char **rest, int *ro) { return 0; }
 static int drive_get(int i, char *name, u64 *size, u64 *free_, int *ex, int *ro) { return 0; }
+static int home_path(const char **a) { return 0; } static EFI_FILE *home_root; static int stdfs_hold;
 static Clock today(void) { Clock c; memset(&c, 0, sizeof c); return c; }
 #else
 #define today now
+int home_path(const char **a); extern EFI_FILE *home_root; extern int stdfs_hold;      /* home.c, stdfs.c */
 int drive_path(const char *a, EFI_FILE **r, const char **rest, int *ro); int drive_get(int i, char *name, u64 *size, u64 *free_, int *ex, int *ro);
 #endif
-/* which disk a whole path is on: ours, or one in /usb (drives.c); *a is then the path there. 0: on none */
-static EFI_FILE *disk_of(const char **a) { EFI_FILE *r; const char *q; if (!drive_path(*a, &r, &q, 0)) return root; *a = q; return r; }
+/* which disk a whole path is on: ours, the one of /home (home.c), or one in /usb (drives.c); *a is then the path there. 0: on none */
+static EFI_FILE *disk_of(const char **a) { EFI_FILE *r; const char *q; if (!drive_path(*a, &r, &q, 0)) return home_path(a) ? home_root : root; *a = q; return r; }
 int path_ro(const char *p) { char a[512]; EFI_FILE *r; const char *q; int ro; abs_path(a, p); return drive_path(a, &r, &q, &ro) ? !r || ro : sys.readonly; }
 static EFI_FILE *fo(const char *p, u64 mode, u64 attr) { char a[512]; const char *q = a; EFI_FILE *r; abs_path(a, p); r = disk_of(&q); return fopen_in(r, q, mode, attr); }
 static int info(EFI_FILE *f, EFI_FILE_INFO *i, u64 cap) { return !EFI_ERR(f->GetInfo(f, &gfi, &cap, i)); }
@@ -117,6 +119,7 @@ static int write_file_(const char *path, const void *d, size_t len) {
     char a[512], t[520]; u64 b[160]; EFI_FILE_INFO *i = (void *)b; EFI_FILE *f; int ok = 0;
     abs_path(a, path); snprintf(t, sizeof t, "%s~", a);
     if (path_ro(a) || exists(a) == 2) return 0; if (len <= 65536) { size_t n; char *o = read_file(a, &n); int same = o && n == len; if (same) same += !memcmp(o, d, len); free(o); if (same == 2 || (same && len <= 4096 && over(a, d, len))) return 1; }      /* nothing new: the disk is left alone. As long as before, and short: right over it, which is one step for the disk; everything else takes a dozen */
+    { const char *q = a; if (len <= 1 << 20 && home_path(&q) && home_root) { u64 n = 72, b2[80]; if (!EFI_ERR(home_root->GetInfo(home_root, &gfs, &n, b2)) && ((EFI_FS_INFO *)b2)->FreeSpace > len + (4 << 20)) { stdfs_hold++; ok = write_at(a, d, len); stdfs_hold--; return ok; } } }      /* there the old one and the new one change places in one step */
     if (len <= 4096 && !exists(a)) return write_at(a, d, len);      /* nothing to lose */
     if (!write_at(t, d, len)) { remove_path(t); return 0; }
     if ((f = fo(a, 3, 0))) f->Delete(f);

@@ -94,7 +94,7 @@ static u32 answer(u32 n, u32 room) {
     case 122: snprintf(o, sizeof o, "%s", f->path); err = f->kind != FILE_ ? E_PERM : unlink_(o, exists(o) == 2); drop(f); break;
     case 120: drop(f); break; case 108: break; case 50: flush_(f); break; case 52: put_(&r, 0, 1); break;
     case 54: { u64 s, l; u32 pid; get(&q, 1); s = get(&q, 8); l = get(&q, 8); pid = (u32)get(&q, 4); name_(&q, a, sizeof a); put_(&r, 2, 1); put_(&r, s, 8); put_(&r, l, 8); put_(&r, pid, 4); put_(&r, strlen(a), 2); memcpy(r.p, a, strlen(a)); r.p += strlen(a); break; }
-    case 8: { static u64 at; u64 bl; if (!at || ticks_ms() - at > 600000) fs_stat(), at = ticks_ms(); bl = sys.disk_free / 4096; put_(&r, 0x01021997, 4); put_(&r, 4096, 4); put_(&r, sys.disk_total / 4096, 8); put_(&r, bl, 8); put_(&r, bl, 8); put_(&r, 1 << 20, 8); put_(&r, 1 << 19, 8); put_(&r, 0, 8); put_(&r, 250, 4); break; }
+    case 8: { static u64 at; u64 bl; if (!at || ticks_ms() - at > 600000) fs_stat(), at = ticks_ms(); { u64 ht = sys.disk_total, hf = sys.disk_free; int home_space(u64 *, u64 *); home_space(&ht, &hf); bl = hf / 4096; put_(&r, 0x01021997, 4); put_(&r, 4096, 4); put_(&r, ht / 4096, 8); } put_(&r, bl, 8); put_(&r, bl, 8); put_(&r, 1 << 20, 8); put_(&r, 1 << 19, 8); put_(&r, 0, 8); put_(&r, 250, 4); break; }
     case 16: case 18: case 70: err = E_PERM; break; default: err = E_NOSUP; }
 out: if (err) { r.p = rb + 7; put_(&r, err, 4); type = 6; }
     n = (u32)(r.p - rb); r.p = rb; put_(&r, n, 4); put_(&r, type + 1, 1); put_(&r, tag, 2); return n;

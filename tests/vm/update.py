@@ -30,7 +30,7 @@ class H(http.server.BaseHTTPRequestHandler):
 threading.Thread(target=http.server.ThreadingHTTPServer(('0.0.0.0', 80), H).serve_forever, daemon=True).start()
 def disk(): o = [l for l in subprocess.run(['sgdisk', '-p', str(B/'disk.img')], capture_output=True, text=True).stdout.split('\n') if ' EF00 ' in l][0].split(); return f"{B/'disk.img'}@@{int(o[1])*512}"
 def put(p, d): (B/'put').write_bytes(d); subprocess.run(['mcopy', '-o', '-i', disk(), str(B/'put'), '::' + p], check=True)
-def get(p): return subprocess.run(['mtype', '-i', disk(), '::' + p], capture_output=True).stdout
+def get(p): h = stdfs('cat', p) if p.startswith('/home') else None; return h if h is not None else subprocess.run(['mtype', '-i', disk(), '::' + p], capture_output=True).stdout
 subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL)
 v = VM('usb'); v.wait('READY fresh', 120); v.wait('$ '); v.run('keymap us', '$ '); v.run('update', 'This is the USB stick'); v.wait('$ '); v.run('install', 'cancel): '); nr = re.search(r'^  (\d+)\s+NVMe', v.text(), re.M)[1]; v.type(nr + '\n'); v.wait('ERASE'); time.sleep(.5); v.type(f'ERASE {nr}\n'); v.wait('Installed and verified', 400); v.wait('$ '); v.quit()
 CF = b'from=http://10.0.2.2/releases\nnotify=%s\nlast=%d\n'; put('/system/update.cfg', CF % (b'off', 0)); sha = lambda d: hashlib.sha256(d).hexdigest()
