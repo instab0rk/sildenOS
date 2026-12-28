@@ -40,6 +40,10 @@ until(lambda: shot('ff3')[60:1040, 10:1900].std() > 3 and 'ready after' in v.tex
 def past(): v.key('ret'); time.sleep(1); v.key('alt', '2'); time.sleep(1)                # Firefox' own welcome covers everything the first time: Continue, then the second page
 v.key('f1'); time.sleep(1); v.run('web http://10.0.2.2/page', '$ '); until(lambda: blue(shot('ff4')) > .6 or past(), 90, 'the page from the terminal'); ok('web <address> opens the page in Firefox'); print('      ', re.findall(r'GET|/page', ' '.join(got))[:1])
 time.sleep(3); v.type('Hei 123'); until(lambda: any('Hei%20123' in g for g in got), 20, 'typing'); ok('typing arrives')
+def qk(k, d): v.cmd('input-send-event', events=[{'type': 'key', 'data': {'down': d, 'key': {'type': 'qcode', 'data': k}}}]); time.sleep(.25)
+qk('ctrl', True); v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': 'x', 'value': 3000}}, {'type': 'rel', 'data': {'axis': 'y', 'value': -3000}}]); time.sleep(.6)
+for d in (True, False): v.cmd('input-send-event', events=[{'type': 'btn', 'data': {'button': 'left', 'down': d}}]); time.sleep(.2)
+time.sleep(1.5); shot('ff_ctrl'); qk('ctrl', False); v.key('esc'); time.sleep(1); [(v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': 'x', 'value': -40}}, {'type': 'rel', 'data': {'axis': 'y', 'value': 20}}]), time.sleep(.03)) for i in range(20)]; v.type('xyz'); until(lambda: any('xyz' in g for g in got), 15, 'Ctrl was let go while a window was in front'); ok('Ctrl, let go while a window of sildenOS is in front, does not hang')
 for i in range(3): v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': 'y', 'value': 40}}]); time.sleep(.1)
 for i in range(5):
     for d in (True, False): v.cmd('input-send-event', events=[{'type': 'btn', 'data': {'button': 'wheel-down', 'down': d}}]); time.sleep(.1)

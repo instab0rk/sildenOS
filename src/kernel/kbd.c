@@ -114,6 +114,7 @@ int kbd_find(int ch, int *mod) {
     for (i = 0; i < (int)(sizeof tab / sizeof *tab); i++) { if ((no ? tab[i].n : tab[i].un) == ch) return tab[i].sc; if ((no ? tab[i].s : tab[i].us) == ch) { *mod = 1; return tab[i].sc; } if (no && tab[i].a == ch) { *mod = 2; return tab[i].sc; } } return 0;
 }
 int kbd_ctrl(void) { return lct || rct; }
+int kbd_held(int c) { return c == 29 ? lct : c == 97 ? rct : c == 42 ? lsh : c == 54 ? rsh : c == 56 ? lal : c == 100 ? ral : 0; }      /* by Linux' numbers */
 /* ---- a PS/2 mouse or touchpad on the controller's second port ---- */
 void mouse_input(int dx, int dy, int wheel, int b);
 static int aux_on, aux_id, aux_n, aux_stale, aux_packets; static u8 aux_p[4]; static char aux_why[80] = "not started (needs: keyboard own)"; static EFI_HANDLE fw_mouse;

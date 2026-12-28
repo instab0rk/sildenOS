@@ -15,12 +15,18 @@ extern int tray_on; int linux_focus(void) { return !tray_on && linux_tab() && vm
 int firefox_tab(void) { return firefox_; }
 /* ---- keys ---- */
 static void key(int code, int on) { if (code <= 0 || code > 255 || down[code] == on) return; down[code] = on; vm_input(0, 1, code, on); vm_input(0, 0, 0, 0); }
+/* Ctrl, Shift, Alt and the pointer's Start key are up, whatever Linux thinks. It ignores what it knows already */
+static void none_held(void) { static const u8 m[] = { 29, 97, 42, 54, 56, 100, 125 }; int i; for (i = 0; i < 7; i++) if (!down[m[i]]) vm_input(0, 1, m[i], 0); vm_input(0, 0, 0, 0); vm_input(1, 1, 125, 0); vm_input(1, 0, 0, 0); }
+/* what is down for Linux but not on the keyboard any more */
+int kbd_held(int code);
+static void held_check(void) { static const u8 m[] = { 29, 97, 42, 54, 56, 100 }; int i; for (i = 0; i < 6; i++) if (down[m[i]] && !kbd_held(m[i])) key(m[i], 0), klog("firefox: key %d was still down\n", m[i]); }
 static void all_up(void) { int i; for (i = 1; i < 256; i++) if (down[i]) key(i, 0); }
 void linux_quit(void) { if (!seen_it) { vm_say("off\n"); return; } all_up(); key(29, 1); key(16, 1); key(16, 0); key(29, 0); }
 /* from the built-in keyboard: which keys go down and up. The numbers are nearly the same as Linux's. 1: sildenOS does not get this one */
 int linux_scan(int sc, int e0, int up) {
     static const u8 ext[][2] = { { 0x1C, 96 }, { 0x1D, 97 }, { 0x35, 98 }, { 0x38, 100 }, { 0x47, 102 }, { 0x48, 103 }, { 0x49, 104 }, { 0x4B, 105 }, { 0x4D, 106 }, { 0x4F, 107 }, { 0x50, 108 }, { 0x51, 109 }, { 0x52, 110 }, { 0x53, 111 }, { 0x5D, 127 } };
     static int logo; int i, c = 0; if (e0 && (sc == 0x5B || sc == 0x5C)) { logo = !up; if (logo && linux_focus()) all_up(); return 0; }
+    if (up) { int l = 0; if (!e0) l = sc <= 0x58 ? sc : 0; else for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) l = ext[i][1]; if (l && down[l]) key(l, 0); }      /* let go: Linux hears it also when a window of sildenOS is in front by now, or the key would stay down there */
     if (!linux_focus() || screen_hold) return 0; if (sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45) ; else if (logo || (!e0 && ((sc >= 0x3B && sc <= 0x44) || sc == 0x57 || sc == 0x58))) return 0;      /* the Start key and F1 to F12 stay with sildenOS */
     if (e0) { if (sc == 0x2A || sc == 0x36) return 1; for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) c = ext[i][1]; } else if (sc <= 0x58) c = sc;
     if (c && !up && c != 42 && c != 54 && c != 29 && c != 97 && c != 56 && c != 100 && c != 58 && c != 69 && !down[29] && !down[97] && !down[56]) { void gesture_typed(u64 t); gesture_typed(ticks_ms()); }      /* hands on the touchpad while typing */
@@ -131,7 +137,7 @@ void linux_tick(void) {
     static int was, there, linked = -1; int y0, y1, run = vm_running(), here = linux_tab(), shown = there_(); if (!firefox_ && !run) return; note_tick(); if (shown) wake(); else rest_tick();
     if (bye && (!run || ticks_ms() - bye > 14000)) { if (run) vm_halt(), run = 0; bye = 0; set_status(C_TEXT, "Firefox is closed"); if (again) { again = 0; begin(0); run = vm_running(); was = 0; } redraw(); }
     if (vm_frozen()) { if (there) all_up(), buttons = 0; there = 0; return; }
-    if (there && !here && run && !bye) { all_up(); if (buttons) press(0), vm_input(1, 0, 0, 0); } there = here;
+    if (there && !here && run && !bye) { all_up(); if (buttons) press(0), vm_input(1, 0, 0, 0); } if (here && !there && run) none_held(); there = here; if (here && run) held_check();
     if (run != was) { was = run; memset(down, 0, sizeof down); buttons = 0; linked = -1; if (!run) seen_it = 0; if (shown) redraw(); }
     if (run) { int on = net_online(); if (on != linked) { if (linked >= 0) vm_say(on ? "online\n" : "offline\n"); linked = on; vm_link(on); } }
     if (run && seen_it && clip_linux != clip_count) { clip_linux = clip_count; { int n; if (*clipboard() || clip_image(&n)) vm_say("clip\n"); } }                /* copied in sildenOS: Firefox may paste it */

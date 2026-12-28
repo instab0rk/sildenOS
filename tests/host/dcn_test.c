@@ -22,7 +22,7 @@ static int strong(void) { return (R[0xF010] >> 8 & 255) == 11 ? R[0xF010] >> 16 
 static void line(void) {
     int pat = dpcd[0x102] & 3, hw = R[O + 0x2518] & 3, tr = !(R[O + 0x2508] & 16), i, n = dpcd[0x101] & 31, act = R[0xF010] >> 8 & 255, good = (act == 1 || act == 11) && !never && (!onlyfast || dpcd[0x100] == 0x14) && (int)R[0xF011] == dpcd[0x100] * 2700; u8 lanes = 0;
     dpcd[0x204] = 0; if (!good) { dpcd[0x202] = 0; return; } if (pat == 1 && tr && hw == 0 && strong() >= want) lanes = 1; else if (pat > 1 && tr && hw == pat - 1 && strong() >= want) lanes = 7; else if (!pat && !tr) lanes = 7;
-    dpcd[0x202] = 0; for (i = 0; i < n; i++) dpcd[0x202] |= lanes << i * 4; if (lanes == 7) dpcd[0x204] = 1; dpcd[0x206] = (want & 3) * 0x11 | (want >> 3) * 0x44; dpcd[0x205] = R[O + 0x250C] & 1 && lanes == 7;
+    dpcd[0x202] = 0; for (i = 0; i < n; i++) dpcd[0x202] |= lanes << i * 4; if (lanes == 7) dpcd[0x204] = 1; dpcd[0x206] = (want & 3) * 0x11 | (want >> 3) * 0x44; dpcd[0x205] = R[O + 0x250C] & 1 && lanes == 7 && R[O + 0x24AF] >> 8 & 16;      /* on the Yoga 6 the transmitter's program lets go of the stream (let_go) */
 }
 static void answer(void) {
     int n = R[B + 1] >> 16 & 31, cmd = fifo[0] >> 4, len = n > 3 ? fifo[3] + 1 : 0, i; u32 a = (fifo[0] & 15) << 16 | fifo[1] << 8 | fifo[2]; if (!(R[B + 2] & 0x10000)) errors++;
@@ -30,8 +30,10 @@ static void answer(void) {
     else if (a != 0x50) { rep[0] = 0x40; nrep = 1; } else if (cmd & 1) { rep[0] = 0; for (i = 0; i < len; i++) rep[1 + i] = ed[off++ & 127]; nrep = 1 + len; } else { off = fifo[4]; rep[0] = 0; nrep = 1; }
     R[B + 4] = 1 | nrep << 24;
 }
-static u32 chip_g(u32 r) { u32 v = R[r]; if (r == B + 6) return (u32)(rat < nrep ? rep[rat++] : 0) << 8; if (r == B + 2 && v & 0x10000) v |= 4; if (r == O + 0x1ACF + 16) v |= (v & 2) << 1; if (r == O + 0x1B86 + 0x80) v |= (v & 1) << 8; if (r == O + 0x250C) v |= (v & 1) << 16; return v; }
+static void let_go(void) { static u32 was_; u32 a = R[0xF010] >> 8 & 255; if (a == 1 && was_ != 1) R[O + 0x24AF] &= ~0x7F00u; was_ = a; }
+static u32 chip_g(u32 r) { u32 v; let_go(); v = R[r]; if (r == B + 6) return (u32)(rat < nrep ? rep[rat++] : 0) << 8; if (r == B + 2 && v & 0x10000) v |= 4; if (r == O + 0x1ACF + 16) v |= (v & 2) << 1; if (r == O + 0x1B86 + 0x80) v |= (v & 1) << 8; if (r == O + 0x250C) v |= (v & 1 && R[O + 0x24AF] >> 8 & 16) << 16; return v; }
 static void chip_s(u32 r, u32 v) {
+    let_go();
     if (r == B + 6) { if (v >> 31) at = 0, rat = v >> 16 & 31; if (v & 1) { rat = 0; return; } if (v >> 31 || at) { if (at < 32) fifo[at++] = v >> 8; } return; } if (r == B + 3 && v & 2) R[B + 4] &= ~1u; if (r == B) { R[r] = v & 16 ? v | 32 : v & ~32u; return; }
     if (r >= O && r < O + 0x4000 && (r < B || r > B + 6) && r != O + 0x28DC) { u32 q = r - O; if ((q >= 0x5E5 && q < 0x6C1) || (q >= 0xCC5 && q < 0xE30) || (q >= 0x1B2A && q < 0x1BAA) || (q >= 0x2068 && q < 0x2168) || (q >= 0x1271 && q < 0x128C) || q == 0x1385 || q == 0x528) { errors++; printf("wrote to the laptop's own pipe: %x\n", q); } }
     if (r >= 0xC0 + 0x80 && r < 0xC0 + 0x84) errors++; R[r] = v; if (r == B + 1 && v & 1) { answer(); R[r] &= ~1u; }
@@ -65,7 +67,7 @@ static int run(const char *name, int expect) {
     static char say[2000]; u8 e[128]; int i, w = 0, h = 0, k, bad_ = 0; memset(R, 0, sizeof R); memset(dpcd, 0, sizeof dpcd); clock_ = 0; errors = 0; { static const u8 c[] = { 0x12, 0x14, 0xc2, 0x81, 1, 0x11, 1, 0x83, 0x2a, 0x3f, 4, 0, 0, 0, 0x84, 0 }; memcpy(dpcd, c, 16); }
     memset(ed, 0, 128); memset(ed + 1, 255, 6); { static const u8 t[18] = { 0x02, 0x96, 0x80, 0x96, 0x70, 0x38, 0x2D, 0x40, 0x30, 0x20, 0x35, 0, 0, 0, 0, 0, 0, 0x1A }; memcpy(ed + 54, t, 18); } for (k = i = 0; i < 127; i++) k += ed[i]; ed[127] = -k; firmware();
     R[O + 0x1F50 + 3 * 0x1C] = 1 | 3 << 20; R[O + 0x1F50] = 1; for (i = 0; i < 0xDC; i++) R[O + 0x5E5 + i] = 0x5000 + i; for (i = 0; i < 0x16B; i++) R[O + 0xCC5 + i] = 0x9000 + i; R[O + 0x1B41] = 0x10001; R[O + 0x1B87] = 24; R[0x141] = 154760000; R[0x142] = 598875000; R[O + 0x65F] = 162600; R[O + 0x5F3] = 0x2000; R[O + 0x2CA6] = 0x183333; R[0x160] = 1; R[O + 0xCEC] = 0;
-    i = dcn_light(R, 0x20000, bios, sizeof bios, 3, 0xF400A00000ULL, e, say, sizeof say, &w, &h); if (i != expect) bad_ = 1; if (errors) bad_ = 2; if (i != expect) { printf("FAIL %s: %s", name, say); return 1; }
+    i = dcn_light(R, 0x20000, bios, sizeof bios, 3, 0xF400A00000ULL, e, say, sizeof say, &w, &h); if (i != expect) bad_ = 1; if (errors) bad_ = 2; if (dcn_seen != expect) bad_ = 7; if (i != expect) { printf("FAIL %s: %s", name, say); return 1; }
 #define T(r, v) if (R[r] != (u32)(v)) { bad_ = 3; printf("  %05x is %08x, not %08x\n", r, R[r], (u32)(v)); }
     if (expect) { T(O + 0x1BAA, 2199) T(O + 0x1BAF, 1124) T(O + 0x1BAB, 2112 | 192 << 16) T(O + 0x1BB6, 1121 | 41 << 16) T(0x145, 148500000) T(0x146, 598875000) T(0x144, 16) T(O + 0x6E7, 0xF4) T(O + 0x6E6, 0xA00000) T(O + 0x6C6, 1920 | 1080 << 16) T(O + 0x24AF, 3 << 28 | 0x1000) T(O + 0x2468, 0x111)
         T(O + 0x2554, 0) T(O + 0x254C, 2200 << 16 | 1125) T(O + 0x254D, 192 << 16 | 41) T(O + 0x254E, 44 << 16 | 5) T(O + 0x254F, 1920 << 16 | 1080) T(O + 0x250B, 1) T(O + 0x2511, 0x8000) T(O + 0x2512, 0x8000ULL * 148500 / (dpcd[0x100] * 27000)) T(O + 0x250C, 1) T(O + 0x1BC2, 0) T(O + 0x73B, 162600ULL * 154760 / 148500)

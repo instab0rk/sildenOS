@@ -37,6 +37,7 @@ if what == 'hinge':
     hinge(1); turns(DOWN); assert 'does not turn' in say('monitor turn auto off'); hinge(4); quiet(); ok('switched off: nothing turns'); say('monitor turn auto on'); turns(UP); ok('and on again')
 else:
     G[:] = [0, -90000, -30000]; hinge(1); time.sleep(4); assert heard and heard[0][0] == 1 | 1 << 4 | 16 << 8 | 200 << 24, heard; t = say('hardware'); assert re.search(r'folding +hinge: laptop; sensor: started \(\w+\), 0 -90000 -30000', t.replace('\n', ' ')) or '-90000' in v.text(), t[-900:]; quiet(1); ok('the chip was asked the right thing, and its numbers arrive')
+    G[:] = [0, 88000, 20000]; turns(UP); time.sleep(1.5); G[:] = [0, -90000, -30000]; turns(DOWN); t = say('monitor turn report'); assert '88000   20000  turned' in t, t; v.shot('fo_report'); ok('a hinge that always says laptop: the sensor decides, and the report shows it'); hinge(2); time.sleep(2); hinge(1); time.sleep(2)
     G[:] = [0, 88000, 20000]; quiet(2); ok('as a laptop nothing turns, whatever the sensor says'); G[:] = [0, -90000, -30000]; time.sleep(1); hinge(2); quiet(2); ok('a tablet, held the usual way')
     G[:] = [0, 90000, 10000]; turns(UP); ok('held the other way round: it turns'); G[:] = [2000, 9000, 99000]; quiet(2); ok('laid flat: stays'); G[:] = [97000, 5000, 9000]; quiet(2); ok('on its side: stays')
     G[:] = [0, -80000, 10000]; turns(DOWN); ok('and back'); hinge(1); time.sleep(1.5); G[:] = [0, 90000, 0]; v.wait('other way round here', 8); hinge(4); G[:] = [0, -90000, 0]; turns(UP); ok('a sensor that counts the other way round is learned')
