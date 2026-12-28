@@ -4,7 +4,7 @@
 #include "kernel.h"
 void hotspot_only_bar(int all); int hotspot_at(int x, int y); void scroll_off(void); void lock_soon(void); void settings_open(int c); void setting_do(const char *c, const char *name); int user_have(int *minutes); int power_mode(void); int fan_policy(void); int lid_action(void);
 int wifi_wanted(char *land, char *name); const char *wifi_heard(int i, int *percent, int *now); int firewall_on(void); int net_link(char *o, int n, int *percent); void net_status(char *o, int n); int battery(int *flags, int *minutes); int temperature(int *fan); int firefox_tab(void); void firefox_open(const char *what); int utf8_next(const char **s);
-int tray_on;                                                        /* 1 a menu, 2 the power window, 3 the frame of a screenshot (shot.c), 4 quick settings (quick.c), 5 the calendar (cal.c) */
+int tray_on;                                                        /* 1 a menu, 2 the power window, 3 the frame of a screenshot (shot.c), 4 quick settings (quick.c), 5 the calendar (cal.c), 6 Bluetooth (btwin.c) */
 enum { LINE, HEAD, DO, SHOW, OPEN, SET, NEWTERM, SEARCH, WEB, LOCK, POWERW, TAB, NOTE, CAL, QUICK };       /* DO quietly, SHOW in the terminal, OPEN something with a tab of its own */
 static struct { int what, arg, mark; char name[64], cmd[90]; } it[32]; static int n, sel, part_; static Rect win; static u64 opened;
 static int full(void) { return !sys.safemode && !sys.installer; }
@@ -37,7 +37,7 @@ static void clock_(void) {
 static void bar(void) { int m; add(NEWTERM, 0, "", -1, "New terminal"); add(SEARCH, 0, "", -1, "Search ..."); if (firefox_tab()) add(WEB, 0, "", -1, "Firefox"); line(); add(TAB, 0, "", -1, "Overview of the PC"); add(QUICK, 0, "", -1, "Quick settings ..."); if (full()) add(DO, 0, "wallpaper next", -1, "Next wallpaper"); add(SET, 0, "", -1, "Themes and text ..."); add(SET, -1, "", -1, "Settings ..."); line(); if (user_have(&m)) add(LOCK, 0, "", -1, "Lock"); add(POWERW, 0, "", -1, "Power ..."); }
 
 static void open_(int key) {
-    int i, w = 0; n = 0; part_ = key; spot_on = 0; opened = ticks_ms(); if (key == K_POWER) { power_window(); return; } if (key == K_BARQUICK) { quick_open(); return; }
+    int i, w = 0; n = 0; part_ = key; spot_on = 0; opened = ticks_ms(); if (key == K_POWER) { power_window(); return; } if (key == K_BARQUICK) { quick_open(); return; } if (key == K_BARBT) { bt_window(); return; }
     if (key == K_BARNET) network(); else if (key == K_BARLOAD) load(); else if (key == K_BARHEAT) heat(); else if (key == K_BARBAT) bat(); else if (key == K_BARCLOCK) clock_(); else bar();
     if (n && it[n - 1].what == LINE) n--; for (i = 0; i < n; i++) { const char *s = it[i].name; int k = 0; while (*s) utf8_next(&s), k++; if (k > w) w = k; }
     if (n > sys.rows - 4) n = sys.rows - 4; w += 7; win = rect(sys.mx - 2, 1, w, n + 2); if (win.x + w > sys.cols) win.x = sys.cols - w; if (win.x < 0) win.x = 0; for (sel = 0; sel < n && !can(sel); sel++); tray_on = 1; klog("menu: %s\n", n ? it[0].name : "");
@@ -62,7 +62,7 @@ static void power_draw(void) {
 
 /* ---- both ---- */
 void tray_draw(void) {                                             /* at the end of redraw() */
-    int i; if (!tray_on) return; scroll_off(); hotspot_only_bar(tray_on == 2); if (tray_on == 2) { power_draw(); return; } if (tray_on == 4) { quick_draw(); return; } if (tray_on == 5) { cal_draw(); return; }
+    int i; if (!tray_on) return; scroll_off(); hotspot_only_bar(tray_on == 2); if (tray_on == 2) { power_draw(); return; } if (tray_on == 4) { quick_draw(); return; } if (tray_on == 5) { cal_draw(); return; } if (tray_on == 6) { bt_window_draw(); return; }
     fill(win, ' ', C_TEXT, C_NODE); box(win, C_TEXT, C_NODE, 0);
     for (i = 0; i < n; i++) {
         int y = win.y + 1 + i, on = i == sel, bg = on ? C_INPUT : C_NODE, x; if (it[i].what == LINE) { for (x = 1; x < win.w - 1; x++) put(win.x + x, y, 0x2500, C_LINE, C_NODE); continue; }
@@ -80,14 +80,14 @@ static int inside(Rect r) { return sys.mx >= r.x && sys.my >= r.y && sys.mx < r.
 int tray_key(Key k) {
     int i, d; if (k.key == K_RCLICK && tray_on != 2 && (i = hotspot_at(sys.mx, sys.my)) >= K_POWER) k.key = i;      /* the right button does the same as the left one */
     if (k.key >= K_POWER && k.key <= K_BAR) { if (tray_on && part_ == k.key) { if (ticks_ms() - opened > 450) tray_on = 0; } else open_(k.key); return 1; }      /* a double click does not close it again */
-    if (tray_on == 4 && quick_key(k)) return 1; if (tray_on == 5 && cal_key(k)) return 1;
+    if (tray_on == 4 && quick_key(k)) return 1; if (tray_on == 5 && cal_key(k)) return 1; if (tray_on == 6 && bt_window_key(k)) return 1;
     if (!tray_on) return 0; if (k.key == K_F12 || k.key == K_ZOOMIN || k.key == K_ZOOMOUT) { if (tray_on != 2) tray_on = 0; return 0; }
     if (k.key == K_CLICK || k.key == K_DCLICK) {
         if (tray_on == 2) { for (i = 0; i < NPW; i++) if (inside(button(i))) { power_do(i); return 1; } if (!inside(win) && ticks_ms() - opened > 450) tray_on = 0; return 1; }
         if (tray_on > 3) { if (ticks_ms() - opened > 450) tray_on = 0; return 1; } i = sys.my - win.y - 1; if (!inside(win)) tray_on = 0; else pick(i); return 1;
     }
     if (k.key == K_RCLICK) { tray_on = 0; return 1; } if (k.key == K_ESC || (k.ctrl && k.ch == 'c')) { tray_on = 0; return 1; } if (tray_on > 3 && k.key != K_CLICK && k.key != K_DCLICK && !k.logo && !(k.ctrl && k.ch == ' ') && !(k.key >= K_F1 && k.key <= K_F11) && k.key != K_SEARCH) return 1; if (k.key == K_DRAG || k.key == K_DROP || k.key == K_HOLD) return 1;
-    if (k.logo || k.key == K_SEARCH || (k.ctrl && k.ch == ' ') || (k.key >= K_F1 && k.key <= K_F11)) { int own = tray_on == 2 ? 'p' : tray_on == 4 ? 'a' : tray_on == 5 ? 'c' : 0; tray_on = 0; return k.logo && own && k.ch == own; }      /* that key goes somewhere else */
+    if (k.logo || k.key == K_SEARCH || (k.ctrl && k.ch == ' ') || (k.key >= K_F1 && k.key <= K_F11)) { int own = tray_on == 2 ? 'p' : tray_on == 4 ? 'a' : tray_on == 5 ? 'c' : tray_on == 6 ? 'k' : 0; tray_on = 0; return k.logo && own && k.ch == own; }      /* that key goes somewhere else */
     if (tray_on == 2) {
         if (k.key == K_LEFT || k.key == K_UP || (k.ch == 9 && k.shift)) sel = (sel + NPW - 1) % NPW, note[0] = 0, asked = -1; else if (k.key == K_RIGHT || k.key == K_DOWN || k.ch == 9) sel = (sel + 1) % NPW, note[0] = 0, asked = -1; else if (k.ch == '\n') power_do(sel);
         else for (i = 0; i < NPW; i++) if (!k.ctrl && !k.alt && k.ch < 128 && toupper(k.ch) == pw[i].key[0]) { power_do(i); break; } return 1;

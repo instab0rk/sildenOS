@@ -55,6 +55,18 @@ def rest():                                                           # Low Ener
     K = Dev('Elder Keys', 'd1 22 33 44 55 66', 1, 1); M = Dev('Elder Mouse', '00 22 33 44 55 67', 1, 0, mtu=23); start([K, M], leacl=27); t = pair(K, lambda n: (n + 1) % 1000000, False); assert 'not the same' in t, t; ok('a wrong number is noticed'); pair(K); ok('the right one is taken'); works(K); pair(M); works(M)
     v.key('caps_lock'); until(lambda: K.leds == 2, 'the light for Caps Lock'); v.key('caps_lock'); until(lambda: K.leds == 0, 'the light goes out'); ok('the light for Caps Lock'); time.sleep(.3); a = c.report; a(K, 1, bytes([0, 0, 4, 5, 6, 7, 8, 9])); c.cut(K, 8); time.sleep(2.5); v.key('ret'); time.sleep(1); n = len(v.text()); time.sleep(1); assert len(v.text()) - n < 40, 'a key hangs'; ok('no key hangs when the line breaks off'); until(lambda: K.enc, 'it is back'); time.sleep(.5); works(K)
     away(M); M.wrong = True; M.seen = True; v.wait('has forgotten this PC', 20); M.wrong = False; pair(M); works(M); ok('one that has forgotten this PC: it says so, and can be paired again')
-part_ = {'new': new, 'old': old, 'rest': rest}
+def window():                                                         # the window: Start+K, and the sign in the top bar
+    K = Dev('Old Keys', '00 22 33 44 55 66', 0, 1); M = Dev('Air Mouse', '41 22 33 44 55 67', 1, 0, sc=1, rpa=1); start([K, M]); log = lambda n: v.text()[n:]; M.seen = False
+    def keys(*k):
+        for x in k: v.key(*x) if isinstance(x, tuple) else v.key(x); time.sleep(.2)
+    def look(): keys('ret'); until(lambda: c.scan, 'it looks around', 30); until(lambda: not c.scan, 'it stops', 20); time.sleep(.8)
+    n = len(v.text()); keys(('meta_l', 'k')); time.sleep(.5); v.shot('bt_empty'); assert 'menu: Bluetooth' in log(n) and not c.commands; ok('the window; the chip is left alone')
+    look(); v.shot('bt_found'); keys('ret'); until(lambda: K.wait, 'the number'); time.sleep(.6); v.shot('bt_number'); keys('esc'); until(lambda: K.h is None, 'stopped'); time.sleep(.6); v.shot('bt_stopped'); assert 'is paired' not in v.text(); ok('Esc stops the pairing'); K.wait = None
+    look(); keys('ret'); until(lambda: K.wait, 'the number again'); K.wait(K.pass_ + 1); time.sleep(1.5); v.shot('bt_wrong'); assert 'is paired' not in v.text(); K.wait = None; look(); keys('ret'); until(lambda: K.wait, 'the number'); K.wait(K.pass_); until(lambda: 'Old Keys is paired' in v.text(), 'paired'); time.sleep(1); v.shot('bt_paired'); ok('a wrong number, then the right one')
+    keys('esc'); v.mark = len(v.text()); works(K); keys(('meta_l', 'k')); M.seen = True; M.slow = 1.5; M.hide()
+    n = len(v.text()); keys('esc', ('meta_l', 'k'), 'down', 'ret'); until(lambda: c.scan, 'it looks around', 20); time.sleep(1.5); v.shot('bt_looks'); keys('up', 'ret', 'f1'); until(lambda: 'notify: Bluetooth: Air Mouse is connected' in log(n), 'the notification', 20); time.sleep(1); v.shot('bt_toast'); works(M); ok('chosen while it still looks around, and the window closed meanwhile')
+    keys(('meta_l', 'k')); time.sleep(.4); v.shot('bt_two'); keys('delete'); time.sleep(.3); v.shot('bt_sure'); assert 'is forgotten' not in log(n); keys('delete'); until(lambda: 'Old Keys is forgotten' in log(n) and K.h is None, 'forgotten'); time.sleep(.3); v.shot('bt_forgot'); ok('Del asks first, then forgets')
+    keys('up'); keys('ret'); until(lambda: M.h is None, 'off'); time.sleep(1); v.shot('bt_off'); keys('ret'); until(lambda: M.enc, 'on again, and the mouse is back', 30); time.sleep(1); v.shot('bt_on'); ok('off and on')
+part_ = {'window': window, 'new': new, 'old': old, 'rest': rest}
 for p in [part] if part else part_: part_[p]()
 assert not c.errors, c.errors; v.quit(); print('ALL PASSED')

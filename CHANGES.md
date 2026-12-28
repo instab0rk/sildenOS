@@ -1,5 +1,10 @@
 # What is new
 
+## 1.57
+- **Bluetooth has its sign in the top bar, and a window.** Click on it, or press Start+K: on and off, what is paired, and "look for devices" for new keyboards and mice. Choose one with the mouse, a finger or the keys; the number to type on a new keyboard is shown large. Del forgets a device.
+- The sign is dark while Bluetooth rests, bright when something is connected. Closing the window does not stop a pairing: a notification says how it ended.
+- Bluetooth is also in SETTINGS, quick settings and the search. A device that has forgotten this PC now says so in a notification.
+
 ## 1.56
 - **Keyboards and mice on Bluetooth.** `bluetooth add` looks for those that are in pairing mode, a digit chooses one, and for a keyboard you type the number shown. From then on it comes back by itself, also after a restart. The older kind works, and Low Energy.
 - It is made for the MediaTek MT7921 in the Yoga 6, whose firmware leaves the chip switched off: sildenOS starts its USB port and loads its program itself. Ordinary Bluetooth sticks that need no program of their own should work too. So far tried with a pretend chip only: `bluetooth report` says what it finds.

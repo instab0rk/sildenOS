@@ -8,7 +8,7 @@ extern char user_name[]; int update_notify(void); const char *browser_get(int wh
 enum { LOOK, MOUSE, KEYS, SOUND, POWER, NET, BROWSER, LOCK, START, NCAT };
 static const char *const cat[] = { "Appearance", "Mouse and touchpad", "Keyboard", "Sound", "Power and cooling", "Network and updates", "Browser", "User and lock", "Start with the PC" };
 static const char *const word[] = { "appearance", "mouse", "keyboard", "sound", "power", "network", "browser", "lock", "start" };
-enum { VOLUME, MUTE, BLIPS, JINGLE, THEME, WALL, BRIGHT, SIZE, RES, MONITOR, TURN, VIDEO, TOASTS, PTR, SPEED, PAD, GEST, SCROLL, SCRSPEED, FWMOUSE, LAYOUT, KDRIVER, PMODE, FAN, LID, CORES, WIFI, WCONN, LAND, FIREW, NOTIFY, WEBTAB, FFBOOT, SHARE, JS, AFTER, PASSW, NAME, LOCKNOW, PROG };
+enum { VOLUME, MUTE, BLIPS, JINGLE, THEME, WALL, BRIGHT, SIZE, RES, MONITOR, TURN, VIDEO, TOASTS, PTR, SPEED, PAD, GEST, SCROLL, SCRSPEED, FWMOUSE, LAYOUT, KDRIVER, PMODE, FAN, LID, CORES, WIFI, BTOOTH, BTWIN, WCONN, LAND, FIREW, NOTIFY, WEBTAB, FFBOOT, SHARE, JS, AFTER, PASSW, NAME, LOCKNOW, PROG };
 /* opts: the words for the command, and shown: how they are called here (if that is something else). lo and hi: a number instead. ask: Enter does it, in the terminal */
 typedef struct { int cat, id; const char *name, *cmd, *opts, *shown, *help; int lo, hi; } Set;
 static const Set set[] = {
@@ -39,6 +39,8 @@ static const Set set[] = {
     { POWER, LID, "Closing the lid", "lid %s", "sleep|nothing", "saves everything and switches off|does nothing", "Opening it starts where you left off, if the firmware has Flip to Start on" },
     { POWER, CORES, "Processor threads", "cores %s", "all|cores|off", "all|one on every core|only the main core", "All is the fastest" },
     { NET, WIFI, "Wi-Fi", "wifi %s", "on|off", 0, "On joins the saved network by itself. Switching it on can take some seconds" },
+    { NET, BTOOTH, "Bluetooth", "bluetooth %s", "on|off", 0, "For keyboards and mice. What is paired comes back by itself" },
+    { NET, BTWIN, "Bluetooth devices", "bluetooth window", 0, 0, "Enter opens the window for pairing keyboards and mice. Also Start+K" },
     { NET, WCONN, "Choose a network", "!wifi connect", 0, 0, "Enter looks for networks and asks for the password, in the terminal" },
     { NET, LAND, "Wi-Fi country", "wifi country %s", "NO|SE|DK|FI|IS|DE|FR|NL|GB|US", "Norway|Sweden|Denmark|Finland|Iceland|Germany|France|Netherlands|United Kingdom|United States", "Every country has its own rules for channels and power. Another one: wifi country XX" },
     { NET, FIREW, "Firewall", "firewall %s", "on|off", "on|off until the next start", "What may pass: type firewall in the terminal" },
@@ -82,6 +84,7 @@ static int value(const Set *s, char *o) {
         case LAYOUT: strcpy(o, sys.keymap); return 1; case KDRIVER: strcpy(o, kbd_own() ? "own" : "firmware"); return 1;
         case PMODE: if (sys.safemode || sys.installer) break; m = power_mode(); strcpy(o, m == 0 ? "quiet" : m == 2 ? "full" : "auto"); return 1; case FAN: if (sys.safemode || sys.installer) break; m = fan_policy(); strcpy(o, m == 2 ? "max" : m ? "auto" : "firmware"); return 1;
         case LID: if (sys.safemode || sys.installer) break; strcpy(o, lid_action() ? "sleep" : "nothing"); return 1; case CORES: if (sys.safemode || sys.installer) break; strcpy(o, cores_mode()); return 1;
+        case BTOOTH: case BTWIN: if (sys.safemode || sys.installer) break; if ((m = bt_wanted(o)) < 0 && s->id == BTOOTH) return 0; strcpy(o, s->id == BTWIN ? "Enter opens" : onoff[m]); return 1;
         case WIFI: case WCONN: case LAND: if (sys.safemode || sys.installer) break; if ((m = wifi_wanted(land, name)) < 0) { strcpy(o, "no Wi-Fi card that sildenOS knows"); return 0; } if (s->id == LAND) strcpy(o, land); else if (s->id == WIFI) strcpy(o, onoff[m]); else strcpy(o, name[0] ? name : "not connected"); return 1;
         case FIREW: strcpy(o, onoff[firewall_on()]); return 1; case NOTIFY: if (sys.safemode || sys.installer) break; strcpy(o, onoff[update_notify()]); return 1;
         case WEBTAB: case FFBOOT: case SHARE: if (sys.safemode || sys.installer) break; if (!(p = browser_get(s->id - WEBTAB))) { strcpy(o, "Firefox is not on this disk"); return 0; } strcpy(o, p); return 1; case JS: strcpy(o, onoff[js_switch(-1)]); return 1;
@@ -121,7 +124,7 @@ static void change_(Set s, int d) {
     else if (s.id == WALL) strcpy(t, d > 0 ? "next" : "back"); else if (s.id == BRIGHT) { i = atoi(v) + d * 5; sprintf(t, "%d", i < 1 ? 1 : i > 100 ? 100 : i); } else if (s.id == VOLUME) { i = atoi(v) + d * 5; sprintf(t, "%d", i < 0 ? 0 : i > 100 ? 100 : i); } else if (number(&s)) { i = atoi(v) + d; if (i < s.lo || i > s.hi) return; sprintf(t, "%d", i); }
     else if (s.opts) { n = parts(s.opts); for (i = 0; i < n && strcmp(part(s.opts, i, t, 80), v); i++); if (i == n) i = d > 0 ? -1 : n; do { i = (i + d + n) % n; part(s.opts, i, t, 80); } while (s.id == SIZE && atoi(t) && sys.xres / (atoi(t) / 2) < 86); }      /* all tab names need 86 columns */
     else return;
-    if (s.id == WIFI || s.id == CORES || s.id == KDRIVER || s.id == WEBTAB) { say(C_SUB, "One moment ..."); redraw(); }
+    if (s.id == WIFI || s.id == BTOOTH || s.id == CORES || s.id == KDRIVER || s.id == WEBTAB) { say(C_SUB, "One moment ..."); redraw(); }
     snprintf(c, sizeof c, s.cmd, t); does(c);
 }
 static void change(int d) { change_(at(row), d); }
@@ -137,7 +140,7 @@ int c_settings(int c, char **v) {
 }
 
 /* ---- for quick settings (quick.c): number i of the short list. -1: there are no more, 0: not on this PC. num and most: a number; onoff: 0 or 1, else -1 ---- */
-static const int quick[] = { MUTE, VOLUME, BRIGHT, TURN, WIFI, THEME, WALL, SIZE, PMODE, FAN, TOASTS, FIREW };
+static const int quick[] = { MUTE, VOLUME, BRIGHT, TURN, WIFI, BTOOTH, THEME, WALL, SIZE, PMODE, FAN, TOASTS, FIREW };
 static int quick_at(int i, Set *s) { int k; if (i >= (int)(sizeof quick / sizeof *quick)) return -1; for (k = 0; k < NSET && set[k].id != quick[i]; k++); *s = set[k]; return 1; }
 int quick_get(int i, char *name, char *val, int *num, int *most, int *onoff) {
     Set s; char v[80], o[160]; const char *q; if (quick_at(i, &s) < 0) return -1; if (!value(&s, v)) return 0; snprintf(name, 60, "%s", s.name); q = shown(&s, v, o); snprintf(val, 100, "%s", q); if (s.id != WALL && strchr(val, ':')) *strchr(val, ':') = 0; *num = atoi(v); *most = number(&s) ? s.hi : 0; *onoff = s.opts && (!strcmp(s.opts, "on|off") || s.id == MUTE) ? !strcmp(v, "on") : -1; return 1;
