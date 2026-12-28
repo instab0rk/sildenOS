@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""A monitor that sildenOS lights itself, plugged in and out. Needs a build of its own, from a copy of the project (pretend_monitor.py).
+tests/vm/hotplug.py plug | only (built with 0) | boot (with 8) | crash (with 8, and monitor_light() made to crash)"""
+import re
+from vm import *
+from PIL import Image
+part = sys.argv[1]
+def ok(s): print('  ok  ', s, flush=True)
+def boot(fresh=0, wait='READY'):
+    global v
+    if fresh: subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL)
+    v = VM('usb', '--full', '--kbd', 'ps2', '--res', '1920x1200'); v.wait(wait, 100); 
+    if wait == 'READY': v.wait('$ '); v.run('keymap us', '$ ')
+def said(c, w=1): m = len(v.text()); v.type(c + '\n'); time.sleep(w); return v.text()[m:]
+def shot(n): v.cmd('screendump', filename=str(B/f'{n}.png'), format='png'); time.sleep(.3); return sum(p > 60 for p in Image.open(B/f'{n}.png').convert('L').resize((320, 200)).tobytes())
+if part == 'plug':
+    boot(1); t = said('monitor beside above'); assert 'only one screen now' in t, t; t = said('plug 8', 5); assert 'lit by itself, beside' in t and 'beside each other, 1920x1200 and 1920x1080' in t, t; ok('plugged in: lit, above the laptop')
+    t = said('plug x x', 3); assert 'left out' in t; assert 'alive' in said('echo alive'); t = said('monitor'); assert 'could not be written' in t and 'above' in t, t; ok('a page gone: it goes on')
+    t = said('monitor main monitor', 2); t = said('plug 0', 5); assert 'unplugged' in t, t; assert shot('own_un') > 100; t = said('monitor'); assert t.count('made for') == 1, t; ok('unplugged')
+    t = said('plug 8', 6); assert 'lit by itself' in t; assert 'the main screen is the monitor' in said('monitor'), t; ok('again, with the same places'); v.quit()
+if part == 'only':      # only the monitor: pulled out, nothing may stay dark; and locked meanwhile
+    boot(1); said('monitor only'); t = said('plug 8', 5); assert 'lit by itself, only' in t, t; t = said('plug 0', 5); assert 'unplugged' in t; assert 'alive' in said('echo alive'); assert shot('own_only') > 100; ok('only the monitor, then pulled out')
+    said('monitor auto off'); t = said('plug 8', 5); assert 'lit by' not in t, t; t = said('monitor find', 5); assert 'The monitor is on' in t, t; said('plug 0', 5); said('monitor auto on'); ok('not by itself when switched off')
+    assert 'lit by itself' in said('plug 8', 5); v.run('settings lock', '$ '); [v.key(k) for k in ('down', 'down', 'ret')]; time.sleep(.5); [(v.type(x), v.key('tab'), time.sleep(.2)) for x in ('tester', 'secret12')]; v.type('secret12'); v.key('ret'); time.sleep(3)
+    v.key('meta_l', 'd'); said('plug 0', 0); v.key('meta_l', 'l'); time.sleep(5); assert 'unplugged' in v.text(); assert shot('own_lock') > 20; v.type('secret12\n'); time.sleep(3); assert 'alive' in said('echo alive'); ok('gone while locked'); v.quit()
+if part == 'boot':      # built with the monitor there from the start
+    boot(1); t = v.text(); assert 'lit by itself, both' in t and t.index('lit by itself') < t.index('READY'); ok('lit before the login page'); said('monitor beside left', 2); said('monitor main monitor', 2)
+    m = len(v.text()); v.type('reboot\n'); time.sleep(4); v.wait('READY', 60); v.wait('$ '); t = v.text()[m:]; assert 'lit by itself, beside' in t, t; t = said('monitor'); assert 'to the left of the laptop; the main screen is the monitor' in t, t; ok('after a restart: the same places'); shot('own_boot')
+    v.quit()
+if part == 'crash':     # it stops while the monitor is lit
+    boot(1, 'PANIC'); [v.wait('monitor: the PC stopped', 80)]; v.wait('READY', 60); v.wait('$ '); assert 'made for' in said('monitor'); t = said('type /system/monitor-auto.cfg'); print(t[-200:]); ok('dark the next time')
+    m = len(v.text()); v.type('reboot\n'); v.wait('PANIC', 60); v.wait('stays dark', 80); time.sleep(8); t = said('monitor auto'); assert 'stays dark' in t, t; ok('tried once more, then left alone'); v.quit()

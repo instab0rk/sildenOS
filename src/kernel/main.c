@@ -42,7 +42,7 @@ static void kernel_main(void) {
     }
     if (!(cfg_get(o, "splash", v, 40) && atoi(v))) splash_draw(); else splash_go_on(15);
     int back = 0;                                            /* after sleep: Firefox comes back by itself, nobody waits for it */
-    splash_step(35, "screen and keyboard"); video_init(); kbd_init(); { void usbhid_tick(void); usbhid_tick(); }
+    splash_step(35, "screen and keyboard"); video_init(); if (!sys.safemode) { int monitor_start(void); if (monitor_start()) splash_draw(), splash_go_on(35); } kbd_init(); { void usbhid_tick(void); usbhid_tick(); }
     if (session_resumed()) term_restore("/system/session.term");
     redraw();
     printf(T_HI "%s %s" T_TEXT "  snapshot " T_PC "%s" T_TEXT "\n", OS_NAME, OS_VERSION, sys.snapshot);

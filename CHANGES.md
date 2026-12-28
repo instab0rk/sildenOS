@@ -1,5 +1,12 @@
 # What is new
 
+## 1.70
+- **A monitor at USB-C comes on by itself**, on laptops with AMD Ryzen 4000 to 7030: at the start, before the login page, and whenever one is plugged in. No more `monitor find`. When it is unplugged, everything moves to the laptop. `monitor auto off`, or SETTINGS, Screens, switches this off.
+- **The arrangement is remembered**: beside each other or the same picture, on which side, and which is the main screen, also when the monitor was gone in between. It can be chosen while no monitor is there: `monitor beside left`.
+- **A crash while a monitor was drawn no longer stops the PC.** A place in the picture that cannot be written to is left out, and `log drawing` shows what it was. A page for a crash now names the address as well.
+- Should the PC stop while a monitor is switched on, the next start leaves it dark instead of stopping again.
+- `monitor find` no longer claims that no picture arrives. Docks do not tell, though the monitor behind them shows one.
+
 ## 1.69
 - **Tab completes words in the editor.** It knows the words around the cursor, those of the language, those of the other open files, and what sildenOS offers programs: `Screen.` and Tab lists all that `Screen` can do in Wren, `silden.` the functions for Python, JavaScript and Lua. One that fits is written at once. Several come in a small list: arrows choose, Tab or Enter writes it, more letters make it shorter, Esc closes it.
 - After that, at the start of a line and after a space, **Tab makes spaces as before**. Marked lines still move to the right.

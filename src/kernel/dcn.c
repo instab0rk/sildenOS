@@ -13,6 +13,7 @@ int dock_hold(volatile u32 *r, int i); void dock_let(void); int dock_get(u32 at,
 static void up(u32 r, u32 mask, u32 v) { s(r, (g(r) & ~mask) | v); }
 static int till(u32 r, u32 mask, u32 v, int us) { for (; us > 0; us -= 10) { if ((g(r) & mask) == v) return 1; udelay(10); } return 0; }
 static char *out_; static int out_n; static void tell(const char *f, ...) { va_list a; int n = (int)strlen(out_); va_start(a, f); vsnprintf(out_ + n, out_n - n, f, a); va_end(a); }
+static int ours_;                                                    /* transmitters that were lit here before; the firmware's program may leave them marked as in use */
 static int con, tx, obj, pipe_, lanes, rate, lit_; static struct { int w, h, W, H, hf, hs, vf, vs, hneg, vneg, khz; } t_;
 static u32 dig, dp, otg, odm, hubp, dpp, opp, mpcc, phy;
 /* which transmitter the connector hangs on (display_object_info_table_v1_4) */
@@ -70,7 +71,7 @@ static void plane(u64 at) {
     s(mpcc + 5, pipe_); s(mpcc, pipe_); s(mpcc + 1, 15); s(mpcc + 2, pipe_); s(mpcc + 3, (g(D(0x1274)) & ~3u) | 1); s(mpcc + 4, 0); copy(mpcc + 6, D(0x1277), 0x1277, 0x127C); s(D(0x13AE + pipe_ * 0x41), 0); copy(D(0x1386 + pipe_ * 4), D(0x1386), 0x1386, 0x1388); s(D(0x1385 + pipe_ * 4), pipe_);
     s(hubp + 14, (v & 0x0300E300u) | (u32)pipe_ << 4 | 1u << 31); up(hubp + 14, 1u << 31, 0);
 }
-int dcn_seen;                                                          /* the other end says that it gets a picture */
+int dcn_seen;                                                          /* the other end says that it gets a picture. A dock says nothing, though the monitor behind it shows one */
 static int time_of(u8 *e) {                                            /* the monitor's own resolution when the line and the engine carry it without effort, else Full HD at 60 */
     static const u8 fhd[18] = { 0x02, 0x3A, 0x80, 0x18, 0x71, 0x38, 0x2D, 0x40, 0x58, 0x2C, 0x45, 0, 0, 0, 0, 0, 0, 0x1E }; u8 *t = e + 54; int k, W, w; k = (t[0] | t[1] << 8) * 10; w = t[2] | (t[4] & 0xF0) << 4; W = w + (t[3] | (t[4] & 15) << 8); if (k < 25000 || k > 170000 || w > 1920 || (t[17] & 0x98) != 0x18) { t = (u8 *)fhd; k = 148500; w = 1920; W = 2200; }
     t_.khz = k; t_.w = w; t_.W = W; t_.h = t[5] | (t[7] & 0xF0) << 4; t_.H = t_.h + (t[6] | (t[7] & 15) << 8); t_.hf = t[8] | (t[11] & 0xC0) << 2; t_.hs = t[9] | (t[11] & 0x30) << 4; t_.vf = t[10] >> 4 | (t[11] & 12) << 2; t_.vs = (t[10] & 15) | (t[11] & 3) << 4; t_.hneg = !(t[17] & 2); t_.vneg = !(t[17] & 4); if (t_.vf < 2) t_.vf = 2; return t_.H > t_.h + t_.vf + t_.vs && W > w + t_.hf + t_.hs;
@@ -91,14 +92,14 @@ int dcn_light(volatile u32 *r, u32 nregs, u8 *bios, u32 nb, int c, u64 at, u8 *e
     out_ = say; out_n = n; say[0] = 0; con = c; if (!wiring(bios, nb)) { tell("connector %d is not in the firmware's table\n", c); return 0; }
     dig = D(0x2068 + tx * 0x100); dp = D(0x2108 + tx * 0x100); phy = D(0x2946 + tx * 0xD8); for (pipe_ = 1; pipe_ < 4 && g(D(0x1B41 + pipe_ * 0x80)) & 0x10001; pipe_++); if (pipe_ == 4 || !(g(D(0x1B41)) & 1)) { tell("no picture engine is free\n"); return 0; }
     otg = D(0x1B2A + pipe_ * 0x80); odm = D(0x1ACA + pipe_ * 16); hubp = D(0x5E5 + pipe_ * 0xDC); dpp = D(0xCC5 + pipe_ * 0x16B); opp = D(0x183C + pipe_ * 0x5A); mpcc = D(0x1271 + pipe_ * 0x1B);
-    if (g(D(0x81 + pipe_ * 4)) >> 30 || g(D(0x83 + pipe_ * 4)) >> 30) { tell("picture engine %d has no power\n", pipe_); return 0; } if (g(dig + 0x48) & 1) { tell("transmitter %d is in use\n", tx); return 0; }
+    if (g(D(0x81 + pipe_ * 4)) >> 30 || g(D(0x83 + pipe_ * 4)) >> 30) { tell("picture engine %d has no power\n", pipe_); return 0; } if (g(dig + 0x48) & 1 && !(ours_ >> tx & 1)) { tell("transmitter %d is in use\n", tx); return 0; }
     if (!atom_open(bios, nb, r, nregs)) { tell("the graphics firmware has no programs\n"); return 0; }
     if (!dock_hold(r, c)) { tell("connector %d: its side channel is in use\n", c); dock_let(); return 0; }
     b = 1; dock_put(0x600, &b, 1); udelay(20000); memset(cap, 0, 16); if (dock_get(0, cap, 16) < 15 || dock_edid(e) != 1 || !time_of(e)) { tell("no monitor to be seen behind connector %d\n", c); goto end; }
     b = 0; dock_put(0x111, &b, 1); lanes = cap[2] & 31; f1 = g(phy); if (lanes > 4) lanes = 4; if (obj == 0x13 && f1 & 1 << 17) { tell("the USB-C port is not switched to video  %08x\n", f1); goto end; } if (lanes > 2 && !(f1 >> 16 & 1) && f1 & 3 << 19) lanes = 2;
     rate = 10; if (cap[1] < 10 || t_.khz * 24ULL > (u64)rate * 27000 * 8 * lanes) rate = cap[1]; if (t_.khz * 24ULL > (u64)rate * 27000 * 8 * lanes) { tell("the line is too slow for %d x %d\n", t_.w, t_.h); goto end; }
     tell("connector %d, transmitter %d, engine %d, phy %08x: %d x %d, %d kHz\n", c, tx, pipe_, f1, t_.w, t_.h, t_.khz);
-    lit_ = 1; if (!transmitter(7, 0)) goto end; timing();
+    lit_ = 1; ours_ |= 1 << tx; if (!transmitter(7, 0)) goto end; timing();
     join(); up(dig, 0x177, (u32)pipe_ | (u32)pipe_ << 4 | 0x100);
     up(dp + 1, 0x7000007, 0x1000000); s(dp + 2, 0x20u << 24); up(dp + 6, 0xC0, 0); s(dp + 0x44, (u32)t_.W << 16 | (u32)t_.H); s(dp + 0x45, (u32)(t_.W - t_.w - t_.hf) << 16 | (u32)(t_.H - t_.h - t_.vf)); s(dp + 0x46, (u32)t_.hs << 16 | (u32)t_.hneg << 31 | (u32)t_.vs | (u32)t_.vneg << 15); s(dp + 0x47, (u32)t_.w << 16 | (u32)t_.h); up(dp + 0x28, 1, 0); s(dp + 0x4A, 0);
     for (i = 0; i < 2 && !ok; i++) {
@@ -106,8 +107,8 @@ int dcn_light(volatile u32 *r, u32 nregs, u8 *bios, u32 nb, int c, u64 at, u8 *e
         if (obj == 0x13) { up(phy, 1 << 18, 0); udelay(40); } up(phy, 1 << 19, 1 << 19); s(dp + 3, lanes - 1); up(dp + 22, 16, 16); if (!transmitter(1, 0)) goto end; if (g(C(0xA0)) & 1) up(C(0xA0 + tx), 1, 1);
         b = 1; dock_put(0x600, &b, 1); udelay(1000); ok = train(cap); pattern(-1); }
     if (ok) { plane(at); join(); stream(); udelay(40000); up(otg + 0x18, 0x10100, 0); up(odm, 0x1000, 0x1000); up(odm, 0x1000, 0); up(hubp + 14, 1u << 31, 1u << 31); up(hubp + 14, 1u << 31, 0); }
-    f1 = g(otg + 0x22); udelay(100000); f2 = g(otg + 0x22); b = 0; for (i = 0; i < 20; i++) { if (dock_get(0x205, &b, 1) == 1 && b & 1) break; udelay(50000); } dcn_seen = ok && b & 1 && g(dp + 4) & 1 << 16; { u8 st[3]; memset(st, 0, 3); dock_get(0x202, st, 3); tell("%u pictures in 0.1 s, line %02x %02x %02x, monitor %02x, ", f2 - f1, st[0], st[1], st[2], b); }
+    f1 = g(otg + 0x22); udelay(100000); f2 = g(otg + 0x22); b = 0; for (i = 0; i < 4; i++) { if (dock_get(0x205, &b, 1) == 1 && b & 1) break; udelay(50000); } dcn_seen = ok && b & 1 && g(dp + 4) & 1 << 16; { u8 st[3]; memset(st, 0, 3); dock_get(0x202, st, 3); tell("%u pictures in 0.1 s, line %02x %02x %02x, monitor %02x, ", f2 - f1, st[0], st[1], st[2], b); }
     tell("be %08x %08x %08x fe %08x fifo %08x dp %08x %08x %08x phy %08x clk %x %x otg %08x odm %08x hubp %08x mpc %x\n", g(dig + 0x47), g(dig + 0x48), g(dig + 0x79), g(dig), g(dig + 6), g(dp), g(dp + 4), g(dp + 5), g(phy), g(C(0xA0)), g(C(0xA0 + tx)), g(otg + 0x17), g(odm), g(hubp + 14), g(mpcc + 14));
 end: if (lit_ && !ok) dark_(); dock_let(); *w = t_.w; *h = t_.h; return ok;
 }
-void dcn_dark(void) { if (lit_ && dock_hold(0, con)) dark_(); if (lit_) lit_ = 0; dock_let(); }
+void dcn_dark(void) { if (!lit_) return; dock_hold(0, con); dark_(); dock_let(); }      /* also when nothing hangs there any more */

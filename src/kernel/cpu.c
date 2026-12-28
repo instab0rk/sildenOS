@@ -86,8 +86,18 @@ static void crash_who(Frame *f) {
     const char *p; int i, known = code_name(f->rip, crash_at, sizeof crash_at); blackbox_begin(); blackbox_where(f->rip, f->rsp); p = strstr(blackbox_text(), "from"); snprintf(crash_from, sizeof crash_from, "%s", p ? p : "");
     for (i = 0; i < 64; i++) if (f->rip >= region[i][0] && f->rip < region[i][1]) known = 1; crash_wild = !known; klog("crash at %s\n", crash_at); klog("%s", crash_from);
 }
+/* A place in the picture that cannot be written to is no reason to stop the PC. If it is there when one looks again, the processor tries once more; else the rest of that row is left out.
+ * What the log keeps is meant to show why (it happened once, on a monitor that sildenOS had just lit) */
+void copy8_at(void); void copy8_out(void); void turn4_at(void); void turn4_out(void); extern u64 fb_row; int page_walk(u64 a, u64 *e); void fb_say(u64 a, char *o, int n); int fb_faults;
+static int draw_fault(Frame *f) {
+    static u64 last; u64 a, e[5]; int there, t = f->rip == (u64)turn4_at; char b[200]; if (f->vec != 14 || !(f->err & 2) || !fb_row || (f->rip != (u64)copy8_at && !t)) return 0;
+    a = cr2_(); memset(e, 0, sizeof e); there = page_walk(a, e) && !(f->err & 1) && a != last;
+    if (fb_faults++ < 12) { fb_say(a, b, sizeof b); klog("drawing: nothing at %llx, error %llx, row %llx, %llx left; %s; pages %llx %llx %llx %llx: %s\n", a, f->err, fb_row, t ? f->r8 : f->rcx, b, e[3], e[2], e[1], e[0], there ? "once more" : "left out"); }
+    last = a; if (!there) f->rip = t ? (u64)turn4_out : (u64)copy8_out; return 1;
+}
 void on_exception(Frame *f) {
     if (smp_exception(f->vec, &f->rip, &f->rsp)) return;          /* on a helper thread */
+    if (draw_fault(f)) return;
     last_vec = f->vec; last_rip = f->rip; last_addr = f->vec == 14 ? cr2_() : 0;
     klog("EXCEPTION %d err=%llx rip=%llx rsp=%llx addr=%llx guard=%d fib_run=%llx\n", (int)f->vec, f->err, f->rip, f->rsp, last_addr, guard_on, (u64)fib_run);
     if (in_panic) { if (in_panic++ == 1) reboot(0); ST->RT->ResetSystem(0, 0, 0, 0); }      /* while the panic was shown or saved */
@@ -99,7 +109,7 @@ void on_exception(Frame *f) {
       BS->RaiseTPL(31); BS->RestoreTPL(4);
       fill(r, ' ', C_TEXT, C_BACK); box(r, C_BAD, C_BACK, "KERNEL PANIC");
       text(4, 3, C_BAD, C_BACK, "%s", exc_name((int)f->vec));
-      text(4, 5, C_TEXT, C_BACK, "vector %d   error %llx   rip %llx   kernel base %llx", (int)f->vec, f->err, f->rip, (u64)((EFI_LOADED *)proto(IH, (EFI_GUID)G_LOADED))->Base);
+      text(4, 5, C_TEXT, C_BACK, "vector %d   error %llx   address %llx   rip %llx   kernel base %llx", (int)f->vec, f->err, last_addr, f->rip, (u64)((EFI_LOADED *)proto(IH, (EFI_GUID)G_LOADED))->Base);
       text(4, 7, C_SUB, C_BACK, "Restarting in 20 seconds. If this snapshot was never confirmed as working,");
       text(4, 8, C_SUB, C_BACK, "the boot manager goes back to the previous one by itself. After that \"log crash\" shows this again.");
       text(4, 10, C_TEXT, C_BACK, "at    %s", crash_at); { char *p = crash_from, *e; int y = 11; while (*p && y < sys.rows - 2) { for (e = p; *e && *e != '\n'; e++); { char x = *e; *e = 0; text(4, y++, C_TEXT, C_BACK, "%s", p); *e = x; } p = *e ? e + 1 : e; } }
@@ -271,8 +281,8 @@ void klog(const char *f, ...) {
 }
 
 void touchpad_bye(void); void fold_bye(void);
-void vm_goodbye(void);
-void reboot(int type) { if (!in_panic) vm_goodbye(), touchpad_bye(), fold_bye(), audio_off(), log_save(1); acpi_wait(); fan_release(); bt_halt(); wifi_halt(); smp_stop(); tick_fine(0); ST->RT->ResetSystem(type, 0, 0, 0); for (;;) BS->Stall(1000000); }
+void vm_goodbye(void); void monitor_bye(void);
+void reboot(int type) { if (!in_panic) monitor_bye(), vm_goodbye(), touchpad_bye(), fold_bye(), audio_off(), log_save(1); acpi_wait(); fan_release(); bt_halt(); wifi_halt(); smp_stop(); tick_fine(0); ST->RT->ResetSystem(type, 0, 0, 0); for (;;) BS->Stall(1000000); }
 
 /* Every core has a clock of its own, and they need not agree: smp.c measures how far each is from the main core's when it starts them. Only then may a time that one core
  * wrote down be compared with another core's. (The lfence: not read before what stands in front of it, such as taking a lock) */
