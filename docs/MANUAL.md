@@ -13,7 +13,7 @@ Everything in detail. The short version is the [README](../README.md).
 `run.sh` options: `cd`, `reset`, `--res 2560x1440`, `--sata`, `--mem 2048`, `--serial`, `--build`,
 `--net card|usb|off` (usb imitates a phone), `--lid` (adds a pretend laptop lid for testing sleep), `--kbd ps2` (keyboard like a laptop's built-in one),
 `--mouse usb|usb-only|tablet` (the default is the emulator's PS/2 mouse), `--acpi file.aml` (extra firmware tables,
-such as a pretend battery), `--full` (the virtual USB stick starts everything instead of installer mode).
+such as a pretend battery), `--full` (the virtual USB stick starts everything instead of the installer; only the tests need that).
 
 Without Firefox `tools/linux-image.sh` is not needed; with it, it comes before `./build.sh`.
 
@@ -30,18 +30,26 @@ Without Firefox `tools/linux-image.sh` is not needed; with it, it comes before `
 ## On a real PC
 
 1. Firmware setup: UEFI mode, **Secure Boot off**.
-2. Start from the USB stick (F8, F11, F12 or Esc on most boards). It runs from the stick without touching your disks.
-   Ventoy works too (normal mode), but there the system is read-only until you install it; a stick made with
-   `tools/write-usb.sh` can save edits and snapshots. Ventoy shows the ISO as a disc, which starts a small copy of sildenOS without
-   Linux; `install` and `upgrade` fetch Linux and Firefox's programs from the complete copy in the same ISO (`src/kernel/medium.c`,
+2. Start from the USB stick (F8, F11, F12 or Esc on most boards). It shows the installer's menu, and changes nothing by itself.
+   Ventoy works too (normal mode). It shows the ISO as a disc, which starts a small copy without
+   Linux; installing and upgrading fetch Linux and Firefox's programs from the complete copy in the same ISO (`src/kernel/medium.c`,
    `tests/vm/disc.py`).
-3. `disks` shows what is in the machine. `install` erases the disk you pick; you must type `ERASE <number>`.
+3. Choose with the arrow keys and Enter, or with the letter in front:
+
+| | |
+|---|---|
+| **Install** | puts sildenOS on the disk you pick, which is **erased**; you must type `ERASE` |
+| **Upgrade** | gives an installed sildenOS the version of the stick; files, settings and snapshots stay |
+| **Repair the start** | writes the boot manager again, puts sildenOS back in the firmware's list, and asks which snapshot should start |
+| **Forgotten password** | removes it; the next start asks for a new one |
+| **Hardware**, **Keyboard** | what is in the PC; Norwegian or US keys |
+| **Command line** | the same as commands: `disks`, `install`, `upgrade`, `repair`, `forgot`; `setup` goes back to the menu |
 
 A start from the USB stick or disc image (also through Ventoy) is **the installer**: only the screen, the disks and
 the keyboard (through the firmware's own driver) run. No live programs, no network, no touchpad, mouse, Wi-Fi, lid,
 battery or other firmware (ACPI) code, so nothing in the laptop's own hardware can get in the way of installing.
 Everything starts on the installed system. The image is recognised by `/system/installer`, which `install` does not
-copy. `installer off` (on a stick made with `tools/write-usb.sh`) makes that stick start everything instead.
+copy. The menu is `src/kernel/setup.c`.
 
 ## Editing the system from inside
 
@@ -191,6 +199,24 @@ It is MicroPython: threads, `asyncio`, `dataclasses`, tkinter and packages with 
 
 The code is in `src/lang`: one more function for all three languages is one more line in the table at the end of `api.c`. The engines are in `src/vendor`; `tools/micropython.sh` makes MicroPython's tables
 again when `mpconfigport.h` has changed. C++, Rust, Go, Java and C# need compilers of hundreds of megabytes, which do not run here. Test: `tests/vm/languages.py`.
+
+## Programs made for Linux
+
+`run <file>` also starts programs that were made for Linux on 64-bit PCs, from `/home` or `/programs`. There is no Linux in between and no pretended PC: the program's
+code runs directly on the processor, and what it asks Linux for is answered by sildenOS itself. So it starts at once, and Intel processors can do it too.
+
+| | |
+|---|---|
+| `run /home/tool --help` | a program of your own; Ctrl+C stops it, Ctrl+C five times ends it whatever it does |
+| `lx` | a shell, bash; `exit` leaves it |
+| `lx sort /home/list.txt` | one command from the image |
+| `lx -t <command>` | writes every call it makes into the log, to see what is missing |
+
+- **What it can reach**: `/home` to read and write, `/programs` to read. `/tmp`, `/run` and `/dev/shm` are in memory and gone when it ends. All the rest (`/usr`, `/etc`, the
+  libraries) is the read-only image that comes with Firefox, `/system/linux/system.img`. Without that image only programs that need no libraries work (static ones).
+- **What it cannot reach**: the memory of sildenOS, the hardware, other files. It runs at the processor's lowest level with page tables of its own, in which nothing else exists.
+- **Not yet**: windows, sound, the network, and full-screen programs in the terminal such as `top`. All threads of a program share one processor thread.
+- **How it is made**: `box.c` (the space, and the way in and out of it), `lx.c` (processes, signals and the calls), `lxfs.c` (files), `sqfs.c` and `zstd.c` (the image). `tests/vm/lx.py` tests it.
 
 ## All cores, with hyperthreading
 
@@ -390,7 +416,7 @@ draws a page into a picture, to compare with another browser.
 - `lock` or Start+L locks at once, and it locks by itself after 10 minutes without use: `lock after 5`, `lock after off`. What runs goes on.
 - `user password` changes the password, `user name` the name, `user remove` starts the PC without one again, `user new` makes one later.
 - After three wrong passwords the next try has to wait, longer every time.
-- **Forgotten**: start from the USB stick and type `forgot`. It removes the password, not your files, and the next start asks for a new one.
+- **Forgotten**: start from the USB stick and choose *Forgotten password*. It removes the password, not your files, and the next start asks for a new one.
 - **What it protects against**: somebody who sits down at your PC. The disk is **not encrypted**: with a USB stick, or the disk in another PC, the
   files can be read. A password for the firmware's setup and boot menu (F2) makes that harder. Snapshots from before 1.14 do not know of the
   password and start without it; `snap delete <name>` removes them.
@@ -702,7 +728,7 @@ Another place than GitHub: a line `from=https://...` in `/system/update.cfg` (a 
 
 Without internet, from a USB stick:
 
-Start the new version from USB and type `upgrade`. It becomes the next `updateN`; files, settings, aliases and old
+Start the new version from USB and choose *Upgrade*. It becomes the next `updateN`; files, settings, aliases and old
 snapshots stay, and the old source is copied to `/home/before-upgrade`.
 
 ## A monitor

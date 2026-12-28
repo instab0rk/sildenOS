@@ -13,8 +13,7 @@ v = VM('usb', '--acpi', A); v.wait('READY', 120); v.wait('$ '); v.run('keymap us
 assert 'installer mode' in v.text(), v.text()[-800:]; ok('a start from the USB stick is in installer mode')
 v.run('battery', 'installed system'); v.wait('$ '); v.run('mouse', 'movement'); v.wait('$ '); t = v.text()[v.mark - 900:]
 assert 'off in the installer' in t and 'PS/2      off when started' in t and 'sildenOS installer' in v.text(), t; ok('installer mode: battery, touchpad and PS/2 mouse are off')
-v.run('installer off', 'Saved'); v.wait('$ '); m = len(v.text()); v.run('reboot'); v.wait('READY', 120); v.wait('$ ')
-assert 'installer mode' not in v.text()[m:] and 'everything on (installer off)' in v.text()[m:], v.text()[m:]; ok('installer off: the stick starts everything after a restart')
+v.quit(); v = VM('usb', '--full', '--acpi', A); v.wait('READY', 120); v.wait('$ ')
 time.sleep(6); v.run('keymap us', '$ '); v.run('battery', 'charge'); v.wait('$ '); t = v.text()[v.mark - 1500:]
 assert re.search(r'charge\s+80%\s+on battery, 4:00 left', t) and 'SILDEN-TEST' in t and '36000 of 45000 mWh' in t and '90% left of that' in t and 'cycles      123' in t, t
 assert 'BAT1' not in t or 'not inserted' in t; ok('battery read: 80 %, on battery, 4:00 left, health 90 %, 123 cycles; the second one is not inserted')

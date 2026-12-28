@@ -125,7 +125,7 @@ int c_hardware(int c, char **v) {
             L(cl == 0x0280 || cl >> 8 == 0x0D ? "Wi-Fi" : "network"); printf("%s  %04x:%04x, %04x:%04x, revision %02x%s\n", n, id & 0xffff, id >> 16, s & 0xffff, s >> 16, laihost_pci_readd(0, bus, d, f, 8) & 255, cl != 0x0280 && cl >> 8 != 0x0D ? "" : ok ? T_OK "  works" T_TEXT : T_GW "  no driver yet" T_TEXT); }
         if (!f && !(laihost_pci_readd(0, bus, d, 0, 0x0C) >> 16 & 0x80)) break;
     }
-    if (sys.installer || sys.safemode) { printf(T_GW "This start only runs the basics. For the rest type installer off, then reboot, and hardware again." T_TEXT "\n"); return 0; }
+    if (sys.installer || sys.safemode) { printf(T_GW "This start only runs the basics; the installed system shows the rest." T_TEXT "\n"); return 0; }
     { void usbhid_show(void); usbhid_show(); } guarded(bluetooth, 0, "the list of USB devices"); usb_ports(); L("touchpad"); printf("%s\n", touchpad_status()); { void fold_line(char *, int); char b[400]; fold_line(b, sizeof b); L("folding"); printf("%s\n", b); } L("screen"); printf("%s\n", touchscreen_status() ? touchscreen_status() : "no touch screen on I2C"); { const char *touch_seen(void); if (touch_seen()[0]) printf("%-12s%s\n", "", touch_seen()); }
     { char b[300]; void linux_keys(char *, int); const char *kbd_why(void); L("keyboard"); printf("%s\n", kbd_why()); linux_keys(b, sizeof b); L("  Firefox"); printf("%s; ", b); { void vm_late(char *, int); vm_late(b, sizeof b); } printf("%s\n", b); }
     L("PS/2"); printf("%s\n", kbd_mouse_status()); if (kbd_aux_name()[0]) { L(""); printf("%s\n", kbd_aux_name()); }

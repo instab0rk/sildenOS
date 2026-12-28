@@ -13,7 +13,7 @@ class VM:
         for _ in range(400):
             try: s.c = socket.socket(socket.AF_UNIX); s.c.connect(s.sock); break
             except OSError: time.sleep(.1)
-        s.f = s.c.makefile('rw'); s.f.readline(); s.cmd('qmp_capabilities'); s.mark = 0; s.skip = True; s.skipped = 0
+        s.f = s.c.makefile('rw'); s.f.readline(); s.cmd('qmp_capabilities'); s.mark = 0; s.skip = True; s.skipped = s.menus = 0
     def cmd(s, x, **a):
         s.f.write(json.dumps({'execute':x,'arguments':a})+'\n'); s.f.flush()
         while True:
@@ -31,6 +31,7 @@ class VM:
         while time.time() < e:
             x = s.text(); i = x.find(w, x.rfind(' kernel\n') if w.startswith('NET online') else s.mark)          # may come while the first form is there
             if s.skip and x.count('LOGIN form 1') > s.skipped: s.skipped += 1; time.sleep(.5); s.key('esc')      # no user in most tests
+            if s.skip and x.count('SETUP menu') > s.menus: s.menus += 1; time.sleep(.5); s.key('c')      # the installer's menu: on to its command line
             if i >= 0: s.mark = i+len(w); return True
             if s.p.poll() is not None: break
             time.sleep(.15)

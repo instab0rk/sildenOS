@@ -35,6 +35,7 @@ The goal is an OS without a part that you cannot change. Do whatever you want wi
 - **A desktop from the keyboard**: every window is a tile, nine workspaces, a calendar, and one search for programs, files, settings, commands, sums and the web.
 - **Drivers of its own**: Wi-Fi, Bluetooth, sound, touchpad, touchscreen, external screens. A firewall that is always on.
 - **USB drives and zip files**, FAT32 and exFAT.
+- **Programs made for Linux**, run directly and without Linux, each shut in a space of its own. Terminal programs so far: `lx` opens a shell.
 - **Firefox**, in a small Linux behind the glass that starts when you open it. It needs an AMD processor.
 - **STDfs**, the Silden Technology Drive file system, made for M.2 drives. Your files are on it: a power cut never leaves half a file, and damage is noticed. *It is new: keep copies.* The part the PC starts from stays on FAT32, because firmware reads nothing else.
 
@@ -57,11 +58,13 @@ Wi-Fi works with MediaTek MT7921 (also sold as AMD RZ608) and, untested, MT7902.
 
 > [!CAUTION]
 > **Experimental, and entirely at your own risk. Not for production, nor for a PC or data that you depend on.** sildenOS controls the hardware directly: it can lose your
-> data and could damage the PC. **`install` erases the whole disk you choose.**
+> data and could damage the PC. **Installing erases the whole disk you choose.**
 
 1. Get the ISO from [Releases](https://github.com/instab0rk/sildenOS/releases/latest) and write it to a USB stick: `sudo ./write-usb.sh /dev/sdX`
-2. Switch Secure Boot off, start from the stick and look around. Nothing is changed yet.
-3. `install` puts it on a disk. Later, `update` gets the new versions.
+2. Switch Secure Boot off, start from the stick. Its menu installs, upgrades and repairs.
+3. After that, `update` gets the new versions.
+
+![The installer](docs/pictures/installer.png)
 
 Start+Space searches, Start+Enter opens a terminal, Start+B Firefox, and Start+H shows all the keys.
 

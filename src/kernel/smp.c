@@ -174,6 +174,7 @@ int smp_exception(u64 vec, u64 *rip, u64 *rsp) {                             /* 
     return 1;
 }
 const char *exc_name(int v);
+void box_off(void);                                                          /* box.c: a program from Linux has run here */
 static void run_job(Thr *t, Task *k) {
     cr3_set(main_cr[3]);                                                     /* the main core may have changed page tables */
     t->before = t->busy; t->since = rdtsc_(); t->nokill = 0; t->nout = 0; t->vec = 0;
@@ -188,7 +189,7 @@ static void run_job(Thr *t, Task *k) {
         }
         k->result = -1000; k->state = CRASHED; t->nokill = 0;
     }
-    if (t->since) t->busy += rdtsc_() - t->since; t->since = 0;
+    box_off(); if (t->since) t->busy += rdtsc_() - t->since; t->since = 0;
 }
 /* guarded() on a helper: a crash inside ends only this part */
 int smp_guarded(int (*fn)(void *), void *arg, const char *what) {

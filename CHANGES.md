@@ -1,5 +1,10 @@
 # What is new
 
+## 1.81
+- **Programs made for Linux run in sildenOS itself, without Linux.** `run /home/program` starts one, with no virtual PC and nothing to wait for. The program runs directly on the processor, in a space of its own: it sees its own memory, `/home`, and the folders that Linux programs expect, and nothing else of the PC. This is the first part, for programs in the terminal. Windows, sound and the network come next, and then Firefox without its Linux.
+- **`lx` opens a Linux shell**, and `lx <command>` runs one command, such as `lx sort`, `lx sed` or `lx sha256sum`. These come with Firefox's Linux (`firefox install`) and work on Intel processors too.
+- **The USB stick is an installer and nothing else.** It opens a menu: install, upgrade, repair the start, remove a forgotten password, hardware, keyboard. Repair writes the boot manager again, puts sildenOS back in the firmware's list and lets you choose which snapshot starts. To try sildenOS it has to be installed, for example on a second drive.
+
 ## 1.80
 - **The touch screen comes by itself when the firmware is busy with it at the start.** On the Yoga the firmware kept asking for it while it was being started, and then had it until the next restart. sildenOS now leaves the firmware less to trip over, and otherwise tries again after 4 seconds, then less and less often. `log touch:` says which try it was.
 - **Text is no longer highlighted by itself.** Whoever had a finger on the touchpad just when sildenOS took it over from the firmware had a button that stayed pressed: every movement highlighted text. The same could happen with a touch screen that was taken for a mouse.
