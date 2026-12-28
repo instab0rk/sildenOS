@@ -63,7 +63,7 @@ saved, and at every start. Updates and `rollback` leave it alone, and it can be 
 
 ```
 [keys]
-search = Start+J, Ctrl+Space      # another key, or several
+search = Start+J, Alt+Space       # another key, or several
 power = none                      # no key at all
 Start+X = matrix                  # a key for a command
 Start+Y = calendar                # one more key for something that has a name
@@ -401,10 +401,10 @@ draws a page into a picture, to compare with another browser.
 - `lag` shows how busy the PC was in the first two minutes after the start, and with what (`tests/vm/bootlag.py` measures the same). It ends with how far apart the clocks of the processor's cores were; `cores` and `browser report` say so too.
 - `log` shows what has happened since the start, with seconds, also what Linux said; `log last` the start before this one. It is saved every two
   seconds while the PC starts and every fifteen later, so after a freeze it tells how far it came. When a start did not end with a proper restart or switching off, the next one says so, and `log crash` shows its last lines (test: `tests/vm/crash.py`). `log last LINUX` shows only lines with that word.
-- When the PC stops while Firefox starts with it, the next start leaves Firefox out. F5 opens it; `browser boot off` leaves it out always.
+- With `browser boot on`: when the PC stops while Firefox starts with it, the next start leaves Firefox out. F5 opens it; `browser boot off` leaves it out always.
 - `browser report` shows what Firefox and its Linux are doing at the moment, for when the WEB tab hangs, how evenly the pictures came when you last looked at it, what kept sildenOS waiting in the last minute, gaps in the sound, and heat and speed; it is also written to the log 40 seconds
   after Firefox has appeared.
-- Any key at the splash screen goes to the desktop without waiting for Firefox. `S` at the very first screen is safe mode.
+- Any key at the splash screen goes to the desktop without waiting. `S` at the very first screen is safe mode.
 - `mouse` says where the last click went, and how much of the pointer's messages Linux has taken.
 
 ## Programs (F6) and NETWORK_TOOL
@@ -450,9 +450,8 @@ processor's virtualization (AMD-V, so AMD processors only for now).
 
 - **Installing**: press the button in the tab. Linux starts, fetches the newest Firefox from Mozilla (about 80 MB), compares its
   checksum, and opens it. From then on Firefox keeps itself up to date.
-- **At every start** Linux and Firefox get ready in the background, while the desktop is there already. `browser boot off`
-  starts Firefox only when you open it. The splash screen
-  stays until Firefox shows itself and the processor has calmed down, at most half a minute; any key ends that. `log` has a line `start:` that says how long it took.
+- **It starts when you open it**, not with the PC, so that the PC is there quickly. `browser boot on` gets Linux and Firefox ready at every start instead: the splash screen then
+  stays until Firefox shows itself, at most half a minute; any key ends that. `log` has a line `start:` that says how long it took.
 - **Start+Q puts it away**: Firefox works on unseen for 40 seconds, to write everything to the disk (longer while something large is
   being downloaded), and then its Linux is held: no processor time, only its memory. Start+B, F5 or `web` brings it back as it was.
   When less than a twelfth of the PC's memory is free, it is closed for good. Ctrl+Q in Firefox, or `browser close`, does that at once.
@@ -757,7 +756,8 @@ The one with the bright frame has the keys. There are nine workspaces, and the t
 
 | | |
 |---|---|
-| Start+Space | the search window: programs, places, files and folders (also Ctrl+Space, but not inside Firefox, or a click on the hint at the bottom right) |
+| Start+H | all the keys |
+| Start+Space | the search window: programs, places, settings, commands, sums, files and folders, or the web (or a click on the hint at the bottom right) |
 | Start+Enter | one more terminal, from wherever you are, in the folder of the last one (up to nine). Start+D goes back to one that is open |
 | Start+B | Firefox (or sildenWEB) |
 | Start+Q | closes the window: ends the program, puts Firefox away. The last terminal stays |
@@ -839,9 +839,16 @@ than that already), `remind tomorrow 8:15 call home`, `remind friday 9:00 every 
 A reminder is a notification in the corner; what was due while the PC was off comes up after the start. The PC does not wake up for one. They are lines such as
 `2026-12-27 09:00 every week text` in `/home/reminders.txt`, which you can edit. The code is in `src/live/calendar.wren`.
 
+## Letters
+
+Letters come from an outline font, JetBrains Mono (`assets/fonts`, on the disk in `/system/fonts`), and are drawn once for each size. `letters pixel` takes the pixel letters
+(Terminus), which the boot manager and safe mode always use. `letters /home/documents/Name.ttf` takes a TrueType font of your own; its letters must all be equally wide. Lines, corners and
+blocks are drawn by `src/kernel/letters.c`, so they meet at every size; what the font lacks comes from the pixel letters. `scanlines on` darkens every third to sixth row, like an old
+screen; how much is in the theme. Both are also in SETTINGS and the config file (`letters`, `scan lines`). `soft_row()` in `src/kernel/screen.c` mixes four pixels at a time. Test: `tests/vm/usable.py`.
+
 ## Wallpaper
 
-Behind the terminals is `sunset`, unless you choose something else. **Start+Shift+W** takes the next one: `highway`, `city`, `peaks`, `ocean`, `pyramid`,
+Behind the terminals, and much darker behind the other windows, is `sunset`, unless you choose something else. **Start+Shift+W** takes the next one: `highway`, `city`, `peaks`, `ocean`, `pyramid`,
 `planet`, `tunnel`, `circuit`, `dunes`, `contours` and `stars`, which are all drawn in the colors of the theme, then the pictures (PNG, JPEG, WebP, BMP, GIF) in `/home/pictures/wallpapers`, then none. Also in SETTINGS, quick settings and `wallpaper <name | picture | next | off>`.
 Pictures fill the screen and are darkened, or made pale with a light theme, so that the text stays readable. The code is in `src/kernel/wall.c`; `src/kernel/screen.c`
 puts it where a cell of the terminals has the ordinary background. `tests/host/wall_test.c` draws them on another PC, to look at
@@ -919,7 +926,7 @@ with a skew of 200000 the video in `tests/vm/ffvideo.py` ran at half speed up to
 ## Settings
 
 The SYSTEM tab has two pages: OVERVIEW and SETTINGS. Enter or Tab goes to SETTINGS, Esc goes back; `settings` in a terminal opens it from anywhere,
-`settings mouse` (or `appearance`, `screens`, `keyboard`, `power`, `network`, `browser`, `lock`, `start`) at that group, and Start+Space finds it.
+`settings mouse` (or `appearance`, `screens`, `keyboard`, `power`, `network`, `browser`, `lock`, `start`) at that group, and Start+Space finds each of them by its name.
 Up and Down choose, Left and Right change, Tab goes to the next group, and Enter does things such as opening the password form. With the mouse: click a
 setting, then the arrows beside its value. Changes work at once and are saved; the firewall is the exception, it is on again after a restart.
 
@@ -929,7 +936,7 @@ Test: `tests/vm/settings.py`.
 
 ## Keys
 
-Start+Space searches. Start+A opens quick settings, Start+C the calendar, Start+K Bluetooth, Start+Shift+W changes the wallpaper. Start+S takes a picture of the screen, Start+Shift+D draws on it first. F1-F7 open a part of the system, Start+Ctrl+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the workspaces, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
+Start+Space searches: programs, files, settings, commands, a sum, or the web. Start+H shows all the keys. Start+A opens quick settings, Start+C the calendar, Start+K Bluetooth, Start+Shift+W changes the wallpaper. Start+S takes a picture of the screen, Start+Shift+D draws on it first. F1-F7 open a part of the system, Start+Ctrl+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the workspaces, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
 Norwegian layout is the default (`keymap us` for US). A laptop's built-in keyboard is read by sildenOS itself, so
 every key works, including `<` `>` `|` next to left Shift. `keyboard` shows the driver; `keyboard firmware` goes back
 to the PC's own driver (US keys only), `keyboard own` returns. Safe mode and a start that stopped while switching use
@@ -966,5 +973,5 @@ servers), `tests/host/inflate_test.py`, `tests/host/cookie_test.c`, `tests/host/
 
 ## Licences
 
-Included: the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/vendor/js/LICENSE`), MicroPython (MIT, `src/vendor/micropython/LICENSE`; in it re1.5, BSD-3-Clause, `lib/re1.5/LICENSE`, and Brad Conte's SHA-256, public domain), Lua (MIT, `src/vendor/lua/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/vendor/js/libm/LICENSE.md`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `assets/fonts/`, stb_image and stb_truetype (public domain), minimp3 (CC0), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `assets/fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/vendor/tcc/COPYING`), BearSSL (MIT, `src/vendor/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/vendor/wren/LICENSE.txt`), LAI (MIT, `src/vendor/lai/LICENSE.txt`), code ported from Linux mt76
+Included: the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/vendor/js/LICENSE`), MicroPython (MIT, `src/vendor/micropython/LICENSE`; in it re1.5, BSD-3-Clause, `lib/re1.5/LICENSE`, and Brad Conte's SHA-256, public domain), Lua (MIT, `src/vendor/lua/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/vendor/js/libm/LICENSE.md`), JetBrains Mono (SIL OFL, `assets/fonts/LICENSE-JetBrainsMono.txt`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `assets/fonts/`, stb_image and stb_truetype (public domain), minimp3 (CC0), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `assets/fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/vendor/tcc/COPYING`), BearSSL (MIT, `src/vendor/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/vendor/wren/LICENSE.txt`), LAI (MIT, `src/vendor/lai/LICENSE.txt`), code ported from Linux mt76
 (BSD-3-Clause-Clear, MediaTek Inc.), loading the Bluetooth chip's program follows btmtk (ISC, MediaTek Inc.) and the MediaTek MT7961 and MT7902 firmware for Wi-Fi and Bluetooth (`assets/firmware/mediatek/LICENSE-mediatek.txt`).

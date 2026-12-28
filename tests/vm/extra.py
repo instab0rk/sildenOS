@@ -14,8 +14,8 @@ v = VM('disk', '--sata'); v.wait('READY fresh', 120); v.wait('$ '); ok('starts f
 assert 'sildenOS installer' not in v.text(); v.run('matrix'); time.sleep(3); v.shot('x_matrix'); v.key('spc'); v.wait('$ '); v.run('hello', 'running inside'); v.wait('$ '); ok('the installed system runs everything: live programs')
 # Norwegian layout is the default: US keys ; ' [ and AltGr combinations
 v.run('keymap no', '$ '); v.type('echo '); v.key('semicolon'); v.key('apostrophe'); v.key('bracket_left'); v.type(' '); v.key('alt_r', '7'); v.key('alt_r', '0'); v.key('shift', '7'); v.type('\n'); time.sleep(1); im = shot(v, 'x_no'); ok('Norwegian keys typed (see x_no.png)')
-v.run('keymap us', '$ ')
-back = {'green': (2,11,5), 'nord': (0x2e,0x34,0x40), 'paper': (0xf4,0xf1,0xea), 'synthwave': (0x0d,6,0x18)}
+v.run('keymap us', '$ '); v.run('wallpaper off', '$ ')
+back = {'green': (2,11,5), 'nord': (0x2e,0x34,0x40), 'paper': (0xf4,0xf1,0xea), 'synthwave': (0x12,6,0x2a)}
 for t, c in back.items():
     v.run(f'theme {t}', '$ '); time.sleep(1); im = shot(v, f'x_{t}'); assert im.getpixel((900, 900 // 20 * 20)) == c, (t, im.getpixel((900, 900)))
 ok('themes switch live')

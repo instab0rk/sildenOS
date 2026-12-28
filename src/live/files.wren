@@ -157,7 +157,11 @@ class Files {
       Screen.text(v.x + 1, y, Color.gw, Jobs.busy ? Jobs.line + Color.ink(Color.sub) + "  Esc stops it" : _message)
     }
     var keys = [["Enter", "open"], ["Backspace", "up"], ["M", "menu"], ["N", "folder"], ["T", "text file"], ["R", "rename"], ["C", "copy"], ["X", "cut"], ["V", "paste"], ["Del", "delete"], ["^Z", "undo"], ["B", "trash"], ["H", "home"], ["U", "USB"]]
-    Screen.text(v.x + 1, y + 1, Color.sub, keys.map {|k| Color.ink(Color.hi) + k[0] + Color.ink(Color.sub) + " " + k[1] }.join(" "))
+    var x = v.x + 1
+    for (k in keys) {                                  // as many as there is room for; the menu (M, or a right-click) has all of them
+      if (x + k[0].count + k[1].count + 1 > v.x + v.w) break
+      x = Screen.text(x, y + 1, Color.sub, Color.ink(Color.hi) + k[0] + Color.ink(Color.sub) + " " + k[1]) + 2
+    }
   }
 
   // Del: /home and /src have a trash, so nobody has to be asked. Elsewhere, and with Shift, it is for good

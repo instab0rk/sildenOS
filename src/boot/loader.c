@@ -51,7 +51,7 @@ u64 efi_main(EFI_HANDLE h, EFI_ST *st) {
     IH = h; ST = st; BS = st->BS; t0 = rdtsc_(); BS->Stall(20000); per = (rdtsc_() - t0) / 20; if (!per) per = 1;
     BS->SetWatchdogTimer(0, 0, 0, 0);
     li = proto(IH, (EFI_GUID)G_LOADED); input_init();
-    ST->ConOut->OutputString(ST->ConOut, L"\r\nsildenOS boot manager: version 1.78, starting graphics ...\r\n");
+    ST->ConOut->OutputString(ST->ConOut, L"\r\nsildenOS boot manager: version 1.79, starting graphics ...\r\n");
     screen_hold = 1;                                              /* nothing is drawn before the splash screen */
     if (!screen_init()) { ST->ConOut->OutputString(ST->ConOut, L"sildenOS: this machine has no UEFI graphics output.\r\n"); BS->Stall(10000000); return 1; }
     if (!fs_init(li->Device)) { menu_on(); text(2, 2, C_BAD, C_BACK, "sildenOS: cannot read the disk it was started from."); flush(); BS->Stall(10000000); return 1; }
@@ -69,7 +69,7 @@ u64 efi_main(EFI_HANDLE h, EFI_ST *st) {
         snprintf(msg, sizeof msg, "%s did not start properly: rolled back to %s", s[sel].name, s[i].name); sel = i; if (!sys.readonly) set_default(s[sel].name);
     }
     { char *r = read_file("/system/session.cfg", 0); if (r && !strncmp(r, "resume=1", 8) && !msg[0]) { free(r); start(sel, 0); } else free(r); }   /* waking from sleep: no waiting */
-    if (!msg[0]) for (end = ticks_ms() + 1200;;) {               /* a moment to press a key */
+    if (!msg[0]) for (end = ticks_ms() + 500;;) {               /* a moment to press a key */
         Key k; i64 left = (i64)(end - ticks_ms()); if (left <= 0) { start(sel, 0); menu = 1; break; }
         k = getkey(left > 100 ? 100 : (int)left); if (k.ch == 's' || k.ch == 'S') { start(sel, 1); menu = 1; break; } if (k.ch || k.key) { menu = 1; break; }
     }

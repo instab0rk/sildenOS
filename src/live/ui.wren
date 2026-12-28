@@ -72,10 +72,10 @@ class UI {
 
     // status line with a blinking cursor
     Screen.fill(0, rows - 1, cols, 1, " ", Color.text, Color.node)
-    var last = Screen.text(1, rows - 1, Sys.statusColor, Color.node, Text.cut(Sys.statusText, cols - 62))
+    var last = Screen.text(1, rows - 1, Sys.statusColor, Color.node, Text.cut(Sys.statusText, cols - 72))
     if (Sys.cursorShown) Screen.put(last + 1, rows - 1, "_", Color.text, Color.node)
     var hint = Fn.new {|name, what| Keys.of(name) == "none" ? "" : "%(Keys.of(name)) %(what)" }
-    var keys = (desktop ? [hint.call("search", "search"), hint.call("terminal", "new terminal"), hint.call("close", "close")] : [hint.call("search", "search"), hint.call("desktop", "terminals"), hint.call("theme", "theme")]).where {|k| k != "" }.join("  ")
+    var keys = (desktop ? [hint.call("search", "search"), hint.call("terminal", "new terminal"), hint.call("close", "close"), hint.call("shortcuts", "keys")] : [hint.call("search", "search"), hint.call("desktop", "terminals"), hint.call("close", "close"), hint.call("shortcuts", "keys")]).where {|k| k != "" }.join("  ")
     Screen.text(cols - 1 - keys.count, rows - 1, Color.sub, Color.node, keys)
     Screen.hotspot(cols - 1 - keys.count, rows - 1, 18, 1, "search")    // a click does the same as the keys
   }

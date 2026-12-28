@@ -14,7 +14,7 @@ def add(**a): r = v.cmd('device_add', **a); assert 'return' in r, r
 if 'disk' in sys.argv:
     from ffdisk import disk, put
     for f in ('kernel.efi', 'meta.txt'): put('/system/snap/fresh/' + f, subprocess.run(['mtype', '-i', str(B/'esp.img'), '::/system/snap/fresh/' + f], capture_output=True, check=True).stdout)
-    subprocess.run(['mdel', '-i', disk(), '::/system/browser.cfg'], capture_output=True); put('/system/browser.cfg', b'web=silden\nboot=off\n'); v = VM('disk', '--mouse', 'usb-only')
+    subprocess.run(['mdel', '-i', disk(), '::/system/browser.cfg'], capture_output=True); put('/system/browser.cfg', b'web=silden\nstart=off\n'); v = VM('disk', '--mouse', 'usb-only')
 else: subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); v = VM('usb', '--full', '--mouse', 'usb-only')
 v.wait('READY', 120); v.wait('$ ')
 v.wait('usb: keyboard', 20) if 'usb: keyboard' not in v.text() else None; v.wait('usb: mouse', 20) if 'usb: mouse' not in v.text() else None

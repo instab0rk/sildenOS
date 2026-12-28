@@ -3,15 +3,15 @@
  * A key can also stand for a command. The file is read by /src/live/config.wren. */
 #include "kernel.h"
 static const struct { const char *name, *keys, *what; int scope; } acts[] = {
-    { "search", "Start+Space, Ctrl+Space", "the search window" }, { "terminal", "Start+Enter", "one more terminal" }, { "close", "Start+Q", "closes the window" },
+    { "search", "Start+Space", "the search window" }, { "shortcuts", "Start+H", "all the keys" }, { "terminal", "Start+Enter", "one more terminal" }, { "close", "Start+Q", "closes the window" },
     { "desktop", "Start+D", "back to the terminals" }, { "browser", "Start+B", "Firefox or sildenWEB" }, { "quick", "Start+A", "quick settings" }, { "calendar", "Start+C", "the calendar" },
     { "bluetooth", "Start+K", "the Bluetooth window" }, { "power", "Start+P", "lock, sleep, restart, power off" }, { "lock", "Start+L", "locks the PC" },
-    { "next workspace", "Start+Ctrl+Shift+Right, Ctrl+PgDn", "the next workspace" }, { "previous workspace", "Start+Ctrl+Shift+Left, Ctrl+PgUp", "the one before" },
-    { "left window", "Start+Left", "the window to the left gets the keys" }, { "right window", "Start+Right", "the one to the right" }, { "upper window", "Start+Up", "the one above" }, { "lower window", "Start+Down", "the one below" },
-    { "move left", "Start+Shift+Left", "takes the window to the left" }, { "move right", "Start+Shift+Right", "to the right" }, { "move up", "Start+Shift+Up", "up" }, { "move down", "Start+Shift+Down", "down" }, { "whole screen", "Start+F", "this window alone, and back" },
+    { "next workspace", "Start+Ctrl+Shift+Right, Ctrl+PgDn", "the next workspace" }, { "previous workspace", "Start+Ctrl+Shift+Left, Ctrl+PgUp", "the workspace before" },
+    { "left window", "Start+Left", "the window to the left gets the keys" }, { "right window", "Start+Right", "the window to the right" }, { "upper window", "Start+Up", "the window above" }, { "lower window", "Start+Down", "the window below" },
+    { "move left", "Start+Shift+Left", "takes the window to the left" }, { "move right", "Start+Shift+Right", "takes it to the right" }, { "move up", "Start+Shift+Up", "takes it up" }, { "move down", "Start+Shift+Down", "takes it down" }, { "whole screen", "Start+F", "this window alone, and back" },
     { "screens", "Start+Shift+M", "the window for the screens" }, { "monitor", "Start+M", "what the monitor shows: the next choice" }, { "other screen", "Start+Tab", "the keys go to the other screen" },
     { "swap screens", "Start+O", "changes what is on the two screens over" }, { "turn", "Start+T", "the laptop's screen upside down, and back" },
-    { "screenshot", "Start+S, Print", "the whole screen" }, { "screenshot part", "Start+Shift+S, Shift+Print", "a part of it" }, { "draw", "Start+Shift+D", "draws on the screen" },
+    { "screenshot", "Start+S, Print", "a picture of the screen" }, { "screenshot part", "Start+Shift+S, Shift+Print", "a picture of a part of it" }, { "draw", "Start+Shift+D", "draws on the screen" },
     { "wallpaper", "Start+Shift+W", "the next wallpaper" }, { "theme", "F12", "the next theme" }, { "bigger", "Ctrl+Plus", "bigger text" }, { "smaller", "Ctrl+Minus", "smaller text" }, { "normal size", "Ctrl+0", "text that fits the screen" },
     { "louder", "VolumeUp", "louder" }, { "quieter", "VolumeDown", "quieter" }, { "mute", "Mute", "sound off and on" },
     { "save", "Ctrl+S", "saves and applies", 1 }, { "run", "Ctrl+R", "runs the program", 1 }, { "find", "Ctrl+F", "finds while you type", 1 }, { "replace", "Ctrl+H", "finds and replaces", 1 }, { "undo", "Ctrl+Z", "takes back the last change", 1 }, { "redo", "Ctrl+Y, Ctrl+Shift+Z", "does it again", 1 },

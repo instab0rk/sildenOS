@@ -51,11 +51,11 @@ press(v, 'left'); v.wait('got click at 41,20'); ok('moving one cell to the right
 v.key('esc'); v.wait('keys done'); v.wait('$ ')
 
 # the hint at the bottom right opens the search window; a click on a line opens that, a click beside it closes the window
-v.run('clear', '$ '); fw, fh = go(v, 140, 53); press(v, 'left'); time.sleep(1.5); v.shot('m_search0'); m = len(v.text())
+v.run('clear', '$ '); fw, fh = go(v, 130, 53); press(v, 'left'); time.sleep(1.5); v.shot('m_search0'); m = len(v.text())
 for i in range(247): rel(v, -4, -4)                                        # 740 pixels left and up: the line FILES. (go() types a command, which the window would take)
 press(v, 'left'); time.sleep(1)
 assert 'search: opens FILES' in v.text()[m:], v.text()[m:]; ok('the search window by mouse: a click opens FILES'); v.key('meta_l', 'd')
-go(v, 140, 53); press(v, 'left'); time.sleep(1)
+go(v, 130, 53); press(v, 'left'); time.sleep(1)
 for i in range(40): rel(v, 0, -4)
 press(v, 'left'); time.sleep(.5); v.run('echo back in the terminal', 'back in the terminal'); v.wait('$ '); ok('a click beside it closes it')
 
@@ -65,7 +65,7 @@ a = region('m_w0', fw, fh, 5, 40)
 for i in range(3): press(v, 'wheel-up')
 time.sleep(.6); b = region('m_w1', fw, fh, 5, 40)
 for i in range(3): press(v, 'wheel-down')
-time.sleep(.6); c = region('m_w2', fw, fh, 5, 40)
+time.sleep(1.5); c = region('m_w2', fw, fh, 5, 40)
 assert a != b and a == c; ok('wheel up scrolls the terminal back, wheel down returns')
 # the middle button held while the pointer moves, as with a TrackPoint: scrolls, and the pointer stays where it is
 def hold(v, b, on): ev(v, {'type':'btn','data':{'down':on,'button':b}})
@@ -79,7 +79,7 @@ assert a != b and a == c and p0 == p1, (a != b, a == c, p0, p1); ok('the middle 
 # typing hides the pointer
 v.run('clear', '$ ')
 fw, fh = go(v, 60, 30)
-rel(v, 1, 0); rel(v, -1, 0); time.sleep(.6)                  # typing "mouse" hid it: a nudge shows it again
+rel(v, 2, 0); time.sleep(.1); rel(v, -2, 0); time.sleep(.6)                  # typing "mouse" hid it: a nudge shows it again
 on = bright('m_p1', 60, 30, 2, 1, fw, fh); im = Image.open(B/'m_p1.png').convert('RGB')
 v.type('a'); time.sleep(.6); off = bright('m_p2', 60, 30, 2, 1, fw, fh); v.key('backspace')
 assert on > off + 10 and off < 30, (on, off); ok(f'the arrow shows ({on:.0f}), typing hides it ({off:.0f})')

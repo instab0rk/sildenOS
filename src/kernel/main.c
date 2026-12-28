@@ -37,7 +37,7 @@ static void kernel_main(void) {
     { void home_init(void); home_init(); }
     if (!sys.installer) { void user_load(void); user_load(); }          /* safe mode asks for the password as well */
     if (!sys.safemode) {
-        { void log_begin(void); log_begin(); } settings_load(); { void monitor_load(void); monitor_load(); void fold_load(void); fold_load(); } alias_load(); fw_load(); session_load();
+        { void log_begin(void); log_begin(); } settings_load(); { void letters_load(const char *); char *t = read_file("/system/settings.cfg", 0), w[300] = ""; if (t) cfg_get(t, "letters", w, sizeof w); free(t); letters_load(w); } { void monitor_load(void); monitor_load(); void fold_load(void); fold_load(); } alias_load(); fw_load(); session_load();
         snprintf(p, sizeof p, "/system/snap/%s/src/config/themes.wren", sys.snapshot);
         { char *t = read_file(p, 0); if (t) { wren_load("/src/config/themes.wren", t); free(t); } }
     }
@@ -57,7 +57,7 @@ static void kernel_main(void) {
     { void user_boot(void); user_boot(); }
     splash_step(100, "ready");
     if (!sys.installer && src_diff(0)) printf(T_GW "/src has changes that are not in a snapshot." T_TEXT " " T_HI "diff" T_TEXT " shows them, " T_HI "build" T_TEXT " keeps them.\n");
-    printf("Type " T_HI "help" T_TEXT " for commands, " T_HI "Start+Space" T_TEXT " to find programs and files, " T_HI "F12" T_TEXT " for the next theme.\n" T_HI "Start+Enter" T_TEXT " opens one more terminal, " T_HI "Start+Q" T_TEXT " closes a window, " T_HI "Start+arrows" T_TEXT " go to another, " T_HI "Start+B" T_TEXT " is the browser, " T_HI "Start+D" T_TEXT " leads back here.\n");
+    printf("Type " T_HI "help" T_TEXT " for commands, " T_HI "Start+Space" T_TEXT " to find programs, files and settings, " T_HI "Start+H" T_TEXT " for all the keys.\n" T_HI "Start+Enter" T_TEXT " opens one more terminal, " T_HI "Start+Q" T_TEXT " closes a window, " T_HI "Start+B" T_TEXT " is the browser.\n");
     { int log_crashed(void); if (log_crashed()) printf(T_GW "sildenOS did not end properly last time: a crash, or the power was cut." T_TEXT " " T_HI "log crash" T_TEXT " shows what happened just before.\n"); }
     set_status(C_TEXT, "Ready"); { void linux_hint(void); linux_hint(); } splash_end(); redraw();
     if (!back && !sys.safemode && !sys.installer) { void audio_jingle(int start); audio_jingle(1); }

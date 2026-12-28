@@ -216,15 +216,21 @@ static int notify_wanted = 1;                                      /* the boot m
 #endif
 const char *res_word(void); int res_load(int w, int h);
 void settings_save(void) {
-    char b[300]; int n;
+    char b[700]; int n;
     if (sys.readonly || sys.safemode) return;
     n = snprintf(b, sizeof b, "theme=%s\nresolution=%s\nfont=%d\nkeymap=%s\nnotify=%s\n", sys.theme, res_word(), font_choice, sys.keymap, notify_wanted ? "on" : "off");
+#ifndef BOOTMGR
+    { const char *letters_word(void); extern int scan_wish; n += snprintf(b + n, sizeof b - n, "letters=%s\nscanlines=%s\n", letters_word(), scan_wish ? "on" : "off"); }
+#endif
     write_file("/system/settings.cfg", b, n);
 }
 void settings_load(void) {
     char *t = read_file("/system/settings.cfg", 0), v[40], *x;
     if (!t) t = read_file("/src/config/settings.cfg", 0);
     if (!t) return;
+#ifndef BOOTMGR
+    { extern int scan_wish; if (cfg_get(t, "scanlines", v, 40)) scan_wish = !strcmp(v, "on"); }
+#endif
     if (cfg_get(t, "font", v, 40)) font_choice = atoi(v);
     if (cfg_get(t, "resolution", v, 40) && (x = strchr(v, 'x'))) { if (!res_load(atoi(v), atoi(x + 1))) set_font(font_choice); } else set_font(font_choice);
     if (cfg_get(t, "theme", v, 40) && !set_theme(v)) theme_want(v);       /* themes.wren may not have run yet */

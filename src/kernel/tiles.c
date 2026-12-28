@@ -37,8 +37,8 @@ static Rect place(int s, int i) {
     Rect a = area(); int f, k, x, y, m; if (sp[s].full) return a; k = column(s, i, &f); m = sp[s].m[k]; i -= f;
     x = share(sp[s].cw, 0, sp[s].c, k, a.w); y = share(sp[s].rh, f, m, i, a.h); return rect(a.x + x, a.y + y, share(sp[s].cw, 0, sp[s].c, k + 1, a.w) - x, share(sp[s].rh, f, m, i + 1, a.h) - y);
 }
-static Rect nw[MOST], nw2[MOST]; static int nnw, nnw2;                /* the tiles that are no terminals: no wallpaper there */
-int tiles_wall(int x, int y) { int i; for (i = 0; i < nnw; i++) if (x >= nw[i].x && y >= nw[i].y && x < nw[i].x + nw[i].w && y < nw[i].y + nw[i].h) return 0; return 1; }
+static Rect nw[MOST], nw2[MOST]; static int nnw, nnw2;                /* the tiles that are no terminals: the wallpaper is darker there (glyph_wall in screen.c) */
+int tiles_wall(int x, int y) { int i; for (i = 0; i < nnw; i++) if (x >= nw[i].x && y >= nw[i].y && x < nw[i].x + nw[i].w && y < nw[i].y + nw[i].h) return 2 | (x == nw[i].x) << 2 | (x == nw[i].x + nw[i].w - 1) << 3 | (y == nw[i].y) << 4 | (y == nw[i].y + nw[i].h - 1) << 5; return 1; }
 /* inside of the frame. A program with a part of its own at the right gets it when there is room */
 static Rect inner(const Win *w, Rect r) { int t = w->term ? -1 : tab_find(w->name), side = t >= 0 && r.w >= 120 ? sys.tabs[t].panel : 0; return rect(r.x + 1, r.y + 1, r.w - 2 - side, r.h - 2); }
 static int fits(int s, int n) { int c = columns(n), m = (n + c - 1) / c; return n <= MOST && sys.cols / c >= 30 && (sys.rows - 2) / m >= 6; }

@@ -107,9 +107,9 @@ static int bluetooth(void *a_) {
     if (EFI_ERR(BS->LocateHandleBuffer(2, &a, 0, &n, &h)) || !h) n = 0, h = 0;
     for (i = 0; i < n; i++) { UsbIo *u = usb_at(h[i], g); if (!u || f[5] != 0xE0 || f[6] != 1 || f[7] != 1 || f[2]) continue; found++;
         printf(T_SUB "%-12s" T_TEXT "%04x:%04x, revision %x, ends", "Bluetooth", d[8] | d[9] << 8, d[10] | d[11] << 8, d[12] | d[13] << 8); for (k = 0; k < f[4] && k < 8; k++) if (leads((void *)u->Endpoint) && !EFI_ERR(u->Endpoint(u, (u8)k, e))) { x = e[3] & 3; printf(" %02x %s", e[2], x == 2 ? "bulk" : x == 3 ? "interrupt" : "other"); } printf("\n"); }
-    if (!found) { printf(T_SUB "%-12s" T_TEXT "the firmware shows none; all that it knows at the USB ports (number, class of each part):", "Bluetooth"); memset(was, 0, 18);
+    { if (!found) printf(T_SUB "%-12s" T_TEXT "the firmware shows none\n", "Bluetooth"); printf(T_SUB "%-12s" T_TEXT "all that the firmware knows (number, class of each part):", "USB"); memset(was, 0, 18);
         for (i = 0; i < n; i++) { UsbIo *u = usb_at(h[i], g); if (!u) { dumb++; continue; }
-            if (first || memcmp(was, d, 18)) { printf("\n%-12s%04x:%04x", "", d[8] | d[9] << 8, d[10] | d[11] << 8); memcpy(was, d, 18); s[0] = 0; if (leads((void *)u->String)) usb_name(u, was[15], s, sizeof s); if (*s) printf(" %s", s); } printf(" %02x/%02x/%02x", f[5], f[6], f[7]); first = 0; }
+            if (first || memcmp(was, d, 18)) { printf("\n%-12s%04x:%04x", "", d[8] | d[9] << 8, d[10] | d[11] << 8); memcpy(was, d, 18); s[0] = 0; if (leads((void *)u->String)) usb_name(u, was[15], s, sizeof s); if (*s) printf(" %s", s); { static const u16 makers[] = { 0x27C6, 0x04F3, 0x06CB, 0x10A5, 0x1C7A, 0x138A, 0x2808 }; for (k = 0; k < 7; k++) if (f[5] == 0xFF && makers[k] == (d[8] | d[9] << 8)) printf(T_HI " (perhaps a fingerprint reader)" T_TEXT); } } printf(" %02x/%02x/%02x", f[5], f[6], f[7]); first = 0; }
         if (dumb) printf("\n%-12s%d more that give no answer", "", dumb); printf("\n"); }
     if (h) BS->FreePool(h); return 1;
 }

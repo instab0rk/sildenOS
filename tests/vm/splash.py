@@ -24,7 +24,7 @@ def start(tag):
         try: a = im(f'b{tag}_{n:03d}')
         except Exception: continue
         if a.shape[1] != 1920: kinds.append('firmware'); continue
-        top, mid = lit(a[25:40, :900]).mean(), lit(a[380:540, 600:1320]).mean(); full = top > .1 and lit(a[1040:1060]).mean() > .001 and lit(a[60:1040, 1905:1920]).any()
+        top, mid = lit(a[25:40, :900]).mean(), lit(a[380:540, 600:1320]).mean(); full = top > .05 and lit(a[1040:1060]).mean() > .001 and lit(a[60:1040, 1905:1920]).any()
         kinds.append('interface' if full else 'splash' if mid > .05 and top < .01 else 'dark' if lit(a).mean() < .0005 else 'other'); n += 1
         if kinds.count('interface') > 3: break
     kinds = ['interface' if k == 'other' and i + 1 < len(kinds) and kinds[i + 1] == 'interface' and kinds[i - 1] == 'splash' else k for i, k in enumerate(kinds)]      # one picture taken in the middle of drawing

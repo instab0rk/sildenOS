@@ -1,6 +1,77 @@
 // The search window (Start+Space). It finds programs, the places of sildenOS (files, editor, Firefox ...), and files and folders in /home and /src by
-// their names. The kernel goes through the folders in the background and finds the files (src/kernel/windows.c); the rest is here.
-import "silden" for Screen, Sys, Color, Text, File, Programs, Search, Setting, Windows, Window, Input, Later
+// their names; also every setting, commands, sums such as 12*3.5, and the web. The kernel goes through the folders in the background and finds the files (src/kernel/windows.c); the rest is here.
+import "silden" for Screen, Sys, Color, Text, File, Programs, Search, Setting, Windows, Window, Input, Later, Commands
+import "/src/config/settings" for Settings
+
+// 2 + 3 * (4 - 1) ^ 2, 20% of a number as 0.2 * n. The answer, or null when it is not a sum
+class Sum {
+  static of(text) {
+    var digit = false
+    var sign = false
+    for (c in text) {
+      if ("0123456789".contains(c)) {
+        digit = true
+      } else if ("+-*/^\%".contains(c)) {
+        sign = true
+      } else if (!" .,()".contains(c)) {
+        return null
+      }
+    }
+    return digit && sign ? Sum.new(text).answer : null
+  }
+  construct new(text) {
+    _s = text.replace(" ", "").replace(",", ".") + "="
+    _i = 0
+    _bad = false
+  }
+  now { _s[_i] }
+  answer {
+    var v = sum
+    return _bad || now != "=" || v.isNan || v.isInfinity ? null : v
+  }
+  sum {
+    var v = product
+    while (now == "+" || now == "-") {
+      var plus = now == "+"
+      _i = _i + 1
+      v = plus ? v + product : v - product
+    }
+    return v
+  }
+  product {
+    var v = power
+    while (now == "*" || now == "/" || now == "\%") {
+      var how = now
+      _i = _i + 1
+      var w = power
+      v = how == "*" ? v * w : (how == "/" ? v / w : v % w)
+    }
+    return v
+  }
+  power {
+    if (now == "-") {
+      _i = _i + 1
+      return -power
+    }
+    var v = one
+    if (now != "^") return v
+    _i = _i + 1
+    return v.pow(power)
+  }
+  one {
+    if (now == "(") {
+      _i = _i + 1
+      var v = sum
+      if (now == ")") _i = _i + 1 else _bad = true
+      return v
+    }
+    var from = _i
+    while ("0123456789.".contains(now)) _i = _i + 1
+    var v = Num.fromString(_s[from..._i])
+    if (v == null) _bad = true
+    return v == null ? 0 : v
+  }
+}
 
 class Hit {
   construct new(kind, rank, name, note, open) {
@@ -25,7 +96,7 @@ class SearchWindow is Window {
     _more = [
       ["POWER OFF", "Start+P", Fn.new { Windows.open("power") }], ["SLEEP", "Start+P", Fn.new { Windows.open("power") }], ["RESTART", "Start+P", Fn.new { Windows.open("power") }], ["LOCK", "Start+P", Fn.new { Windows.open("power") }],
       ["SCREENSHOT", "Start+S", Fn.new { Later.run("screenshot area") }], ["DRAW ON THE SCREEN", "Start+Shift+D", Fn.new { Later.run("draw") }],
-      ["QUICK SETTINGS", "Start+A", Fn.new { Windows.open("quick") }], ["CALENDAR", "Start+C", Fn.new { Windows.open("calendar") }],
+      ["QUICK SETTINGS", "Start+A", Fn.new { Windows.open("quick") }], ["ALL THE KEYS", "Start+H", Fn.new { Windows.open("shortcuts") }], ["CALENDAR", "Start+C", Fn.new { Windows.open("calendar") }],
       ["SCREENS AND MONITOR", "Start+Shift+M", Fn.new { Windows.open("screens") }], ["BLUETOOTH", "Start+K", Fn.new { Windows.open("bluetooth") }]]
   }
   open(text) {
@@ -76,6 +147,19 @@ class SearchWindow is Window {
       if (r >= 0) hits.add(Hit.new("small", r * 10 + 2, n, "small program", Fn.new { Later.show(n) }))
     }
     if (typed) {
+      for (i in Settings.all) {                       // they open their place in SETTINGS
+        var where = Settings.groups[i.group]
+        var r = Search.fits(q, i.name)
+        if (r < 0) r = Search.fits(q, "%(i.name) %(where)")
+        if (r >= 0 && r < 3) hits.add(Hit.new("setting", r * 10 + 4, i.name, "setting, " + Text.lower(where), Fn.new { Later.run("settings %(Settings.words[i.group]) %(i.id)") }))
+      }
+      var sum = Sum.of(q)
+      if (sum != null) hits.add(Hit.new("answer", -1, "= %(sum)", "Enter copies it", Fn.new {
+        Sys.copy("%(sum)")
+        Sys.status(Color.text, "Copied: %(sum)")
+      }))
+      if (q.trim().count > 1 && Commands.has(q.trim().split(" ")[0])) hits.add(Hit.new("command", q.trim().contains(" ") ? 5 : 25, q.trim(), "command", Fn.new { Later.show(q.trim()) }))
+      if (sum == null && q.trim().count > 1) hits.add(Hit.new("web", 900, q.trim(), "search the web", Fn.new { Later.run("web \"%(q.trim().replace("\"", ""))\"") }))
       for (p in Search.files(q, 16)) {
         var path = p[0]
         var dir = path.endsWith("/")
@@ -95,14 +179,15 @@ class SearchWindow is Window {
     var node = Color.node
     var w = Screen.cols < 96 ? Screen.cols - 6 : 90
     _hits = find()
-    _hits = _hits.take((Screen.rows - 9).min(16)).toList
+    var most = (Screen.rows - 9).min(16)
+    if (_hits.count > most) _hits = _hits.take(most - 1).toList + (_hits[-1].kind == "web" ? [_hits[-1]] : [])
     _sel = _sel.min(_hits.count - 1).max(0)
     var r = frame((Screen.cols - w) / 2, Screen.rows > 36 ? Screen.rows / 5 : 2, w, _hits.count.max(1) + 6, "SEARCH")
     var x = r.x + 2
     var y = r.y + 1
     var wide = w - 4
     var e = Screen.text(x, y, Color.hi, node, "> " + Text.tail(_input.text, wide - 4))
-    if (_input.text == "") Screen.text(x + 3, y, Color.sub, node, "programs and files")
+    if (_input.text == "") Screen.text(x + 3, y, Color.sub, node, "programs, files, settings, commands, a sum, or the web")
     if (Sys.cursorShown) Screen.put(e, y, "█", Color.hi, node)
     Screen.fill(r.x + 1, y + 1, w - 2, 1, "─", Color.line, node)
     for (i in 0..._hits.count) {
@@ -112,10 +197,10 @@ class SearchWindow is Window {
       var file = h.kind == "file" || h.kind == "folder"
       var name = file ? h.note[0] : h.name
       var note = file ? h.note[1] : h.note
-      var most = (wide / 2).floor
-      if (note.count > most) note = "..." + Text.tail(note, most - 3)
+      var half = (wide / 2).floor
+      if (note.count > half) note = "..." + Text.tail(note, half - 3)
       Screen.fill(r.x + 1, y + 2 + i, w - 2, 1, " ", Color.text, bg)
-      Screen.text(x, y + 2 + i, on ? Color.hi : (h.kind == "folder" ? Color.pc : (file ? Color.text : Color.gw)), bg, (on ? "> " : "  ") + Text.cut(name, wide - note.count - 4))
+      Screen.text(x, y + 2 + i, on ? Color.hi : (h.kind == "folder" ? Color.pc : (file || h.kind == "web" ? Color.text : Color.gw)), bg, (on ? "> " : "  ") + Text.cut(name, wide - note.count - 4))
       Screen.text(x + wide - note.count, y + 2 + i, Color.sub, bg, note)
     }
     if (_hits.count == 0) Screen.text(x + 2, y + 2, Color.sub, node, Search.busy ? "Looking ..." : "Nothing has that name")

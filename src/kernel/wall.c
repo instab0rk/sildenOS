@@ -120,7 +120,9 @@ static int picture(void) {
     for (i = 0; i < n; i += 8) sum += light ? 255 - lum(o[i]) : lum(o[i]); k = (int)(sum / ((n + 7) / 8)); k = k < 1 ? 256 : 44 * 256 / k; if (k > 210) k = 210; if (k < 40) k = 40;          /* on average as bright as 44 of 255 */
     for (i = 0; i < n; i++) o[i] = blend(light ? 0xffffff : 0, o[i], k); return 1;
 }
-static int work(void *a) { int i; for (i = 0; i < OWN; i++) if (!strcmp(J.name, own[i].name)) { paint(i); return 1; } return picture(); }
+/* after the picture comes a second one, much closer to the background: for behind windows that are full of text */
+static int deeper(void) { size_t i, n = (size_t)J.w * J.h; u32 *o = J.px, b = J.c[C_BACK], was = ~0u, now_ = 0; for (i = 0; i < n; i++) { if (o[i] != was) was = o[i], now_ = blend(b, was, 84); o[n + i] = now_; } return 1; }
+static int work(void *a) { int i; for (i = 0; i < OWN; i++) if (!strcmp(J.name, own[i].name)) { paint(i); return deeper(); } return picture() && deeper(); }
 
 /* ---- which one ---- */
 static int is_own(const char *n) { int i; for (i = 0; i < OWN; i++) if (!strcmp(n, own[i].name)) return 1; return 0; }
@@ -131,7 +133,7 @@ extern int wall_n; static int serial = 1, made; static void begin(void) { serial
 static void start_(void) {                                           /* for the screen that sys tells about now, when it needs one */
     int i; if (wall_n == serial && (!wall_px || (wall_w == sys.xres && wall_h == sys.yres))) return; if (wall_px && (wall_w != sys.xres || wall_h != sys.yres || none())) drop(); if (none()) { wall_n = serial; return; }
     if (job >= 0) return; strcpy(J.name, want); J.w = sys.xres; J.h = sys.yres; J.d = 0; for (i = 0; i < C_COUNT; i++) J.c[i] = theme_rgb(i); if (!is_own(want) && !(J.d = (u8 *)read_file(want, &J.n))) { klog("wallpaper: %s is not there\n", want); wall_n = serial; return; }
-    if (!(J.px = malloc((size_t)J.w * J.h * 4))) { free(J.d); wall_n = serial; return; } at = ticks_ms(); made = serial; job = spawn(work, 0); if (job < 0) { free(J.d); free(J.px); wall_n = serial; }
+    if (!(J.px = malloc((size_t)J.w * J.h * 8))) { free(J.d); wall_n = serial; return; } at = ticks_ms(); made = serial; job = spawn(work, 0); if (job < 0) { free(J.d); free(J.px); wall_n = serial; }
 }
 static int good;                                                      /* a new one is ready in J */
 static void take_(void) { if (!J.px || made != serial || wall_n == serial || sys.xres != J.w || sys.yres != J.h) return; wall_n = serial; if (!good) { if (wall_px) drop(); return; } free(wall_px); wall_px = J.px; wall_w = J.w; wall_h = J.h; J.px = 0; invalidate(); }

@@ -1,6 +1,6 @@
 # sildenOS
 
-**An operating system for ordinary PCs that is yours to change, all of it.** It looks like a terminal from the eighties, runs directly on the hardware, and carries its
+**An operating system for ordinary PCs that is yours to change, all of it.** It looks like a terminal from the eighties on a sharp screen, runs directly on the hardware, and carries its
 own source code, editor and compiler. Save a file and the change is on the screen. Break something and you go back to the snapshot before.
 
 ![Every window is a tile](docs/pictures/desktop.png)
@@ -9,7 +9,7 @@ own source code, editor and compiler. Save a file and the change is on the scree
 
 The goal is an OS without a part that you cannot change. Do whatever you want with it:
 
-- **Looks and keys**: themes, wallpapers and every shortcut, in SETTINGS or one [config file](docs/MANUAL.md#the-config-file).
+- **Looks and keys**: themes, wallpapers, letters (any monospaced TrueType font, or pixels) and every shortcut, in SETTINGS or one [config file](docs/MANUAL.md#the-config-file).
 - **The interface**: windows, menus and commands are small files in `/src/live`, changed while they run.
 - **The kernel**: drivers and all. It compiles itself, on the PC that it runs on.
 - **Your own programs**, written in its editor and started with Ctrl+R:
@@ -25,15 +25,17 @@ The goal is an OS without a part that you cannot change. Do whatever you want wi
 | The system's own source, in its own editor | NETWORK_TOOL: what is on your network |
 |---|---|
 | ![The editor](docs/pictures/editor.png) | ![NETWORK_TOOL](docs/pictures/network_tool.png) |
+| **One search for all of it: Start+Space** | **Everything that can be set, in one place** |
+| ![The search](docs/pictures/search.png) | ![Settings](docs/pictures/settings.png) |
 
 <sub>The network in the picture is made up. What NETWORK_TOOL finds stays on your PC, encrypted.</sub>
 
 ## What is in it
 
-- **A desktop from the keyboard**: every window is a tile, nine workspaces, search, a calendar.
+- **A desktop from the keyboard**: every window is a tile, nine workspaces, a calendar, and one search for programs, files, settings, commands, sums and the web.
 - **Drivers of its own**: Wi-Fi, Bluetooth, sound, touchpad, touchscreen, external screens. A firewall that is always on.
 - **USB drives and zip files**, FAT32 and exFAT.
-- **Firefox**, in a small Linux behind the glass. It needs an AMD processor.
+- **Firefox**, in a small Linux behind the glass that starts when you open it. It needs an AMD processor.
 - **STDfs**, the Silden Technology Drive file system, made for M.2 drives. Your files are on it: a power cut never leaves half a file, and damage is noticed. *It is new: keep copies.* The part the PC starts from stays on FAT32, because firmware reads nothing else.
 
 ## Which PCs
@@ -61,7 +63,7 @@ Wi-Fi works with MediaTek MT7921 (also sold as AMD RZ608) and, untested, MT7902.
 2. Switch Secure Boot off, start from the stick and look around. Nothing is changed yet.
 3. `install` puts it on a disk. Later, `update` gets the new versions.
 
-Start+Space searches, Start+Enter opens a terminal, Start+B Firefox, and `help` shows the rest.
+Start+Space searches, Start+Enter opens a terminal, Start+B Firefox, and Start+H shows all the keys.
 
 ## Build it
 

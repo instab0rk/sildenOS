@@ -840,7 +840,7 @@ class Session {
 // The keys that work everywhere (0) and in the editor (1): src/kernel/keys.c. /src/live/config.wren sets them.
 class Keys {
   foreign static clear()
-  foreign static set(scope, name, keys)              // "search", "Start+J, Ctrl+Space". null: there is no such thing; "": good; otherwise what is wrong
+  foreign static set(scope, name, keys)              // "search", "Start+J, Alt+Space". null: there is no such thing; "": good; otherwise what is wrong
   foreign static run(scope, key, what)               // a key for a command, or one more for something that has a name. false: that is no key
   foreign static list(scope)                         // [[name, what it does, its keys, the usual ones], ...]
   foreign static of(name)                            // the first key of something, for a hint
