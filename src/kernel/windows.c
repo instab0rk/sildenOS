@@ -37,7 +37,7 @@ int tray_key(Key k) {
     int i, r; shut[0] = 0; if (k.key == K_RCLICK && strcmp(win_name(), "power") && (i = hotspot_at(sys.mx, sys.my)) >= K_POWER) k.key = i;      /* the right button does the same as the left one */
     if (k.key >= K_POWER && k.key <= K_BAR) { if (tray_on && part_ == k.key) { if (ticks_ms() - opened > 450) tray_on = 0; return 1; } return bar_open(k.key); }      /* a double click does not close it again */
     if (!tray_on) return 0; if (tray_on != 4) return 1; if (k.key == K_F12 || k.key == K_ZOOMIN || k.key == K_ZOOMOUT) return 0;
-    if (k.logo || k.key == K_SEARCH || (k.ctrl && k.ch == ' ') || (k.key >= K_F1 && k.key <= K_F11)) { strcpy(shut, win_name()); tray_on = 0; return 0; }      /* that key goes somewhere else */
+    if (k.logo || k.key == K_SEARCH || (k.key >= K_F1 && k.key <= K_F11)) { strcpy(shut, win_name()); tray_on = 0; return 0; }      /* that key goes somewhere else */
     r = wren_key(win[cur].ref, k); if (r < 0) { broken(); return 1; } win_after(); if (r || !tray_on) return 1;
     if (k.key == K_ESC || (k.ctrl && k.ch == 'c') || k.key == K_RCLICK || ((k.key == K_CLICK || k.key == K_DCLICK) && ticks_ms() - opened > 450)) tray_on = 0; return 1;
 }

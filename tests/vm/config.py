@@ -17,7 +17,7 @@ def write(*lines):
     out(f'echo "{lines[0]}" > {P}')
     for l in lines[1:]: out(f'echo "{l}" >> {P}')
     time.sleep(1.5)
-t = out(f'cat {P}'); has(t, '[keys]', '# search = Start+Space, Ctrl+Space', '[appearance]', '# theme = amber', '# run = clock'); has(out('config check'), 'everything is right. 0 lines'); ok('the file is there, with everything as notes')
+t = out(f'cat {P}'); has(t, '[keys]', '# search = Start+Space', '[appearance]', '# theme = amber', '# run = clock'); has(out('config check'), 'everything is right. 0 lines'); ok('the file is there, with everything as notes')
 v.shot('co_file'); out('config'); time.sleep(1); v.shot('co_edit'); keys(('meta_l', 'd'))
 write('[keys]', 'search = Start+J', 'power = none', 'Start+X = echo from my key', 'Start+Y = calendar', '[editor keys]', 'save = Ctrl+E'); has(out('config check'), 'everything is right. 5 lines')
 a = keys(('meta_l', 'j')); v.shot('co_j'); keys('esc'); b = keys(('meta_l', 'spc')); v.shot('co_space'); assert 'menu' not in keys(('meta_l', 'p')); has(keys(('meta_l', 'y')), 'menu: calendar'); keys('esc'); has(keys(('meta_l', 'x')), 'keys: echo from my key', '\nfrom my key'); has(keys(('meta_l', 'c')), 'menu: calendar'); keys('esc'); ok('keys: another one, none, for a command, and one more')

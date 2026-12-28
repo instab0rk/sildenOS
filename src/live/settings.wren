@@ -133,6 +133,12 @@ class SystemTab {
     }
     Sys.goTab("SYSTEM")
   }
+  // the row of one of them, for the search
+  point(id) {
+    for (i in 0...items.count) {
+      if (items[i].id == id || Text.lower(items[i].name) == id) _row = i
+    }
+  }
   go(group) {
     _group = group % 10
     _row = 0
@@ -193,7 +199,7 @@ class SystemTab {
     var ox = x + (narrow ? 21 : 24)
     var vx = ox + (narrow ? 20 : 28)
     var end = v.right - 2
-    var room = (v.bottom - 5 - y).max(1)
+    var room = (v.bottom - 6 - y).max(1)
     _row = _row.min(n - 1).max(0)
     _top = _top.min(_row).max(_row - room + 1)
     _groupsAt = Rect.new(x, y, ox - x - 1, 10)
@@ -235,20 +241,23 @@ class SystemTab {
       }
     }
     if (n == 0) Screen.text(ox + 1, y, Color.sub, "There are no programs in /home/programs")
-    var hy = v.bottom - 4
+    var hy = v.bottom - 5
     if (hy > y + 9) {
-      if (item != null) Screen.text(x, hy, Color.sub, Text.cut(item.help, end - x))
-      Screen.text(x, hy + 1, _note[0], Text.cut(_note[1], end - x))
+      if (item != null) {
+        var l = Text.wrap(item.help, end - x)
+        for (i in 0...l.count.min(2)) Screen.text(x, hy + i, Color.sub, l[i])
+      }
+      Screen.text(x, hy + 2, _note[0], Text.cut(_note[1], end - x))
     } else {
       Screen.text(ox + 1, v.bottom - 2, _note[0], Text.cut(_note[1], end - ox - 1))
     }
     if (_group == 1) {
       var py = y + n.max(10) + 1
-      if (v.bottom - 5 - py < 5) py = y + n + 1
-      var ph = (v.bottom - 5 - py).min(12)
+      if (v.bottom - 6 - py < 5) py = y + n + 1
+      var ph = (v.bottom - 6 - py).min(12)
       if (ph >= 5) _picture.draw(Rect.new(ox + 1, py, (end - ox - 2).min(80), ph), Color.back)
     }
-    if (_group == 0 && y + n + 7 < v.bottom - 5) {
+    if (_group == 0 && y + n + 7 < v.bottom - 6) {
       var names = ["Back", "Node", "Text", "Sub", "Line", "Inet", "Gw", "Pc", "Ok", "Unk", "Bad", "Hi", "Input"]
       var cx = ox + 1
       var cy = y + n + 2
@@ -257,7 +266,7 @@ class SystemTab {
           cx = ox + 1
           cy = cy + 1
         }
-        if (cy >= v.bottom - 5) break
+        if (cy >= v.bottom - 6) break
         Screen.fill(cx, cy, 2, 1, "█", k, Color.back)
         Screen.text(cx + 3, cy, Color.sub, names[k])
         cx = cx + 11
@@ -827,7 +836,11 @@ Commands.add("settings", "mouse, themes, power and everything else that can be c
   var w = args[0]
   if (w == "overview") return TheSystem.show(null)
   for (i in 0..9) {
-    if (Settings.words[i].startsWith(Text.lower(w))) return TheSystem.show(i)
+    if (Settings.words[i].startsWith(Text.lower(w))) {
+      TheSystem.show(i)
+      if (args.count > 1) TheSystem.point(Text.lower(args[1..-1].join(" ")))
+      return
+    }
   }
   Term.print("usage: settings [" + Settings.words.join(" | ") + "]")
 }

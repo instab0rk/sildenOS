@@ -7,7 +7,7 @@ def disk(): o = [l for l in subprocess.run(['sgdisk', '-p', str(B/'disk.img')], 
 def put(p, b): (B/'put').write_bytes(b); subprocess.run(['mcopy', '-o', '-i', disk(), str(B/'put'), '::' + p], check=True)
 subprocess.run(['mcopy', '-o', '-i', disk(), str(ROOT/'linux/kernel'), str(ROOT/'linux/system.img'), '::/system/linux/'], check=True); [put('/system/snap/fresh/' + n, subprocess.run(['mtype', '-i', str(B/'esp.img'), '::/system/snap/fresh/' + n], capture_output=True, check=True).stdout) for n in ('kernel.efi', 'meta.txt')]
 subprocess.run(['mdeltree', '-i', disk(), '::/home/programs/built-in', '::/home/programs/SILDSCOPE'], capture_output=True)      # filetest expects only NETWORK_TOOL there
-put('/system/browser.cfg', b'web=firefox\nboot=off\nwait=0\nshare=home\n'); put('/system/linux/linux.cfg', b'append=app=/silden/filetest\n')
+put('/system/browser.cfg', b'web=firefox\nstart=off\nwait=0\nshare=home\n'); put('/system/linux/linux.cfg', b'append=app=/silden/filetest\n')
 v = VM('disk', '--mem', '4500', '--kbd', 'ps2'); v.wait('READY', 250); v.wait('$ '); v.key('f5'); time.sleep(1); v.key('ret')
 try: v.wait('FILETEST END', 400)
 finally:

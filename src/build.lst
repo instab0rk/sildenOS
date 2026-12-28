@@ -24,6 +24,7 @@ kernel/login.c
 kernel/wc.c
 kernel/edid.c
 kernel/screen.c
+kernel/letters.c
 kernel/input.c
 kernel/term.c
 kernel/tiles.c

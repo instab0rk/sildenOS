@@ -36,7 +36,7 @@ def until(f, t, what):
 def term(line, t=20): v.key('f1'); time.sleep(.6); m = len(v.text()); v.run(line, '$ ', t); time.sleep(.3); return clean(v.text()[m:])
 def page(p): g = len(got); term('web http://10.0.2.2/' + p); until(lambda: any(x == '/' + p for x in got[g:]), 90, p); until(lambda: blue(shot("sh_" + p)) > .12, 40, p + ' on the screen'); time.sleep(2)
 subprocess.run(['mcopy', '-o', '-i', disk(), str(ROOT/'linux/kernel'), str(ROOT/'linux/system.img'), '::/system/linux/'], check=True); [put('/system/snap/fresh/' + n, subprocess.run(['mtype', '-i', str(B/'esp.img'), '::/system/snap/fresh/' + n], capture_output=True, check=True).stdout) for n in ('kernel.efi', 'meta.txt')]
-put('/system/browser.cfg', b'web=firefox\nboot=on\nwait=150\nshare=home\n'); subprocess.run(['mdel', '-i', disk(), '::/home/downloads/*'], capture_output=True, input=b''); subprocess.run(['mmd', '-i', disk(), '::/system/t'], capture_output=True, input=b''); put(H_ + '/send meg.txt', TXT); put(H_ + '/two.txt', 'første linje\nandre linje\n'.encode())
+put('/system/browser.cfg', b'web=firefox\nstart=on\nwait=150\nshare=home\n'); subprocess.run(['mdel', '-i', disk(), '::/home/downloads/*'], capture_output=True, input=b''); subprocess.run(['mmd', '-i', disk(), '::/system/t'], capture_output=True, input=b''); put(H_ + '/send meg.txt', TXT); put(H_ + '/two.txt', 'første linje\nandre linje\n'.encode())
 v = VM('disk', '--mem', '4500', '--kbd', 'ps2'); v.wait('READY', 250); v.wait('$ '); time.sleep(1); v.run('keymap us', '$ ')
 if ST: ok('/home is on STDfs'); [v.run(c, '$ ') for c in ('rm /home/downloads', 'cp "/system/t/send meg.txt" "/home/send meg.txt"', 'cp /system/t/two.txt /home/two.txt')]
 print('      ', re.findall(r'firefox: .*', clean(v.text())))

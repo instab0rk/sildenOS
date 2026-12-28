@@ -78,3 +78,19 @@ void text_draw(Canvas *cv, const Style *s, float x, float base, const char *t, i
         X += a;
     }
 }
+
+/* ---- the letters of the terminal (kernel/letters.c): one font whose letters are all equally wide ---- */
+static Face mono_; static float mono_wide, mono_cap, mono_low;
+int mono_load(const u8 *d, int n) {
+    Face f; int a, l, x0, y0, x1, y1; memset(&f, 0, sizeof f); if (!set_up(&f, d, n)) return 0; stbtt_GetCodepointHMetrics(&f.f, 'M', &a, &l); if (a <= 0 || !stbtt_GetCodepointBox(&f.f, 'H', &x0, &y0, &x1, &y1)) return 0;
+    mono_ = f; mono_wide = a; mono_cap = y1; mono_low = stbtt_GetCodepointBox(&f.f, 'g', &x0, &y0, &x1, &y1) ? -y0 : y1 / 4; return 1;
+}
+/* one of them into a cell of w x h pixels, 0 to 255 for each. The small letters are a whole number of pixels high, so their edges are sharp */
+int mono_draw(int c, int w, int h, u8 *o) {
+    int g = mono_.ok ? stbtt_FindGlyphIndex(&mono_.f, c) : 0, x0, y0, x1, y1, x, y, gw, gh, base; float kx, ky, r; u8 *t; if (!g) return 0;
+    kx = ky = w / mono_wide; if ((mono_cap + mono_low) * ky > h * .96f) ky = h * .96f / (mono_cap + mono_low); r = (float)(int)(mono_.xh * ky + .5f); if (r > 0) ky = r / mono_.xh;
+    base = (int)((h - (mono_cap + mono_low) * ky) / 2 + mono_cap * ky + .5f); stbtt_GetGlyphBitmapBox(&mono_.f, g, kx, ky, &x0, &y0, &x1, &y1); gw = x1 - x0; gh = y1 - y0; memset(o, 0, w * h); if (gw < 1 || gh < 1) return 1; if (gw > 400 || gh > 400 || !(t = calloc(gw, gh))) return 0;
+    stbtt_MakeGlyphBitmap(&mono_.f, t, gw, gh, gw, kx, ky, g);
+    for (y = 0; y < gh; y++) if (base + y0 + y >= 0 && base + y0 + y < h) for (x = 0; x < gw; x++) if (x0 + x >= 0 && x0 + x < w) { int v = t[y * gw + x]; v += v * (255 - v) / 700; o[(base + y0 + y) * w + x0 + x] = v; }
+    free(t); return 1;
+}

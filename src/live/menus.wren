@@ -1,6 +1,6 @@
 // The menus of the top bar, and the power window in the middle of the screen (Start+P). The interface (ui.wren) says with Screen.hotspot where the parts
 // of the bar are; a right-click, a click or a tap on one opens its menu here. What changes a setting is done with the command that the terminal has for it.
-import "silden" for Screen, Sys, Color, Text, Rect, Term, Commands, Setting, Notes, Net, Day, Windows, Window, Popup, Later
+import "silden" for Screen, Sys, Color, Text, Rect, Term, Commands, Setting, Notes, Net, Day, Windows, Window, Popup, Later, Keys
 
 class Menu is Popup {
   construct new() { super() }
@@ -223,5 +223,45 @@ class Power is Window {
   }
 }
 
+// Start+H: every key, as it is now
+class Shortcuts is Window {
+  construct new() { super() }
+  open(text) {
+    _top = 0
+    _all = Keys.list(0).where {|k| k[2] != "" }.toList
+  }
+  draw(view) {
+    var w = (Screen.cols - 6).min(100)
+    var room = (_all.count).min(Screen.rows - 9)
+    _top = _top.min(_all.count - room).max(0)
+    var r = frame((Screen.cols - w) / 2, (Screen.rows - room - 6) / 2, w, room + 5, "KEYS")
+    var wide = 0
+    for (k in _all) wide = wide.max(k[2].count)
+    wide = wide.min(w - 30)
+    for (i in 0...room) {
+      var k = _all[_top + i]
+      Screen.text(r.x + 3, r.y + 2 + i, Color.hi, Color.node, Text.cut(k[2], wide))
+      Screen.text(r.x + 5 + wide, r.y + 2 + i, Color.text, Color.node, Text.cut(k[1], w - wide - 8))
+    }
+    Screen.text(r.x + 3, r.bottom - 2, Color.sub, Color.node, Text.cut((room < _all.count ? "↑↓ more   " : "") + "E changes them   Esc closes   Those of the editor: type keys", w - 6))
+  }
+  key(k) {
+    if (k.name == "up" || k.name == "wheelup") {
+      _top = (_top - 1).max(0)
+    } else if (k.name == "down" || k.name == "wheeldown") {
+      _top = _top + 1
+    } else if (k.name == "pageup" || k.name == "pagedown") {
+      _top = (_top + (k.name == "pageup" ? -10 : 10)).max(0)
+    } else if (Text.lower(k.char) == "e") {
+      Windows.close()
+      Later.run("config")
+    } else {
+      return false
+    }
+    return true
+  }
+}
+
+Windows.add("shortcuts", Shortcuts.new())
 Windows.add("menu", Menu.new())
 Windows.add("power", Power.new())

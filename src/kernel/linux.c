@@ -7,7 +7,7 @@ void canvas_set(Rect r); int canvas_at(int x, int y); void canvas_place(int *x, 
 int linux_begin(int w, int h, const char *extra, char *why, int n); const char *linux_ended(void); int vm_able(char *why, int n); void vm_say(const char *s); void vm_goodbye(void); void vm_link(int on); int net_online(void); int kbd_layout_no(void);
 u64 mem_used(void); extern int ev_x, ev_y, screen_hold; extern u32 clip_count, clip_linux; void share_folder(const char *path);
 static const char CFG[] = "/system/browser.cfg", HAVE[] = "/system/linux/firefox.txt";
-static u8 down[256]; static char shares[20] = "home"; static int firefox_, at_boot = 1, patience, buttons, wheel_rest, percent, installing, seen_it; static char note[300], version[40], doing[120], address[400];
+static u8 down[256]; static char shares[20] = "home"; static int firefox_, at_boot, patience, buttons, wheel_rest, percent, installing, seen_it; static char note[300], version[40], doing[120], address[400];
 static void ldraw(Rect v); static void lkey(Key k);
 extern int locked; int linux_tab(void) { return !locked && firefox_ && sys.tabs[tile_front()].draw == ldraw; }      /* it has the keys */
 int tab_find(const char *n);
@@ -161,7 +161,7 @@ void linux_tick(void) {
 /* ---- which browser ---- */
 static int chosen;                                                              /* sildenWEB because somebody said so, not because Firefox cannot run */
 static const char missing[] = "Firefox needs Linux, and /system/linux/system.img is not on this disk. Start from the sildenOS USB stick and type upgrade: that adds it and keeps your files.";
-static void save(void) { char b[120]; int n = snprintf(b, sizeof b, "web=%s\nboot=%s\nwait=%d\nshare=%s\n", firefox_ || !chosen ? "firefox" : "silden", at_boot ? "on" : "off", patience, shares); if (!sys.readonly) write_file(CFG, b, n); }
+static void save(void) { char b[120]; int n = snprintf(b, sizeof b, "web=%s\nstart=%s\nwait=%d\nshare=%s\n", firefox_ || !chosen ? "firefox" : "silden", at_boot ? "on" : "off", patience, shares); if (!sys.readonly) write_file(CFG, b, n); }
 static void set_mode(int f) {
     int i; if (f == firefox_) return; vm_goodbye(); vm_halt(); firefox_ = f; chosen = !f; save(); for (i = 0; i < sys.ntabs; i++) if (sys.tabs[i].draw == ldraw) { memmove(&sys.tabs[i], &sys.tabs[i + 1], (sys.ntabs - i - 1) * sizeof(Tab)); sys.ntabs--; break; } if (sys.tab >= sys.ntabs && sys.tab != DESK2) sys.tab = 0;
     wren_load("/src/live/web.wren", 0); if (f) add_tab("WEB", ldraw, lkey); go_tab("WEB"); redraw();
@@ -169,7 +169,7 @@ static void set_mode(int f) {
 /* early, before the live files: whose tab is it? */
 void linux_init(void) {
     char *t = read_file(CFG, 0), v[20], why[300]; int able = !sys.safemode && !sys.installer && exists("/system/linux/system.img") == 1; firefox_ = able && (vm_able(why, sizeof why) || strstr(why, "setup") != 0);
-    if (t) { if (cfg_get(t, "web", v, 20) && !strcmp(v, "silden")) firefox_ = 0, chosen = 1; if (cfg_get(t, "boot", v, 20)) at_boot = strcmp(v, "off") != 0; if (cfg_get(t, "wait", v, 20)) patience = atoi(v) == 30 ? 0 : atoi(v); if (cfg_get(t, "share", v, 20)) strcpy(shares, v); free(t); }
+    if (t) { if (cfg_get(t, "web", v, 20) && !strcmp(v, "silden")) firefox_ = 0, chosen = 1; if (cfg_get(t, "start", v, 20)) at_boot = !strcmp(v, "on");      /* until 1.78 that was boot=, and on without anybody having chosen it */ if (cfg_get(t, "wait", v, 20)) patience = atoi(v) == 30 ? 0 : atoi(v); if (cfg_get(t, "share", v, 20)) strcpy(shares, v); free(t); }
     if ((t = read_file(HAVE, 0))) { snprintf(version, sizeof version, "%.*s", 38, t); free(t); } if (firefox_) add_tab("WEB", ldraw, lkey);
 }
 /* behind the splash screen: Linux and Firefox */
@@ -178,7 +178,7 @@ void linux_boot(void) {
     if (exists(NOTE)) { remove_path(NOTE); skipped = 1; klog("firefox: the last start did not end, so it is not started now\n"); return; } write_file(NOTE, "1\n", 2); note_at = ticks_ms();
     { Rect v = sys.view; sys.view = rect(1, 2, sys.cols - 2, sys.rows - 4); begin(0); sys.view = v; }
 }
-/* The splash screen stays until the PC has time for somebody: Firefox shows itself, and the processor has calmed down. Only then does the login
+/* The splash screen stays until the PC has time for somebody: the processor has calmed down for a third of a second, and Firefox shows itself, if it starts with the PC. Only then does the login
  * page come. Any key: at once. Never longer than half a minute */
 static char started_[160]; const char *boot_how(void) { return started_; }
 void boot_wait(void) {
@@ -187,7 +187,7 @@ void boot_wait(void) {
     while ((t = ticks_ms() - t0) < MOST) {
         int w = wifi_settled(), f = !vm_running() || seen_it || installing, i, n; Key k = getkey(30); if (k.ch || (k.key && k.key <= K_DCLICK)) { key = 1; break; }
         if (w && !wifi) wifi = t + 1; if (f && !fox) fox = t + 1;
-        if (ticks_ms() - at >= 500) { u64 b = main_busy_ms(), d = ticks_ms() - at; busy = (int)((b - was) * 100 / d); was = b; at += d; cpu_usage(); for (i = 1, others = 0, n = smp_count(); i <= n; i++) others += smp_load(i); if (n) others /= n; calm = busy < 30 && others < 30 ? calm + 1 : 0; }
+        if (ticks_ms() - at >= (vm_running() ? 500 : 150)) { u64 b = main_busy_ms(), d = ticks_ms() - at; busy = (int)((b - was) * 100 / d); was = b; at += d; cpu_usage(); for (i = 1, others = 0, n = smp_count(); i <= n; i++) others += smp_load(i); if (n) others /= n; calm = busy < 30 && others < 30 ? calm + 1 : 0; }
         if (f && calm > 1 && wifi_begun()) break; splash_step(90 + (int)(t * 9 / MOST), !f ? "Firefox" : "almost ready");      /* Wi-Fi connects in the background, in small steps: nobody waits for it. While its start is work for the processor, that is not calm */
     }
     snprintf(started_, sizeof started_, "%s after %d ms (Wi-Fi %d, Firefox %d; main core %d%%, others %d%%)", key ? "a key" : t >= MOST ? "not calm" : "calm", (int)(ticks_ms() - t0), (int)wifi, (int)fox, busy, others); klog("start: %s\n", started_);

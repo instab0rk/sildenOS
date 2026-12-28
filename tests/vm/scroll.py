@@ -17,7 +17,7 @@ l.append(f'{t} p'); (B/'fin'/'slow').write_text('\n'.join(l) + '\n')
 subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); subprocess.run(['cp', str(B/'sildenOS.iso'), str(B/'usb.img')], check=True)
 off = re.search(r'^\s*2\s+(\d+)', subprocess.run(['sgdisk', '-p', str(B/'usb.img')], capture_output=True, text=True).stdout, re.M).group(1)
 subprocess.run(['mcopy', '-o', '-s', '-i', f'{B}/usb.img@@{int(off)*512}', str(B/'fin'), '::/home/'], check=True)
-v = VM('usb', '--full'); v.wait('READY', 120); v.wait('$ '); time.sleep(5); v.run('keymap us', '$ '); v.run('theme amber', '$ ')
+v = VM('usb', '--full'); v.wait('READY', 120); v.wait('$ '); time.sleep(5); v.run('keymap us', '$ '); v.run('theme amber', '$ '); v.run('wallpaper off', '$ ')
 def grab(n): v.shot(n); return np.asarray(Image.open(B/f'{n}.png').convert('RGB')).astype(int).max(2) > 110         # letters, without the scan lines' shade
 def shift(a, b, box, most=170):                                       # how far b is moved against a, and how many pixels differ then
     x0, y0, x1, y1 = box; A, C = a[y0:y1, x0:x1], b[y0:y1, x0:x1]; h = y1 - y0; best = (10**9, 0)

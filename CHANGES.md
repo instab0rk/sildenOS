@@ -1,5 +1,15 @@
 # What is new
 
+## 1.79
+- **Smooth letters.** Text is drawn from an outline font, JetBrains Mono, at the exact size, also the large ones. `letters pixel` brings the old ones back, and `letters <font.ttf>` takes one of your own with letters of the same width.
+- **Windows let the wallpaper through**, darker than behind the terminals, so that text stays easy to read. Frames are thin with round corners. The dark lines of an old screen are off; `scanlines on` switches them on. All of this is under Appearance in SETTINGS.
+- **It is there sooner.** Firefox starts when you open it, no longer with the PC, whatever was chosen before; `browser boot on` gets it ready at every start again. The first screen waits half a second for a key instead of 1.2, and the splash screen goes as soon as the processor is calm.
+- **Start+Space finds more**: every setting (Enter goes to its place), commands with what follows them, sums (`12*3.5`, Enter copies the answer), and the web when nothing else fits. Ctrl+Space no longer opens it, so programs can use that key.
+- **Start+H shows all the keys**, as you have set them.
+- A command with a typing mistake, or one from another system (`dir`, `kill`, `neofetch`), is answered with the one that was probably meant.
+- Explanations in SETTINGS and the keys at the bottom of FILES are no longer cut off.
+- `hardware` lists everything on USB, also when Bluetooth was found, and marks what may be a fingerprint reader.
+
 ## 1.78
 - **Sound works from the start on a new installation.** Chips by Realtek, which most laptops have, were off until `sound on` had tried them out, because they once made loud noise. That was mended long ago. The volume is low to begin with, the check that the chip reads the right memory stays, and `sound off` still switches them off for good. Who had not switched them on so far hears them now too.
 - **Touchpad and touch screen already start at the login**, also while a new user is made. Before, they waited until that was done.
