@@ -43,7 +43,7 @@ static int maxx(void) { int m = V.p ? (int)(V.p->width * V.p->zoom + .5f) - V.w 
  * stretched around the place between them; when they let go it is laid out for the new size, with that place where it was. */
 static float uz = 1; static struct { u32 *px; int ax, ay, sig; double k; } Z;
 int linux_tab(void); u32 *vm_row(int y);
-u32 *page_row(int y) { if (linux_tab()) return vm_row(y); if (!V.px || !V.p || y < 0 || y >= V.h) return 0; y += V.top; if (y >= V.h) y -= V.h; return V.px + (u64)y * V.w; }
+int firefox_tab(void); u32 *page_row(int y) { if (firefox_tab()) return vm_row(y); if (!V.px || !V.p || y < 0 || y >= V.h) return 0; y += V.top; if (y >= V.h) y -= V.h; return V.px + (u64)y * V.w; }
 static void strip(int x0, int y0, int x1, int y1) {                   /* draws this part of the window anew */
     if (Z.px) return;
     Canvas c; int cut = V.h - V.top, k; if (!V.p || !V.px) return; if (y0 < 0) y0 = 0; if (y1 > V.h) y1 = V.h; if (x0 < 0) x0 = 0; if (x1 > V.w) x1 = V.w; if (y0 >= y1 || x0 >= x1) return;
@@ -77,7 +77,7 @@ static void menu_open(Node *n) {
 static void menu_take(int i) { Node *n = V.menu, *o, *k; if (!n) return; o = option_at(n, i); for (k = n->first; k; k = next_node(k, n)) if (k->type == N_ELEM && k->tag == T_option) k->checked = k == o, k->closed = 1; menu_close(); js_do("picked", n, 0, 0, 0, 0); { float x, y, w, h; if (node_rect(n, &x, &y, &w, &h)) strip(0, (int)(y * V.p->zoom) - V.sy - 4, V.w, (int)((y + h) * V.p->zoom) - V.sy + 4); } }
 /* what lies on top of the page: a list, the frame around the link that Tab is at, the bar that shows how far down we are */
 void page_over(u32 *d, int x0, int y, int n) {
-    int i; if (!V.p || linux_tab()) return;
+    int i; if (!V.p || firefox_tab()) return;
     if (V.p->focus && V.p->focus->box && V.hy >= -1) { static Node *of; static Box *ob; static float x, y_, w, h; static int ok; Node *f = V.p->focus; if (of != f || ob != f->box) ok = node_rect(f, &x, &y_, &w, &h), of = f, ob = f->box; if (ok && (f->tag == T_a || f->tag == T_button || f->tag == T_summary || f->tag == T_select || f->tag == T_input)) { float z = V.p->zoom; int a = (int)(x * z) - V.sx - 3, b = (int)(y_ * z) - V.sy - 3, c = (int)((x + w) * z) - V.sx + 3, e = (int)((y_ + h) * z) - V.sy + 3; if (y >= b && y < e) for (i = 0; i < n; i++) { int X = x0 + i; if (X >= a && X < c && (X < a + 2 || X >= c - 2 || y < b + 2 || y >= e - 2)) d[i] = 0xff000000 | theme_rgb(C_GW); } } }
     if (V.p->height * V.p->zoom > V.h + 1) { int bw = sys.fw / 2 + 1, len = (int)((i64)V.h * V.h / (int)(V.p->height * V.p->zoom)), at; if (len < 24) len = 24; at = (int)((i64)V.sy * (V.h - len) / (maxy() > 0 ? maxy() : 1)); if (y >= at + 2 && y < at + len - 2) for (i = 0; i < n; i++) { int X = x0 + i; if (X >= V.w - bw - 2 && X < V.w - 2) { u32 o = d[i]; d[i] = 0xff000000 | ((o >> 1) & 0x7f7f7f) + 0x404040; } } }
     if (V.menu && V.mpx && y >= V.my - 1 && y <= V.my + V.mh) for (i = 0; i < n; i++) { int X = x0 + i - V.mx; if (X >= 0 && X < V.mw && y >= V.my && y < V.my + V.mh) d[i] = V.mpx[(y - V.my) * V.mw + X]; else if (X >= -1 && X <= V.mw) d[i] = 0xff808080; }
@@ -85,7 +85,7 @@ void page_over(u32 *d, int x0, int y, int n) {
 
 /* ---------------------------------------------------------------- getting things */
 static void say(int col, const char *f, ...) { va_list a; va_start(a, f); vsnprintf(V.msg, sizeof V.msg, f, a); va_end(a); V.msgcol = col; set_status(col, "%s", V.msg); }
-static int on_top(void) { return webtab >= 0 && ((sys.tab == webtab && canvas_shown()) || (side_on && side_tab() == webtab)); }
+static int on_top(void) { return webtab >= 0 && tile_shown(webtab, 0); }
 static Page *cur(void) { return V.np ? V.np : V.p; }
 static void later(int what) { V.todo |= what; }
 static void put_job(int kind, void *what, const char *url, const char *accept, int flags) {

@@ -263,7 +263,9 @@ class Sys {
   }
   foreign static sleep(ms)
   foreign static interrupted
-  foreign static tab
+  foreign static tab                                  // of the window that has the keys; "TERMINAL", or "" on an empty workspace
+  foreign static tiles                                // how many windows this workspace shows
+  foreign static workspace(n)                         // 1 to 9: 0 nothing is there, 1 windows, 2 it is shown, 3 by the other screen
   foreign static tabs
   foreign static goTab(name)
   foreign static edit(path)

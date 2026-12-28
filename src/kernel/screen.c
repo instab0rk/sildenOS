@@ -454,11 +454,12 @@ void monitor_bye(void) { if (au_ok) au_good(); if (own_lit) dcn_dark(), own_lit 
  * scrolled, that part is shown moved by some pixels, up to half a line up or down (sa.s), with the extra lines at the edges.
  * The tab itself still gets K_WHEELUP and K_WHEELDOWN for whole lines. What is drawn there after scroll_end() stays in place. */
 static struct { Rect r; int on, open, top, lo, hi, s, pend, pos, tab, fw, fh, cap; u64 at, moved; Cell *mv; } sa;       /* s and pos: 1/256 pixel */
-static struct { u32 *px, *dk; } pr[300]; static Cell *pc; static u32 *pmem; static int pane, pcap; static u32 fr_n, fr_us, fr_max, zo_n, zo_us, zo_max;
+static struct { u32 *px, *dk; } pr[300]; static Cell *pc; static u32 *pmem; static int pane, pcap; static u32 fr_n, fr_us, fr_max, zo_n, zo_us, zo_max; static Rect clip0;
 static int unit_(void) { return sys.fh * 256; }
 void scroll_begin(Rect r, int top, int lo, int hi) {
     int i, n = (r.h + 2) * r.w, m = top - sa.top;
-    sa.open = 0; if (r.w < 1 || r.h < 1 || r.h > 290 || r.x < 0 || r.y < 1 || r.x + r.w > sys.cols || r.y + r.h >= sys.rows) return;
+    sa.open = 0; clip0 = tile_clip; if (tile_on && (tile_back || r.x < tile_clip.x || r.y <= tile_clip.y || r.x + r.w > tile_clip.x + tile_clip.w || r.y + r.h >= tile_clip.y + tile_clip.h)) { fill(r, ' ', C_TEXT, C_BACK); if (r.y > tile_clip.y) tile_clip.h -= r.y - tile_clip.y, tile_clip.y = r.y; if (r.y + r.h < tile_clip.y + tile_clip.h) tile_clip.h = r.y + r.h - tile_clip.y; return; }      /* only the window with the keys moves smoothly */
+    if (r.w < 1 || r.h < 1 || r.h > 290 || r.x < 0 || r.y < 1 || r.x + r.w > sys.cols || r.y + r.h >= sys.rows) return;
     if (!sa.mv || memcmp(&sa.r, &r, sizeof r) || sa.tab != sys.tab || sa.fh != sys.fh || sa.fw != sys.fw) {
         if (n > sa.cap) { free(sa.mv); sa.mv = malloc((sa.cap = n) * sizeof *sa.mv); }
         if (pane) memset(shown, 0xff, sys.cols * sys.rows * sizeof(Cell)); pane = 0; free(pmem); free(pc); pmem = 0; pc = 0; sa.r = r; sa.s = sa.pend = 0; sa.tab = sys.tab; sa.fh = sys.fh; sa.fw = sys.fw;
@@ -474,7 +475,7 @@ void scroll_begin(Rect r, int top, int lo, int hi) {
     fill(r, ' ', C_TEXT, C_BACK); sa.top = top; sa.lo = lo < top ? lo : top; sa.hi = hi > top ? hi : top; sa.on = sa.open = 1;
 }
 void pane_forget(void) { free(pmem); free(pc); pmem = 0; pc = 0; pane = 0; }                  /* other colours or another font */
-void scroll_end(void) { sa.open = 0; }
+void scroll_end(void) { sa.open = 0; if (tile_on) tile_clip = clip0; }
 void scroll_off(void) { sa.on = sa.open = 0; }                                       /* before a tab draws itself: perhaps it has no such part */
 void scroll_still(void) { sa.s = sa.pend = 0; }
 int scroll_in(int x, int y) { return sa.on && sa.tab == sys.tab && x >= sa.r.x && x < sa.r.x + sa.r.w && y >= sa.r.y && y < sa.r.y + sa.r.h; }
@@ -509,6 +510,9 @@ void put(int x, int y, int ch, int fg, int bg) {
     if (sa.open && x >= sa.r.x && x < sa.r.x + sa.r.w && y >= sa.r.y - 1 && y <= sa.r.y + sa.r.h) {
         c = sa.mv + (y - sa.r.y + 1) * sa.r.w + x - sa.r.x; c->ch = ch; c->fg = fg < C_ALL ? fg : C_TEXT; c->bg = bg < C_ALL ? bg : C_BACK; if (y < sa.r.y || y == sa.r.y + sa.r.h) return;
     }
+#endif
+#ifndef BOOTMGR
+    if (tile_on && (x < tile_clip.x || y < tile_clip.y || x >= tile_clip.x + tile_clip.w || y >= tile_clip.y + tile_clip.h)) return;
 #endif
     if (x < 0 || y < 0 || x >= sys.cols || y >= sys.rows) return;
     c = scr + y * sys.cols + x; c->ch = ch; c->fg = fg < C_ALL ? fg : C_TEXT; c->bg = bg < C_ALL ? bg : C_BACK;
@@ -621,7 +625,7 @@ void canvas_place(int *x, int *y) { *x = cvr.x * sys.fw; *y = cvr.y * sys.fh; } 
 /* its rows y0 to y1 have new pixels */
 void canvas_dirty(int y0, int y1) { int x, y; if (side_on && !in_other) { in_other = 1; side_swap(); canvas_dirty(y0, y1); side_swap(); in_other = 0; } if (!cv_on || !shown) return; for (y = cvr.y + y0 / sys.fh; y <= cvr.y + (y1 - 1) / sys.fh && y < cvr.y + cvr.h && y < sys.rows; y++) if (y >= 0) for (x = cvr.x; x < cvr.x + cvr.w && x < sys.cols; x++) if (scr[y * sys.cols + x].ch == CV) *(u32 *)(shown + y * sys.cols + x) = 0xffffffff; }
 /* ---- the wallpaper (wall.c), as large as the screen: behind the terminals, where a cell has the ordinary background ---- */
-u32 *wall_px; int wall_w, wall_h; extern int locked; int wall_n; static int walled(void) { return wall_px && (!sys.tab || sys.tab == DESK2) && !locked && wall_w == sys.xres && wall_h == sys.yres; }
+u32 *wall_px; int wall_w, wall_h; extern int locked; int wall_n; static int walled(void) { return wall_px && !locked && wall_w == sys.xres && wall_h == sys.yres; }
 static void glyph_wall(u32 *d, int w, const Cell *a, int x, int y, int y0) {
     int ch = a->ch, r, i, fw = sys.fw, fh = sys.fh, per = fh >= 36 ? 6 : fh >= 24 ? 4 : 3; const u8 *g0 = font + (ch < 0x2800 ? gmap[ch] : 0) * (fh / mag) * bpr, *g; const u32 *s = wall_px + (size_t)y * fh * wall_w + x * fw; u32 ink = themes[cur].c[a->fg];
     for (r = 0; r < fh; r++, d += w, s += wall_w) {
@@ -637,7 +641,7 @@ asm(".text\n.globl wall_mix\nwall_mix:\n movd %r9d,%xmm3\n punpckldq %xmm3,%xmm3
 static void cells(u32 *d, int w, const Cell *a, int x, int n, int y, int y0) {
     int i, j, r, fw = sys.fw, fh = sys.fh, back = walled();
     for (i = 0; i < n; i = j) {
-        if (back && a[i].bg == C_BACK && a[i].ch != CV) { glyph_wall(d + i * fw, w, a + i, x + i, y, y0); j = i + 1; continue; }
+        if (back && a[i].bg == C_BACK && a[i].ch != CV && tiles_wall(x + i, y)) { glyph_wall(d + i * fw, w, a + i, x + i, y, y0); j = i + 1; continue; }
         if (a[i].ch != CV) { glyph(d + i * fw, w, a + i, y0); j = i + 1; continue; }
         for (j = i + 1; j < n && a[j].ch == CV; j++);
         for (r = 0; r < fh; r++) { int py_ = (y - cvr.y) * fh + r, px_ = (x + i - cvr.x) * fw, k = (j - i) * fw; u32 *s = cv_on && px_ >= 0 ? cv_pic ? pic_row(py_) : page_row(py_) : 0, *q = d + r * w + i * fw; if (s) { copy8(q, s + px_, k >> 1); if (k & 1) q[k - 1] = s[px_ + k - 1]; if (!cv_pic) page_over(q, px_, py_, k); } else { int c = themes[cur].c[C_BACK]; while (k--) *q++ = c; } }
@@ -656,7 +660,7 @@ static void pane_check(void) {
 }
 static u32 wline[8192];
 static void pane_show(void) {
-    int back = walled(), i, x, y, j, fw = sys.fw, fh = sys.fh, w = sa.r.w * fw, rw = sa.r.w, off = sa.s >> 8, per = fh >= 36 ? 6 : fh >= 24 ? 4 : 3; u64 t0 = rdtsc_(); u32 us;
+    int back = walled() && tiles_wall(sa.r.x, sa.r.y), i, x, y, j, fw = sys.fw, fh = sys.fh, w = sa.r.w * fw, rw = sa.r.w, off = sa.s >> 8, per = fh >= 36 ? 6 : fh >= 24 ? 4 : 3; u64 t0 = rdtsc_(); u32 us;
     for (i = 0; i < sa.r.h + 2; i++) {                             /* the lines that changed, or came in */
         Cell *a = sa.mv + i * rw, *b = pc + i * rw;
         for (x = 0; x < rw; x++) if (*(u32 *)(a + x) != *(u32 *)(b + x)) { b[x] = a[x]; glyph(pr[i].px + x * fw, w, a + x, -1); if (scan) glyph(pr[i].dk + x * fw, w, a + x, -2); }
@@ -683,30 +687,29 @@ static void pane_show(void) {
 static void side_make(void) {} void side_end(void) {}
 #else
 static struct { int lead, xres, yres, cols, rows, fw, fh, tab, fc; Rect view; Cell *scr, *shown; u32 *line; int ox, oy, bpr, mag; const u8 *font; char sa[sizeof sa], pr[sizeof pr]; Cell *pc; u32 *pmem; int pane; Rect cvr; int cv_on, cv_pic, ax, ay, ak, aon; u32 *wall_px; int wall_w, wall_h, wall_n; } rest;
-static char rest_name[16]; void hotspot_swap(void); void select_clear(void); int tab_find(const char *n); void tab_seen(void); static int fc_now;      /* rest_name: its workspace. Its number may change meanwhile */
+void hotspot_swap(void), select_clear(void), tiles_swap(void), tiles_apply(void), tiles_two(void), tiles_one(int keep), tiles_exchange(void); int tiles_now(void); static int fc_now;
 static void sw(void *a, void *b, int n) { u8 *p = a, *q = b, t; if (!((n | (int)(u64)a | (int)(u64)b) & 3)) { u32 *x = a, *y = b, u; for (n >>= 2; n--; x++, y++) u = *x, *x = *y, *y = u; return; } while (n--) t = *p, *p++ = *q, *q++ = t; }
-int side_tab(void) { int i = tab_find(rest_name); return i < 0 ? DESK2 : i; }
 void side_swap(void) {
-    char n[16]; strcpy(n, sys.tab == DESK2 ? "" : sys.tabs[sys.tab].name); rest.tab = side_tab(); fc_now = font_choice;
+    rest.tab = side_tab(); fc_now = font_choice;
 #define S1(a) sw(&a, &rest.a, sizeof a);
 #define S2(a) sw(&sys.a, &rest.a, sizeof sys.a);
     S1(lead) S2(xres) S2(yres) S2(cols) S2(rows) S2(fw) S2(fh) S2(tab) S2(view) S1(scr) S1(shown) S1(line) S1(ox) S1(oy) S1(bpr) S1(mag) S1(font) S1(pc) S1(pmem) S1(pane) S1(cvr) S1(cv_on) S1(cv_pic) S1(ax) S1(ay) S1(ak) S1(aon) S1(wall_px) S1(wall_w) S1(wall_h) S1(wall_n)
-    sw(&sa, rest.sa, sizeof sa); sw(pr, rest.pr, sizeof pr); hotspot_swap(); gop = disp[lead].g; strcpy(rest_name, n);
+    sw(&sa, rest.sa, sizeof sa); sw(pr, rest.pr, sizeof pr); hotspot_swap(); gop = disp[lead].g; tiles_swap();
 }
 static void side_make(void) {                                        /* the main one has its resolution already; now the other */
-    int k = lead == own_disp() ? far_disp() : own_disp(), m, a, b, tab = sys.tab; Disp *d; if (k < 0 || side_on) return; d = &disp[k]; m = far_w ? mode_of(d->g, far_w, far_h) : -1; if (m >= 0 && m != (int)d->g->Mode->Mode) set_mode(d->g, m);
+    int k = lead == own_disp() ? far_disp() : own_disp(), m, a, b, tab = sys.tab; Disp *d; if (k < 0 || side_on) return; tiles_two(); d = &disp[k]; m = far_w ? mode_of(d->g, far_w, far_h) : -1; if (m >= 0 && m != (int)d->g->Mode->Mode) set_mode(d->g, m);
     a = d->g->Mode->Info->HRes; b = d->g->Mode->Info->VRes; memset(&rest, 0, sizeof rest); rest.lead = k; rest.wall_n = -1; in_other = 1; side_swap(); sys.xres = a; sys.yres = b; set_font(font_choice); sys.view = rect(0, 1, sys.cols, sys.rows - 2); rest.fc = font_choice; side_swap(); sys.tab = tab; in_other = 0; side_on = 1; side_second = 0; klog("monitor: beside each other, %dx%d and %dx%d\n", sys.xres, sys.yres, a, b);
 }
 void side_end(void) {                                                /* one screen again: with what was worked on last */
-    if (!side_on) return; if (side_second) { char n[16]; int i; strcpy(n, sys.tab == DESK2 ? "" : sys.tabs[sys.tab].name); side_swap(); side_second = 0; if ((i = tab_find(n)) >= 0) sys.tab = i; } if (sys.tab == DESK2) sys.tab = 0;
-    side_on = 0; free(rest.scr); free(rest.shown); free(rest.line); free(rest.pc); free(rest.pmem); free(rest.wall_px); memset(&rest, 0, sizeof rest); rest_name[0] = 0; tab_seen();
+    int keep = -1; if (!side_on) return; if (side_second) { keep = tiles_now(); side_swap(); side_second = 0; }
+    side_on = 0; free(rest.scr); free(rest.shown); free(rest.line); free(rest.pc); free(rest.pmem); free(rest.wall_px); memset(&rest, 0, sizeof rest); tiles_one(keep);
 }
 /* from now on everything happens on the other screen */
-void side_focus(void) { if (!side_on || in_other || screen_hold) return; select_clear(); side_swap(); side_second = !side_second; tab_seen(); klog("screen: the %s\n", lead == own_disp() ? "laptop's" : "monitor"); }
+void side_focus(void) { if (!side_on || in_other || screen_hold) return; select_clear(); side_swap(); side_second = !side_second; tiles_apply(); klog("screen: the %s\n", lead == own_disp() ? "laptop's" : "monitor"); }
 /* the glass belongs to the laptop */
 void side_glass(void) { if (side_on && lead != own_disp()) { side_focus(); redraw(); } }
 /* both show what the other one had */
-void side_exchange(void) { char n[16]; int t; if (!side_on || in_other) return; t = side_tab(); strcpy(n, sys.tab == DESK2 ? "" : sys.tabs[sys.tab].name); sys.tab = t; strcpy(rest_name, n); tab_seen(); redraw(); }
+void side_exchange(void) { if (!side_on || in_other) return; tiles_exchange(); invalidate(); redraw(); }
 /* The pointer is at x, y (1/256 pixels), outside of this screen, which is w by h. When the other screen is there: the place on that one. The whole edge leads over, so nothing depends on sizes */
 int side_cross(int *x, int *y) {
     int w = sys.cols * sys.fw * 256, h = sys.rows * sys.fh * 256, way = lead == own_disp() ? monitor_side : monitor_side ^ 1, over = way == 0 ? *x >= w : way == 1 ? *x < 0 : way == 2 ? *y < 0 : *y >= h, W, H; if (!side_on || in_other || screen_hold || !over || screen_hold || locked || tray_on) return 0;
@@ -866,9 +869,9 @@ int zoom_show(int scale) {
         if (!zp || !zo || !zm || !zx || !zy || !zy2) { zoom_free(); return 0; }
         parallel(z_row0, 0, sys.rows); screen_hold = 1; znear = 0;
     }
-    if (sys.tab == 0 && term_count() > 1) v = term_desk();
+    if (tiles_count() != 1) v = tiles_area();
     if (v.w < 1 || v.h < 1 || v.x < 0 || v.y < 0 || v.x + v.w > sys.cols || v.y + v.h > sys.rows) v = rect(0, 0, sys.cols, sys.rows);
-    z_map(zx, zw, scale, v.x * sys.fw, (v.x + v.w) * sys.fw, 0, zw << 4); z_map(zy, zh, scale, v.y * sys.fh, (v.y + v.h) * sys.fh, sys.tab == 0 && term_count() < 2 ? term_used() * sys.fh : 0, -1); z_map(zy2, zh, scale, v.y * sys.fh, (v.y + v.h) * sys.fh, 0, -1);
+    z_map(zx, zw, scale, v.x * sys.fw, (v.x + v.w) * sys.fw, 0, zw << 4); z_map(zy, zh, scale, v.y * sys.fh, (v.y + v.h) * sys.fh, sys.tab == 0 && tiles_count() == 1 ? term_used() * sys.fh : 0, -1); z_map(zy2, zh, scale, v.y * sys.fh, (v.y + v.h) * sys.fh, 0, -1);
     zside = zw - (zw - (v.x + v.w) * sys.fw) * scale / 256; if (zside < 0) zside = 0; if (zside > zw) zside = zw;
     parallel(z_band, 0, 24); blt(zo, 2, ox, oy, zw, zh);
     us = (u32)((rdtsc_() - t0) * 1000 / tsc_ms()); zo_n++; zo_us += us; if (us > zo_max) zo_max = us; if (us > 45000 && !znear) znear = 1;      /* a slow PC: coarser, but it keeps up */
@@ -879,7 +882,7 @@ int zoom_on(void) { return zp != 0; }
 /* ---- from one workspace to another: the old picture leaves at one side while the new one comes in at the other. The first and the last line stay.
  * It is over after SLIDE ms however slow the PC is: then it only shows fewer pictures in between. The memory is kept, asking for it takes longer than the drawing */
 enum { SLIDE = 200 };
-static u32 *sl[3]; static int slw, slh, sl_off, sl_dir, sl_n; static u32 sl_us, sl_most; int linux_tab(void), vm_running(void), vm_frozen(void); void vm_freeze(int on);
+static u32 *sl[3]; static int slw, slh, sl_off, sl_dir, sl_n; static u32 sl_us, sl_most; int firefox_tab(void), vm_running(void), vm_frozen(void); void vm_freeze(int on);
 static void sl_row(void *a, int y) { cells((u32 *)a + (u64)y * sys.fh * slw, slw, scr + y * sys.cols, 0, sys.cols, y, y * sys.fh); }
 static void sl_copy(u32 *d, const u32 *s, int n) { copy8(d, s, n >> 1); if (n & 1) d[n - 1] = s[n - 1]; }
 static void sl_mix(void *a, int row) {
@@ -887,7 +890,7 @@ static void sl_mix(void *a, int row) {
         if (sl_dir > 0) sl_copy(o, p + k, slw - k), sl_copy(o + slw - k, q, k); else sl_copy(o, q + slw - k, k), sl_copy(o + k, p, slw - k); }
 }
 /* the grid as a picture. Firefox's rows come one after the other through a single buffer (vm_row), so they are for one thread only */
-static void sl_draw(u32 *to) { int y; if (canvas_shown() && linux_tab()) for (y = 0; y < sys.rows; y++) sl_row(to, y); else parallel(sl_row, to, sys.rows); }
+static void sl_draw(u32 *to) { int y; if (canvas_shown() && firefox_tab()) for (y = 0; y < sys.rows; y++) sl_row(to, y); else parallel(sl_row, to, sys.rows); }
 /* for shot.c: the whole grid as a picture, sys.cols * sys.fw wide; and one line of it */
 int screen_picture(u32 *to) { int w = slw; if (screen_hold || zp || !scr) return 0; slw = sys.cols * sys.fw; sl_draw(to); slw = w; return 1; }
 void screen_line(u32 *to, int y) { int w = sys.cols * sys.fw; cells(to, w, scr + y * sys.cols, 0, sys.cols, y, y * sys.fh); }

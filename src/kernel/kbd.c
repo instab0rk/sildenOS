@@ -113,7 +113,7 @@ int kbd_find(int ch, int *mod) {
     int i, no = kbd_layout_no(); *mod = 0; if (ch == '\n') return 0x1C; if (ch == 8) return 0x0E; if (ch == 9) return 0x0F;
     for (i = 0; i < (int)(sizeof tab / sizeof *tab); i++) { if ((no ? tab[i].n : tab[i].un) == ch) return tab[i].sc; if ((no ? tab[i].s : tab[i].us) == ch) { *mod = 1; return tab[i].sc; } if (no && tab[i].a == ch) { *mod = 2; return tab[i].sc; } } return 0;
 }
-int kbd_ctrl(void) { return lct || rct; }
+int kbd_ctrl(void) { return lct || rct; } int kbd_logo(void) { return lwin || rwin; }
 int kbd_held(int c) { return c == 29 ? lct : c == 97 ? rct : c == 42 ? lsh : c == 54 ? rsh : c == 56 ? lal : c == 100 ? ral : 0; }      /* by Linux' numbers */
 /* ---- a PS/2 mouse or touchpad on the controller's second port ---- */
 void mouse_input(int dx, int dy, int wheel, int b);

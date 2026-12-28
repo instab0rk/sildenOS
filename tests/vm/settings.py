@@ -24,7 +24,7 @@ def click(col, row, *first):                                    # goes there on 
     r = keys(*first); m = len(v.text())
     for d in (True, False): v.cmd('input-send-event', events=[{'type': 'btn', 'data': {'down': d, 'button': 'left'}}]); time.sleep(.15)
     time.sleep(.5); return re.findall(r'settings: (.+)', v.text()[m:])
-v.key('f7'); time.sleep(.6); v.shot('set_over'); is_(click(16, 3)); r = keys('tab', 'tab', 'down'); is_(keys('right'), 'mouse speed 11: 0'); is_(keys('left'), 'mouse speed 10: 0')
+v.key('f7'); v.full(); v.shot('set_over'); is_(click(16, 3)); r = keys('tab', 'tab', 'down'); is_(keys('right'), 'mouse speed 11: 0'); is_(keys('left'), 'mouse speed 10: 0')
 v.key('esc'); is_(click(81, 6, 'ret'), 'mouse speed 11: 0'); v.key('esc'); is_(click(55, 6, 'ret'), 'mouse speed 10: 0'); v.key('esc'); is_(click(8, 8, 'ret')); is_(keys('down', 'right'), 'keyboard firmware: 0'); is_(keys('right'), 'keyboard own: 0'); ok('clicks: the page, a group, the arrows beside a value')
 keys('tab', 'tab', 'tab', 'tab', 'tab', 'tab', 'tab'); time.sleep(.3); v.key('esc'); v.key('ret'); time.sleep(.6); v.shot('set_look')
 r = keys('right'); assert re.fullmatch(r'theme \w+: 0', r[0]), r; theme = r[0].split()[1][:-1]; ok('another theme: ' + theme)

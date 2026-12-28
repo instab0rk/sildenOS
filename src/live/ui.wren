@@ -10,7 +10,7 @@ class UI {
     var cols = Screen.cols
     var rows = Screen.rows
     var active = Sys.tab
-    var desktop = active == "TERMINAL" || active == ""   // "": an empty desk on a second screen
+    var desktop = active == "TERMINAL" || Sys.tiles != 1  // tiles have frames of their own
     var side = (cols >= 120 && !desktop && active != "EDITOR" && active != "WEB") ? (Tabs.panel > 0 ? Tabs.panel : 36) : 0
 
     // top bar: who, then from the right, with a line between them: power, quick settings, time, battery, heat, memory, processor, sound, Bluetooth, network.
@@ -50,6 +50,16 @@ class UI {
     }
     if (_end > 24 + Sys.user.count) {                    // a small screen has only room for the name
       Screen.text(1, 0, Color.hi, Color.node, "sildenOS " + Color.ink(Color.sub) + "//" + Color.ink(Color.text) + " %(Sys.user)@sildenOS")
+      // the workspaces that are in use; a click goes there
+      var x = 23 + Sys.user.count
+      for (i in 1..9) {
+        var state = Sys.workspace(i)
+        if (state > 0 && x < _end - 4) {
+          Screen.text(x, 0, state == 2 ? Color.back : (state == 3 ? Color.hi : Color.text), state == 2 ? Color.hi : Color.node, " %(i) ")
+          Screen.hotspot(x, 0, 3, 1, "workspace%(i)")
+          x = x + 3
+        }
+      }
     } else {
       Screen.text(1, 0, Color.text, Color.node, Text.cut(Sys.user, (_end - 2).max(1)))
     }

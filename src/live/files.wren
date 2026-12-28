@@ -58,12 +58,16 @@ class Files {
 
   selected { _entries.count > 0 ? _entries[_sel] : null }
 
+  // lines for the list. In a narrow, high window the preview is below it
+  below(v) { v.w <= 100 && v.h >= 36 }
+  lines(v) { below(v) ? ((v.h - 5) * 0.45).floor : v.h - 5 }
+
   draw(v) {
     if (_bin != null) return binDraw(v)
     if (_mode == null && Sys.ticks - _checked > 2000) load(selected == null ? null : selected.name)   // notice changes made elsewhere
     var listWidth = v.w > 100 ? (v.w / 2).floor : v.w
     var nameWidth = listWidth - 34
-    var h = v.h - 5
+    var h = lines(v)
     Screen.clear(v)
     Screen.text(v.x + 1, v.y, Color.hi, _dir)
     if (_clip != null) Screen.text(v.x + listWidth - 32, v.y, Color.gw, (_cutting ? "moving: " : "copying: ") + Text.cut(_clip.split("/")[-1], 22))
@@ -88,6 +92,9 @@ class Files {
     if (listWidth < v.w) {
       for (y in 0...v.h - 3) Screen.put(v.x + listWidth, v.y + y, "│", Color.line, Color.back)
       preview(Rect.new(v.x + listWidth + 2, v.y, v.w - listWidth - 3, v.h - 3))
+    } else if (below(v)) {
+      for (x in 0...v.w) Screen.put(v.x + x, v.y + h + 2, "─", Color.line, Color.back)
+      preview(Rect.new(v.x + 1, v.y + h + 3, v.w - 2, v.h - h - 6))
     }
     for (x in 0...v.w) Screen.put(v.x + x, v.y + v.h - 3, "─", Color.line, Color.back)
     var y = v.y + v.h - 2
@@ -244,13 +251,13 @@ class Files {
   mouse(k) {
     var v = Screen.view
     if (k.name == "wheelup" || k.name == "wheeldown") {      // the list moves; the selected line stays in sight
-      var h = v.h - 5
+      var h = lines(v)
       _top = (_top + (k.name == "wheelup" ? -Sys.scrollLines : Sys.scrollLines)).min(_entries.count - h).max(0)
       _sel = _sel.max(_top).min(_top + h - 1).min(_entries.count - 1).max(0)
     } else if (k.name == "click" || k.name == "doubleclick") {
       var listWidth = v.w > 100 ? (v.w / 2).floor : v.w
       var i = _top + Sys.mouseY - (v.y + 2)
-      if (Sys.mouseX < v.x || Sys.mouseX >= v.x + listWidth || Sys.mouseY < v.y + 2 || Sys.mouseY >= v.y + v.h - 3) return true
+      if (Sys.mouseX < v.x || Sys.mouseX >= v.x + listWidth || Sys.mouseY < v.y + 2 || Sys.mouseY >= v.y + 2 + lines(v)) return true
       if (i < 0 || i >= _entries.count) return true
       var again = Sys.touch && i == _sel            // a finger: one tap selects, the next one opens
       _sel = i

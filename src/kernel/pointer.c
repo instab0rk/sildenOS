@@ -29,7 +29,7 @@ static volatile int adx, ady, awh, cur_b, bh, bt, nin; static volatile u8 bq[32]
 static int px, py, have_pos, visible, last_b, wheel_left, started, enabled = 1, speed = 10, tp_started;
 static u64 reports, last_click; static int lcx = -1, lcy; static int ap_hover;       /* ap_hover: this device also moves without touching: a tablet or an emulator's mouse */
 
-static struct { Rect r; int key; } hs[48]; static int nhs; static Rect hs2[48]; static int hk2[48], nh2;
+static struct { Rect r; int key; } hs[200]; static int nhs; static Rect hs2[200]; static int hk2[200], nh2;
 
 /* ---------------------------------------------------------------- input from the drivers */
 static int src_b[3]; static u64 src_t[3]; static u32 src_n[3]; static int same_pad, fw_on = 1; static u64 tp_seen;
@@ -145,7 +145,7 @@ static int zratio, zstate, zsteps, zpage, zax, zay; static double zcur;         
 /* over a web page (zpage) only the page grows, around the place where the pointer or the fingers are: x, y in pixels */
 int linux_focus(void); void linux_pinch(int ratio, int x, int y); static int zfox; static volatile int swipe;      /* zfox: the zoom is Firefox's */
 void pad_swipe(int way) { moved_at = ticks_ms(); swipe = way; }
-static void pinch(int r, int x, int y) { moved_at = ticks_ms(); if (r) { if (!zstate) zfox = linux_focus() && sys.fw && sys.fh && canvas_at(x / sys.fw, y / sys.fh), zcur = 256, zax = x, zay = y, zpage = sys.fw && sys.fh && canvas_at(x / sys.fw, y / sys.fh); if (zstate < 2) zstate = 1, zratio = r; } else if (zstate == 1) zstate = 2; }
+static void pinch(int r, int x, int y) { moved_at = ticks_ms(); if (r) { if (!zstate) zfox = linux_focus() && sys.fw && sys.fh && canvas_at(x / sys.fw, y / sys.fh), zcur = 256, zax = x, zay = y, zpage = !zfox && sys.fw && sys.fh && canvas_at(x / sys.fw, y / sys.fh); if (zstate < 2) zstate = 1, zratio = r; } else if (zstate == 1) zstate = 2; }
 void pad_pinch(int r) { tp_seen = ticks_ms(); pinch(r, px / 256, py / 256); }
 
 /* the touch screen: things happen where the finger is; the pointer stays away */
@@ -209,7 +209,9 @@ static int nclick; static char lastclick[90];                                   
 void hotspot_clear(void) { nhs = 0; }
 void hotspot_swap(void) { int i, n = nhs > nh2 ? nhs : nh2; for (i = 0; i < n; i++) { Rect r = hs[i].r; int k = hs[i].key; hs[i].r = hs2[i]; hs[i].key = hk2[i]; hs2[i] = r; hk2[i] = k; } i = nhs; nhs = nh2; nh2 = i; }      /* those of the other screen (screen.c) */
 void pointer_center(void) { px = sys.cols * sys.fw * 128; py = sys.rows * sys.fh * 128; have_pos = visible = 1; }
-void hotspot(Rect r, int key) { if (nhs < 48) { hs[nhs].r = r; hs[nhs].key = key; nhs++; } }
+void hotspot(Rect r, int key) {
+    if (tile_on) { Rect c = tile_clip; int x = r.x + r.w, y = r.y + r.h; if (r.x < c.x) r.x = c.x; if (r.y < c.y) r.y = c.y; if (x > c.x + c.w) x = c.x + c.w; if (y > c.y + c.h) y = c.y + c.h; r.w = x - r.x; r.h = y - r.y; if (r.w < 1 || r.h < 1) return; }
+    if (nhs < 200) { hs[nhs].r = r; hs[nhs].key = key; nhs++; } }
 /* a menu lies on top: only the top bar can still be pressed; all: not even that */
 void hotspot_only_bar(int all) { int i, n = 0; for (i = 0; i < nhs && !all; i++) if (!hs[i].r.y && hs[i].key >= K_POWER) hs[n++] = hs[i]; nhs = n; }
 static int hit(int x, int y) { int i; for (i = nhs - 1; i >= 0; i--) if (x >= hs[i].r.x && y >= hs[i].r.y && x < hs[i].r.x + hs[i].r.w && y < hs[i].r.y + hs[i].r.h) return hs[i].key; return 0; }
@@ -231,10 +233,11 @@ static void play_step(void) {
 /* a finger is less exact than an arrow: something to press in the row above or below counts too */
 int hotspot_at(int x, int y) { return hit(x, y); }
 static int hit_near(int x, int y) { int n = hit(x, y), i, d; if (n) return n; if (y == 1 && (n = hit(x, 0)) >= K_POWER) return n; for (d = 1; d <= 2; d++) for (i = -1; i <= 1; i++) { if ((n = hit(x + i * d, y - 1)) && n < K_POWER) return n; if ((n = hit(x + i * d, y + 1))) return n; } return 0; }
+int click_new, tile_what; int kbd_logo(void); extern int tray_on;     /* click_new: a click that may be on another window. tile_what: what came with K_TILE (tiles.c) */
 static int zoom_left, held, drag, hx, hy, hcx, hcy; static u64 drag_at; int kbd_ctrl(void);
 static int clicked(Key *k, int touch) {                             /* a click or tap at sys.mx, sys.my */
     u64 t = ticks_ms(); int n, near = touch ? 2 : 0, dbl = t - last_click < 450 && abs(sys.mx - lcx) <= near && abs(sys.my - lcy) <= near / 2;
-    last_click = dbl ? 0 : t; lcx = sys.mx; lcy = sys.my; sys.touch = touch;
+    click_new = 1; last_click = dbl ? 0 : t; lcx = sys.mx; lcy = sys.my; sys.touch = touch;
     k->key = dbl ? K_DCLICK : K_CLICK; nclick++; snprintf(lastclick, sizeof lastclick, "at %d s in %s, column %d row %d%s", (int)(t / 1000), sys.tabs[sys.tab].name, sys.mx, sys.my, touch ? ", a finger" : "");
     if ((n = touch ? hit_near(sys.mx, sys.my) : hit(sys.mx, sys.my)) > 0) k->key = n; else if (n < 0) { k->key = 0; k->ch = -n; }
     return 1;
@@ -265,7 +268,7 @@ static volatile int keyed; static int key_go;
 int scroll_way(int line, int *x, int *y); int pointer_glide(int line) { int x, y, d; if (!enabled || !started || !have_pos || (d = scroll_way(line, &x, &y)) == -2000000000) return 0; key_go = d; keyed = wheel_go = 0; return 1; }
 static u64 zframed;
 static void zoom_step(void) {
-    int exact, lo, hi, n; double want; u64 t = ticks_ms(); if (!zstate) return; moved_at = t;
+    int exact, lo, hi, n; double want; u64 t = ticks_ms(); if (!zstate || zfox) return; moved_at = t;        /* Firefox zooms by itself: pointer_poll() tells it, also that the fingers let go */
     if (zpage) {
         if (zstate == 1) { if (t - zframed < 10) return; zframed = t; zcur += (zratio * 256 / 1000.0 - zcur) * .55; if (page_zoom_show(zcur / 256, zax, zay)) return; }
         page_zoom_done(); zstate = zpage = 0; return;
@@ -295,12 +298,19 @@ int pointer_poll(Key *k) {
     if (!have_pos) { px = w / 2; py = h / 2; have_pos = 1; }
     was = visible;
     if (dx || dy || have_pos == 2) {
-        px += dx; py += dy; if (side_on && !cur_b && b < 0 && have_pos == 1 && side_cross(&px, &py)) { w = sys.cols * sys.fw * 256; h = sys.rows * sys.fh * 256; ascroll = wheel_left = wheel_go = 0; visible = 1; redraw(); }
+        px += dx; py += dy; if (side_on && (tiles_grabbed() == 1 ? b != 0 : !cur_b && b < 0) && have_pos == 1 && side_cross(&px, &py)) { w = sys.cols * sys.fw * 256; h = sys.rows * sys.fh * 256; ascroll = wheel_left = wheel_go = 0; visible = 1; redraw(); }
         if (px < 0) px = 0; if (py < 0) py = 0; if (px >= w) px = w - 1; if (py >= h) py = h - 1;
         visible = 1; if (have_pos == 2) have_pos = 1;                /* only moving it shows the arrow */
     }
-    if (swipe) { k->key = swipe > 0 ? K_RIGHT : K_LEFT; k->logo = k->shift = 1; swipe = 0; return 1; }      /* as if somebody had pressed that */
+    if (swipe) { k->key = swipe > 0 ? K_RIGHT : K_LEFT; k->logo = k->ctrl = k->shift = 1; swipe = 0; return 1; }      /* as if somebody had pressed that */
     if (zstate && zfox) { static u64 sent; if (zstate != 1) linux_pinch(zratio, zax, zay), linux_pinch(0, 0, 0), zstate = zfox = 0; else if (ticks_ms() - sent >= 12) sent = ticks_ms(), linux_pinch(zratio, zax, zay); }
+    {   /* Start and a button: windows are moved, or made larger and smaller */
+        static int grab; int down = b >= 0 ? b & ~last_b & 3 : 0;
+        if (grab || (down && kbd_logo() && !tray_on)) {
+            if (visible != was || px / 256 != ox || py / 256 != oy) flush(); sys.mouse = visible; if (b >= 0) last_b = b; pointer_cell(&sys.mx, &sys.my); sys.touch = 0; ev_x = px / 256; ev_y = py / 256;
+            if (!grab) grab = down & 1 ? 1 : 2, tile_what = grab; else if (b >= 0 && !(b & grab)) grab = 0, tile_what = 4; else if (dx || dy) tile_what = 3; else return 0; held = drag = 0; k->key = K_TILE; return 1;
+        }
+    }
     if (linux_pointer(px / 256, py / 256, dx || dy, b, dw, ascroll, tqt != tqh || tscroll)) { ascroll = 0; wheel_left = wheel_go = 0; if (b >= 0) last_b = b; held = 0; if (visible != was || (visible && (px / 256 != ox || py / 256 != oy))) flush(); sys.mouse = visible; return 0; }
     if (visible != was || (visible && (px / 256 != ox || py / 256 != oy))) flush();
     sys.mouse = visible;
@@ -311,7 +321,7 @@ int pointer_poll(Key *k) {
         if (what == 'u') { k->key = K_DROP; return 1; }
         sys.mx = x; sys.my = y;
         if (what == 't') return clicked(k, 1);
-        if (what == 'h') { hcx = x; hcy = y; k->key = K_HOLD; return 1; }
+        if (what == 'h') { click_new = 1; hcx = x; hcy = y; k->key = K_HOLD; return 1; }
         sys.sx = hcx; sys.sy = hcy; k->key = K_DRAG; return 1;
     }
     if (tscroll && scrolled(k, &tscroll, tcx, tcy, 1)) return 1;
@@ -321,13 +331,13 @@ int pointer_poll(Key *k) {
     if (b >= 0) {
         int down = b & ~last_b, up = last_b & ~b; last_b = b;
         if (down & 1) { held = 1; drag = 0; hx = px; hy = py; hcx = sys.mx; hcy = sys.my; }
-        if (down & 2) { k->key = K_RCLICK; return 1; }
+        if (down & 2) { click_new = 1; k->key = K_RCLICK; return 1; }
         if (down & 4) { ev_x = px / 256; ev_y = py / 256; return clicked(k, 0); }
         if ((up & 1) && held) { held = 0; if (drag) { drag = 0; k->key = K_DROP; return 1; } sys.mx = hcx; sys.my = hcy; ev_x = hx / 256; ev_y = hy / 256; return clicked(k, 0); }
     }
     if (held) {
         moved_at = ticks_ms();
-        if (!drag && (glass_draw ? abs(px - hx) > 256 || abs(py - hy) > 256 : (abs(px - hx) > sys.fw * 192 || abs(py - hy) > sys.fh * 128) && (sys.mx != hcx || sys.my != hcy))) drag = 1, dx = 1;
+        if (!drag && (glass_draw ? abs(px - hx) > 256 || abs(py - hy) > 256 : (abs(px - hx) > sys.fw * 192 || abs(py - hy) > sys.fh * 128) && (sys.mx != hcx || sys.my != hcy))) drag = 1, dx = 1, click_new = 1;
         if (drag && (dx || dy || (ticks_ms() - drag_at > 50 && (sys.my <= sys.view.y || sys.my >= sys.view.y + sys.view.h - 1)))) {       /* at the edge it goes on, so the text scrolls */
             drag_at = ticks_ms(); sys.sx = hcx; sys.sy = hcy; ev_x = px / 256; ev_y = py / 256; ev_sx = hx / 256; ev_sy = hy / 256; k->key = K_DRAG; return 1;
         }

@@ -40,10 +40,10 @@ def play(n, wait): v.type(f'mouse play /home/fin/{n}\n'); time.sleep(1.5 + wait)
 for i in range(3): v.run('cat /src/kernel/pointer.c', '$ ', 60)
 ride('terminal', (10, 100, 1540, 1040), 'down63', 41, 55); ok('terminal: the text follows by pixels, the line at the edge comes in bit by bit; lifted, it goes on to a whole line')
 play('up5000', 3); a = grab('e0'); play('up5000', 1); d, n, all_ = shift(a, grab('e1'), (10, 100, 1540, 900)); assert d % 20 == 0 and n < all_ * .03 + 60, (d, n); ok('the end: it stops there')
-v.type('edit /src/kernel/pointer.c\n'); time.sleep(1.5); v.key('f1'); time.sleep(.5); ride('editor', (300, 100, 1880, 960), 'up53', -45, -31, 'f3'); ok('editor')
-v.type('files /src/vendor/bearssl\n'); time.sleep(1.5); v.key('f1'); time.sleep(.5); ride('files', (30, 100, 700, 900), 'up53', -45, -31, 'f2'); ok('FILES')
+v.type('edit /src/kernel/pointer.c\n'); time.sleep(1.5); v.full(); v.key('f1'); time.sleep(.5); ride('editor', (300, 100, 1880, 960), 'up53', -45, -31, 'f3'); ok('editor')
+v.type('files /src/vendor/bearssl\n'); time.sleep(1.5); v.full(); v.key('f1'); time.sleep(.5); ride('files', (30, 100, 700, 900), 'up53', -45, -31, 'f2'); ok('FILES')
 v.type('mkdir /home/t; for x in 1; do\n') if 0 else None
-v.type('cat /src/live/web.wren > /home/page.txt\n'); time.sleep(1); v.type('web /home/page.txt\n'); time.sleep(3); v.key('f1'); time.sleep(.5); ride('web', (30, 130, 1540, 1000), 'up53', -45, -31, 'f5'); ok('WEB')
+v.type('cat /src/live/web.wren > /home/page.txt\n'); time.sleep(1); v.type('web /home/page.txt\n'); time.sleep(3); v.full(); v.key('f1'); time.sleep(.5); ride('web', (30, 130, 1540, 1000), 'up53', -45, -31, 'f5'); ok('WEB')
 v.run('mouse play /home/fin/slow', '$ ')
 frames = []
 time.sleep(.8)

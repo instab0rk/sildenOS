@@ -26,21 +26,31 @@ def window():
     t = log(lambda: (v.key('tab'), v.key('ret'), time.sleep(1.5), v.key('ret'))); assert 'screens: kept' in t, t; ok('kept')
     t = log(lambda: v.key('left')); assert 'goes to the left' in t, t; t = log(lambda: v.key('up')); assert 'goes above' in t, t; v.key('right'); time.sleep(.5); ok('the arrow keys move the monitor'); shot('sc_win2')
     fast(-60, -60); rel(1115 * 4 // 3, 450 * 4 // 3); time.sleep(.3); btn(True); rel(-400, 0); shot('sc_drag'); rel(-200, 0); t = log(lambda: btn(False)); assert 'goes to the left' in t, t; shot('sc_left'); ok('dragged to the left with the mouse')
-    v.key('esc'); v.run('settings screens', '$ '); time.sleep(1); shot('sc_set'); t = log(lambda: (v.key('down'), v.key('right'), time.sleep(.3), v.key('right'))); assert 'monitor beside below: 0' in t and 'monitor beside right: 0' in t, t; ok('SETTINGS: the same picture, and what goes with it')
+    v.key('esc'); v.run('settings screens', '$ '); time.sleep(1); shot('sc_tile'); v.full(); shot('sc_set'); t = log(lambda: (v.key('down'), v.key('right'), time.sleep(.3), v.key('right'))); assert 'monitor beside below: 0' in t and 'monitor beside right: 0' in t, t; ok('SETTINGS: the same picture, and what goes with it')
     # the picture in SETTINGS: it begins at column 30, row 16 there; the monitor is on the right
     fast(-60, -60); rel(860 * 4 // 3, 400 * 4 // 3); btn(True); rel(-250, 0); shot('sc_drag2'); rel(-450, 0); t = log(lambda: btn(False)); shot('sc_set2'); assert 'goes to the left' in t, t; ok('and dragged there')
     v.quit()
 def desk():
     start(); v.run('monitor beside right', '$ '); time.sleep(1.5); fast(-60, -60); fast(0, 60, 9); t = log(lambda: fast(60, 0, 60)); assert 'screen: the monitor' in t, t; ok('the pointer goes over the edge, and the keys with it')
-    v.key('f2'); time.sleep(1); a, b = both('sc_files'); assert lit(a) > 100 and differ(a, b) > 20000; ok('FILES there, the terminals here')
+    assert re.search(r'windows: 2:', re.sub('\x01.', '', v.text())), 'a workspace of its own'; v.key('f2'); time.sleep(1); a, b = both('sc_files'); assert lit(a) > 100 and differ(a, b) > 20000; ok('FILES there, the terminals here')
     t = log(lambda: fast(-60, 0, 90)); assert "screen: the laptop's" in t, t; v.run('echo hello from here', 'hello from here'); time.sleep(.8); c, d = both('sc_type'); assert differ(a, c) > 500; ok('back again: typing goes to the terminal')
     v.key('meta_l', 'shift', 's'); time.sleep(1); t = log(lambda: fast(60, 0, 60)); assert 'screen:' not in t, t; v.key('ret'); time.sleep(1.5); assert re.search(r'screenshot: /home/pictures/\S+, 1920 x 1080', v.text()); ok('a screenshot of one of them: the pointer stays there meanwhile')
     v.key('meta_l', 'o'); time.sleep(1); e, f = both('sc_swap'); box = (0, 60, 1300, 1000); assert differ(e.crop(box), d.crop(box)) < 9000 and differ(f.crop(box), c.crop(box)) < 9000, (differ(e.crop(box), d.crop(box)), differ(f.crop(box), c.crop(box))); ok('Start+O changes the two over')
     t = log(lambda: v.key('meta_l', 'd')); assert 'screen: the monitor' in t, t; ok('Start+D: the terminals are on the other one, so the keys go there'); v.run('echo on the monitor', 'on the monitor')
-    v.key('meta_l', 'shift', 'right'); time.sleep(1); both('sc_next'); v.key('meta_l', 'd'); time.sleep(.5); v.key('f12'); time.sleep(1.5); both('sc_theme'); v.key('meta_l', 'tab'); time.sleep(.5); ok('another workspace, another theme')
+    v.key('meta_l', 'ctrl', 'shift', 'right'); time.sleep(1); both('sc_next'); v.key('meta_l', 'd'); time.sleep(.5); v.key('f12'); time.sleep(1.5); both('sc_theme'); v.key('meta_l', 'tab'); time.sleep(.5); ok('another workspace, another theme')
     v.key('meta_l', 'd'); v.run('settings lock', '$ '); [v.key(k) for k in ('down', 'down', 'ret')]; time.sleep(.5); [(v.type(x), v.key('tab'), time.sleep(.2)) for x in ('tester', 'secret12')]; v.type('secret12'); v.key('ret'); time.sleep(3); v.key('meta_l', 'l'); time.sleep(1.5); a, b = both('sc_lock'); assert min(lit(a), lit(b)) == 0 < max(lit(a), lit(b)), (lit(a), lit(b)); ok('locked: the other screen is dark')
     v.type('secret12\n'); time.sleep(2); a, b = both('sc_open'); assert min(lit(a), lit(b)) > 100; ok('and there again afterwards')
     v.quit()
+def carry():
+    start(); v.run('monitor beside right', '$ '); time.sleep(1.5); fast(-60, -60); fast(0, 60, 9); fast(60, 0, 60); v.key('f2'); meta = lambda d: v.cmd('input-send-event', events=[{'type': 'key', 'data': {'down': d, 'key': {'type': 'qcode', 'data': 'meta_l'}}}])
+    def windows(*want):                                              # the last line about them, which begins and goes on like this
+        e = time.time() + 8
+        while True:
+            w = re.findall(r'windows: (.*)', re.sub('\x01.', '', v.text()))[-1]
+            if w.startswith(want[0]) and want[-1] in w: return
+            assert time.time() < e, (w, want); time.sleep(.2)
+    windows('2: *FILES'); meta(True); btn(True); fast(-60, 0, 70); shot('sc_carry'); btn(False); meta(False); windows('1: terminal-1', '*FILES'); both('sc_carried'); ok('Start and the mouse take a window over to the other screen')
+    v.key('meta_l', 'shift', '2'); time.sleep(1); both('sc_sent'); v.key('meta_l', '2'); windows('2: *FILES'); ok('Start+Shift+2 sends it back there, and Start+2 goes to that screen'); v.quit()
 def again():
     start(); v.run('monitor beside left', '$ '); time.sleep(1); v.run('monitor main monitor', '$ '); time.sleep(1); m = v.mark = len(v.text()); v.type('reboot\n'); v.wait('READY', 60); v.wait('$ '); time.sleep(3); a, b = both('sc_main'); t = v.text()[m:]; assert t.count('beside each other') == 1, t
     assert lit(a) > 100 and lit(b) > 100 and differ(a, b) > 5000; v.run('monitor', 'to the left of the laptop; the main screen is the monitor'); ok('it stays after a restart, with the monitor as the main one')
@@ -49,5 +59,5 @@ def sizes():
     start(4); v.run('monitor beside above', '$ '); time.sleep(2); a, b = both('sc_small'); print('      ', a.size, b.size); assert a.size != b.size and lit(b) > 100; ok('a smaller monitor, above')
     fast(-60, 60, 30); fast(60, 0, 3); t = log(lambda: fast(0, -60)); assert 'screen: the monitor' in t, t; v.key('f3'); time.sleep(1); both('sc_small2'); t = log(lambda: fast(0, 60)); assert "screen: the laptop's" in t, t; ok('over the upper edge, and back')
     v.run('snake') ; time.sleep(1.5); both('sc_small3'); v.key('meta_l', 'd'); time.sleep(.5); v.run('help', '$ '); time.sleep(1); both('sc_small4'); t = log(lambda: v.run('monitor find')); v.type('n'); v.quit()
-for f in ([globals()[sys.argv[1]]] if len(sys.argv) > 1 else [window, desk, again, sizes]): f()
+for f in ([globals()[sys.argv[1]]] if len(sys.argv) > 1 else [window, desk, carry, again, sizes]): f()
 print('ALL PASSED')

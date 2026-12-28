@@ -36,6 +36,7 @@ class VM:
             time.sleep(.15)
         s.shot('timeout'); s.quit(); raise SystemExit(f'TIMEOUT waiting for {w!r}. Log tail:\n'+s.text()[-1800:])
     def run(s, line, w=None, t=60): s.mark = len(s.text()); s.type(line+'\n'); w and s.wait(w, t)
+    def full(s): time.sleep(.4); s.key('meta_l', 'f'); time.sleep(.4)         # the window that was just opened gets the whole screen (tiles.c)
     def shot(s, n):
         s.cmd('screendump', filename=str(B/f'{n}.png'), format='png'); time.sleep(.3)
     def quit(s):

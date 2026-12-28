@@ -3,10 +3,10 @@
 **An operating system for ordinary PCs that you can rewrite while it runs.** It looks like a terminal from the eighties, runs directly on the hardware, and carries
 its own source code, editor and compiler. Save a file and the change is on the screen. Break something and you go back to the snapshot before.
 
-![Terminals as tiles](docs/pictures/desktop.png)
+![Every window is a tile](docs/pictures/desktop.png)
 
 - **Changed while it runs**: the interface, the commands, the themes, even the kernel.
-- **A desktop from the keyboard**: terminals as tiles, workspaces, search, a calendar, wallpapers.
+- **A desktop from the keyboard**: every window is a tile, nine workspaces, search, a calendar, wallpapers.
 - **Wi-Fi, sound, touchpad, firewall**: drivers of its own.
 - **Firefox**, in a small Linux behind the glass.
 - **Programs in Python, JavaScript, Lua, C or [Wren](https://wren.io)**: write them in its editor, press Ctrl+R and they run.
