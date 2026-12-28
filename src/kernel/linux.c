@@ -134,7 +134,7 @@ void linux_tick(void) {
     if (there && !here && run && !bye) { all_up(); if (buttons) press(0), vm_input(1, 0, 0, 0); } there = here;
     if (run != was) { was = run; memset(down, 0, sizeof down); buttons = 0; linked = -1; if (!run) seen_it = 0; if (shown) redraw(); }
     if (run) { int on = net_online(); if (on != linked) { if (linked >= 0) vm_say(on ? "online\n" : "offline\n"); linked = on; vm_link(on); } }
-    if (run && seen_it && clip_linux != clip_count) { clip_linux = clip_count; if (*clipboard()) vm_say("clip\n"); }                /* copied in sildenOS: Firefox may paste it */
+    if (run && seen_it && clip_linux != clip_count) { clip_linux = clip_count; { int n; if (*clipboard() || clip_image(&n)) vm_say("clip\n"); } }                /* copied in sildenOS: Firefox may paste it */
     { static u64 next; static int taps; if (!run || !seen_it) taps = 0, next = 0; else if (here && taps < 4 && ticks_ms() > next) { next = ticks_ms() + 1500; taps++; if (!down[42]) key(42, 1), key(42, 0); } }      /* a tap on Shift: until then the window manager may not have given the keyboard to the window */
     if (!run || !seen_it) seen_at = 0; else if (!seen_at) seen_at = ticks_ms(); else if (seen_at > 1 && ticks_ms() - seen_at > 40000) { char t[400]; vmdev_state(t, sizeof t); klog("firefox: %u pictures after 40 s;%s\n", vm_frames, *t ? t : " nothing waits"); vm_say("report\n"); seen_at = 1; }      /* into the log, for the case that it stops */
     { extern int vm_every; int power_hot(int film), live_on(void); vm_every = seen_it && !shown ? 45000 : power_hot(live_on()) ? 33333 : 16667; }      /* nobody looks, or it is hot: fewer pictures. Firefox never draws more than are shown */

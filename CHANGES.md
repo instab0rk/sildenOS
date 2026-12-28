@@ -1,5 +1,12 @@
 # What is new
 
+## 1.63
+- **Draw on the screen: Start+Shift+D.** Pen, line, arrow, box and marker in eight colors, with the pointer or a finger. Ctrl+Z takes one back, Delete all of them. Start+Shift+S takes a part of the picture with the drawings on it, Start+S the whole screen, and then they are gone. Esc puts them away without a picture. Also `draw`.
+- **Screenshots go on the clipboard too, and Firefox shares it.** Take one and press Ctrl+V in a page. The other way round, a picture copied in Firefox is saved with V in FILES. C on a PNG in FILES copies the picture as well.
+- **The picture turns by itself** when the laptop is folded into a tent or a tablet, and back again. It asks the sensor in the AMD processor and Lenovo's hinge. SETTINGS, Screens, "Turns by itself" switches it off; Start+T still turns it by hand.
+- **Three fingers to the side on the touch screen** change the workspace after a shorter way, and also when one of them is lost for a moment. This needs sildenOS' own driver for the touch screen.
+- The touch screen gets more time to describe itself when it starts. If it does not start, `hardware` now says why, and it shows what the sensor and the hinge say.
+
 ## 1.62
 - **Two screens beside each other.** With a monitor plugged in, each screen shows a workspace of its own: Firefox on the monitor and the terminals on the laptop, for example. The pointer goes over the edge from one to the other and takes the keys with it; a finger on the laptop's screen brings them there.
 - **A window to arrange them: Start+Shift+M**, or `monitor window`. Drag a screen to where it stands (left, right, above, below), choose the main one, the same picture on both, or only one of the two. If you don't press KEEP IT within 12 seconds, everything goes back by itself, so a dark screen is no problem.

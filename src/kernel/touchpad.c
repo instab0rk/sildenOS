@@ -315,7 +315,7 @@ static int i2c_init(Dev *d) {
 static int aborted(void) { u32 src = rd(ABRT_SRC); (void)rd(CLR_TX_ABRT); i2c_enable(0); return src & 1 ? 0 : -(int)(src | 0x10000); }   /* 0: nobody at that address */
 /* write wl bytes, then read rl bytes (repeated start); 1 when done, 0 when the device did not answer */
 static int xfer_(int addr, const u8 *w, int wl, u8 *r, int rl) {
-    int sent = 0, asked = 0, got = 0, total = wl + rl, i; u64 end = ticks_ms() + 60;
+    int sent = 0, asked = 0, got = 0, total = wl + rl, i; u64 end = ticks_ms() + 60 + total / 7;      /* 100 kHz: about 11 bytes in a millisecond. A touch screen describes itself in a thousand and more */
     if (!i2c_enable(0)) return 0;
     if (D->set_[0] && (rd(CON) != D->set_[0] || rd(FS_HC) != D->set_[1] || rd(FS_LC) != D->set_[2] || rd(INTR_MASK))) { static int told; wr(CON, D->set_[0]); wr(FS_HC, D->set_[1]); wr(FS_LC, D->set_[2]); wr(INTR_MASK, 0); wr(RX_TL, 0); wr(TX_TL, 0); if (!in_irq && told++ < 3) tlog("somebody changed the settings of the bus at %x: put right\n", (unsigned)icb); }
     wr(TAR, addr); (void)rd(CLR_INTR); (void)rd(CLR_TX_ABRT);
@@ -346,7 +346,7 @@ static Dev *volatile trying; static volatile int taken;                         
 static int xfer(int addr, const u8 *w, int wl, u8 *r, int rl) { u64 t; int x; if (taken) return 0; t = tpl_min(16); bus_busy++; x = xfer_(addr, w, wl, r, rl); bus_busy--; tpl_back(t); return x; }
 
 /* ---------------------------------------------------------------- HID */
-static int have, bad; static u8 rep[2048]; static int nrep; static u8 raw[16][26]; static int rawn;
+static int have, bad; static u8 rep[4096]; static int nrep; static u8 raw[16][26]; static int rawn;
 static char what[80];
 
 static int hid_cmd(int opcode, int arg) { u8 b[4] = { cmd_reg, cmd_reg >> 8, arg, opcode }; return xfer(tp->addr, b, 4, 0, 0); }
@@ -528,7 +528,7 @@ static int bring_up(Dev *d, int screens_too) {
 
 /* ---------------------------------------------------------------- public */
 static int state, gstate;                                       /* 0 not tried, 1 working, 2 none or failed, 3 off; gstate: the touch screen */
-static char why[120], gwhy[120];
+static char why[120], gwhy[220];
 
 /* "on", "off" or "trying": in /silden/touchpad.cfg, or on a read-only start (a live USB stick) in the firmware's
  * settings memory, so that a start that hangs while starting the touchpad is noticed there too */
@@ -894,6 +894,7 @@ static int start_devs(void *a) {                                  /* one touchpa
             if ((state == 1 && gstate == 1) || devs[i].off || (pass && (!later[i] || state == 1))) continue;
             D = state == 1 ? &drv[1] : &drv[0]; memset(D, 0, sizeof *D); phase(6000, "device %02x (%s)", devs[i].addr, devs[i].hid);
             r = try_up(&devs[i], pass);
+            if (r <= 0 && gstate != 1 && !gwhy[0]) { int e = tln, b; while (e > 0 && tl[e - 1] == '\n') e--; for (b = e; b > 0 && tl[b - 1] != '\n'; b--); snprintf(gwhy, sizeof gwhy, "%s (%s) did not start: %.*s", devs[i].hid, devs[i].path, e - b > 70 ? 70 : e - b, tl + b); }      /* for "hardware" */
             if (r == 2) later[i] = 1;
             else if (r == 1 && state != 1) { state = 1; snprintf(why, sizeof why, "%s (%s), %s", devs[i].hid, devs[i].path, what); tlog("working: %s\n", why); }
             else if (r == 3 && gstate != 1) { if (D != &drv[1]) { drv[1] = *D; memset(D, 0, sizeof *D); } gstate = 1; snprintf(gwhy, sizeof gwhy, "%s (%s), %s", devs[i].hid, devs[i].path, what); tlog("working: %s\n", gwhy); }

@@ -36,7 +36,7 @@ static void kernel_main(void) {
     if (sys.installer) sys.safemode = 1;                       /* installing needs the screen, the disks and keys: nothing more */
     if (!sys.installer) { void user_load(void); user_load(); }          /* safe mode asks for the password as well */
     if (!sys.safemode) {
-        { void log_begin(void); log_begin(); } settings_load(); { void monitor_load(void); monitor_load(); } alias_load(); fw_load(); session_load();
+        { void log_begin(void); log_begin(); } settings_load(); { void monitor_load(void); monitor_load(); void fold_load(void); fold_load(); } alias_load(); fw_load(); session_load();
         snprintf(p, sizeof p, "/silden/snap/%s/src/config/themes.wren", sys.snapshot);
         { char *t = read_file(p, 0); if (t) { wren_load("/src/config/themes.wren", t); free(t); } }
     }

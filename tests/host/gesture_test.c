@@ -84,5 +84,8 @@ int main(void) {
     at(0, 100, 120, 0, -80); at(1, 130, 118, 0, -80); tgo(1, 30); tgo(2, 400); tup(); TOK(g.sc < -2000 && !g.zoom && !g.tap, "two fingers the same way: scrolls");
     at(0, 100, 80, 0, 0); at(1, 120, 85, 0, 0); at(2, 135, 95, 0, 0); tgo(3, 300); tup(); TOK(!g.tap && !g.hold && !g.sc && !g.zoom, "a hand on the glass: nothing");
     at(0, 200, 80, -120, 0); at(1, 215, 82, -120, 0); at(2, 230, 84, -120, 0); tgo(1, 16); tgo(3, 400); tgo(1, 30); tup(); i = swipes; swipes = 0; TOK(i == 1 && !g.tap && !g.sc && !g.zoom, "three fingers to the left: the next workspace");
+    at(0, 100, 80, 70, 0); at(1, 130, 82, 70, 0); at(2, 160, 84, 70, 0); tgo(3, 130); tgo(2, 20); tgo(3, 130); tup(); i = swipes; swipes = 0; TOK(i == -1 && !g.tap && !g.sc && !g.zoom, "18 mm to the right, with one of them lost for a moment: the one before, once (%d)", i);
+    at(0, 100, 80, 0, 0); at(1, 130, 82, 0, 0); at(2, 160, 84, 0, 0); tgo(3, 60); at(3, 230, 90, 0, 0); tgo(4, 100); tgo(3, 60); tup(); i = swipes; swipes = 0; TOK(!i, "a fourth that comes and goes moves nothing");
+    { extern int glass_draw; glass_draw = 1; at(0, 100, 80, 40, 0); tgo(1, 100); tup(); glass_draw = 0; TOK(g.hold == 1 && g.drag > 5 && g.drop == 1 && !g.tap && !g.sc, "while drawing on the screen a finger draws at once"); }
     printf(fails ? "SOME FAILED\n" : "ALL PASSED\n"); return fails != 0;
 }

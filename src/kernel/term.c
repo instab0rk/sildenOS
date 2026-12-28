@@ -221,7 +221,7 @@ static void undo(void) { if (!nun) return; nun--; ln = un[nun].n; lp = un[nun].p
 static void undo_forget(void) { while (nun) free(un[--nun].t); run = 0; }
 /* the clipboard goes in at the cursor; its lines become commands separated by ; and nothing runs before Enter */
 void term_paste(void) {
-    const char *s = clipboard(); int c, gap = 0; keep(0); top_off = 0; if (s_on && whole == cur + 1) ln = lp = 0; term_unselect();
+    const char *s = clipboard(); int c, gap = 0; if (clip_image(&c)) { set_status(C_GW, "There is a picture on the clipboard. V in FILES saves it, Ctrl+V in Firefox puts it into a page"); return; } keep(0); top_off = 0; if (s_on && whole == cur + 1) ln = lp = 0; term_unselect();
     while (*s && ln < 1000) {
         c = utf8_next(&s); if (c == '\r') continue; if (c == '\n') { gap = 1; continue; } if (c == 9) c = ' '; if (c < 32) continue;
         if (gap && lp && ln < 998) { memmove(lb + lp + 2, lb + lp, (ln - lp) * 2); lb[lp++] = ';'; lb[lp++] = ' '; ln += 2; } gap = 0;

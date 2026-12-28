@@ -142,6 +142,7 @@ int  on_main(int (*fn)(void *arg), void *arg);               /* from a helper: r
 /* copy and paste */
 const char *clipboard(void);                                 /* "" when empty */
 void set_clipboard(const char *text);
+const u8 *clip_image(int *n); void set_clip_image(u8 *png, int n); int is_png(const u8 *d, int n);      /* a picture on it, as a PNG file; 0 when there is none. Setting one keeps the memory, which has to be from malloc */
 
 /* system */
 int  open_in_editor(const char *path);

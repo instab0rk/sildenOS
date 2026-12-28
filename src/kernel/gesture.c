@@ -218,9 +218,11 @@ void gesture_tick(u64 t) {
  *   one finger     the page follows it, and glides on when it is let go
  *   resting        for HOLD_MS: highlights the word there; moving on highlights more
  *   two fingers    apart or together: zoom; the same way: scroll
- *   three fingers  to the side: another workspace
+ *   three fingers  to the side: another workspace (four do as well)
+ * While something is being drawn on the screen (glass_draw, shot.c) a finger draws from the moment it lands.
  */
-enum { SLOP = 250, HOLD_MS = 450, TWO_AT = 300 };
+int glass_draw;
+enum { SLOP = 250, HOLD_MS = 450, TWO_AT = 300, GLASS_SWIPE = 1500 };
 enum { T_NONE, T_DOWN, T_MOVE, T_HELD, T_TWO, T_ZOOM, T_OVER };
 static Touch q0[2]; static int tn, tmode, tx, ty, tx0, ty0, td, tid; static u64 tt, tt0; static double tv, tg, trest; static u64 tgt;
 static int zooming;
@@ -230,8 +232,9 @@ void touch_stop(void) { tg = 0; }
 static void touch_(u64 t, const Touch *c, int n) {
     int x, y, d, dy; u64 dt = t - tt;
     if (n > 2) {                                                                          /* three: to the side is another workspace. Otherwise a palm */
-        static int sx, sy, gone; int i; for (x = y = i = 0; i < n; i++) x += c[i].x, y += c[i].y; x /= n; y /= n; if (tmode == T_HELD) scr_drop();
-        if (tn != n) sx = x, sy = y, gone = tn > 2 ? gone : 0; else if (n == 3 && !gone && iabs(x - sx) >= SWIPE_AT * 2 && iabs(x - sx) >= iabs(y - sy) * 2) gone = 1, pad_swipe(x < sx ? 1 : -1);
+        static int sx, sy, wx, wy, gone; static u64 last3; int i; for (x = y = i = 0; i < n; i++) x += c[i].x, y += c[i].y; x /= n; y /= n; if (tmode == T_HELD) scr_drop();
+        if (tn < 3 && (!tn || t - last3 > 100)) wx = wy = gone = 0; last3 = t; if (tn < 3) ; else if (tn == n && iabs(x - sx) < 3000 && iabs(y - sy) < 3000) wx += x - sx, wy += y - sy;      /* the way, also when one of them is lost for a moment: then only their middle leaps */
+        sx = x; sy = y; if (n < 5 && !gone && iabs(wx) >= GLASS_SWIPE && iabs(wx) >= iabs(wy) * 2) gone = 1, pad_swipe(wx < 0 ? 1 : -1);
         tmode = T_OVER; tn = n; tt = t; return; }
     if (!n) {
         if (tmode == T_DOWN) scr_tap(tx0, ty0); else if (tmode == T_HELD) scr_drop();
@@ -239,7 +242,7 @@ static void touch_(u64 t, const Touch *c, int n) {
         tmode = T_NONE; tn = 0; tt = t; return;
     }
     x = n == 2 ? (c[0].x + c[1].x) / 2 : c[0].x; y = n == 2 ? (c[0].y + c[1].y) / 2 : c[0].y; d = n == 2 ? far2(c[0].x, c[0].y, c[1].x, c[1].y) : 0;
-    if (!tn) { scr_contact(); tmode = tg != 0 ? T_MOVE : T_DOWN; tg = 0; tt0 = t; tx0 = tx = x; ty0 = ty = y; tid = c[0].id; tv = 0; }      /* catching a gliding page is no tap */
+    if (!tn) { scr_contact(); tmode = tg != 0 ? T_MOVE : T_DOWN; tg = 0; tt0 = t; tx0 = tx = x; ty0 = ty = y; tid = c[0].id; tv = 0; if (glass_draw && n == 1) { tmode = T_HELD; tx = x; ty = y; tn = n; tt = t; scr_hold(x, y); return; } }      /* catching a gliding page is no tap */
     if (n == 2 && tn < 2) { if (tmode == T_HELD) { scr_drop(); tmode = T_OVER; } else { tmode = T_TWO; tx0 = tx = x; ty0 = ty = y; td = d; tv = 0; } }
     if (n == 1 && tn == 2) { tmode = tmode == T_TWO ? T_OVER : T_OVER; }                    /* one of two lifted: wait for the other */
     if (n == 1 && c[0].id != tid && tmode != T_OVER) { tx = x; ty = y; tid = c[0].id; }
@@ -248,7 +251,7 @@ static void touch_(u64 t, const Touch *c, int n) {
         if (far2(x, y, tx0, ty0) > SLOP) { tmode = T_MOVE; tx = x; ty = y; tt = t; return; }
         if (t - tt0 >= HOLD_MS) { tmode = T_HELD; tx = x; ty = y; scr_hold(tx0, ty0); }
     } else if (tmode == T_HELD) {
-        if (far2(x, y, tx, ty) > 80) { tx = x; ty = y; scr_drag(x, y); }
+        if (far2(x, y, tx, ty) > (glass_draw ? 12 : 80)) { tx = x; ty = y; scr_drag(x, y); }
     } else if (tmode == T_MOVE) {
         if (dt) { double v = (double)dy / dt, k = dt > 40 ? 1 : dt / 40.0; tv += (v - tv) * k; }
         ty = y; tx = x; if (dy && iabs(dy) < 6000) scr_scroll(dy, tx0, ty0);

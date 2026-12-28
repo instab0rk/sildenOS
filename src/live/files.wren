@@ -9,6 +9,7 @@ class Files {
     _top = 0
     _clip = null        // path waiting to be pasted
     _cutting = false
+    _clipAt = 0         // Sys.clipNumber then: a picture that was copied later goes first
     _mode = null        // "folder", "file", "rename", "delete" while asking something
     _input = ""
     _message = ""
@@ -314,7 +315,7 @@ class Files {
         Sys.edit(p)
       }
     } else if (k.name == "paste" || (k.ctrl && k.char == "v")) {
-      if (_clip != null) paste()
+      paste()
     } else if (k.ctrl && k.char == "z") {
       undo()
     } else if (k.ctrl && k.char != "c" && k.char != "x") {
@@ -331,7 +332,9 @@ class Files {
       _clip = path(selected.name)
       _cutting = k.char == "x" || k.char == "X"
       _message = (_cutting ? "Cut " : "Copied ") + selected.name + ": Ctrl+V puts it in the folder you go to"
-    } else if ((k.char == "v" || k.char == "V") && _clip != null) {
+      if (!_cutting && !selected.isDir) Sys.copyPicture(_clip)
+      _clipAt = Sys.clipNumber
+    } else if (k.char == "v" || k.char == "V") {
       paste()
     } else {
       return false
@@ -400,6 +403,21 @@ class Files {
   }
 
   paste() {
+    if (Sys.hasPicture && (_clip == null || Sys.clipNumber > _clipAt)) {
+      var c = Sys.time
+      var start = "picture-" + c.date + "-" + c.clock.replace(":", "")
+      var p = path(start + ".png")
+      if (File.exists(p) != 0) p = path(start + "-2.png")
+      var ok = Sys.savePicture(p)
+      report(ok, "Saved the picture from the clipboard")
+      if (ok) _undo = ["picture", Fn.new { File.remove(p) }]
+      load(p.split("/")[-1])
+      return
+    }
+    if (_clip == null) {
+      _message = "Nothing to paste: C copies a file, X cuts it"
+      return
+    }
     var name = _clip.split("/")[-1]
     var target = path(name)
     if (File.exists(target) != 0) target = path("copy of " + name)

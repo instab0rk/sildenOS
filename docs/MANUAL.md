@@ -351,8 +351,8 @@ processor's virtualization (AMD-V, so AMD processors only for now).
   save as) the shortcut `sildenOS` is `/home`; its address there is `file:///home/silden/sildenOS/`. Characters that this disk cannot
   have in a name (`: ? * " < > |`) become `_`, and no file can be larger than 4 GB. `browser share downloads` gives Firefox only
   `/home/downloads`, `browser share off` nothing, `browser share home` all of `/home` again; from the next start of Firefox. `/home/programs` can only be read.
-- **Copy and paste**: there is one clipboard for text. What you copy in Firefox can be pasted in the terminal, the editor and the other tabs,
-  and the other way round. Pictures stay in Firefox.
+- **Copy and paste**: there is one clipboard, for text and for pictures. Text that you copy in Firefox can be pasted in the terminal, the editor and the other tabs,
+  and the other way round. A screenshot can be pasted into a page, and a picture copied in Firefox is saved with V in FILES (as PNG).
 - **Memory**: Linux gets what it touches, in pieces of 2 MB, and gives back what it does not need. The limit is all memory but 2 GB.
   Put away (Start+Q), it keeps its memory; closed (`browser close`), it uses nothing. What is read from its disks stays in memory
   as well, at most a sixteenth of the PC's, so that the next start is quicker; other things get that memory when they need it.
@@ -371,7 +371,7 @@ processor's virtualization (AMD-V, so AMD processors only for now).
   (the tab), and `linux/`: the
   kernel, `base.sh` for the image with the programs, `system/` with the start program and the installer. See `linux/README`.
 - `linux test` measures how well Linux runs on this PC, `linux status` says what it uses. Tests: `tests/vm/linux.py`, `tests/vm/firefox.py`, and
-  after that one `tests/vm/share.py` (files, clipboard) and `tests/vm/files.py` (the shared folder compared with a normal one).
+  after that one `tests/vm/share.py` (files, clipboard), `tests/vm/sharepic.py` (pictures on the clipboard) and `tests/vm/files.py` (the shared folder compared with a normal one).
 
 ## Wi-Fi
 
@@ -573,6 +573,7 @@ snapshots stay, and the old source is copied to `/home/before-upgrade`.
 | `monitor only` | only the monitor, in its own resolution; the laptop's screen is dark |
 | `monitor laptop` | only the laptop's own |
 | `monitor turn` | the laptop's own screen upside down, and back: for standing it up like a tent, or folded as a tablet. Touch turns with it, a monitor stays as it is. Also **Start+T**, quick settings (Start+A, or a finger on its button) and SETTINGS; it stays that way after a restart. There is no keyboard on the screen yet. Test: `tests/vm/turn.py` |
+| `monitor turn auto on` or `off` | the picture turns by itself when the laptop is folded (on from the start): in a tent it is upside down, as a tablet it goes by where down is, as an ordinary laptop it is always the usual way up. A turn by hand holds until the laptop is folded again. It asks the AMD Sensor Fusion Hub (1022:15e4) and the hinge of Lenovo's Yogas; `hardware` shows what they say. Code: `src/kernel/fold.c`, test: `tests/vm/fold.py` |
 | `monitor find` | looks for one that was plugged in after the start. On AMD Ryzen 4000 to 7030 sildenOS lights it itself (`src/kernel/dcn.c`), up to 1920x1080 at 60, and says what came of every step; once per start, it does not come on by itself yet. When that does not work, or on another PC, it asks first and then starts the firmware's graphics driver again: every screen goes dark for up to half a minute, and without Enter within 20 seconds the PC restarts |
 | `monitor report` | what the graphics chip says about its connectors: what is plugged in, and where a picture goes (AMD Ryzen 4000 to 7030). A monitor or dock that stays dark is asked what it is. For a photo |
 
@@ -682,8 +683,21 @@ does (a command, `open:/home/file`, or nothing); in Wren: `Sys.notify("Title", "
 
 Print Screen or **Start+S** saves the whole screen, **Start+Shift+S** or Shift+Print Screen a part: draw a frame with the pointer (Enter takes everything, Esc
 stops). They are PNG files in `/home/pictures`, without the pointer in them; Firefox finds them in the shared folder. `screenshot`, `screenshot area` and
-`screenshot <file.png>` do the same.
-The code is in `src/kernel/shot.c`, the test is `tests/vm/screenshot.py`.
+`screenshot <file.png>` do the same. The picture is also on the clipboard: Ctrl+V puts it into a page in Firefox.
+
+**Start+Shift+D** (or `draw`) lets you draw on the screen first. The picture stands still meanwhile. The tools are in the bottom row, which is not in the screenshot:
+
+| Key | |
+|---|---|
+| P L A B M | pen, line, arrow, box, marker |
+| 1 to 8, + and - | color, thickness |
+| Ctrl+Z, Backspace or the right button | takes the last one back; Delete takes all of them |
+| Start+Shift+S | a frame around a part, with the drawings; Esc goes back to drawing |
+| Start+S, Print Screen or Enter | the whole screen with the drawings |
+| Esc or Start+Shift+D | puts the drawings away |
+
+A finger draws from the moment it lands. After the screenshot the drawings are gone.
+The code is in `src/kernel/shot.c`, the tests are `tests/vm/screenshot.py` and `tests/vm/draw.py`.
 
 ## Sound
 
@@ -726,7 +740,7 @@ Test: `tests/vm/settings.py`.
 
 ## Keys
 
-Start+Space searches. Start+A opens quick settings, Start+C the calendar, Start+K Bluetooth, Start+Shift+W changes the wallpaper. Start+S takes a picture of the screen. F1-F7 open a tab, Start+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the open ones, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
+Start+Space searches. Start+A opens quick settings, Start+C the calendar, Start+K Bluetooth, Start+Shift+W changes the wallpaper. Start+S takes a picture of the screen, Start+Shift+D draws on it first. F1-F7 open a tab, Start+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the open ones, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
 Norwegian layout is the default (`keymap us` for US). A laptop's built-in keyboard is read by sildenOS itself, so
 every key works, including `<` `>` `|` next to left Shift. `keyboard` shows the driver; `keyboard firmware` goes back
 to the PC's own driver (US keys only), `keyboard own` returns. Safe mode and a start that stopped while switching use

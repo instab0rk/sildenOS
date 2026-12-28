@@ -270,9 +270,9 @@ void klog(const char *f, ...) {
     for (p = b; *p; p++) { for (i = 0; i < 20000 && !(inb_(0x3FD) & 0x20); i++); if (i == 20000) { com = 2; return; } outb_(0x3F8, (u8)*p); }
 }
 
-void touchpad_bye(void);
+void touchpad_bye(void); void fold_bye(void);
 void vm_goodbye(void);
-void reboot(int type) { if (!in_panic) vm_goodbye(), touchpad_bye(), audio_off(), log_save(1); acpi_wait(); fan_release(); bt_halt(); wifi_halt(); smp_stop(); tick_fine(0); ST->RT->ResetSystem(type, 0, 0, 0); for (;;) BS->Stall(1000000); }
+void reboot(int type) { if (!in_panic) vm_goodbye(), touchpad_bye(), fold_bye(), audio_off(), log_save(1); acpi_wait(); fan_release(); bt_halt(); wifi_halt(); smp_stop(); tick_fine(0); ST->RT->ResetSystem(type, 0, 0, 0); for (;;) BS->Stall(1000000); }
 
 /* Every core has a clock of its own, and they need not agree: smp.c measures how far each is from the main core's when it starts them. Only then may a time that one core
  * wrote down be compared with another core's. (The lfence: not read before what stands in front of it, such as taking a lock) */
