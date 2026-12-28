@@ -13,6 +13,7 @@ const struct { const char *name; void *fn; } exports[] = {
     X(read_file) X(write_file) X(remove_path) X(make_dir) X(exists) X(copy_path) X(list_dir) X(add_command) X(add_tab) X(run_command)
     X(set_theme) X(theme_count) X(theme_name) X(theme_rgb) X(set_resolution) X(set_status) X(notify) X(mem_used) X(cpu_usage) X(cpu_history) X(battery) X(temperature) X(go_tab) X(open_in_editor)
     X(cores) X(parallel) X(spawn) X(task_done) X(task_join) X(task_stop) X(on_main) X(clipboard) X(set_clipboard)
+    X(read_line) X(open_path) X(audio_beep) X(fgetc) X(fgets) X(ungetc) X(feof) X(ferror) X(getenv) X(iscntrl) X(isgraph) X(ispunct)
     X(http_fetch) X(http_free) X(url_join) X(net_up) X(net_status) X(fw_status) X(net_error) X(dns_lookup) X(tcp_open) X(tcp_send) X(tcp_recv) X(tcp_close)
     X(__chkstk) X(alloca) X(__fixunsdfdi) X(__floatundidf) X(__floatundisf) X(__fixunssfdi)
     { 0, 0 } };

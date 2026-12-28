@@ -1,4 +1,4 @@
-// PROGRAMS tab: what is in /home/programs. A program is a folder with a main.wren; its first line says what it does.
+// PROGRAMS tab: what is in /home/programs. A program is a folder with a main.wren (or main.py, main.js, main.lua, main.c); its first line says what it does.
 // The small ones in built-in are single files, started by their name in the terminal; they are listed in one line.
 import "silden" for Screen, Sys, Color, Text, File, Tabs, Programs
 
@@ -9,6 +9,16 @@ class ProgramsTab {
     _builtin = []
     _checked = null
   }
+  // the file a program starts with
+  main(name) {
+    for (x in ["wren", "py", "js", "lua", "c"]) {
+      var p = "/home/programs/%(name)/main.%(x)"
+      if (File.exists(p) == 1) return p
+    }
+    return null
+  }
+  // a first line without what makes it a note
+  static plain(line) { line.trimStart("/#-* ").trim() }
   load() {
     _checked = Sys.ticks
     var t = File.read("/silden/programs.cfg")
@@ -19,11 +29,11 @@ class ProgramsTab {
     _builtin = b == null ? [] : b.where {|e| !e.isDir }.map {|e| e.name.split(".")[0] }.toList
     if (l == null) return
     for (e in l) {
-      var main = "/home/programs/%(e.name)/main.wren"
-      if (e.isDir && File.exists(main) == 1) {
+      var main = e.isDir ? main(e.name) : null
+      if (main) {
         var t = File.read(main, 200)
         var line = t.split("\n")[0].replace("\r", "")
-        _list.add([e.name, line.startsWith("//") ? line[2..-1].trim().replace(e.name + ": ", "") : ""])
+        _list.add([e.name, ProgramsTab.plain(line).replace(e.name + ": ", "")])
       }
     }
   }
@@ -41,7 +51,7 @@ class ProgramsTab {
       var runs = running.contains(_list[i][0])
       Screen.text(v.x + 2, y, runs ? Color.ok : Color.hi, on ? Color.node : Color.back, (runs ? "● " : "  ") + Text.left(_list[i][0], 20) + Color.ink(Color.text) + (_boot.contains(_list[i][0]) ? Color.ink(Color.gw) + "[starts with the PC] " + Color.ink(Color.text) : "") + Text.cut(_list[i][1], v.w - (_boot.contains(_list[i][0]) ? 49 : 28)))
     }
-    if (_list.count == 0) Screen.text(v.x + 2, v.y + 3, Color.text, "No programs yet.  programs new <name>  in the terminal makes one.")
+    if (_list.count == 0) Screen.text(v.x + 2, v.y + 3, Color.text, "No programs yet.  programs new <name>  in the terminal makes one, in the language you like.")
     if (_builtin.count > 0) Screen.text(v.x + 2, v.bottom - 3, Color.sub, "Built-in, by name in the terminal:  " + Color.ink(Color.hi) + _builtin.join("  "))
     var k = [["Enter", "open"], ["X", "stop"], ["B", "start with the PC"], ["E", "edit"]]
     Screen.text(v.x + 2, v.bottom - 1, Color.sub, k.map {|p| Color.ink(Color.hi) + p[0] + Color.ink(Color.sub) + " " + p[1] }.join("   "))
@@ -70,7 +80,7 @@ class ProgramsTab {
       _checked = null
       Sys.status(Color.text, name + (on ? " does not start with the PC any more" : " starts with the PC from now on"))
     } else if (k.char == "e") {
-      Sys.edit("/home/programs/%(name)/main.wren")
+      Sys.edit(main(name))
     } else {
       return false
     }

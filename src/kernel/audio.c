@@ -235,6 +235,7 @@ int jingle_length(void); int jingle_make(i16 *out); static int jingle; static i1
 void audio_jingle(int start) { static int off; if (start) { if (off++ || audio_volume(0) < 0 || !jingle || muted || !volume) return; } if (jpcm || !ready() || !(jpcm = malloc((size_t)jingle_length() * 4))) return; if ((jjob = spawn(jmake, jpcm)) < 0) jmake(jpcm); }
 static void jingle_tick(void) { if (!jpcm || (jjob >= 0 && !task_done(jjob))) return; { i16 *p = jpcm; if (jjob >= 0) task_join(jjob); jjob = -1; jpcm = 0; if (!add(p, jingle_length(), RATE, 2, 1, "the jingle")) free(p); } }
 int audio_jingles(void) { return jingle; }
+void audio_beep(int hz, int ms) { if (volume && !muted) tone(hz < 40 ? 40 : hz > 12000 ? 12000 : hz, hz < 40 ? 40 : hz > 12000 ? 12000 : hz, ms < 5 ? 5 : ms > 3000 ? 3000 : ms, 0, 6000); }      /* for programs */
 static int blips = 1; void audio_blip(int bad) { static u64 at; if (blips && !muted && volume && ticks_ms() - at > 1000) { at = ticks_ms(); tone(bad ? 660 : 880, bad ? 440 : 1174, 260, 0, 9000); } }      /* notify.c */
 
 /* ---- files ---- */

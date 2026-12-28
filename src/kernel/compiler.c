@@ -62,8 +62,9 @@ static int do_call(void *a) { struct call *c = a; if (c->init) { c->init(); retu
 
 int is_wren(const char *p); int wren_load(const char *path, const char *src); int wren_run(const char *path, const char *src, int argc, char **argv); void wren_unload(const char *path); int wren_modules(char names[][64], int max);
 int cc_is_c_module(void *o) { Mod *m; for (m = mods; m; m = m->next) if (m == (Mod *)o) return 1; return 0; }
+int lang_of(const char *path), lang_run(const char *path, const char *src, int argc, char **argv);          /* Python, JavaScript, Lua: lang/ */
 int cc_run(const char *path, const char *src, int argc, char **argv) {
-    if (is_wren(path)) return wren_run(path, src, argc, argv);
+    if (is_wren(path)) return wren_run(path, src, argc, argv); if (lang_of(path) >= 0) return lang_run(path, src, argc, argv);
  {
     TCCState *s = build_live(path, src); struct call c; int r; const char *n;
     if (!s) return -1;

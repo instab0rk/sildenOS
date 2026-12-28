@@ -518,15 +518,18 @@ int wren_run(const char *path, const char *src, int argc, char **argv) {
 }
 int wren_modules(char names[][64], int max) { WMod *m; int n = 0; for (m = wmods; m && n < max; m = m->next) strncpy(names[n++], short_name(m), 63); return n; }
 
-/* ---- programs: every folder in /home/programs with a main.wren is one ---- */
+/* ---- programs: every folder in /home/programs with a main.wren is one, or with a main.py, main.js, main.lua or main.c: those run in the terminal ---- */
+extern const char *const lang_ends[]; static int prog_main(const char *name, char *p, int n) {      /* 0 none, 1 Wren, 2 another language */
+    int i; snprintf(p, n, PROGS "%s/main.wren", name); if (exists(p) == 1) return 1; for (i = 0; lang_ends[i]; i++) { snprintf(p, n, PROGS "%s/main%s", name, lang_ends[i]); if (exists(p) == 1) return 2; } snprintf(p, n, PROGS "%s/main.c", name); return exists(p) == 1 ? 2 : 0;
+}
 int find_program(const char *name, char *real, int n) {                       /* capital letters do not matter */
     Entry *e; int i, k = list_dir("/home/programs", &e), ok = 0; char p[400]; if (k < 0) return 0;
-    for (i = 0; i < k && !ok; i++) if (e[i].dir && !stricmp(e[i].name, name)) { snprintf(p, sizeof p, PROGS "%s/main.wren", e[i].name); if (exists(p) == 1) snprintf(real, n, "%s", e[i].name), ok = 1; } free(e); return ok;
+    for (i = 0; i < k && !ok; i++) if (e[i].dir && !stricmp(e[i].name, name)) { if (prog_main(e[i].name, p, sizeof p)) snprintf(real, n, "%s", e[i].name), ok = 1; } free(e); return ok;
 }
 int program_close(void *o) { WMod *m; for (m = wmods; m; m = m->next) if (m == o) return wren_quit(m); return 0; }
 static void program_tab(const char *path) { WMod *m; int i; for (m = wmods; m; m = m->next) if (!stricmp(m->path, path)) for (i = 0; i < sys.ntabs; i++) if (sys.tabs[i].owner == m) { sys.tab = i; return; } }
 int program_open(const char *name, int argc, char **argv) {
-    char real[200], p[400]; WMod *m; int ok; if (!find_program(name, real, sizeof real)) return -1; snprintf(p, sizeof p, PROGS "%s/main.wren", real);
+    char real[200], p[400]; WMod *m; int ok; if (!find_program(name, real, sizeof real)) return -1; if (prog_main(real, p, sizeof p) == 2) { if (sys.tab) { go_tab("TERMINAL"); redraw(); } ok = cc_run(p, 0, argc, argv); return ok < 0 && ok != -1000 ? 1 : ok; }
     for (m = wmods; m && stricmp(m->path, p); m = m->next); if (!m) { run_args = argv + 1; run_argc = argc - 1; ok = wren_load(p, 0); run_args = 0; run_argc = 0; if (!ok) { printf(T_BAD "%s did not start." T_TEXT "\n", real); return 1; } }
     program_tab(p); return 0;
 }
@@ -565,17 +568,23 @@ void programs_boot(void) {
 int c_programs(int c, char **v) {
     Entry *e; int i, k, n = 0; char p[400], real[200], *t; const char *x = c > 1 ? v[1] : "";
     if ((!strcmp(x, "open") || !strcmp(x, "stop") || !strcmp(x, "boot")) && c > 2) {
-        if (!find_program(v[2], real, sizeof real)) { printf(T_BAD "There is no program called %s in /home/programs." T_TEXT "\n", v[2]); return 1; } snprintf(p, sizeof p, PROGS "%s/main.wren", real);
+        if (!find_program(v[2], real, sizeof real)) { printf(T_BAD "There is no program called %s in /home/programs." T_TEXT "\n", v[2]); return 1; } if (prog_main(real, p, sizeof p) == 2 && *x == 'b') { printf(T_BAD "%s is not written in Wren: it runs in the terminal until it ends, so it cannot start with the PC." T_TEXT "\n", real); return 1; }
         if (*x == 'o') return program_open(real, c - 2, v + 2); if (x[0] == 's') { WMod *m; for (m = wmods; m && stricmp(m->path, p); m = m->next); if (m) wren_quit(m); return 0; }
         { char *old = read_file("/silden/programs.cfg", 0), *b = calloc(1, (old ? strlen(old) : 0) + 300), *q, *z; strcpy(b, "#2\n"); int on = c < 4 || strcmp(v[3], "off"); for (q = old; q && *q; q = z) { if ((z = strchr(q, '\n'))) *z++ = 0; if (*q && *q != '#' && stricmp(q, real)) strcat(b, q), strcat(b, "\n"); } if (on) strcat(b, real), strcat(b, "\n"); write_file("/silden/programs.cfg", b, strlen(b)); free(b); free(old); printf("%s %s\n", real, on ? "starts with the PC." : "does not start with the PC."); return 0; }
     }
     if (!strcmp(x, "new") && c > 2) {
-        if (strpbrk(v[2], "/\\:*?\"<>|") || strlen(v[2]) > 40) { printf("Not a good name for a folder.\n"); return 1; } snprintf(p, sizeof p, PROGS "%s", v[2]); if (exists(p)) { printf("%s is there already.\n", p); return 1; } make_dir("/home/programs"); make_dir(p); strcat(p, "/main.wren");
-        t = malloc(1500); sprintf(t, "// %s: what it does, in one line (PROGRAMS shows this)\nimport \"silden\" for Screen, Sys, Color, Text, Tabs, Timer, Programs\n\nclass Main {\n  construct new() { _count = 0 }\n\n  tick() { _count = _count + 1 }\n\n  draw(view) {\n    Screen.clear(view)\n    Screen.text(view.x + 2, view.y + 1, Color.hi, \"%s\")\n    Screen.text(view.x + 2, view.y + 3, Color.text, \"Running for %%(_count) s. Edit %%(Programs.folder)/main.wren and save: it starts again.\")\n  }\n\n  key(k) { false }\n}\n\nvar main = Main.new()\nTabs.add(\"%.14s\", main)\nTimer.every(1000) { main.tick() }\n", v[2], v[2], v[2]);
+        static const char *const first[] = {      /* the same small program in every language; %s is its name */
+            "# %s: what it does, in one line (PROGRAMS shows this)\nimport silden\n\nname = input(\"What is your name? \")\nprint(f\"Hello {name}, from Python\")\nprint(\"The processor is at\", silden.load(), \"%%\")\n# help() shows every function of silden\n",
+            "// %s: what it does, in one line (PROGRAMS shows this)\nimport { load } from \"silden\";\n\nconst name = prompt(\"What is your name?\");\nconsole.log(`Hello ${name}, from JavaScript`);\nconsole.log(\"The processor is at\", load(), \"%%\");\n// help() shows every function of silden\n",
+            "-- %s: what it does, in one line (PROGRAMS shows this)\nlocal silden = require(\"silden\")\n\nio.write(\"What is your name? \")\nlocal name = io.read()\nprint(\"Hello \" .. name .. \", from Lua\")\nprint(\"The processor is at\", silden.load(), \"%%\")\n-- help() shows every function of silden\n",
+            "// %s: what it does, in one line (PROGRAMS shows this)\n#include \"silden.h\"\n\nint main(int argc, char **argv) {\n    char *name = read_line(\"What is your name? \");\n    printf(\"Hello %%s, from C\\n\", name);\n    printf(\"The processor is at %%d %%%%\\n\", cpu_usage());\n    return 0;\n}\n" };
+        static const char *const ends_of[] = { "py", "js", "lua", "c" }, *const names[] = { "python", "javascript", "lua", "c" }; int which = -1; if (c > 3 && stricmp(v[3], "wren")) { for (i = 0; i < 4; i++) if (!stricmp(v[3], names[i]) || !stricmp(v[3], ends_of[i])) which = i; if (which < 0) { printf("programs new %s <wren, python, javascript, lua or c>\n", v[2]); return 1; } }
+        if (strpbrk(v[2], "/\\:*?\"<>|") || strlen(v[2]) > 40) { printf("Not a good name for a folder.\n"); return 1; } snprintf(p, sizeof p, PROGS "%s", v[2]); if (exists(p)) { printf("%s is there already.\n", p); return 1; } make_dir("/home/programs"); make_dir(p); strcat(p, "/main."); strcat(p, which < 0 ? "wren" : ends_of[which]);
+        t = malloc(1500); if (which >= 0) sprintf(t, first[which], v[2]); else sprintf(t, "// %s: what it does, in one line (PROGRAMS shows this)\nimport \"silden\" for Screen, Sys, Color, Text, Tabs, Timer, Programs\n\nclass Main {\n  construct new() { _count = 0 }\n\n  tick() { _count = _count + 1 }\n\n  draw(view) {\n    Screen.clear(view)\n    Screen.text(view.x + 2, view.y + 1, Color.hi, \"%s\")\n    Screen.text(view.x + 2, view.y + 3, Color.text, \"Running for %%(_count) s. Edit %%(Programs.folder)/main.wren and save: it starts again.\")\n  }\n\n  key(k) { false }\n}\n\nvar main = Main.new()\nTabs.add(\"%.14s\", main)\nTimer.every(1000) { main.tick() }\n", v[2], v[2], v[2]);
         i = write_file(p, t, strlen(t)); free(t); if (i) printf("Made %s. " T_HI "edit %s" T_TEXT " changes it, " T_HI "%s" T_TEXT " starts it.\n", p, p, v[2]); else printf(T_BAD "Could not write %s" T_TEXT "\n", p); return !i;
     }
-    if (*x) { printf("usage: programs                      what there is\n       programs open | stop <name>   (just its name opens it as well; pkill <name> stops it too)\n       programs boot <name> on | off  start it with the PC\n       programs new <name>           a new one, to begin with\n"); return 1; }
-    k = list_dir("/home/programs", &e); for (i = 0; i < k; i++) if (e[i].dir && find_program(e[i].name, real, sizeof real)) { char *q, *z; snprintf(p, sizeof p, PROGS "%s/main.wren", real); t = read_file(p, 0); q = t; if (q) { while (*q == '/' || *q == ' ') q++; if ((z = strchr(q, '\n'))) *z = 0; } printf(T_HI "  %-18s" T_TEXT "%.100s\n", real, q ? q : ""); free(t); n++; } if (k >= 0) free(e);
+    if (*x) { printf("usage: programs                      what there is\n       programs open | stop <name>   (just its name opens it as well; pkill <name> stops it too)\n       programs boot <name> on | off  start it with the PC\n       programs new <name>           a new one, to begin with; programs new <name> python, javascript, lua or c\n"); return 1; }
+    k = list_dir("/home/programs", &e); for (i = 0; i < k; i++) if (e[i].dir && find_program(e[i].name, real, sizeof real)) { char *q, *z; prog_main(real, p, sizeof p); t = read_file(p, 0); q = t; if (q) { while (*q && strchr("/ #-*", *q)) q++; if ((z = strchr(q, '\n'))) *z = 0; } printf(T_HI "  %-18s" T_TEXT "%.100s\n", real, q ? q : ""); free(t); n++; } if (k >= 0) free(e);
     if ((k = list_dir(PROGS "built-in", &e)) >= 0) { for (i = n = 0; i < k; i++) if (!e[i].dir) printf("%s" T_TEXT "%s", n++ ? "  " : T_SUB "  built-in          ", e[i].name); if (n) printf("\n"); free(e); n = 1; }
     if (!n) printf("No programs yet in /home/programs. " T_HI "programs new <name>" T_TEXT " makes one.\n"); return 0;
 }

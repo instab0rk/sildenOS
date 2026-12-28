@@ -19,8 +19,8 @@ Without Firefox `tools/linux-image.sh` is not needed; with it, it comes before `
 
 | Folder | What is in it |
 |---|---|
-| `src` | the system itself, which is `/src` on the PC: `kernel`, `boot`, `lib`, `web` (the page engine), `live` (the interface, changed while it runs), `config`; `vendor` is what comes from others |
-| `programs` | the programs, `/home/programs` on the PC: a folder for each, and `built-in` for the small ones (`matrix`, `clock`, `plasma`, `hello`) |
+| `src` | the system itself, which is `/src` on the PC: `kernel`, `boot`, `lib`, `web` (the page engine), `live` (the interface, changed while it runs), `config`, `lang` (Python, JavaScript, Lua); `vendor` is what comes from others |
+| `programs` | the programs, `/home/programs` on the PC: a folder for each, and `built-in` for the small ones (`matrix`, `clock`, `plasma`, `hello`, `snake`, `life`, `stars`) |
 | `assets` | fonts and Wi-Fi firmware |
 | `linux` | the small Linux behind Firefox |
 | `tests` | `host` runs on your computer, `vm` in a virtual PC; `data` is used by both |
@@ -150,6 +150,46 @@ class Hello is Window {
 Windows.add("hello", Hello.new())
 Commands.add("greet", "a window that says hello") {|args| Windows.open("hello") }
 ```
+
+## Programs in your language
+
+| Language | Files | Line by line | A program to begin with |
+|---|---|---|---|
+| Python (MicroPython 1.26) | `.py` | `python` | `programs new Name python` |
+| JavaScript (QuickJS-ng, ES2023) | `.js` | `javascript` | `programs new Name javascript` |
+| Lua 5.5 | `.lua` | `lua` | `programs new Name lua` |
+| C (TinyCC) | `.c` | | `programs new Name c` |
+| Wren | `.wren` | | `programs new Name` |
+
+`run file.py one two` starts a program with two arguments, Ctrl+R in the editor starts what you are writing, without saving. An error is shown with its file and line; `fix` opens it there.
+Ctrl+C ends a program that does not end by itself. They all run directly in sildenOS, one at a time in the terminal. Python programs have up to 128 MB of memory, the others as much as there is.
+Only Wren programs have a tab of their own and go on in the background.
+
+**The module `silden`** is the same in Python, JavaScript and Lua. `languages functions` lists all of it, `help("text")` in a program or line by line shows one:
+
+```python
+import silden                                       # Lua: local silden = require("silden")
+                                                    # JavaScript: import silden, { text, key } from "silden"
+w, h = silden.size()                                # columns and rows. JavaScript: const [w, h] = silden.size()
+silden.clear()
+silden.box(2, 1, 30, 5, "HELLO", "accent")
+silden.text(4, 3, "Press a key", color="bright")
+silden.show()                                       # everything since the last time
+print(silden.key())                                 # "a", "enter", "up", "ctrl+s", "click" ...
+```
+
+- Colors are those of the theme: `background window text dim lines light accent second good faint bad bright chosen`.
+- `canvas(w, h)` starts a picture made of dots, as large as it fits; `dot`, `line` and `area` draw in it with colors like `0xffb000`, `paint()` shows it.
+- `get(address)` gets a page or file from the web, `run(command)` does anything the terminal can, `output(command)` gives what it wrote, `ask(question)` lets a line be typed.
+- A function that has nothing to give (a file that is not there) gives `None`, `null` or `nil`; what cannot be done is an error that can be caught.
+
+**Python** has `os`, `sys`, `json`, `re`, `math`, `random`, `time`, `datetime`, `itertools`, `functools`, `collections`, `struct`, `hashlib`, `heapq`, `statistics`, `copy`, `string`, and `get` and `post` of `requests`.
+It is MicroPython: threads, `asyncio`, `dataclasses`, tkinter and packages with C in them (numpy) are not there. Modules written only in Python can work: put them beside the program, or in `/home/programs/lib` for all programs.
+**JavaScript** has `console`, `print`, `prompt`, `args`, `exit(n)`, timers, `fetch`, `import` and `await`; it is not Node.js, so there is no `require("fs")`.
+**Lua** has all its own libraries; `io` and `os` are written in `src/lang/lib.lua`. **C** has `silden.h` (`/src/kernel/silden.h`) and a small standard library.
+
+The code is in `src/lang`: one more function for all three languages is one more line in the table at the end of `api.c`. The engines are in `src/vendor`; `tools/micropython.sh` makes MicroPython's tables
+again when `mpconfigport.h` has changed. C++, Rust, Go, Java and C# need compilers of hundreds of megabytes, which do not run here. Test: `tests/vm/languages.py`.
 
 ## All cores, with hyperthreading
 
@@ -364,7 +404,7 @@ draws a page into a picture, to compare with another browser.
 
 ## Programs (F6) and NETWORK_TOOL
 
-Every folder in `/home/programs` with a `main.wren` is a program. The PROGRAMS tab lists them; its name in the terminal starts one as well.
+Every folder in `/home/programs` with a `main.wren` is a program, or with a `main.py`, `main.js`, `main.lua` or `main.c`: these run in the terminal until they end ("Programs in your language"). The PROGRAMS tab lists them; its name in the terminal starts one as well.
 
 - `programs new Weather` makes a small one that works. Change it in the editor and save: it starts again at once, and an error shows its line.
 - `import "Modules/Core/text" for Text` in a program means the file in its own folder. `Tabs.add("NAME", object)` gives it a tab,
@@ -375,7 +415,7 @@ Every folder in `/home/programs` with a `main.wren` is a program. The PROGRAMS t
   `plist` lists what is running with ID, processor use, memory and time; `pkill 12` takes an ID as well. Parts of sildenOS itself cannot be ended.
 - `Tabs.add("NAME", object, 48)` gives the tab the part at the right, 48 columns, instead of LIVE_STATS: draw in `Screen.panel`. `Screen.scrollBegin`
   and `Screen.scrollTo(line)` make a list scroll by pixels. `Sys.processes` and `Sys.threads` are what SILDSCOPE shows. Firefox can read `/home/programs` but not change it.
-- `/home/programs/built-in` has the small ones: a single file for each, `.wren` or `.c`, whose name is a command (`matrix`, `clock`, `plasma`, `hello`).
+- `/home/programs/built-in` has the small ones: a single file for each, `.wren`, `.c`, `.py`, `.js` or `.lua`, whose name is a command (`matrix`, `clock`, `plasma`, `hello`, `snake`, `life`, `stars`).
   Put a file there and it is one too, at once when you save it in the editor, otherwise from the next start. A file is read when its command is first used.
 - What NETWORK_TOOL finds out is kept on this PC only, in its `Data` folder, and nothing of it is in the source or sent anywhere. It is encrypted (ChaCha20 and Poly1305, `src/kernel/vault.c`)
   with a key that is in the firmware's memory and not on the disk, so the disk or a copy of it is worth nothing elsewhere; the folders' names tell nothing either. `cat` opens these files on this PC.
@@ -830,7 +870,7 @@ GitHub does the rest (`.github/workflows/release.yml`): it builds the ISO, start
 ## How it is built
 
 - `src/boot/loader.c`: boot manager. `src/kernel/`: the kernel. `src/lib/`: small C library. `src/live/`: live files.
-  `src/vendor/`: what comes from others (TinyCC, BearSSL, Wren, LAI, QuickJS-ng).
+  `src/vendor/`: what comes from others (TinyCC, BearSSL, Wren, LAI, QuickJS-ng, MicroPython, Lua).
 - `src/kernel/silden.h`: the interface for your own programs. `src/kernel/exports.c`: the functions they may call.
 - `src/build.lst`: the file list used both by `build.sh` and by `build`; both give a byte-identical kernel.
 - The kernel stays in UEFI boot services and uses the firmware's drivers for keyboard, disks and screen. That is what
@@ -843,5 +883,5 @@ servers), `tests/host/inflate_test.py`, `tests/host/cookie_test.c`, `tests/host/
 
 ## Licences
 
-Included: the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/vendor/js/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/vendor/js/libm/LICENSE.md`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `assets/fonts/`, stb_image and stb_truetype (public domain), minimp3 (CC0), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `assets/fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/vendor/tcc/COPYING`), BearSSL (MIT, `src/vendor/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/vendor/wren/LICENSE.txt`), LAI (MIT, `src/vendor/lai/LICENSE.txt`), code ported from Linux mt76
+Included: the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/vendor/js/LICENSE`), MicroPython (MIT, `src/vendor/micropython/LICENSE`; in it re1.5, BSD-3-Clause, `lib/re1.5/LICENSE`, and Brad Conte's SHA-256, public domain), Lua (MIT, `src/vendor/lua/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/vendor/js/libm/LICENSE.md`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `assets/fonts/`, stb_image and stb_truetype (public domain), minimp3 (CC0), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `assets/fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/vendor/tcc/COPYING`), BearSSL (MIT, `src/vendor/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/vendor/wren/LICENSE.txt`), LAI (MIT, `src/vendor/lai/LICENSE.txt`), code ported from Linux mt76
 (BSD-3-Clause-Clear, MediaTek Inc.), loading the Bluetooth chip's program follows btmtk (ISC, MediaTek Inc.) and the MediaTek MT7961 firmware for Wi-Fi and Bluetooth (`assets/firmware/mediatek/LICENSE-mediatek.txt`).

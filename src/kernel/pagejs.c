@@ -115,7 +115,9 @@ static void js_over(int x, int y) {                                  /* the arro
 }
 static void js_picture(Image *im) { Node *l[50]; int k; if (!js_live() || J.state != 2 || (!js_wants(V.p, "load") && !js_wants(V.p, "error"))) return; k = js_images(V.p, im, l, 50); while (k--) js_do(im->state == 2 ? "load" : "error", l[k], 0, 0, 0, 0); }
 /* js ...: in the terminal, for the page in the WEB tab */
+int lang_js(int c, char **v), lang_of(const char *p);
 int c_js(int c, char **v) {
+    if (c > 1 && lang_of(v[1]) == 1 && exists(v[1]) == 1) return lang_js(c, v);      /* a file: a program, not a page's script */
     int i, l = 0; char b[2000] = "", *o; if (c < 2) { printf("JavaScript is %s. js on, js off, js log, or js <code> for the page in the WEB tab\n", js_switch(-1) ? "on" : "off"); return 0; }
     if (c == 2 && (!strcmp(v[1], "on") || !strcmp(v[1], "off"))) { js_switch(v[1][1] == 'n'); printf("JavaScript is %s, from the next page on\n", v[1]); return 0; }
     if (c == 2 && !strcmp(v[1], "log")) { for (i = 0; i < J.nlog; i++) printf("%s\n", J.log[i]); if (!J.nlog) printf("nothing\n"); return 0; }

@@ -64,7 +64,7 @@ char *strlwr(char *s);
 /* ctype.h */
 int isdigit(int c); int isalpha(int c); int isalnum(int c); int isspace(int c);
 int isupper(int c); int islower(int c); int isxdigit(int c); int isprint(int c);
-int toupper(int c); int tolower(int c);
+int toupper(int c); int tolower(int c); int iscntrl(int c); int isgraph(int c); int ispunct(int c);
 
 /* stdlib.h */
 void *malloc(size_t n);
@@ -83,6 +83,7 @@ void exit(int code);
 int rand(void);
 void srand(unsigned s);
 void *alloca(size_t n);
+char *getenv(const char *name);
 
 /* math.h (small, good enough for demos) */
 double ldexp(double x, int e);
@@ -120,6 +121,8 @@ long ftell(FILE *f);
 int fputc(int c, FILE *f);
 int fputs(const char *s, FILE *f);
 int fflush(FILE *f);
+int fgetc(FILE *f); char *fgets(char *b, int n, FILE *f); int ungetc(int c, FILE *f); int feof(FILE *f); int ferror(FILE *f);
+#define getc fgetc
 int putchar(int c);
 int puts(const char *s);
 int printf(const char *f, ...);
@@ -150,6 +153,7 @@ extern int errno;
 typedef long long time_t;
 struct tm { int tm_sec, tm_min, tm_hour, tm_mday, tm_mon, tm_year, tm_wday, tm_yday, tm_isdst; };
 time_t time(time_t *t);
+#define BUFSIZ 1024
 #define CLOCKS_PER_SEC 1000
 long clock(void);
 struct tm *localtime(const time_t *t);
