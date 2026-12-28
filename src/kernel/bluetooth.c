@@ -68,10 +68,10 @@ static void pump(void) {
     while (qa_r != qa_w) { volatile int *r = qa[qa_r].le && !shared_ ? &leroom : &room; if (!of(r16(qa[qa_r].d) & 0xfff)) { qa_r = (qa_r + 1) % QOUT; continue; } if (*r <= 0) break; { u64 t = BS->RaiseTPL(16); (*r)--; BS->RestoreTPL(t); } btusb_data(qa[qa_r].d, qa[qa_r].n); qa_r = (qa_r + 1) % QOUT; }
     pumping = 0;
 }
-static u64 alive; static void snooze(void) { if (fib_on()) fib_sleep(ticks_ms() + 2); else { alive = ticks_ms(); tell_number(); check_break(); drowse(1000); } }
-#define WAIT(done, ms) { u64 end_ = ticks_ms() + (ms); for (;;) { int late_ = ticks_ms() >= end_; pump(); if ((done) || late_ || quit_) break; snooze(); } }
+static u64 alive; static volatile int cancel_; static void snooze(void) { alive = ticks_ms(); if (fib_on()) fib_sleep(alive + 2); else { tell_number(); check_break(); drowse(1000); } }
+#define WAIT(done, ms) { u64 end_ = ticks_ms() + (ms); for (;;) { int late_ = ticks_ms() >= end_; pump(); if ((done) || late_ || quit_ || cancel_) break; snooze(); } }
 /* a command, and its answer: what it says first (0: well), 0x100: none. The rest is in ret */
-static int cmd(int op, const void *d, int n) { want_op = op; got_op = 0; nret = 0; post(op, d, n); WAIT(got_op, 4000) want_op = 0; if (!got_op) klog("bluetooth: no answer to %04x\n", op); return got_op ? ret[0] : 0x100; }
+static int cmd(int op, const void *d, int n) { want_op = op; got_op = 0; nret = 0; post(op, d, n); WAIT(got_op, 4000) want_op = 0; if (!got_op && !cancel_) klog("bluetooth: no answer to %04x\n", op); return got_op ? ret[0] : 0x100; }
 static int cmd1(int op, int v) { u8 b = (u8)v; return cmd(op, &b, 1); }
 
 /* ---- channels ---- */
@@ -210,7 +210,7 @@ static int lock_old(Con *c, int ms) {                                      /* pr
 }
 
 /* ---- jobs: things that take a while, one after the other ---- */
-enum { J_START = 1, J_PAIR, J_KNOCK, J_IN }; static Con *jc; static Near target; static int scanning_, job_ok;
+enum { J_START = 1, J_PAIR, J_KNOCK, J_IN, J_LOOK, J_OFF }; static Con *jc; static Near target; static int scanning_, job_ok;
 static void scan(int how) {                                                /* 0 off, 1 for what is paired, now and then, 2 for everything */
     u8 b[7]; if (scanning_ == how) return; b[0] = 0; b[1] = 0; if (scanning_) cmd(0x200C, b, 2); scanning_ = 0; if (!how) return; memset(b, 0, 7); b[0] = how == 2; w16(b + 1, how == 2 ? 96 : 240); w16(b + 3, how == 2 ? 48 : 48); if (cmd(0x200B, b, 7)) return; b[0] = 1; b[1] = 0; if (!cmd(0x200C, b, 2)) scanning_ = how;
 }
@@ -230,29 +230,37 @@ static Bond *place(const u8 *a, int le) { int i; Bond *b = bond_of(a, le); if (b
 static int le_join(const u8 *a, int at, int ms) { u8 b[25]; int s; memset(b, 0, 25); w16(b, 96); w16(b + 2, 96); b[5] = (u8)at; memcpy(b + 6, a, 6); w16(b + 13, 6); w16(b + 15, 12); w16(b + 19, 400); auth_done = 0; con_st = 0x3E; scan(0); if ((s = cmd(0x200D, b, 25))) { con_st = s; return 0; } WAIT(auth_done & 1, ms) if (!(auth_done & 1)) { cmd(0x200E, 0, 0); WAIT(auth_done & 1, 2000) if (con_a(a, 1)) return 1; con_st = 4; return 0; } return !con_st; }
 static int pair_(void) {
     static Bond nb; Near *f = &target; Bond *b; Con *c; u8 q[16]; int k; memset(&nb, 0, sizeof nb); why[0] = 0; show_ = 0; auth_done = 0; if (!place(f->addr, f->le)) { strcpy(why, "eight devices are paired already; remove one first"); return 0; } if ((c = con_a(f->addr, f->le))) { drop(c, 0x13); WAIT(!c->on, 3000) }
-    pairing = f; if (f->le) { for (k = 0; k < 2 && !le_join(f->addr, f->le - 1, 15000); k++); c = con_a(f->addr, 1); if (!c) { snprintf(why, sizeof why, "%s", text_of(con_st)); goto no; } if (!smp(c, f, &nb)) goto no; snprintf(nb.name, 40, "%s", f->name[0] ? f->name : f->kind == 2 ? "mouse" : "keyboard"); show_ = 3; if (!gatt(c, &nb)) goto no; }
-    else { memcpy(q, f->addr, 6); w16(q + 6, 0xCC18); q[8] = (u8)f->psr; q[9] = 0; w16(q + 10, f->clk | 0x8000); q[12] = 1; con_st = 4; if (!(k = cmd(0x0405, q, 13))) { WAIT(auth_done & 1, 12000) } else con_st = k; c = con_a(f->addr, 0); if (!c) { snprintf(why, sizeof why, "%s", text_of(con_st)); goto no; } if (!lock_old(c, 90000)) goto no; if (!(auth_done & 8)) { strcpy(why, "it does not keep a key"); goto no; }
+    pairing = f; if (f->le) { for (k = 0; k < 2 && !cancel_ && !le_join(f->addr, f->le - 1, 15000); k++); c = con_a(f->addr, 1); if (!c) { snprintf(why, sizeof why, "%s", text_of(con_st)); goto no; } if (!smp(c, f, &nb)) goto no; snprintf(nb.name, 40, "%s", f->name[0] ? f->name : f->kind == 2 ? "mouse" : "keyboard"); show_ = 3; if (!gatt(c, &nb)) goto no; }
+    else { memcpy(q, f->addr, 6); w16(q + 6, 0xCC18); q[8] = (u8)f->psr; q[9] = 0; w16(q + 10, f->clk | 0x8000); q[12] = 1; con_st = 4; if (!(k = cmd(0x0405, q, 13))) { WAIT(auth_done & 1, 12000) } else con_st = k; c = con_a(f->addr, 0); if (!c) { post(0x0408, f->addr, 6); snprintf(why, sizeof why, "%s", text_of(con_st)); goto no; } if (!lock_old(c, 90000)) goto no; if (!(auth_done & 8)) { strcpy(why, "it does not keep a key"); goto no; }
         memcpy(nb.addr, f->addr, 6); memcpy(nb.key, bt_newkey, 16); nb.ktype = bt_newkey[16]; snprintf(nb.name, 40, "%s", f->name[0] ? f->name : f->kind == 2 ? "mouse" : "keyboard"); show_ = 3; if (!sdp(c, &nb)) goto no; c->b = &nb; if (!channels(c, 0)) goto no; }
     b = place(nb.addr, nb.le); if (!b) goto no; nb.have = 1; for (k = 0; nb.name[k]; k++) if (nb.name[k] == '\n' || nb.name[k] == 1) nb.name[k] = '?'; *b = nb; if (!begin_hid(c, b)) { b->have = 0; goto no; } pairing = 0; cmd1(0x0C1A, 2); save(); klog("bluetooth: %s is paired\n", b->name); return 1;
 no: if (c && c->on) { c->b = 0; drop(c, 0x13); WAIT(!c->on, 3000) } pairing = 0; return 0;
 }
 static void knock(void) {                                                  /* a paired one has woken up */
     Bond *b = knocks; Con *c; int r; if (!b || !b->have) return; if (!le_join(knock_at, knock_at[6], 3000) || !(c = con_a(knock_at, 1))) { b->not_before = ticks_ms() + 500; return; } c->b = b; r = encrypt(c, b->rnd, b->ediv, b->key);
-    if (r == 1 && begin_hid(c, b)) { klog("bluetooth: %s is there, every %d x 1.25 ms\n", b->name, c->interval); return; } if (r == -6) printf(T_GW "Bluetooth: %s has forgotten this PC. Pair it again: bluetooth add" T_TEXT "\n", b->name); klog("bluetooth: %s does not get in (%x)\n", b->name, -r); b->not_before = ticks_ms() + (r == -6 ? 60000 : 5000); if (c->on) drop(c, 0x13);
+    if (r == 1 && begin_hid(c, b)) { klog("bluetooth: %s is there, every %d x 1.25 ms\n", b->name, c->interval); return; } if (r == -6) notify(C_GW, "bluetooth window", "Bluetooth", "%s has forgotten this PC. Pair it again", b->name); klog("bluetooth: %s does not get in (%x)\n", b->name, -r); b->not_before = ticks_ms() + (r == -6 ? 60000 : 5000); if (c->on) drop(c, 0x13);
 }
 static void in_(void) { Con *c = jc; if (!c->on || !c->b) return; if (lock_old(c, 10000) && channels(c, 2500) && begin_hid(c, c->b)) klog("bluetooth: %s is there\n", c->b->name); else { klog("bluetooth: %s does not get in: %s\n", c->b ? c->b->name : "?", why); c->b = 0; if (c->on) drop(c, 0x13); } }
+/* what the window (btwin.c) shows of it */
+static int result_, asked_, number_, windowed, wish_; static char said_[160]; static void look_(int say);
+static void result(int ok, const char *f, ...) { va_list ap; va_start(ap, f); vsnprintf(said_, sizeof said_, f, ap); va_end(ap); result_ = ok ? 1 : 2; if (tray_on != 6 && !cancel_) notify(ok ? C_OK : C_BAD, "bluetooth window", "Bluetooth", "%s", said_); }
+static void first(void) { strcpy(state_, "trying"); save(); starting = 1; job_ok = start_(); starting = 0; state_[0] = 0; save(); if (!job_ok) { klog("bluetooth: %s. %s\n", why, seen_); next_try = ticks_ms() + 600000; } }
 static void work(void *a) {
-    if (job == J_START) { strcpy(state_, "trying"); save(); starting = 1; job_ok = start_(); starting = 0; state_[0] = 0; save(); if (!job_ok) { klog("bluetooth: %s. %s\n", why, seen_); next_try = ticks_ms() + 600000; } } else if (job == J_PAIR) job_ok = pair_(); else if (job == J_KNOCK) { knock(); knocks = 0; } else if (job == J_IN) in_(); job = 0;
+    const char *n;
+    if (job == J_LOOK) { if (!up) first(); if (up) { look_(0); if (!cancel_ && !nnear) result(0, "Nothing found. Is the light on the device blinking?"); } if (wish_) wish_ = cancel_ = show_ = 0, job = J_PAIR; } n = target.name[0] ? target.name : "It";
+    if (job == J_START) first(); else if (job == J_PAIR) { number_ = 0; job_ok = pair_(); number_ = asked_ = 0; if (job_ok) result(1, "%s is connected. It comes back by itself from now on", n); else if (cancel_) result(0, "Stopped"), result_ = 3; else result(0, "%s: %s", target.name[0] ? n : "That did not work", why[0] ? why : "no reason given"); }
+    else if (job == J_OFF) { stop_(); on_ = 0; save(); } else if (job == J_KNOCK) { knock(); knocks = 0; } else if (job == J_IN) in_(); job = 0; cancel_ = 0;
 }
-static void died(void *a) { job = starting = pumping = 0; pairing = 0; knocks = 0; want_op = 0; next_try = ticks_ms() + 60000; }
+static void died(void *a) { cancel_ = asked_ = adding = wish_ = 0; job = starting = pumping = 0; pairing = 0; knocks = 0; want_op = 0; next_try = ticks_ms() + 60000; }
 static void begin(int j) { Fib *f; job_ok = 0; job = j; f = fib_go(work, 0); if (f) fib_dead(f, died); else work(0); }
 static int pairing_ends(void) { int i; job = pumping = 0; if (pairing) for (i = 0; i < CONS; i++) if (con[i].on && !con[i].ready) drop(&con[i], 0x13); pairing = 0; return 0; }
 void bt_tick(void) {
     static int read_, caps = -1; static u64 at; int i, want = 0; if (sys.safemode || sys.installer) return; if (!read_) { if (ticks_ms() < 2500) return; read_ = 1; load(); if (!strcmp(state_, "trying")) { state_[0] = 0; on_ = 0; save(); if (bonds()) printf(T_GW "Bluetooth: the last start stopped while starting the chip; type " T_HI "bluetooth on" T_GW " to try again." T_TEXT "\n"); return; } }
-    if (!up) { if (!job && on_ && bonds() && ticks_ms() > next_try) begin(J_START); return; } pump(); if (adding && ticks_ms() > alive + 5000) adding = pairing_ends();      /* the command was stopped with Ctrl+C */
+    bt_window_tick(); if (!up) { if (!job && on_ && bonds() && ticks_ms() > next_try) begin(J_START); return; } pump(); if (adding && ticks_ms() > alive + 5000) adding = pairing_ends();      /* the command was stopped with Ctrl+C */
     if (job || adding) return;
     if (btusb_lost()) { klog("bluetooth: the chip is gone\n"); for (i = 0; i < CONS; i++) if (con[i].on) gone(&con[i], 0x16); btusb_close(); up = scanning_ = 0; next_try = ticks_ms() + 5000; return; }
-    if (knocks) { begin(J_KNOCK); return; } for (i = 0; i < CONS; i++) if (con[i].on && !con[i].le && con[i].b && !con[i].ready) { jc = &con[i]; begin(J_IN); return; }
+    if (knocks) { begin(J_KNOCK); return; } for (i = 0; i < CONS; i++) if (con[i].on && !con[i].b && con[i].interval >= 0) { con[i].interval = -1; drop(&con[i], 0x13); }      /* came after we had given up */
+    for (i = 0; i < CONS; i++) if (con[i].on && !con[i].le && con[i].b && !con[i].ready) { jc = &con[i]; begin(J_IN); return; }
     for (i = 0; i < BONDS; i++) if (bond[i].have && bond[i].le) { int k; for (k = 0; k < CONS && !(con[k].on && con[k].b == &bond[i]); k++); if (k == CONS) want = 1; }
     if (caps != (kbd_caps != 0)) { caps = kbd_caps != 0; for (i = 0; i < CONS; i++) if (con[i].ready && air_kind(con[i].hid) & 1) { u8 b[4]; if (con[i].le && con[i].b->led) { b[0] = 0x52; w16(b + 1, con[i].b->led); b[3] = caps ? 2 : 0; frame(&con[i], 4, b, 4); } } }
     if (want != scanning_ && ticks_ms() - at > 1000) { at = ticks_ms(); scan(want); }
@@ -262,31 +270,45 @@ void bt_halt(void) { if (up) { quit_ = 1; btusb_command((const u8 *)"\x03\x0C\x0
 int bt_state(void) { int i; if (!up) return 0; for (i = 0; i < CONS; i++) if (con[i].ready) return 2; return 1; }
 
 /* ---- the command ---- */
-int bt_same(u32 v) { printf("Does it show " T_HI "%06u" T_TEXT "? (y/n) ", v); redraw(); { Key k; alive = ticks_ms() + 60000; for (;;) { k = getkey(-1); if (k.ch == 'y' || k.ch == 'Y') { printf("y\n"); return 1; } if (k.ch == 'n' || k.ch == 'N' || k.key == K_ESC) { printf("n\n"); return 0; } } } }
+int bt_same(u32 v) { if (fib_on()) { number_ = (int)v; asked_ = 1; WAIT(asked_ != 1, 60000) { int y = asked_ == 2; asked_ = number_ = 0; return y; } } printf("Does it show " T_HI "%06u" T_TEXT "? (y/n) ", v); redraw(); { Key k; alive = ticks_ms() + 60000; for (;;) { k = getkey(-1); if (k.ch == 'y' || k.ch == 'Y') { printf("y\n"); return 1; } if (k.ch == 'n' || k.ch == 'N' || k.key == K_ESC) { printf("n\n"); return 0; } } } }
 static int settle(void) { int said = -1; while (job) { if (starting && percent / 10 != said && percent) { said = percent / 10; printf("\r" T_SUB "Starting the chip, %d%% " T_TEXT, percent); redraw(); } check_break(); fib_run(); pump(); drowse(1000); } if (said >= 0) printf("\n"); return 1; }
 static int ready_(void) { settle(); if (up) return 1; printf(T_SUB "Starting the chip ..." T_TEXT "\n"); redraw(); begin(J_START); settle(); if (!up) { printf(T_BAD "Bluetooth does not start: %s." T_TEXT "\n", why); if (seen_[0]) printf(T_SUB "%s" T_TEXT "\n", seen_); return 0; } return 1; }
 static const char *kind_of(int k) { return k == 1 ? "keyboard" : k == 2 ? "mouse" : k == 3 ? "keyboard and mouse" : "device"; }
-static void look_around(void) {
-    u8 b[5] = { 0x33, 0x8B, 0x9E, 6, 0 }; int i, k, tries; adding = 1; nnear = 0; scan(2); cmd(0x0401, b, 5); { u64 e = ticks_ms() + 8000; int dots = 0; printf(T_SUB "Looking around "); while (ticks_ms() < e && !quit_) { pump(); check_break(); alive = ticks_ms(); drowse(1000); if ((int)((e - ticks_ms()) / 1000) != dots) { dots = (int)((e - ticks_ms()) / 1000); printf("."); redraw(); } } printf(T_TEXT "\n"); } cmd(0x0402, 0, 0); scan(0);
+static void look_(int say) {                                               /* say: in the terminal; else for the window, in a fiber */
+    u8 b[5] = { 0x33, 0x8B, 0x9E, 6, 0 }; int i, k, tries; adding = 1; nnear = 0; scan(2); cmd(0x0401, b, 5); { u64 e = ticks_ms() + 8000; int dots = 0; if (say) printf(T_SUB "Looking around "); while (ticks_ms() < e && !quit_ && !cancel_) { pump(); alive = ticks_ms(); if (!say) { fib_sleep(ticks_ms() + 30); continue; } check_break(); drowse(1000); if ((int)((e - ticks_ms()) / 1000) != dots) { dots = (int)((e - ticks_ms()) / 1000); printf("."); redraw(); } } if (say) printf(T_TEXT "\n"); } cmd(0x0402, 0, 0); scan(0);
     for (i = 0; i < nnear; i++) if (!near_[i].le && near_[i].hid && !near_[i].name[0]) { u8 q[10]; memcpy(q, near_[i].addr, 6); q[6] = (u8)near_[i].psr; q[7] = 0; w16(q + 8, near_[i].clk | 0x8000); auth_done = 0; if (!cmd(0x0419, q, 10)) { WAIT(auth_done & 4, 5000) } }
-    for (i = k = 0; i < nnear; i++) if (near_[i].hid) { Near t = near_[k]; near_[k++] = near_[i]; near_[i] = t; } tries = nnear - k; nnear = k; adding = 0; if (tries) printf(T_SUB "(%d other devices nearby are neither keyboards nor mice)" T_TEXT "\n", tries);
+    for (i = k = 0; i < nnear; i++) if (near_[i].hid) { Near t = near_[k]; near_[k++] = near_[i]; near_[i] = t; } tries = nnear - k; nnear = k; adding = 0; if (tries && say) printf(T_SUB "(%d other devices nearby are neither keyboards nor mice)" T_TEXT "\n", tries);
 }
 static int c_add(void) {
-    int i, said = 0; Key k; if (!ready_()) return 1; printf("Switch the keyboard or mouse to pairing: usually hold its Bluetooth button until a light blinks.\n"); redraw(); look_around(); if (!nnear) { printf("No keyboard and no mouse found. Is its light blinking? Then once more: " T_HI "bluetooth add" T_TEXT "\n"); return 1; }
+    int i, said = 0; Key k; if (!ready_()) return 1; printf("Switch the keyboard or mouse to pairing: usually hold its Bluetooth button until a light blinks.\n"); redraw(); look_(1); if (!nnear) { printf("No keyboard and no mouse found. Is its light blinking? Then once more: " T_HI "bluetooth add" T_TEXT "\n"); return 1; }
     for (i = 0; i < nnear && i < 9; i++) printf(T_HI "%d" T_TEXT "  %-32s %s%s\n", i + 1, near_[i].name[0] ? near_[i].name : "(no name)", kind_of(near_[i].kind), bond_of(near_[i].addr, near_[i].le) ? ", paired already" : ""); printf("Which one? (1-%d, Esc: none) ", nnear > 9 ? 9 : nnear); redraw();
     for (;;) { k = getkey(-1); if (k.key == K_ESC || k.ch == 'q' || (k.ctrl && k.ch == 'c')) { printf("\n"); return 0; } if (k.ch >= '1' && k.ch < '1' + (nnear > 9 ? 9 : nnear)) break; } target = near_[k.ch - '1']; printf("%d\nPairing with %s ...\n", (int)(k.ch - '0'), target.name[0] ? target.name : "it"); redraw();
-    settle(); show_ = 0; job = J_PAIR; { int s; adding = 1; s = pair_(); adding = 0; job = 0; job_ok = s; } (void)said;
+    settle(); show_ = windowed = 0; job = J_PAIR; { int s; adding = 1; s = pair_(); adding = 0; job = 0; job_ok = s; } (void)said;
     if (!job_ok) { printf(T_BAD "That did not work: %s." T_TEXT "\n", why[0] ? why : "no reason given"); return 1; } printf(T_OK "%s is connected." T_TEXT " It comes back by itself from now on.\n", target.name[0] ? target.name : "It"); return 0;
 }
 /* what is to be typed on the new keyboard is told as soon as it is known */
 static void tell_number(void) { if (show_ == 1) { show_ = 0; printf("Type " T_HI "%06u" T_TEXT " on the new keyboard, then Enter there.\n", shown); redraw(); } else if (show_ == 3) { show_ = 0; printf(T_SUB "Paired. Asking what it can do ..." T_TEXT "\n"); redraw(); } else if (show_ == 2) show_ = 0; }
+static void forget(int i) { int j; for (j = 0; j < CONS; j++) if (con[j].on && con[j].b == &bond[i]) { drop(&con[j], 0x13); gone(&con[j], 0x16); con[j].b = 0; } klog("bluetooth: %s is forgotten\n", bond[i].name); memset(&bond[i], 0, sizeof bond[i]); save(); }
+
+/* ---- for the window and the settings ---- */
+void bt_view(BtView *o) { btusb_name(o->chip, sizeof o->chip); o->on = on_; o->up = up; o->job = job == J_LOOK && !starting ? BT_LOOKS : job == J_PAIR || asked_ ? BT_PAIRS : job == J_OFF ? BT_STOPS : starting ? BT_STARTS : job || adding ? BT_BUSY : 0; o->percent = percent; if (job == J_PAIR && windowed && show_) { if (show_ == 1) number_ = (int)shown; else if (show_ == 3) number_ = 0; o->talks = show_ == 3; show_ = 0; } o->number = number_; o->asked = asked_ == 1; o->why = why; o->result = result_; o->said = said_; o->name = target.name[0] ? target.name : "it"; }
+int bt_paired(int i, const char **name, int *kind) { int j, k; for (j = 0; j < BONDS; j++) if (bond[j].have && !i--) { *name = bond[j].name; *kind = 0; for (k = 0; k < CONS; k++) if (con[k].ready && con[k].b == &bond[j]) { *kind = air_kind(con[k].hid); return 2; } return 1; } return 0; }
+static Near *near_i(int i) { int j, k; for (j = 0; j < nnear; j++) { Bond *b; if (!near_[j].hid) continue; if ((b = bond_of(near_[j].addr, near_[j].le))) { for (k = 0; k < CONS && !(con[k].ready && con[k].b == b); k++); if (k < CONS) continue; } if (!i--) return &near_[j]; } return 0; }      /* without those that are connected already */
+int bt_near(int i, const char **name, int *kind) { Near *f = near_i(i); if (!f) return 0; *name = f->name[0] ? f->name : "(no name yet)"; *kind = f->kind; return bond_of(f->addr, f->le) ? 2 : 1; }
+int bt_do(int what, int i) {                                              /* 0: not now */
+    int j; if (what == BT_CANCEL) { if (job == J_PAIR || (job == J_LOOK && !starting)) cancel_ = 1; return 1; } if (what == BT_YES || what == BT_NO) { if (asked_ == 1) asked_ = what == BT_YES ? 2 : 3; return 1; }
+    if (what == BT_PAIR && job == J_LOOK && !starting && !cancel_) { Near *f = near_i(i); if (f) { target = *f; wish_ = cancel_ = 1; return 1; } return 0; }      /* the search ends, then it goes on with that */
+    if (job || adding) return 0; result_ = 0; windowed = 1; if (what == BT_LOOK || what == BT_ON) { on_ = 1; next_try = 0; nnear = 0; begin(what == BT_LOOK ? J_LOOK : J_START); } else if (what == BT_OFF) nnear = 0, begin(J_OFF);
+    else if (what == BT_PAIR) { Near *f = near_i(i); if (f) { target = *f; show_ = 0; begin(J_PAIR); return 1; } return 0; } else if (what == BT_FORGET) { for (j = 0; j < BONDS; j++) if (bond[j].have && !i--) { forget(j); return 1; } return 0; } return 1;
+}
+int bt_wanted(char *o) { if (strstr(why, "no Bluetooth chip")) { strcpy(o, "no Bluetooth chip that sildenOS knows"); return -1; } return on_; }
 int c_bluetooth(int n, char **v) {
     const char *a = n > 1 ? v[1] : ""; int i, k; char s[60]; if (sys.safemode || sys.installer) { printf("Not in safe mode, and not in the installer.\n"); return 1; } bt_tick();
-    if (!strcmp(a, "add")) return c_add();
+    if (!strcmp(a, "add")) return c_add(); if (!strcmp(a, "window")) { bt_window(); return 0; }
     if (!strcmp(a, "on")) { on_ = 1; next_try = 0; state_[0] = 0; save(); if (!ready_()) return 1; printf(T_OK "Bluetooth is on." T_TEXT " Pair a keyboard or mouse with " T_HI "bluetooth add" T_TEXT "\n"); return 0; }
     if (!strcmp(a, "off")) { settle(); stop_(); on_ = 0; save(); printf("Bluetooth is off.\n"); return 0; }
-    if (!strcmp(a, "remove")) { k = n > 2 ? atoi(v[2]) : 0; for (i = 0; i < BONDS && !(bond[i].have && !--k); i++); if (i == BONDS || n < 3) { printf("usage: bluetooth remove <number>   (the number that \"bluetooth\" shows)\n"); return 1; } settle(); { int j; for (j = 0; j < CONS; j++) if (con[j].on && con[j].b == &bond[i]) { drop(&con[j], 0x13); gone(&con[j], 0x16); } } printf("%s is forgotten.\n", bond[i].name); memset(&bond[i], 0, sizeof bond[i]); save(); return 0; }
-    if (*a && strcmp(a, "report")) { printf("usage: bluetooth [add | remove <number> | on | off | report]\n"); return 1; } btusb_name(s, sizeof s); if (!strcmp(a, "report") && !up) ready_(); btusb_name(s, sizeof s);
+    if (!strcmp(a, "remove")) { k = n > 2 ? atoi(v[2]) : 0; for (i = 0; i < BONDS && !(bond[i].have && !--k); i++); if (i == BONDS || n < 3) { printf("usage: bluetooth remove <number>   (the number that \"bluetooth\" shows)\n"); return 1; } settle(); printf("%s is forgotten.\n", bond[i].name); forget(i); return 0; }
+    if (*a && strcmp(a, "report")) { printf("usage: bluetooth [add | remove <number> | on | off | window | report]\n"); return 1; } btusb_name(s, sizeof s); if (!strcmp(a, "report") && !up) ready_(); btusb_name(s, sizeof s);
     printf(T_SUB "chip      " T_TEXT "%s\n", up ? s[0] ? s : "?" : job ? "starting ..." : why[0] ? why : on_ ? "not started: nothing is paired" : "off"); if (up) printf(T_SUB "address   " T_TEXT "%02x:%02x:%02x:%02x:%02x:%02x\n", me[5], me[4], me[3], me[2], me[1], me[0]); if (*a) printf(T_SUB "ports     " T_TEXT "%s\n" T_SUB "lost      " T_TEXT "%u packets, data %d x %d, low energy %d x %d\n", seen_[0] ? seen_ : "the firmware knew the chip", lost_, len_, room, lelen, leroom);
     for (i = k = 0; i < BONDS; i++) if (bond[i].have) { Con *c = 0; int j; for (j = 0; j < CONS; j++) if (con[j].ready && con[j].b == &bond[i]) c = &con[j]; printf(T_HI "%d" T_TEXT "  %-32s %s%s", ++k, bond[i].name, c ? T_OK "connected" T_TEXT ", " : "not there", c ? kind_of(air_kind(c->hid)) : ""); if (*a) printf("%s, %d reports%s", bond[i].le ? ", low energy" : "", c ? air_count(c->hid) : 0, bond[i].le ? bond[i].ktype ? ", newer pairing" : ", older pairing" : ""); printf("\n"); } if (!k) printf("Nothing is paired.\n");
     printf(T_SUB "bluetooth add | remove <number> | on | off | report" T_TEXT "\n"); return 0;

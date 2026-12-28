@@ -184,7 +184,7 @@ class Chip:
         m = d.buf[4:]; (s.smp if cid == 6 else s.att if cid == 4 else s.sig if cid == 1 else s.chan)(d, *((m,) if cid in (1, 4, 6) else (cid, m)))
     def smp(s, d, m):
         say = lambda x: s.lcap(d, 6, x); c = m[0]; ia, ra = s.me, d.air_used; A = ia + b'\0'; B = ra + bytes([d.kind()])
-        if c == 1: d.preq = m; d.pres = bytes([2, d.io, 0, 1 | (4 if d.keys else 0) | (8 if d.sc else 0), 16, 0, 3 if d.irk or not d.sc else 1]); d.step = 0; d.pin_ = threading.Event(); d.typed = None; say(d.pres); return
+        if c == 1: time.sleep(d.slow); d.preq = m; d.pres = bytes([2, d.io, 0, 1 | (4 if d.keys else 0) | (8 if d.sc else 0), 16, 0, 3 if d.irk or not d.sc else 1]); d.step = 0; d.pin_ = threading.Event(); d.typed = None; say(d.pres); return
         def tk(): return struct.pack('<I', d.typed or 0) + bytes(12)
         def f4(u, v, x, z): return cmac(x[::-1], u[::-1] + v[::-1] + bytes([z]))[::-1]
         def c1(r): p1 = bytes([0, d.kind()]) + d.preq + d.pres; return E(tk(), xor(E(tk(), xor(r, p1)), ra + ia + bytes(4)))
@@ -273,4 +273,4 @@ class Chip:
             inner = b'\x08\x22\x25' + bytes([len(d.map)]) + d.map; one = b'\x35' + bytes([len(inner)]) + inner; val = b'\x09\x02\x06' + b'\x35' + bytes([len(one)]) + one; r = b'\x35' + bytes([len(val)]) + val; r = b'\x35' + bytes([len(r)]) + r
             cs = m[17:]; o = cs[1] if cs[0] else 0; part = r[o:o + 48]; rest = bytes([1, o + 48]) if o + 48 < len(r) else b'\0'; b = struct.pack('>H', len(part)) + part + rest; s.lcap(d, d.ch[1][0], b'\7' + m[1:3] + struct.pack('>H', len(b)) + b)
 def reset(d, h): d.h = h; d.enc = False; d.authed = False; d.stk = None; d.ch = {}; d.buf = b''; d.came = False; d.mtu = 23; d.early = getattr(d, 'early', False)
-Dev.reset = reset; Dev.came = Dev.authed = Dev.early = False; Dev.turned = None; Dev.stk = None; Dev.wait = None; Dev.kind = lambda d: 1 if d.irk or d.addr[5] >> 6 == 3 else 0; Dev.idkind = lambda d: 1 if d.addr[5] >> 6 == 3 else 0
+Dev.reset = reset; Dev.came = Dev.authed = Dev.early = False; Dev.slow = 0; Dev.turned = None; Dev.stk = None; Dev.wait = None; Dev.kind = lambda d: 1 if d.irk or d.addr[5] >> 6 == 3 else 0; Dev.idkind = lambda d: 1 if d.addr[5] >> 6 == 3 else 0

@@ -13,7 +13,7 @@ class UI {
     var desktop = active == "TERMINAL"
     var side = (cols >= 120 && !desktop && active != "EDITOR" && active != "WEB") ? (Tabs.panel > 0 ? Tabs.panel : 36) : 0
 
-    // top bar: who, then from the right, with a line between them: power, quick settings, time, battery, heat, memory, processor, sound, network.
+    // top bar: who, then from the right, with a line between them: power, quick settings, time, battery, heat, memory, processor, sound, Bluetooth, network.
     // A click on a part opens its menu (src/kernel/menu.c)
     Screen.fill(0, 0, cols, 1, " ", Color.text, Color.node)
     Screen.hotspot(0, 0, cols, 1, "bar")                 // what comes later lies on top
@@ -39,6 +39,8 @@ class UI {
       var vol = Sys.volume                               // null without sound, -1 muted
       if (vol != null) part(7, Color.sub, "VOL " + Color.ink(vol < 0 ? Color.gw : Color.text) + (vol < 0 ? "off" : Text.right("%(vol)", 3)), "quick")
     }
+    var tooth = Sys.bluetooth                            // 0 not in use, 1 on, 2 something is connected
+    if (tooth >= 0) part(1, [Color.line, Color.text, Color.hi][tooth], "ᛒ", "bluetooth")
     var link = Sys.link
     var name = Text.cut(link[1], cols < 110 ? 14 : 30)
     var bars = link[2] >= 0                              // Wi-Fi: how strong the signal is

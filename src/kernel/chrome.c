@@ -52,6 +52,7 @@ static void chrome(void) {
     { int t = temperature(0); if (t >= 0) text(part(5, K_BARHEAT), 0, t >= 90 ? C_BAD : t >= 70 ? C_GW : C_TEXT, C_NODE, "%3d\xc2\xb0""C", t); }
     { char l[80]; int pc, st = net_link(l, sizeof l, &pc), n;
       if (W >= 110) { int m = s->mem_total ? (int)(mem_used() * 100 / s->mem_total) : 0, u = cpu_usage(); text(part(8, K_BARLOAD), 0, C_SUB, C_NODE, "MEM %s%3d%%", m > 85 ? T_BAD : T_TEXT, m); text(part(8, K_BARLOAD), 0, C_SUB, C_NODE, "CPU %s%3d%%", u > 85 ? T_BAD : T_TEXT, u); }
+      if (!s->safemode && !s->installer) { int b = bt_state(); text(part(1, K_BARBT), 0, b == 2 ? C_HI : b ? C_TEXT : C_LINE, C_NODE, "\xe1\x9b\x92"); }
       l[W < 110 ? 14 : 30] = 0; n = (int)strlen(l); x = part(n + (pc >= 0 ? 5 : 0), K_BARNET); text(x, 0, st == 2 ? C_OK : st ? C_GW : C_SUB, C_NODE, "%s", l);
       if (pc >= 0) for (i = 0; i < 4; i++) put(x + n + 1 + i, 0, 0x2582 + i * 2 - (i == 3), pc > i * 25 ? C_OK : C_LINE, C_NODE);
       if (x > 24 + (int)strlen(user_name)) text(1, 0, C_HI, C_NODE, "sildenOS " T_SUB "//" T_TEXT " %s@sildenOS", user_name); else text(1, 0, C_TEXT, C_NODE, "%.*s", x - 2 > 0 ? x - 2 : 0, user_name); }

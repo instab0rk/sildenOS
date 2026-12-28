@@ -72,6 +72,7 @@ kernel/usbhid.c
 kernel/btcrypt.c
 kernel/btusb.c
 kernel/bluetooth.c
+kernel/btwin.c
 kernel/select.c
 kernel/spot.c
 kernel/pointer.c

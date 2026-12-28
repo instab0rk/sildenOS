@@ -405,12 +405,15 @@ Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the
 | `bluetooth` | what is paired, and whether it is there |
 | `bluetooth remove 1` | forgets one |
 | `bluetooth off`, `on` | nothing is started until it is on again |
+| `bluetooth window` | the window, as Start+K |
 | `bluetooth report` | the chip, the USB ports that were looked at, and counters. For a photo |
 
+- **The window**: Start+K, or the sign in the top bar, which is dark while the chip rests and bright when something is connected. Up and Down choose, Enter does it, Del twice forgets
+  a device, Esc stops a pairing or closes the window. It may be closed while something is being paired; a notification says how it ended (`src/kernel/btwin.c`).
 - What is paired comes back by itself, also after a restart. The chip starts a few seconds after the PC, and only when something is paired.
 - The firmware of some PCs never speaks to the chip. Then its USB port is started by sildenOS (`src/kernel/btusb.c`), through the firmware's driver for the USB controller, beside everything else there.
 - Only what is paired gets in, and nothing counts as a key before the line is encrypted. Keys for that stand in `/silden/bluetooth.cfg`; like Wi-Fi's they are readable for whoever has the disk.
-- Not there yet: sound, and an icon in the top bar. A few media keys work: louder, quieter, mute.
+- Not there yet: sound. A few media keys work: louder, quieter, mute.
 - Test: `tests/vm/bluetooth.py`, with a chip, keyboards and mice written in Python (needs python-cryptography and a QEMU with usb-redir), `tests/host/btcrypt_test.c` with the examples of the standard, and
   `tests/host/bluetooth_fuzz.sh`, where chip and devices say anything at all.
 
@@ -714,7 +717,7 @@ Test: `tests/vm/settings.py`.
 
 ## Keys
 
-Start+Space searches. Start+A opens quick settings, Start+C the calendar, Start+Shift+W changes the wallpaper. Start+S takes a picture of the screen. F1-F7 open a tab, Start+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the open ones, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
+Start+Space searches. Start+A opens quick settings, Start+C the calendar, Start+K Bluetooth, Start+Shift+W changes the wallpaper. Start+S takes a picture of the screen. F1-F7 open a tab, Start+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the open ones, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
 Norwegian layout is the default (`keymap us` for US). A laptop's built-in keyboard is read by sildenOS itself, so
 every key works, including `<` `>` `|` next to left Shift. `keyboard` shows the driver; `keyboard firmware` goes back
 to the PC's own driver (US keys only), `keyboard own` returns. Safe mode and a start that stopped while switching use
