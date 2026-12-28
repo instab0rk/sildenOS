@@ -1,5 +1,9 @@
 # What is new
 
+## 1.80
+- **The touch screen comes by itself when the firmware is busy with it at the start.** On the Yoga the firmware kept asking for it while it was being started, and then had it until the next restart. sildenOS now leaves the firmware less to trip over, and otherwise tries again after 4 seconds, then less and less often. `log touch:` says which try it was.
+- **Text is no longer highlighted by itself.** Whoever had a finger on the touchpad just when sildenOS took it over from the firmware had a button that stayed pressed: every movement highlighted text. The same could happen with a touch screen that was taken for a mouse.
+
 ## 1.79
 - **Smooth letters.** Text is drawn from an outline font, JetBrains Mono, at the exact size, also the large ones. `letters pixel` brings the old ones back, and `letters <font.ttf>` takes one of your own with letters of the same width.
 - **Windows let the wallpaper through**, darker than behind the terminals, so that text stays easy to read. Frames are thin with round corners. The dark lines of an old screen are off; `scanlines on` switches them on. All of this is under Appearance in SETTINGS.

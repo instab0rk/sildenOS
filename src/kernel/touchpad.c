@@ -270,6 +270,7 @@ static void line_quiet(Dev *d) {
     u64 a = d->gpio_base + d->pin * 4; u32 v; int i; if (!d->have_gpio || nline == 6) return; for (i = 0; i < nline; i++) if (line_[i].a == a) { line_[i].d = d; return; }
     v = mrd(a); line_[nline].a = a; line_[nline].v = v; line_[nline++].d = d; tlog("GPIO %d: %08x%s\n", d->pin, v, v & 0x1800 ? ", its interrupt is switched off" : ""); if (v & 0x1800) mwr(a, v & ~0x1800u);
 }
+static Dev *volatile trying; static volatile int taken;                                                       /* the firmware got the bus back of the device that is being started: hands off */
 static Dev *volatile raising;                                                     /* the device that is being started */
 static int idle(void) { int i; for (i = 0; i < 400 && (rd(STATUS) & 0x20); i++) BS->Stall(25); return i < 400; }      /* a transfer that is under way may finish */
 static void regs_keep(void) {
@@ -300,7 +301,8 @@ static int i2c_init(Dev *d) {
     if (t != 0x44570140 && d->ctl) { tlog("I2C controller does not answer (%08x): switching it on (_PS0)\n", t); power_on(d->ctl); t = rd(TYPE); if (t != 0x44570140 && amd_power(d->i2c_base)) t = rd(TYPE); }
     if (t != 0x44570140) { tlog("I2C controller at %x does not look like a DesignWare one (type %08x)\n", (unsigned)d->i2c_base, t); return 0; }
     p = rd(PARAM1); if (p && p != 0xffffffff) { txd = (p >> 16 & 0xff) + 1; rxd = (p >> 8 & 0xff) + 1; }
-    claim(icb); regs_keep(); raising = d; line_quiet(d);
+    claim(icb); if (taken) return 0;                              /* the firmware insisted while we waited: its settings stay as they are */
+    regs_keep(); raising = d; line_quiet(d);
     if (!i2c_enable(0)) { tlog("I2C controller does not switch off\n"); return 0; }
     { int k, h, l; for (k = 0; k < nkept && kept[k].base != icb; k++);                  /* the firmware talked to this very device: its timing is known to work */
       if (!fs_hc && k < nkept && (kept[k].v[0] >> 1 & 3) == 2 && (h = kept[k].v[3]) >= 20 && h <= 500 && (l = kept[k].v[4]) >= 40 && l <= 700) { tlog("timing as the firmware had it: %d/%d\n", h, l); wr(FS_HC, h); wr(FS_LC, l); fast |= 2; } }
@@ -343,7 +345,6 @@ static int xfer_(int addr, const u8 *w, int wl, u8 *r, int rl) {
 static u64 tpl_min(u64 want) { u64 t; if (in_irq) return 0; t = BS->RaiseTPL(31); BS->RestoreTPL(t > want ? t : want); return t; }          /* like RaiseTPL, but may be called from anywhere */
 static void tpl_back(u64 t) { if (t) BS->RestoreTPL(t); }
 static volatile int bus_busy;
-static Dev *volatile trying; static volatile int taken;                                                       /* the firmware got the bus back of the device that is being started: hands off */
 static int xfer(int addr, const u8 *w, int wl, u8 *r, int rl) { u64 t; int x; if (taken) return 0; t = tpl_min(16); bus_busy++; x = xfer_(addr, w, wl, r, rl); bus_busy--; tpl_back(t); return x; }
 
 /* ---------------------------------------------------------------- HID */
@@ -504,10 +505,10 @@ static int bring_up(Dev *d, int screens_too) {
     if (max_in < 4 || max_in > 256) max_in = 64;
     hid_cmd(8, 0);                                                  /* SET_POWER on */
     sleep_ms(2);
-    hid_cmd(1, 0);                                                  /* RESET; the device answers with an empty report */
+    /* RESET; the device answers with an empty report. The firmware must not see the signal line meanwhile: it would read until something comes, and nothing does. So the first moment belongs to us alone */
+    { u64 t = tpl_min(16); hid_cmd(1, 0); for (i = 0; i < 30 && d->have_gpio && !gpio_waiting(); i++) BS->Stall(5000); if (d->have_gpio && i < 30) xfer(d->addr, 0, 0, buf, 2), i = -i; tpl_back(t); }
     if (!d->have_gpio) sleep_ms(100);
-    for (i = 0; i < 100 && d->have_gpio && !gpio_waiting(); i++) sleep_ms(5);
-    xfer(d->addr, 0, 0, buf, 2);
+    if (i > 0) { for (; i < 100 && d->have_gpio && !gpio_waiting(); i++) sleep_ms(5); xfer(d->addr, 0, 0, buf, 2); } else i = -i;
     tlog("reset done after about %d ms (answer %02x %02x)\n", i * 5, buf[0], buf[1]);
     if (rlen > (int)sizeof rep) rlen = sizeof rep;
     reg[0] = desc[6]; reg[1] = desc[7];
@@ -562,9 +563,10 @@ static struct { u8 r[16][260]; volatile int h, t, got, bad; u64 again; } early[2
 static int in_use(int which, int k);
 static u64 real_base(int k) { int i; if (ms[k].addr) for (i = 0; i < ndev; i++) if (devs[i].addr == ms[k].addr) return devs[i].i2c_base; return ms[k].base; }      /* 0: not known. The device that the firmware talks to tells; base is only known when the bus is named in the firmware's own path */
 static int ours(int k) { u64 b = real_base(k); return b ? is_claimed(b) : nclaimed > 0; }      /* is this the firmware's table for a bus that is ours? In doubt it is */
+static u8 hushed[260]; static int hushed_n;
 static void hush(int k) {                                                           /* the device that is just being started: what it says is not needed */
-    u64 t; int n; static u8 b[260]; Dev *d = raising; if (!d || bus_busy || d->addr != ms[k].addr || D->tp_ != d) return;
-    t = tpl_min(17); bus_busy++; for (n = 0; n < (d->have_gpio ? 8 : 1) && gpio_waiting(); n++) if (xfer_(d->addr, 0, 0, b, max_in > 2 && max_in < 260 ? max_in : 64) != 1) break; bus_busy--; BS->RestoreTPL(t);
+    u64 t; int n; u8 *b = hushed; Dev *d = raising; if (!d || bus_busy || d->addr != ms[k].addr || D->tp_ != d) return;
+    t = tpl_min(17); bus_busy++; for (n = 0; n < (d->have_gpio ? 8 : 1) && gpio_waiting(); n++) if (xfer_(d->addr, 0, 0, b, hushed_n = max_in > 2 && max_in < 260 ? max_in : 64) != 1) { hushed_n = 0; break; } bus_busy--; BS->RestoreTPL(t);
 }
 static int blank(const u8 *r);
 static void pump(int i, int asked) {                                                 /* asked: by the firmware, which may know a signal line that we do not */
@@ -612,7 +614,7 @@ static int served(int i, int k) { return (i ? gstate : state) == 1 && in_use(i, 
 static EFI_STATUS mute_freq(Master *m, u64 *hz) { int k; for (k = 0; k < nms; k++) if (ms[k].m == m && !ours(k)) return ms[k].was.SetFreq(m, hz); return 0; }
 static EFI_STATUS mute_reset(Master *m) { int k; for (k = 0; k < nms; k++) if (ms[k].m == m && !ours(k)) return ms[k].was.Reset(m); return 0; }
 static EFI_STATUS mute_start(Master *m, u64 addr, void *req, EFI_EVENT ev, EFI_STATUS *st) {
-    int i, k, late, show = -1; u64 t = BS->RaiseTPL(31); BS->RestoreTPL(t);
+    int i, k, late, show = -1, given = 0; u64 t = BS->RaiseTPL(31); BS->RestoreTPL(t);
     for (k = 0; k < nms && ms[k].m != m; k++);
     if (k < nms) {
         tp_step("the firmware asks for something"); ms[k].addr = (int)(addr & 0x3ff); ms[k].calls++; ask_note(k, addr, t, req); if (!ours(k)) return ms[k].was.Start(m, addr, req, ev, st);
@@ -621,9 +623,9 @@ static EFI_STATUS mute_start(Master *m, u64 addr, void *req, EFI_EVENT ev, EFI_S
         if (late > 100 && !served(0, k) && !served(1, k) && late < 600 || late > 200 && late < 400) { stormy = 1; if (st) *st = 1ull << 63 | 7; if (ev) ((EFI_STATUS (*)(EFI_EVENT))BS->SignalEvent)(ev); return 1ull << 63 | 7; }      /* not one of our devices, or one that is being started again: an error ends most loops */
         if (late > 200) { stormy = 1; evict(k); return m->Start(m, addr, req, ev, st); }
         if (late > 50) ms[k].copy = 1;                                                    /* this one reads until something comes */
-        if (!ms[k].copy) show = -1;
+        if (!ms[k].copy) show = -1; else if (trying && trying->addr == ms[k].addr && hushed_n) given = hushed_n;      /* what the device said while it was being started */
     }
-    { struct { u64 n; struct { u32 flags, len; u8 *buf; } op[8]; } *q = req; u64 k; if (q) for (k = 0; k < q->n && k < 8; k++) if ((q->op[k].flags & 1) && q->op[k].buf && q->op[k].len <= 65536) { u8 *e; int l = q->op[k].len; memset(q->op[k].buf, 0, l); if (show >= 0) { e = early[show].r[(early[show].h - 1) & 15]; memcpy(q->op[k].buf, e, l > 260 ? 260 : l); } } }
+    { struct { u64 n; struct { u32 flags, len; u8 *buf; } op[8]; } *q = req; u64 k; if (q) for (k = 0; k < q->n && k < 8; k++) if ((q->op[k].flags & 1) && q->op[k].buf && q->op[k].len <= 65536) { u8 *e; int l = q->op[k].len; memset(q->op[k].buf, 0, l); if (show >= 0) { e = early[show].r[(early[show].h - 1) & 15]; memcpy(q->op[k].buf, e, l > 260 ? 260 : l); } else if (given) memcpy(q->op[k].buf, hushed, l > given ? given : l); } }
     if (st) *st = 0; if (!ev) return 0;
     ((EFI_STATUS (*)(EFI_EVENT))BS->SignalEvent)(ev); return 0;                   /* started, and already over */
 }
@@ -674,6 +676,7 @@ static void timers(void) {
     irq_lookout = lookout;
 }
 static void timers_off(void) { int i; if (!watch_[0]) return; irq_lookout = 0; for (i = 0; i < 2; i++) BS->SetTimer(watch_[i], 0, 0), BS->CloseEvent(watch_[i]), watch_[i] = 0; }      /* nothing to watch over */
+static int mute(int k) { Master *m = ms[k].m; u64 t = BS->RaiseTPL(31); m->SetFreq = mute_freq; m->Reset = mute_reset; m->Start = mute_start; ms[k].muted = m->Start == mute_start; BS->RestoreTPL(t); return ms[k].muted; }
 static int mute_all(void *arg) {
     EFI_GUID g = {0xcd72881f,0x45b5,0x4feb,{0x98,0xc8,0x31,0x3d,0xa8,0x11,0x74,0x62}}; u64 n = 0, i, t; int k; EFI_HANDLE *h; Master *m;
     for (k = 0; k < nms; k++) if (ms[k].muted) return nms; nms = 0; blackbox_init(); timers();
@@ -682,8 +685,7 @@ static int mute_all(void *arg) {
         if (EFI_ERR(BS->HandleProtocol(h[i], &g, (void **)&m)) || !m || !m->Start) continue;
         for (k = 0; k < nms && ms[k].m != m; k++); if (k < nms) continue;
         ms[k].m = m; ms[k].was = *m; ms[k].addr = ms[k].calls = ms[k].copy = 0; ms[k].base = 0; ms[k].h = h[i]; ms[k].stopped = 0; nms = k + 1;
-        t = BS->RaiseTPL(31); m->SetFreq = mute_freq; m->Reset = mute_reset; m->Start = mute_start; ms[k].muted = m->Start == mute_start; BS->RestoreTPL(t);
-        if (!ms[k].muted) nms--;
+        if (!mute(k)) nms--;
     }
     BS->FreePool(h); return nms;
 }
@@ -822,7 +824,8 @@ static void ptp_report(const u8 *d, int len) {
     if (todo > 0) return;
     todo = 0; have++; wrong_mode = 0; D->tries_ = 0; { u64 t = when(d, len); if (glass) screen_touch(t, hand, nhand, pad_w, pad_h); else gesture_frame(t, hand, nhand, press); tp_note(t, press); }
 }
-static void touched(void);
+static Dev *later_; static u64 later_at; static int later_n;             /* a touch screen that the firmware insisted on: asked for again after a while, see once_more() */
+static void touched(void), once_more(void);
 /* nothing to say: no length, or a report without a number (the Wacom screen answers 04 00 ff ff ... then) */
 static int blank(const u8 *r) { int n = r[0] | r[1] << 8; return n < 3 || n > max_in || (report_id_used && (r[2] == 0xff || !r[2])); }
 static int spoke[2]; static u64 up_at;                                                 /* for the log that is kept: who has said something since the start */
@@ -873,6 +876,7 @@ void touchpad_poll(void) {
     if (blackbox_seen && blackbox_text()[0]) { blackbox_seen = 0; tlog("%s", blackbox_text()); tlog("and then it went on\n"); tlog_save(); invalidate(); redraw(); }
     if (evicted) { tlog("the firmware kept asking without end: %s goes back to it\n", evicted == 1 ? "the touchpad" : evicted == 2 ? "the touch screen" : "everything"); evicted = 0; reconnect(); tlog_save(); }
     { static u64 told; if (up_at && told != up_at && ticks_ms() - up_at > 60000) { int i; told = up_at; for (i = 0; i < 2; i++) if ((i ? gstate : state) == 1 && !spoke[i]) klog("touch: nothing from the %s for a minute: signal line %d, bus busy %d, lost %d, tries %d, nothing to say %d times\n", i ? "touch screen" : "touchpad", drv[i].tp_->have_gpio ? (int)(mrd(drv[i].tp_->gpio_base + drv[i].tp_->pin * 4) >> 16 & 1) : -1, bus_busy, drv[i].lost_ != 0, drv[i].tries_, drv[i].blank_); } }
+    if (later_ && state != 3 && up_at) once_more();
     touched();
     if (state == 1 && !drv[0].lost_) { D = &drv[0]; if (multi) gesture_tick(ticks_ms()); poll_dev(); }
     if (gstate == 1 && !drv[1].lost_) { D = &drv[1]; poll_dev(); }
@@ -888,7 +892,9 @@ static void touched(void) {
 }
 void touchpad_bye(void) { if (armed) { armed = 0; mark_set("on"); } }                         /* switched off properly without a touch */
 static int try_up(Dev *d, int pass) {                              /* the firmware may insist on having this device: then it keeps it, and the others go on. A second try when there was only a hiccup */
-    int r, n; Drv *o = D; for (n = 0; ; n++) { taken = 0; trying = d; r = bring_up(d, pass); trying = 0; if (!taken && (r || !stormy || n)) break; if (taken) { taken = 0; tlog("the firmware kept asking for device %02x while it was started, and keeps it\n", d->addr); return 0; }
+    int r, n; Drv *o = D; for (n = 0; ; n++) { taken = 0; trying = d; r = bring_up(d, pass); trying = 0; if (!taken && (r || !stormy || n)) break; if (taken) { taken = 0; 
+            for (r = nask > 12 ? nask - 12 : 0; r < nask; r++) { int j; tlog("  %u bus %d device %02x level %d:", asks_[r % 12].t, asks_[r % 12].k, asks_[r % 12].addr, asks_[r % 12].tpl); for (j = 0; j < asks_[r % 12].n; j++) tlog(" %02x", asks_[r % 12].w[j]); tlog(" read %d\n", asks_[r % 12].len); }
+            tlog("the firmware kept asking for device %02x while it was started, and keeps it for now\n", d->addr); later_ = d; return 0; }
         tlog("the firmware came in between: once more\n"); stormy = 0; raising = 0; memset(o, 0, sizeof *o); D = o; sleep_ms(50); } stormy = 0; return r;
 }
 static int start_devs(void *a) {                                  /* one touchpad and one touch screen; a touch screen that only acts as a mouse counts as a touchpad if there is no other */
@@ -931,7 +937,20 @@ static int start_devs(void *a) {                                  /* one touchpa
     }
     raising = 0; D = &drv[0]; return 0;
 }
-void pointer_rescan(int usb_only);
+/* The firmware was busy with the touch screen when it was to be started. That passes: it is asked for again, less and less often */
+static int once_more_(void *a) {
+    int k, r; Dev *d = a; for (k = 0; k < nms; k++) if (!ms[k].muted && ms[k].addr == d->addr) { ms[k].calls = ms[k].copy = 0; mute(k); }
+    D = &drv[1]; memset(D, 0, sizeof *D); early[1].h = early[1].t = early[1].bad = 0; phase(3000, "the touch screen, once more"); r = try_up(d, 0);
+    if (r == 3) { gstate = 1; spoke[1] = 0; snprintf(gwhy, sizeof gwhy, "%s (%s), %s", d->hid, d->path, what); tlog("working: %s\n", gwhy); }
+    else if (r == 1 && state != 1) { drv[0] = drv[1]; memset(&drv[1], 0, sizeof drv[1]); early[0].h = early[0].t = early[0].bad = 0; state = 1; spoke[0] = 0; snprintf(why, sizeof why, "%s (%s), %s", d->hid, d->path, what); tlog("working: %s\n", why); } else r = 0; return r;
+}
+static int stopped_(const char *what);
+static void once_more(void) {
+    static const u8 wait_[] = { 4, 8, 15, 30, 60, 120 }; char old[160]; int oc = sys.status_col, r, d_; if (later_n >= (int)sizeof wait_) { later_ = 0; return; } if (!later_at) { later_at = ticks_ms() + wait_[later_n] * 1000; return; } if (ticks_ms() < later_at) return;
+    { Dev *d = later_; d_ = d->addr; later_ = 0; later_at = 0; later_n++; snprintf(old, sizeof old, "%s", sys.status); ended = hogged = 0; starting = 1; r = guarded(once_more_, d, "starting the touch screen"); starting = 0; stopped_("the touch screen"); raising = trying = 0; ended = hogged = 0; lai_deadline = 0; D = &drv[0];
+      if (r <= 0) { lines_back(); mute_review(); reconnect(); if (r < 0) later_ = 0; } else pointer_rescan(fw_left); }
+    set_status(oc, "%s", old); klog("touch: device %02x, try %d: %s\n", d_, later_n + 1, r > 0 ? "started" : "the firmware still has it"); tlog_save(); redraw();
+}
 static int free_pointers_(void *a) { free_pointers(); return 1; }
 static int give_back_(void *a) { int w = (int)(u64)a; give_back(w & 1, w >> 1); return 1; }
 static int stopped_(const char *what) { trying = 0; if (!ended && !hogged) return 0; if (hogged) ended = 1; lai_deadline = 0; bus_busy = 0; raising = 0; tlog("%s did not end: stopped\n", what); return 1; }
@@ -988,6 +1007,7 @@ void touchpad_mode(int on) {
     if (on) start_multi(); else if (fx.size && !xy_abs && set_multi(0)) { multi = 0; gesture_reset(); snprintf(what, sizeof what, "mouse mode, precision touchpad"); }
     snprintf(why, sizeof why, "%s (%s), %s", tp->hid, tp->path, what);
 }
+int touchscreen_there(void) { return gstate == 1 || gwhy[0]; }
 const char *touchscreen_status(void) { return gstate == 1 ? gwhy : gwhy[0] ? gwhy : 0; }
 int touchpad_reports(void) { return have + syn_reports(); }
 static int let_go(void *a) {                                          /* back to a mouse, as the firmware knows it, and the bus back to the firmware */

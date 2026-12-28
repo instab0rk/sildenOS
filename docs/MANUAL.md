@@ -588,6 +588,8 @@ firmware tells it: one finger at a time, so no pinching. `mouse` shows which it 
   it at once. Bus settings that somebody else changed are put right before the next transfer.
 - **The firmware's touch drivers are ended first**, by taking their bus away (`DisconnectController`), and the interrupts of
   the two signal lines are switched off; the above is for drivers that stay all the same. `mouse touchpad off` starts them again.
+- **The firmware insists on the touch screen while it is being started**: it keeps it for the moment, and sildenOS asks again after 4, 8, 15, 30, 60 and
+  120 seconds. Until then a finger works through the firmware, one at a time. `log touch:` says when it was taken over, `mouse log` what the firmware asked for.
 - **The black box** (`src/kernel/blackbox.c`): if everything stands still while the touchpad is used, a red box says after 5
   seconds where the processor is, who called, and what the firmware asked for last. During the very first touches
   on a PC a line at the top of the screen says what is being done; it goes away after 3 seconds.
