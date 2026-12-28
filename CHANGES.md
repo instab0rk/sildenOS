@@ -1,5 +1,12 @@
 # What is new
 
+## 1.65
+- **One file for everything: `/home/config/sildenOS.conf`.** `config` opens it. It lists all that can be changed, as notes: take the # away in front of a line, change it, press Ctrl+S, and it counts. It stays when sildenOS is updated or a snapshot is taken back.
+- **Your own keys.** Every key that works everywhere can be another one, several, or none (`search = Start+J`), and so can those of the editor. `Start+X = matrix` gives a key to any command. `config keys` shows what is in force; the hints at the bottom right follow it.
+- **All settings, by name**, under the same groups as in SETTINGS: theme, wallpaper, text size, pointer speed, sound, Wi-Fi and the rest. When you change one in SETTINGS, with a command or a key, its line in the file changes too.
+- **Themes of your own** (`[theme mine]`, based on another one), and **commands that run when the PC has started** (`[start]`).
+- What is wrong in the file is said with its line, and everything else in it still counts. `config check` lists it, `config new` makes the file again and keeps the old one.
+
 ## 1.64
 - **The windows and SETTINGS are written in Wren now**, in `/src/live`: `menus.wren` (the menus of the top bar and the power window), `settings.wren` (SYSTEM, SETTINGS, quick settings, the screens), `calendar.wren`, `search.wren` and `bluetooth.wren`. Open one in the editor, change it and press Ctrl+S: it counts at once, without building anything. If there is a mistake in it, the version that worked goes on.
 - **Your own windows.** `Windows.add("name", object)` makes one, with `open`, `draw` and `key`. New for every Wren program: `Window`, `Input` (a line to type in), `Day` (dates), `Setting`, `Screens`, `Bluetooth`, `Search`, `Notes`, `Timer.after`. The manual has an example.

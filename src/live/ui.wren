@@ -1,7 +1,7 @@
 // The sildenOS interface: top bar, LIVE_STATS and the status line. The first tab is the desktop: only terminals, as tiles.
 // The search window (Start+Space) comes on top of it: search.wren.
 // Save this file and the screen changes at once. If it stops with an error, the built-in one takes over.
-import "silden" for Screen, Sys, Color, Rect, Text, Tabs, Interface
+import "silden" for Screen, Sys, Color, Rect, Text, Tabs, Interface, Keys
 
 class UI {
   construct new() {}
@@ -64,7 +64,8 @@ class UI {
     Screen.fill(0, rows - 1, cols, 1, " ", Color.text, Color.node)
     var last = Screen.text(1, rows - 1, Sys.statusColor, Color.node, Text.cut(Sys.statusText, cols - 62))
     if (Sys.cursorShown) Screen.put(last + 1, rows - 1, "_", Color.text, Color.node)
-    var keys = desktop ? "Start+Space search  Start+Enter new terminal  Start+Q close" : "Start+Space search  Start+D terminals  F12 theme"
+    var hint = Fn.new {|name, what| Keys.of(name) == "none" ? "" : "%(Keys.of(name)) %(what)" }
+    var keys = (desktop ? [hint.call("search", "search"), hint.call("terminal", "new terminal"), hint.call("close", "close")] : [hint.call("search", "search"), hint.call("desktop", "terminals"), hint.call("theme", "theme")]).where {|k| k != "" }.join("  ")
     Screen.text(cols - 1 - keys.count, rows - 1, Color.sub, Color.node, keys)
     Screen.hotspot(cols - 1 - keys.count, rows - 1, 18, 1, "search")    // a click does the same as the keys
   }

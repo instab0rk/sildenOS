@@ -115,7 +115,7 @@ static int desktop_key(Key k) {
     return 0;
 }
 int handle_global_key(Key k) {
-    int i;
+    int i; if (keys_change(0, &k)) return 1;
     if (k.logo && k.ch == 'l') { void lock_soon(void); lock_soon(); return 1; }
     if (audio_key(k) || shot_key(k) || notify_key(k) || tray_key(k) || desktop_key(k)) return 1;
     if (select_key(k)) return 1;

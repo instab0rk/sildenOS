@@ -83,6 +83,7 @@ kernel/atom.c
 kernel/dcn.c
 kernel/settings.c
 kernel/windows.c
+kernel/keys.c
 kernel/notify.c
 kernel/shot.c
 kernel/sound.c
