@@ -120,7 +120,7 @@ Key getkey(int ms) {
         u64 t;
         check_break(); STEP("the network", net_tick());
 #ifndef BOOTMGR
-        STEP("the log", lock_tick(); log_tick(); update_tick(); notify_tick(); audio_tick(); trash_tick(); wall_tick(); pic_tick(); win_tick(); { void fold_tick(void); fold_tick(); void monitor_tick(void); monitor_tick(); }); STEP("Linux' disk and network", vm_poll()); STEP("Linux' picture", linux_tick()); STEP("battery and temperature", smp_serve(); thermal_tick()); STEP("USB", usbhid_tick()); STEP("Bluetooth", bt_tick());                            /* lid, battery and temperature: acpi.c */
+        STEP("the log", lock_tick(); log_tick(); update_tick(); notify_tick(); audio_tick(); trash_tick(); wall_tick(); { void drives_tick(void); drives_tick(); } pic_tick(); win_tick(); { void fold_tick(void); fold_tick(); void monitor_tick(void); monitor_tick(); }); STEP("Linux' disk and network", vm_poll()); STEP("Linux' picture", linux_tick()); STEP("battery and temperature", smp_serve(); thermal_tick()); STEP("USB", usbhid_tick()); STEP("Bluetooth", bt_tick());                            /* lid, battery and temperature: acpi.c */
         lag_tick(); { int f = 0; u64 t0 = ticks_us(); due = 1000; if (!sys.safemode) { page_tick(); http_go(); if (http_active() || probe_active()) net_poll(), f = fib_run() + probe_active(); else fib_run(); due = fib_due(); } if (audio_busy() && due > 200) due = 200; loading = f > 0; slow_step("pages and Wi-Fi", t0); }      /* web pages on their way, and their scripts */
 #endif
         if (try_key(&k)) { last_key_at = ticks_ms(); POINTER_TYPED(k); return k; }

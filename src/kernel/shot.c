@@ -25,6 +25,8 @@ static void pack(Out *o, const u8 *s, int n, int *head) {
     }
     bits(o, lcode[256], lbits[256]); bits(o, 0, 3); if (o->n) bits(o, 0, 8 - o->n); *o->o++ = 0; *o->o++ = 0; *o->o++ = 0xff; *o->o++ = 0xff;       /* an empty part, so that the next band starts at a whole byte */
 }
+/* for zip.c: packs n bytes (at most 1 MB) as one part of a stream; o needs n * 9 / 8 + 64 bytes. How many it became */
+u32 deflate_part(const u8 *s, int n, u8 *o) { Out b; int *head = malloc(HASH * sizeof *head); if (!head) return 0; if (!lbits[0]) tables(); b.o = o; b.bits = 0; b.n = 0; pack(&b, s, n, head); free(head); return (u32)(b.o - o); }
 static void band(void *a, int b) {
     Png *g = a; int line = g->w * 3 + 1, y, y1 = (b + 1) * ROWS, i; Out o; if (y1 > g->h) y1 = g->h;
     for (y = b * ROWS; y < y1; y++) {

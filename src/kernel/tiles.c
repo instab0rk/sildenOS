@@ -135,10 +135,9 @@ static void change(int i, int j) { Win w = sp[mine].w[i]; sp[mine].w[i] = sp[min
 void tiles_arrow(int key, int carry) {
     int j, n = sp[mine].n; if (!n) return; if (sp[mine].full) j = (sp[mine].at + (key == K_LEFT || key == K_UP ? n - 1 : 1)) % n, carry = 0; else j = beside(key); if (j < 0) return; if (carry) change(sp[mine].at, j); sp[mine].at = j; apply(); snap_refresh(); }
 void tiles_full(void) { if (sp[mine].n < 2) return; sp[mine].full = !sp[mine].full; apply(); set_status(C_TEXT, sp[mine].full ? "This window has the whole screen. Start+F: all of them again" : "All windows"); }
-/* Start+Enter: to the terminal that is here; when one has the keys already, or none is here, one more */
+/* Start+Enter: one more terminal, whatever has the keys; on another workspace when there is no room */
 void tiles_enter(void) {
-    Win w = of_tab(0); int i, k = -1; if (sp[mine].n && !sp[mine].w[sp[mine].at].term) { for (i = 0; i < sp[mine].n; i++) if (sp[mine].w[i].term && (k < 0 || same(&w, &sp[mine].w[i]))) k = i; if (k >= 0) { sp[mine].at = k; sp[mine].full = 0; apply(); return; } }
-    if (!fits(mine, sp[mine].n + 1)) { set_status(C_GW, "There is no room for one more terminal. Start+Ctrl+Shift+Right: another workspace"); return; } if (!term_new()) return; w = of_tab(0); add(mine, &w, 1); apply();
+    Win w; if (!fits(mine, sp[mine].n + 1) && free_space(0) < 0) { set_status(C_GW, "There is no room for one more terminal"); return; } if (term_new()) w = of_tab(0), show(&w);
 }
 void tiles_home(void) { Win w = of_tab(0); show(&w); }
 void tiles_close(void) {

@@ -3,7 +3,7 @@
  * A key can also stand for a command. The file is read by /src/live/config.wren. */
 #include "kernel.h"
 static const struct { const char *name, *keys, *what; int scope; } acts[] = {
-    { "search", "Start+Space, Ctrl+Space", "the search window" }, { "terminal", "Start+Enter", "to the terminal here, or one more" }, { "close", "Start+Q", "closes the window" },
+    { "search", "Start+Space, Ctrl+Space", "the search window" }, { "terminal", "Start+Enter", "one more terminal" }, { "close", "Start+Q", "closes the window" },
     { "desktop", "Start+D", "back to the terminals" }, { "browser", "Start+B", "Firefox or sildenWEB" }, { "quick", "Start+A", "quick settings" }, { "calendar", "Start+C", "the calendar" },
     { "bluetooth", "Start+K", "the Bluetooth window" }, { "power", "Start+P", "lock, sleep, restart, power off" }, { "lock", "Start+L", "locks the PC" },
     { "next workspace", "Start+Ctrl+Shift+Right, Ctrl+PgDn", "the next workspace" }, { "previous workspace", "Start+Ctrl+Shift+Left, Ctrl+PgUp", "the one before" },

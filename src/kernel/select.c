@@ -95,6 +95,7 @@ int select_key(Key k) {
         if (sys.tab == 0) term_paste(); else tab_key(&sys.tabs[sys.tab], p);
         return 1;
     }
+    if ((k.key == K_RCLICK || k.key == K_HOLD) && !on && !strcmp(sys.tabs[sys.tab].name, "FILES") && in(sys.view, sys.mx, sys.my)) { if (k.key == K_HOLD) target = 5; return 0; }      /* it has a menu of its own */
     if (k.key == K_RCLICK) { open_menu(); return 1; }
     if (was && (k.key == K_CLICK || k.key == K_DCLICK)) { pop = 0; select_clear(); return 1; }     /* beside the menu: only closes it */
     pop = 0;
@@ -111,12 +112,12 @@ int select_key(Key k) {
             if (target == 3 && k.key == K_DRAG) { pane(x, y); x0 = x; y0 = y; on = 1; }
             if (target == 3 && k.key == K_HOLD) word(x, y);
         }
-        if (target == 4) page_select(k); else if (target == 1) term_select(k); else if (target == 2) tab_key(&sys.tabs[sys.tab], k);
+        if (target == 5) ; else if (target == 4) page_select(k); else if (target == 1) term_select(k); else if (target == 2) tab_key(&sys.tabs[sys.tab], k);
         else if (k.key == K_DRAG && on) { x1 = sys.mx < px0 ? px0 : sys.mx > px1 ? px1 : sys.mx; y1 = sys.my < py0 ? py0 : sys.my > py1 ? py1 : sys.my; }
         return 1;
     }
     if (k.key == K_DROP) {
-        if (target) { char *t; if (sys.touch) open_menu(); t = selected(); if (t && *t && !sys.touch) set_status(C_TEXT, "%d characters highlighted: Ctrl+C copies", chars(t)); free(t); }
+        if (target && target < 5) { char *t; if (sys.touch) open_menu(); t = selected(); if (t && *t && !sys.touch) set_status(C_TEXT, "%d characters highlighted: Ctrl+C copies", chars(t)); free(t); }
         target = 0; return 1;
     }
     if (k.key == K_DCLICK && sys.tab == 0 && in(sys.view, sys.mx, sys.my)) { on = 0; term_select(k); return 1; }

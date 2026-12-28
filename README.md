@@ -1,15 +1,26 @@
 # sildenOS
 
-**An operating system for ordinary PCs that you can rewrite while it runs.** It looks like a terminal from the eighties, runs directly on the hardware, and carries
-its own source code, editor and compiler. Save a file and the change is on the screen. Break something and you go back to the snapshot before.
+**An operating system for ordinary PCs that is yours to change, all of it.** It looks like a terminal from the eighties, runs directly on the hardware, and carries its
+own source code, editor and compiler. Save a file and the change is on the screen. Break something and you go back to the snapshot before.
 
 ![Every window is a tile](docs/pictures/desktop.png)
 
-- **Changed while it runs**: the interface, the commands, the themes, even the kernel.
-- **A desktop from the keyboard**: every window is a tile, nine workspaces, search, a calendar, wallpapers.
-- **Wi-Fi, sound, touchpad, firewall**: drivers of its own.
-- **Firefox**, in a small Linux behind the glass.
-- **Programs in Python, JavaScript, Lua, C or [Wren](https://wren.io)**: write them in its editor, press Ctrl+R and they run.
+## Make it your own
+
+The goal is an OS without a part that you cannot change. Do whatever you want with it:
+
+- **Looks and keys**: themes, wallpapers and every shortcut, in SETTINGS or one [config file](docs/MANUAL.md#the-config-file).
+- **The interface**: windows, menus and commands are small files in `/src/live`, changed while they run.
+- **The kernel**: drivers and all. It compiles itself, on the PC that it runs on.
+- **Your own programs**, written in its editor and started with Ctrl+R:
+
+| Language | |
+|---|---|
+| **Python** | MicroPython 1.26 |
+| **JavaScript** | QuickJS-ng, ES2023 |
+| **Lua** | 5.5 |
+| **C** | TinyCC, the compiler that builds the kernel |
+| **[Wren](https://wren.io)** | what the interface is written in; these programs get a window |
 
 | The system's own source, in its own editor | NETWORK_TOOL: what is on your network |
 |---|---|
@@ -17,11 +28,34 @@ its own source code, editor and compiler. Save a file and the change is on the s
 
 <sub>The network in the picture is made up. What NETWORK_TOOL finds stays on your PC, encrypted.</sub>
 
+## What is in it
+
+- **A desktop from the keyboard**: every window is a tile, nine workspaces, search, a calendar.
+- **Drivers of its own**: Wi-Fi, Bluetooth, sound, touchpad, touchscreen, external screens. A firewall that is always on.
+- **USB drives and zip files**, FAT32 and exFAT.
+- **Firefox**, in a small Linux behind the glass. It needs an AMD processor.
+- **Next: STDfs**, the Silden Technology Drive file system. A file system of its own, made for fast M.2 drives. *Being designed, not in the download yet*; today sildenOS is installed on FAT32.
+
+## Which PCs
+
+Any 64-bit PC with UEFI may start it. These are the ones it is made for:
+
+| | How far |
+|---|---|
+| **Lenovo Yoga 6 13ABR8** (Ryzen 5 7530U) | Where it is made: Wi-Fi, Bluetooth, touch, sound, folding, screens over USB-C |
+| **Lenovo ThinkPad T14 Gen 1** (AMD) | Starts and mostly works: touchpad, TrackPoint, fan. No driver for its Wi-Fi card: use a cable or a phone over USB |
+
+| Motherboard | How far |
+|---|---|
+| **Gigabyte B650E EAGLE WIFI6E** (Ryzen 7 9800X3D, GeForce RTX 5080) | Written for it, not tried on it yet: Wi-Fi, Bluetooth, temperatures, fans, two monitors |
+
+Wi-Fi works with MediaTek MT7921 (also sold as AMD RZ608) and, untested, MT7902.
+
 ## Try it
 
 > [!CAUTION]
-> **Experimental, and entirely at your own risk.** sildenOS controls the hardware directly. It can lose your data and could damage the PC. **`install` erases the whole
-> disk you choose.** Made on a Lenovo Yoga 6 (Ryzen 5 7530U); other PCs may work less well or not at all. Firefox needs an AMD processor.
+> **Experimental, and entirely at your own risk. Not for production, nor for a PC or data that you depend on.** sildenOS controls the hardware directly: it can lose your
+> data and could damage the PC. **`install` erases the whole disk you choose.**
 
 1. Get the ISO from [Releases](https://github.com/instab0rk/sildenOS/releases/latest) and write it to a USB stick: `sudo ./write-usb.sh /dev/sdX`
 2. Switch Secure Boot off, start from the stick and look around. Nothing is changed yet.

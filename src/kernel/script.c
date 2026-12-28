@@ -75,7 +75,7 @@ static void y_temp(WrenVM *vm) { int t = temperature(0); if (t < 0) wrenSetSlotN
 static void y_fan(WrenVM *vm) { int f; temperature(&f); if (f < 0) wrenSetSlotNull(vm, 0); else ret_num(vm, f); }
 static void y_touch(WrenVM *vm) { ret_bool(vm, sys.touch); } static void y_clip(WrenVM *vm) { ret_str(vm, clipboard()); } static void y_copy(WrenVM *vm) { set_clipboard(STR(1)); }
 static void y_clipno(WrenVM *vm) { extern u32 clip_count; ret_num(vm, clip_count); } static void y_haspic(WrenVM *vm) { int n; ret_bool(vm, clip_image(&n) != 0); }
-static void y_savepic(WrenVM *vm) { int n; const u8 *d = clip_image(&n); ret_bool(vm, d && !sys.readonly && write_file(STR(1), d, n)); }
+static void y_savepic(WrenVM *vm) { int n; const u8 *d = clip_image(&n); ret_bool(vm, d && write_file(STR(1), d, n)); }
 static void y_copypic(WrenVM *vm) { size_t n; u8 *d = (u8 *)read_file(STR(1), &n); int ok = d && n < 1 << 28 && is_png(d, (int)n); if (ok) set_clip_image(d, (int)n); else free(d); ret_bool(vm, ok); }
 static void y_inst(WrenVM *vm) { ret_bool(vm, sys.installer); }
 static void y_mx(WrenVM *vm) { ret_num(vm, sys.mx); } static void y_my(WrenVM *vm) { ret_num(vm, sys.my); } static void y_mouse(WrenVM *vm) { ret_bool(vm, sys.mouse); }
@@ -203,7 +203,7 @@ static Ref *ref(WrenVM *vm, int slot) { Ref *r = calloc(1, sizeof *r); r->m = me
 static int call_cmd(int argc, char **argv);
 /* for windows.c and settings.c */
 int windows_api(WrenVM *vm, const char *cls, const char *sig, WrenForeignMethodFn *out);
-void *wren_keep(WrenVM *vm, int slot) { return ref(vm, slot); } void *wren_owner(void *r) { return ((Ref *)r)->m; } int wren_calling(void) { return calling != 0; } int wren_busy(void *r) { return ((Ref *)r)->m->busy; }
+void *wren_keep(WrenVM *vm, int slot) { return ref(vm, slot); } void wren_let(void *r) { Ref *x = r; if (x) { if (!x->m->dead) wrenReleaseHandle(x->m->vm, x->obj); free(x); } } void *wren_owner(void *r) { return ((Ref *)r)->m; } int wren_calling(void) { return calling != 0; } int wren_busy(void *r) { return ((Ref *)r)->m->busy; }
 static void tb_system(WrenVM *vm) { system_set(ref(vm, 1)); } static void s_later(WrenVM *vm) { want_redraw = 1; } static void y_log(WrenVM *vm) { klog("%s\n", STR(1)); } static void y_openfile(WrenVM *vm) { char c[600]; snprintf(c, sizeof c, "open \"%s\"", STR(1)); run_command(c); }
 static void y_dragx(WrenVM *vm) { ret_num(vm, sys.sx); } static void y_dragy(WrenVM *vm) { ret_num(vm, sys.sy); } static void y_fh(WrenVM *vm) { ret_num(vm, sys.fh); } static void y_firmware(WrenVM *vm) { ret_str(vm, sys.firmware); } static void y_safe(WrenVM *vm) { ret_bool(vm, sys.safemode); }
 static void y_unsaved(WrenVM *vm) { ret_bool(vm, ed_modified()); } void firefox_open(const char *what); static void y_ffopen(WrenVM *vm) { firefox_open(0); } static void y_term(WrenVM *vm) { go_tab("TERMINAL"); term_new(); }

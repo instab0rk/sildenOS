@@ -55,7 +55,7 @@ class Key {
   alt { _alt }
   shift { _shift }
   isChar { _ch != "" }
-  isMouse { _name == "click" || _name == "doubleclick" || _name == "rightclick" || _name == "wheelup" || _name == "wheeldown" }
+  isMouse { _name == "click" || _name == "doubleclick" || _name == "rightclick" || _name == "wheelup" || _name == "wheeldown" || _name == "hold" }
   toString { (_ctrl ? "ctrl+" : "") + (_alt ? "alt+" : "") + (_shift ? "shift+" : "") + (_ch != "" ? _ch : _name) }
 }
 
@@ -320,6 +320,7 @@ class File {
   foreign static makeDir(path)
   foreign static exists(path)                        // 0 no, 1 file, 2 folder
   foreign static copy(from, to)
+  foreign static rename(from, to)                    // files and folders; also moves them
   foreign static list_(path)
   static isDir(path) { exists(path) == 2 }
   static list(path) {
@@ -623,6 +624,78 @@ class Window {
   }
 }
 
+// A menu. Popup.show opens one where one wants it, such as beside the arrow; the menus of the top bar (menus.wren) are made of it too.
+class Popup is Window {
+  construct new() {
+    super()
+    _items = []
+  }
+  // [name, function, true for a mark]; null for a line between them, null in place of the function for one that only tells something
+  items { _items }
+  items=(l) { _items = l }
+  // items: a list of those
+  static show(items, x, y) {
+    var p = Popup.new()
+    p.items = items
+    p.place(x, y)
+    Windows.add("popup", p)
+    Windows.open("popup")
+  }
+  place(x, y) {
+    _items = _items.take(Screen.rows - 4).toList
+    if (_items.count > 0 && _items[-1] == null) _items.removeAt(-1)
+    _wide = 0
+    for (e in _items) if (e != null) _wide = _wide.max(e[0].count + 7)
+    _x = x
+    _y = y.min(Screen.rows - _items.count - 2)
+    _sel = -1
+    move(1)
+    Sys.log("menu: %(_items[0][0])")
+  }
+  can(i) { i >= 0 && i < _items.count && _items[i] != null && _items[i][1] != null }
+  move(d) {
+    var i = _sel + d
+    while (i >= 0 && i < _items.count && !can(i)) i = i + d
+    if (can(i)) _sel = i
+  }
+  draw(view) {
+    var r = frame(_x, _y, _wide, _items.count + 2, null)
+    for (i in 0..._items.count) {
+      var e = _items[i]
+      var y = r.y + 1 + i
+      var on = i == _sel
+      var bg = on ? Color.input : Color.node
+      if (e == null) {
+        Screen.fill(r.x + 1, y, r.w - 2, 1, "─", Color.line, Color.node)
+        continue
+      }
+      Screen.fill(r.x + 1, y, r.w - 2, 1, " ", Color.text, bg)
+      if (e.count > 2 && e[2]) Screen.put(r.x + 2, y, "•", Color.ok, bg)
+      Screen.text(r.x + 4, y, e[1] == null ? Color.sub : (on ? Color.hi : Color.text), bg, e[0])
+    }
+  }
+  pick(i) {
+    if (!can(i)) return
+    Windows.close()
+    Sys.log("menu: picks %(_items[i][0])")
+    _items[i][1].call()
+  }
+  key(k) {
+    if (k.name == "click" || k.name == "doubleclick") {
+      if (hit) pick(Sys.mouseY - rect.y - 1) else Windows.close()
+    } else if (k.name == "up" || k.name == "wheelup" || (k.name == "tab" && k.shift)) {
+      move(-1)
+    } else if (k.name == "down" || k.name == "wheeldown" || k.name == "tab") {
+      move(1)
+    } else if (k.name == "enter") {
+      pick(_sel)
+    } else {
+      return false
+    }
+    return true
+  }
+}
+
 // One line that is being typed.
 class Input {
   construct new(most) {
@@ -671,6 +744,27 @@ class Notes {
   foreign static seen()
   foreign static open(i)
   foreign static send(color, command, title, text)   // command: what a click does
+}
+
+// USB drives and SD cards. Each is a folder in /usb.
+class Drives {
+  foreign static list                                // [[name, size, free (-1: not known), "FAT" or "exFAT", true when it can only be read], ...]
+  foreign static eject(name)                         // before it is pulled out: null, or what is wrong
+}
+
+// Longer work with files, in the background, one after the other. Nothing that is there is replaced: the new file gets another name.
+class Jobs {
+  foreign static copy(from, to, move)                // files and folders. false: too much is waiting
+  foreign static zip(path, to)                       // packs a file or a folder
+  foreign static unzip(path, to)                     // unpacks into the folder
+  foreign static busy
+  foreign static line                                // what is going on and how far, "" for nothing
+  foreign static stop()                              // ends it; what is half done is removed
+  foreign static count                               // how many have ended
+  foreign static last                                // how the last one ended: [true when it worked, a text, what was made]
+  foreign static zipList(path, most)                 // what is in a zip file, a line for each: size, tab, name. First "how many, tab, size, tab, 1 with a password". "!..." says what is wrong
+  foreign static zipFolder(path)                     // the folder to unpack a zip file into: called like it, and still free
+  foreign static readOnly(path)
 }
 
 class Search {

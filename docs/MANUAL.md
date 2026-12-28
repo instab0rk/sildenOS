@@ -727,7 +727,7 @@ The one with the bright frame has the keys. There are nine workspaces, and the t
 | | |
 |---|---|
 | Start+Space | the search window: programs, places, files and folders (also Ctrl+Space, but not inside Firefox, or a click on the hint at the bottom right) |
-| Start+Enter | to the terminal on this workspace. When a terminal has the keys, or none is here: one more, in the same folder (up to nine) |
+| Start+Enter | one more terminal, from wherever you are, in the folder of the last one (up to nine). Start+D goes back to one that is open |
 | Start+B | Firefox (or sildenWEB) |
 | Start+Q | closes the window: ends the program, puts Firefox away. The last terminal stays |
 | Start+D | to the terminals, from everywhere |
@@ -755,6 +755,33 @@ the text in the terminals by `src/kernel/term.c`.
 ### The trash
 
 FILES shows what is in the selected file on the right: text, or the picture itself (PNG, JPEG, WebP, BMP, GIF, SVG). Enter opens a picture in sildenWEB. Tests: `tests/vm/preview.py`.
+
+The right mouse button on a file, a folder or an empty place opens a menu with all that can be done there; a finger that rests, or M, does the same. Test: `tests/vm/filemenu.py`.
+
+### USB drives
+
+A USB drive or SD card that is plugged in is a folder in `/usb` about a second later, with the name of the drive (spaces become `-`). In FILES, U goes there. FAT32 and exFAT can be read and written; FAT32 holds
+files up to 4 GB. NTFS, ext4 and encrypted drives are named in a message and left alone. The drive that sildenOS started from is not among them.
+
+| Command | What it does |
+|---|---|
+| `drives` | the drives, their size and free space |
+| `eject [<name> \| all]` | writes everything down and lets go: then pull it out. Eject is in the menu of FILES too |
+
+A drive that is pulled out without it loses at most the file that was being written. Should the PC's firmware hang on a drive, the next start leaves drives alone; `drives on` tries again.
+Code: `src/kernel/drives.c`, `exfat.c`. Test: `tests/vm/drives.py`.
+
+### Zip files
+
+| Command | What it does |
+|---|---|
+| `zip <file or folder> ...` | packs into a zip file with that name; `zip <new.zip> <files> ...` chooses another |
+| `unzip <file.zip> [folder]` | unpacks into a new folder with its name, or into that one |
+| `unzip -l <file.zip>` | what is in it |
+| `jobs`, `jobs stop` | what is going on in the background, and ends it |
+
+Enter on a zip file in FILES unpacks it, Ctrl+Z takes that back. Nothing is ever replaced: a new file gets another name when its own is taken. Names in a zip file that lead out of the folder are kept inside it,
+links are left out, and what does not match its checksum is not kept. Files up to 4 GB can be packed. Zip files with a password cannot be opened. Code: `src/kernel/zip.c`. Test: `tests/vm/zip.py`.
 
 What you delete in `/home` or `/src`, with Del in FILES or with `rm`, goes to the trash and stays there for 30 days. In FILES, Ctrl+Z brings the last one back
 and B shows the trash: Enter puts a file back where it was, Del deletes it for good, E empties the trash. `trash`, `trash back 2`, `trash back a.txt`,

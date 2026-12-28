@@ -23,7 +23,7 @@ int win_open(const char *name, const char *arg) {
 }
 /* for a key: the same one again closes it */
 void win_toggle(const char *name) { if (!strcmp(shut, name)) return; if (!strcmp(win_name(), name)) tray_on = 0; else win_open(name, 0); }
-void win_forget(void *owner) { int i, j; char was[16]; strcpy(was, win_name()); for (i = j = 0; i < nwin; i++) if (wren_owner(win[i].ref) != owner) win[j++] = win[i]; nwin = j; if (was[0]) { if ((i = find(was)) < 0) tray_on = 0; else cur = i; } system_forget(owner); }
+static void *old; void win_forget(void *owner) { int i, j; if (old && wren_owner(old) == owner) free(old), old = 0; char was[16]; strcpy(was, win_name()); for (i = j = 0; i < nwin; i++) if (wren_owner(win[i].ref) != owner) win[j++] = win[i]; nwin = j; if (was[0]) { if ((i = find(was)) < 0) tray_on = 0; else cur = i; } system_forget(owner); }
 static void broken(void) { set_status(C_BAD, "The window %s stopped after an error", win[cur].name); tray_on = 0; invalidate(); }      /* whatever it was doing to the screens: all of it is drawn anew */
 void tray_draw(void) {                                             /* at the end of redraw() */
     int r; if (!tray_on) return; scroll_off(); if (tray_on != 4) { hotspot_only_bar(0); return; } hotspot_only_bar(!strcmp(win_name(), "power")); drawn = ticks_ms();
@@ -101,13 +101,14 @@ void open_path(const char *p) {                                    /* a file, wi
     if (there == 2) { k = strlen(p); snprintf(c, sizeof c, "%s \"%.*s\"", sys.safemode ? "cd" : "files", k > 1 && p[k - 1] == '/' ? k - 1 : k, p); spot_command(c, sys.safemode); return; }
     if (d && (same(d, ".mp3") || same(d, ".wav")) && audio_file(p)) { set_status(C_OK, "Plays %s", s ? s + 1 : p); return; } k = kind_of(p);
     if (k == 1) { if (firefox_tab() ? firefox_file(p) : 1) { if (!firefox_tab()) { snprintf(c, sizeof c, "web \"%s\"", p); spot_command(c, 0); } return; } k = 0; }
+    if (d && same(d, ".zip") && !sys.safemode) { snprintf(c, sizeof c, "files \"%s\"", p); spot_command(c, 0); return; }      /* FILES shows what is in it */
     if (k == 2) open_in_editor(p); else { snprintf(c, sizeof c, "%s \"%.*s\"", sys.safemode ? "cd" : "files", s && s > p ? (int)(s - p) : 1, p); spot_command(c, sys.safemode); }
 }
 static int c_open(int c, char **v) { char a[512]; if (c < 2) { printf("usage: open <file or folder>\n"); return 1; } abs_path(a, v[1]); if (!exists(a)) { printf(T_BAD "%s is not there" T_TEXT "\n", a); return 1; } open_path(a); return 0; }
 void windows_init(void) { add_command("open", "a file with what fits it: the editor, the browser, music, or FILES for a folder", c_open); }
 
 /* ---- what the windows ask for ---- */
-static void w_add(WrenVM *vm) { const char *n = STR(1); int i = find(n), again = NUM(3); if (i < 0) { if (nwin == 16) return; i = nwin++; } snprintf(win[i].name, 16, "%s", n); win[i].ref = wren_keep(vm, 2); win[i].again = again; }
+static void w_add(WrenVM *vm) { const char *n = STR(1); int i = find(n), again = NUM(3); if (i < 0) { if (nwin == 16) return; i = nwin++; } else { void wren_let(void *r); wren_let(old); old = win[i].ref; }      /* the one before may be busy with this very key */ snprintf(win[i].name, 16, "%s", n); win[i].ref = wren_keep(vm, 2); win[i].again = again; }
 static void w_open(WrenVM *vm) { win_open(STR(1), STR(2)); } static void w_close(WrenVM *vm) { tray_on = 0; } static void w_name(WrenVM *vm) { wrenSetSlotString(vm, 0, win_name()); }
 static void w_bar(WrenVM *vm) { int i, k = K_BARBT; const char *n = STR(1); if (!strcmp(n, "network")) k = K_BARNET; for (i = 0; i < sys.cols && hotspot_at(i, 0) != k; i++); wrenSetSlotDouble(vm, 0, i < sys.cols ? i : -1); }
 static void o_run(WrenVM *vm) { put_off(QUIET, STR(1), ""); } static void o_show(WrenVM *vm) { put_off(SHOWN, STR(1), ""); } static void o_set(WrenVM *vm) { put_off(SETTING, STR(1), STR(2)); } static void o_page(WrenVM *vm) { put_off(PAGE, STR(1), ""); }
@@ -135,7 +136,19 @@ static void m_now(WrenVM *vm) { int a[7], i, c = screen_now(NUM(1), &a[0], &a[1]
 static void m_sizes(WrenVM *vm) { static int o[80]; int i, k, n = screen_sizes(NUM(1), o, 40); list(vm); for (i = 0; i < n; i++) { wrenSetSlotNewList(vm, 2); for (k = 0; k < 2; k++) { wrenSetSlotDouble(vm, 1, o[i * 2 + k]); wrenInsertInList(vm, 2, -1, 1); } wrenInsertInList(vm, 0, -1, 2); } }
 static void m_rates(WrenVM *vm) { int o[32], i, n = screen_rates(NUM(1), NUM(2), NUM(3), o, 32); list(vm); for (i = 0; i < n; i++) num(vm, o[i]); }
 static void m_use(WrenVM *vm) { wrenSetSlotBool(vm, 0, screen_use(NUM(1), NUM(2), NUM(3), NUM(4)) != 0); } static void m_desk(WrenVM *vm) { wrenSetSlotBool(vm, 0, pc_kind() == 2); }
+/* drives.c and zip.c */
+int drive_get(int i, char *name, u64 *size, u64 *free_, int *ex, int *ro); const char *drive_eject(const char *name); int job_add(int what, const char **from, int n, const char *to); int job_on(void); void job_stop(void); const char *job_line(char *o, int n); const char *job_last(int *ok, const char **made); extern int job_count; char *zip_list(const char *path, int most, char *err, int en); void unzip_place(const char *zip, char *to, int n); int path_ro(const char *p);
+static void d_list(WrenVM *vm) { char n[40]; u64 s, f; int i, r, ex, ro; list(vm); for (i = 0; (r = drive_get(i, n, &s, &f, &ex, &ro)); i++) if (r > 0) { wrenSetSlotNewList(vm, 2); wrenSetSlotString(vm, 1, n); wrenInsertInList(vm, 2, -1, 1); wrenSetSlotDouble(vm, 1, (double)s); wrenInsertInList(vm, 2, -1, 1); wrenSetSlotDouble(vm, 1, f == ~(u64)0 ? -1 : (double)f); wrenInsertInList(vm, 2, -1, 1); wrenSetSlotString(vm, 1, ex ? "exFAT" : "FAT"); wrenInsertInList(vm, 2, -1, 1); wrenSetSlotBool(vm, 1, ro); wrenInsertInList(vm, 2, -1, 1); wrenInsertInList(vm, 0, -1, 2); } }
+static void d_eject(WrenVM *vm) { const char *e = drive_eject(STR(1)); if (e) wrenSetSlotString(vm, 0, e); else wrenSetSlotNull(vm, 0); }
+static void j_copy(WrenVM *vm) { const char *a = STR(1); wrenSetSlotBool(vm, 0, job_add(wrenGetSlotBool(vm, 3) ? 'm' : 'c', &a, 1, STR(2)) != 0); }
+static void j_zip(WrenVM *vm) { const char *a = STR(1); wrenSetSlotBool(vm, 0, job_add('z', &a, 1, STR(2)) != 0); } static void j_unzip(WrenVM *vm) { const char *a = STR(1); wrenSetSlotBool(vm, 0, job_add('u', &a, 1, STR(2)) != 0); }
+static void j_line(WrenVM *vm) { char o[260]; wrenSetSlotString(vm, 0, job_on() ? job_line(o, sizeof o) : ""); } static void j_on(WrenVM *vm) { wrenSetSlotBool(vm, 0, job_on() != 0); } static void j_stop(WrenVM *vm) { job_stop(); } static void j_count(WrenVM *vm) { wrenSetSlotDouble(vm, 0, job_count); }
+static void j_last(WrenVM *vm) { int ok; const char *made, *t = job_last(&ok, &made); list(vm); yes(vm, ok); str(vm, t); str(vm, made); }
+static void z_list(WrenVM *vm) { char e[160], *t = zip_list(STR(1), NUM(2), e, sizeof e); if (t) wrenSetSlotString(vm, 0, t); else { char b[170]; snprintf(b, sizeof b, "!%s", e); wrenSetSlotString(vm, 0, b); } free(t); }
+void file_written(const char *a); int file_rename(const char *from, const char *to); static void f_rename(WrenVM *vm) { char b[512]; int ok = !path_ro(STR(1)) && !path_ro(STR(2)) && file_rename(STR(1), STR(2)); if (ok) abs_path(b, STR(2)), file_written(b); wrenSetSlotBool(vm, 0, ok != 0); }
+static void z_place(WrenVM *vm) { char o[512]; unzip_place(STR(1), o, sizeof o); wrenSetSlotString(vm, 0, o); } static void z_ro(WrenVM *vm) { wrenSetSlotBool(vm, 0, path_ro(STR(1)) != 0); }
 static const struct { const char *cls, *sig; Fn fn; } binds[] = {
+    { "File", "rename(_,_)", f_rename }, { "Drives", "list", d_list }, { "Drives", "eject(_)", d_eject }, { "Jobs", "copy(_,_,_)", j_copy }, { "Jobs", "zip(_,_)", j_zip }, { "Jobs", "unzip(_,_)", j_unzip }, { "Jobs", "line", j_line }, { "Jobs", "busy", j_on }, { "Jobs", "stop()", j_stop }, { "Jobs", "count", j_count }, { "Jobs", "last", j_last }, { "Jobs", "zipList(_,_)", z_list }, { "Jobs", "zipFolder(_)", z_place }, { "Jobs", "readOnly(_)", z_ro },
     { "Screens", "now(_)", m_now }, { "Screens", "sizes(_)", m_sizes }, { "Screens", "rates(_,_,_)", m_rates }, { "Screens", "use(_,_,_,_)", m_use }, { "Screens", "desktop", m_desk },
     { "Windows", "add(_,_,_)", w_add }, { "Windows", "open(_,_)", w_open }, { "Windows", "close()", w_close }, { "Windows", "current", w_name }, { "Windows", "column(_)", w_bar },
     { "Later", "run(_)", o_run }, { "Later", "show(_)", o_show }, { "Setting", "get_(_)", o_get }, { "Setting", "change(_,_)", o_set }, { "Setting", "change(_)", o_page }, { "Setting", "answer", o_answer },

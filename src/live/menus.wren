@@ -1,31 +1,16 @@
 // The menus of the top bar, and the power window in the middle of the screen (Start+P). The interface (ui.wren) says with Screen.hotspot where the parts
 // of the bar are; a right-click, a click or a tap on one opens its menu here. What changes a setting is done with the command that the terminal has for it.
-import "silden" for Screen, Sys, Color, Text, Rect, Term, Commands, Setting, Notes, Net, Day, Windows, Window, Later
+import "silden" for Screen, Sys, Color, Text, Rect, Term, Commands, Setting, Notes, Net, Day, Windows, Window, Popup, Later
 
-// what: null for a line that only tells something, otherwise a function. mark: true is so now
-class Entry {
-  construct new(name, mark, what) {
-    _name = name
-    _mark = mark
-    _what = what
-  }
-  name { _name }
-  mark { _mark }
-  what { _what }
-}
-
-class Menu is Window {
-  construct new() {
-    super()
-    _items = []
-  }
+class Menu is Popup {
+  construct new() { super() }
 
   // ---- making them ----
-  tell(name) { _items.add(Entry.new(name, false, null)) }
+  tell(name) { items.add([name, null]) }
   line() {
-    if (_items.count > 0 && _items[-1] != null) _items.add(null)
+    if (items.count > 0 && items[-1] != null) items.add(null)
   }
-  does(name, mark, what) { _items.add(Entry.new(name, mark, what)) }
+  does(name, mark, what) { items.add([name, what, mark]) }
   // a setting: name, its command, whether it is so now
   set(name, command, mark) { set(name, command, mark, name) }
   set(name, command, mark, say) { does(name, mark, Fn.new { Setting.change(command, say) }) }
@@ -58,7 +43,7 @@ class Menu is Window {
           if (w.name == "" || w.name.contains("\"") || names.contains(w.name) || names.count == 8) continue
           names.add(w.name)
           var label = "%(Text.cut(w.name, 32))  %((2 * (w.signal + 100)).min(100).max(0))\%"
-          if (w.connected) _items.add(Entry.new(label, true, null)) else show(label, "wifi connect \"%(w.name)\"")
+          if (w.connected) items.add([label, null, true]) else show(label, "wifi connect \"%(w.name)\"")
         }
       }
       show("Look for networks ...", "wifi connect")
@@ -147,65 +132,14 @@ class Menu is Window {
 
   // ---- the window ----
   open(part) {
-    _items = []
+    items = []
     if (part == "network") network()
     if (part == "load") load()
     if (part == "heat") heat()
     if (part == "battery") battery()
     if (part == "clock") clock()
     if (part == "bar") bar()
-    _items = _items.take(Screen.rows - 4).toList
-    if (_items.count > 0 && _items[-1] == null) _items.removeAt(-1)
-    _wide = 0
-    for (e in _items) {
-      if (e != null) _wide = _wide.max(e.name.count + 7)
-    }
-    _x = Sys.mouseX - 2
-    _sel = -1
-    move(1)
-    Sys.log("menu: %(_items[0].name)")
-  }
-  can(i) { i >= 0 && i < _items.count && _items[i] != null && _items[i].what != null }
-  move(d) {
-    var i = _sel + d
-    while (i >= 0 && i < _items.count && !can(i)) i = i + d
-    if (can(i)) _sel = i
-  }
-  draw(view) {
-    var r = frame(_x, 1, _wide, _items.count + 2, null)
-    for (i in 0..._items.count) {
-      var e = _items[i]
-      var y = r.y + 1 + i
-      var on = i == _sel
-      var bg = on ? Color.input : Color.node
-      if (e == null) {
-        Screen.fill(r.x + 1, y, r.w - 2, 1, "─", Color.line, Color.node)
-        continue
-      }
-      Screen.fill(r.x + 1, y, r.w - 2, 1, " ", Color.text, bg)
-      if (e.mark) Screen.put(r.x + 2, y, "•", Color.ok, bg)
-      Screen.text(r.x + 4, y, e.what == null ? Color.sub : (on ? Color.hi : Color.text), bg, e.name)
-    }
-  }
-  pick(i) {
-    if (!can(i)) return
-    Windows.close()
-    Sys.log("menu: picks %(_items[i].name)")
-    _items[i].what.call()
-  }
-  key(k) {
-    if (k.name == "click" || k.name == "doubleclick") {
-      if (hit) pick(Sys.mouseY - rect.y - 1) else Windows.close()
-    } else if (k.name == "up" || k.name == "wheelup" || (k.name == "tab" && k.shift)) {
-      move(-1)
-    } else if (k.name == "down" || k.name == "wheeldown" || k.name == "tab") {
-      move(1)
-    } else if (k.name == "enter") {
-      pick(_sel)
-    } else {
-      return false
-    }
-    return true
+    place(Sys.mouseX - 2, 1)
   }
 }
 
