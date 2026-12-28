@@ -10,9 +10,9 @@ typedef struct { u8 Len, Type, Num, Alt, nEp, Class, Sub, Proto, iName; } Iface;
 typedef EFI_STATUS (*Heard)(void *data, u64 len, void *ctx, u32 status);
 typedef struct { EFI_STATUS (*Control)(void *, Req *, int dir, u32 ms, void *data, u64 len, u32 *st); void *Bulk; EFI_STATUS (*Async)(void *, u8 ep, u8 on, u64 ms, u64 len, Heard fn, void *ctx); void *SyncInt, *Iso, *AsyncIso;
     EFI_STATUS (*GetDev)(void *, Desc *), (*GetCfg)(void *, u8 *), (*GetIf)(void *, Iface *), (*GetEp)(void *, u8 i, End *); EFI_STATUS (*GetStr)(void *, u16 lang, u8 id, u16 **s); } Io;
-typedef struct { int id, off, size, sign; } Part;
-enum { KEYS = 1, MOUSE }; typedef struct { EFI_HANDLE h; Io *u; int kind, ep, ifn, ids, vid, pid; volatile int broken; volatile u32 n; u8 was[8]; Part x, y, wheel, btn[5]; int lit; char name[40]; } Hid; enum { MOST = 12 };
-static Hid hid[MOST]; static EFI_HANDLE no[24]; static int nno; static int off_, repeat_, held; static u64 repeat_at; static EFI_EVENT rep; extern int kbd_caps;      /* no: not for us */
+typedef struct { int id, off, size, sign; } Part; typedef struct { int id, off, size, count, var, lo, n; u32 use[12]; } Run;      /* Run: keys in a report: one bit for each, or numbers of those that are down */
+enum { KEYS = 1, MOUSE }; typedef struct { EFI_HANDLE h; Io *u; int kind, ep, ifn, ids, vid, pid; volatile int broken; volatile u32 n; u8 was[8]; Part x, y, wheel, btn[5]; int lit; char name[40]; Run run[16]; int nrun; struct { int id; u8 b[8]; } part[4]; u8 media[4]; } Hid; enum { MOST = 12, AIR = 4 };      /* the last AIR ones are on Bluetooth */
+static Hid hid[MOST + AIR]; static EFI_HANDLE no[24]; static int nno; static int off_, repeat_, held; static u64 repeat_at; static EFI_EVENT rep; extern int kbd_caps;      /* no: not for us */
 void kbd_feed(int b); int kbd_ready(void); void mouse_input(int dx, int dy, int wheel, int b);
 static int ctl(Io *u, int type, int req, int val, int idx, void *d, int len) { Req r; u32 st = 0; r.Type = type; r.Req = req; r.Value = val; r.Index = idx; r.Len = len; return !EFI_ERR(u->Control(u, &r, !len ? 2 : type & 0x80 ? 0 : 1, 300, d, len, &st)); }
 
@@ -45,6 +45,7 @@ static int describe(Hid *d, const u8 *p, int n) {
         else if (tag == 0x28) { if (v == 1 && in < 0 && nu && use[0] == 0x10002) in = depth; depth++; nu = 0; umax = -1; } else if (tag == 0x30) { depth--; if (depth == in) in = -1; nu = 0; }
         else if (tag == 0x20) {
             if (size < 0 || size > 32 || count < 0 || count > 512) return 0;
+            { int u0 = nu ? use[0] : umin; if (!(v & 1) && (u0 >> 16 == 7 || u0 >> 16 == 12) && d->nrun < 16) { Run *k = &d->run[d->nrun++]; k->id = id; k->off = offs[id]; k->size = size; k->count = count; k->var = v >> 1 & 1; k->lo = lo; k->n = nu > 12 ? 12 : nu; if (nu) for (j = 0; j < k->n; j++) k->use[j] = use[j]; else k->use[0] = umin, k->use[1] = umax; } }
             for (j = 0; j < count; j++) { int u = nu ? use[j < nu ? j : nu - 1] : umax >= umin && umin + j <= umax ? umin + j : 0; Part f; f.id = id; f.off = offs[id] + j * size; f.size = size; f.sign = lo < 0; if (in < 0 || v & 1) continue;
                 if (u == 0x10030 && !d->x.size && v & 4) d->x = f; else if (u == 0x10031 && !d->y.size && v & 4) d->y = f; else if (u == 0x10038 && !d->wheel.size) d->wheel = f; else if (u >= 0x90001 && u <= 0x90003 && !d->btn[u - 0x90001].size) d->btn[u - 0x90001] = f; }
             offs[id] += size * count; nu = 0; umax = -1;
@@ -52,11 +53,11 @@ static int describe(Hid *d, const u8 *p, int n) {
     }
     return d->x.size && d->y.size;
 }
-static int down_[MOST];
+static int down_[MOST + AIR];
 static void moves(Hid *d, const u8 *r, int n) {
     int id = 0, i, b = 0, all = 0; if (d->ids) { id = r[0]; r++; n--; } if (id != d->x.id && id != d->btn[0].id && id != d->wheel.id) return;
     if (d->btn[0].size && id == d->btn[0].id) { for (i = 0; i < 3; i++) if (d->btn[i].size && value(&d->btn[i], r, n)) b |= 1 << i; down_[d - hid] = b; }
-    for (i = 0; i < MOST; i++) all |= down_[i];
+    for (i = 0; i < MOST + AIR; i++) all |= down_[i];
     mouse_input(id == d->x.id ? value(&d->x, r, n) : 0, id == d->y.id ? value(&d->y, r, n) : 0, d->wheel.size && id == d->wheel.id ? value(&d->wheel, r, n) : 0, all);
 }
 static EFI_STATUS heard(void *data, u64 len, void *ctx, u32 status) {
@@ -65,7 +66,31 @@ static EFI_STATUS heard(void *data, u64 len, void *ctx, u32 status) {
 }
 
 /* ---- plugged in and out ---- */
-static void let_up(Hid *d) { static const u8 none[8]; if (d->kind == KEYS) { u64 t = BS->RaiseTPL(16); keys(d, none); held = 0; BS->RestoreTPL(t); } else if (down_[d - hid]) { int i, all = 0; down_[d - hid] = 0; for (i = 0; i < MOST; i++) all |= down_[i]; mouse_input(0, 0, 0, all); } }
+static void let_up(Hid *d) { static const u8 none[8]; if (d->kind == KEYS) { u64 t = BS->RaiseTPL(16); keys(d, none); held = 0; BS->RestoreTPL(t); } else if (down_[d - hid]) { int i, all = 0; down_[d - hid] = 0; for (i = 0; i < MOST + AIR; i++) all |= down_[i]; mouse_input(0, 0, 0, all); } }
+
+/* ---- the same on Bluetooth (bluetooth.c): keys are found by the description too, for there is no simple report on every one of them ---- */
+static int usage(const Run *k, int i) { return k->n ? (int)k->use[i < k->n ? i : k->n - 1] : (int)(k->use[0] + i) <= (int)k->use[1] ? (int)k->use[0] + i : 0; }
+static void air_keys(Hid *d, int id, const u8 *r, int n) {
+    u8 b[8], m[4]; int i, j, c = 2, nm = 0, any = 0, cons = 0, p; memset(b, 0, 8); memset(m, 0, 4);
+    for (i = 0; i < d->nrun; i++) { Run *k = &d->run[i]; if (k->id != id) continue; for (j = 0; j < k->count; j++) { Part f; int v, u; f.off = k->off + j * k->size; f.size = k->size; f.sign = 0; v = value(&f, r, n); if (!v) continue; u = k->var ? usage(k, j) : v - k->lo < 0 ? 0 : usage(k, v - k->lo); if (!k->var && k->n && v - k->lo >= k->n) u = 0;
+        if (u >> 16 == 12) { u &= 0xffff; u = u == 0xE2 ? 0x7F : u == 0xE9 ? 0x80 : u == 0xEA ? 0x81 : 0; if (u && nm < 4) m[nm++] = (u8)u; } else if (u >> 16 == 7) { u &= 0xffff; if (u >= 0xE0 && u <= 0xE7) b[0] |= 1 << (u - 0xE0); else if (u == 1) c = 9; else if (u > 3 && u < 0xE0) { if (c < 8) b[c++] = (u8)u; else c = 9; } } }
+        if (k->use[0] >> 16 == 12) cons = 1; else any = 1; }
+    if (cons) { for (i = 0; i < 4; i++) if (d->media[i] && !memchr(m, d->media[i], 4)) send(code_of(d->media[i]), 1); for (i = 0; i < nm; i++) if (!memchr(d->media, m[i], 4)) send(code_of(m[i]), 0); memcpy(d->media, m, 4); }
+    if (!any || c > 8) return; for (p = 0; p < 4 && d->part[p].id != id + 1 && d->part[p].id; p++); if (p == 4) return; d->part[p].id = id + 1; memcpy(d->part[p].b, b, 8);      /* some spread their keys over several reports */
+    memset(b, 0, 8); c = 2; for (p = 0; p < 4; p++) { b[0] |= d->part[p].b[0]; for (i = 2; i < 8; i++) if (d->part[p].b[i] && c < 8) b[c++] = d->part[p].b[i]; } keys(d, b);
+}
+int air_open(const u8 *map, int len, const char *name) {              /* a place for it, or -1. It is a keyboard, a mouse, or both */
+    int i, k; Hid *d; for (i = MOST; i < MOST + AIR && hid[i].kind; i++); if (i == MOST + AIR) return -1; d = &hid[i]; memset(d, 0, sizeof *d); down_[i] = 0; k = describe(d, map, len) ? MOUSE : 0; if (d->nrun) k |= KEYS; if (!k) return -1; snprintf(d->name, 40, "%s", name); d->kind = k; return i;
+}
+void air_report(int i, int id, const u8 *r, int n) {                    /* one report, without its number in front */
+    static u8 b[80]; Hid *d = &hid[i]; u64 t; if (i < MOST || !d->kind || n < 1 || n > 78) return; t = BS->RaiseTPL(16); d->n++; if (d->nrun && kbd_ready()) air_keys(d, id, r, n); if (d->kind & MOUSE) { if (d->ids) { b[0] = (u8)id; memcpy(b + 1, r, n); moves(d, b, n + 1); } else moves(d, r, n); } BS->RestoreTPL(t);
+}
+void air_close(int i) {
+    static const u8 none[8]; Hid *d = &hid[i]; int k, all = 0; u64 t; if (i < MOST || !d->kind) return; t = BS->RaiseTPL(16); if (d->nrun && kbd_ready()) { keys(d, none); held = 0; for (k = 0; k < 4; k++) if (d->media[k]) send(code_of(d->media[k]), 1); }
+    d->kind = 0; if (down_[i]) { down_[i] = 0; for (k = 0; k < MOST + AIR; k++) all |= down_[k]; mouse_input(0, 0, 0, all); } BS->RestoreTPL(t);
+}
+int air_kind(int i) { return hid[i].kind; } u32 air_count(int i) { return hid[i].n; }
+static int air_any(void) { int i; for (i = MOST; i < MOST + AIR; i++) if (hid[i].kind) return 1; return 0; }
 /* For the firmware this is a driver like its own (UEFI 2.10, 11.1: EFI_DRIVER_BINDING_PROTOCOL). So it gives a device to nobody else while we have it, and calls
  * stop() when one is unplugged, while it can still be spoken to. It never starts one by itself: usbhid_tick() looks for them */
 typedef struct Bind { EFI_STATUS (*Supported)(struct Bind *, EFI_HANDLE, void *), (*Start)(struct Bind *, EFI_HANDLE, void *), (*Stop)(struct Bind *, EFI_HANDLE, u64 n, EFI_HANDLE *); u32 Version; EFI_HANDLE Image, Me; } Bind;
@@ -105,7 +130,7 @@ static void wake(void) {
 }
 /* from the main loop, and once before the first prompt */
 void usbhid_tick(void) {
-    static u64 at; u64 t = ticks_ms(), n = 0, i; EFI_HANDLE *h; EFI_GUID g = G_USBIO; int k; static int asked; if (sys.installer || sys.safemode) return; if (!asked) { char *c = read_file("/silden/usb.cfg", 0); asked = 1; if (c && strstr(c, "firmware")) off_ = 1; free(c); if (!off_) wake(); } if (off_) return;
+    static u64 at; u64 t = ticks_ms(), n = 0, i; EFI_HANDLE *h; EFI_GUID g = G_USBIO; int k; static int asked; if (sys.installer || sys.safemode) return; if (!rep && air_any() && !EFI_ERR(BS->CreateEvent(0x80000200, 16, again, 0, &rep))) BS->SetTimer(rep, 1, 100000); if (!asked) { char *c = read_file("/silden/usb.cfg", 0); asked = 1; if (c && strstr(c, "firmware")) off_ = 1; free(c); if (!off_) wake(); } if (off_) return;
     for (k = 0; k < MOST; k++) if (hid[k].u && hid[k].kind == KEYS && hid[k].lit != (kbd_caps != 0) && proto(hid[k].h, g) == hid[k].u) { u8 l = kbd_caps ? 2 : 0; hid[k].lit = kbd_caps != 0; ctl(hid[k].u, 0x21, 9, 0x200, hid[k].ifn, &l, 1); }
     if (at && t - at < 1000) return; at = t; if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) n = 0, h = 0;
     for (k = 0; k < MOST; k++) if (hid[k].u) { Hid *d = &hid[k]; for (i = 0; i < n && h[i] != d->h; i++); if (i == n || proto(h[i], g) != d->u) { let_up(d); d->u = 0; } else if (d->broken) { Io *u = d->u; d->broken = 0; leave(d); ctl(u, 2, 1, 0, d->ep, 0, 0); } }      /* it stumbled: from the start */

@@ -32,7 +32,7 @@ say "assembling the system tree"
 S=$B/stage; rm -rf $S; mkdir -p $S/efi/boot $S/silden/snap/fresh $S/home/documents $S/home/downloads
 cp $B/bootx64.efi $S/efi/boot/bootx64.efi
 cp $B/kernel.efi $S/silden/snap/fresh/kernel.efi
-mkdir -p $S/silden/firmware && cp assets/firmware/mediatek/* $S/silden/firmware/    # Wi-Fi card firmware (MediaTek, redistributable)
+mkdir -p $S/silden/firmware && cp assets/firmware/mediatek/* $S/silden/firmware/    # firmware for the Wi-Fi card and its Bluetooth part (MediaTek, redistributable)
 mkdir -p $S/silden/fonts && cp assets/fonts/* $S/silden/fonts/    # letters for web pages (Liberation, DejaVu) and Brotli's word list
 mkdir -p $S/silden/linux && cp linux/{kernel,test.img,README,silden.config,silden.patch,packages.txt,cage.patch,cage.LICENSE} $S/silden/linux/    # a small Linux that runs beside sildenOS (GPL 2, see linux/README)
 if [[ -s linux/system.img ]]; then cp linux/system.img $S/silden/linux/; sha256sum linux/system.img | cut -c1-64 | tr -d "\n" > $S/silden/linux/id; ESP_MB=$((ESP_MB + $(stat -c %s linux/system.img) / 1000000 + 64)); fi    # the programs for Firefox, made by linux/base.sh

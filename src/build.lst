@@ -69,6 +69,9 @@ kernel/quick.c
 kernel/power.c
 kernel/kbd.c
 kernel/usbhid.c
+kernel/btcrypt.c
+kernel/btusb.c
+kernel/bluetooth.c
 kernel/select.c
 kernel/spot.c
 kernel/pointer.c

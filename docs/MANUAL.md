@@ -396,6 +396,24 @@ hidden; from then on the laptop sends its name out whenever it looks for it, as 
   points), `tests/host/wpa_test.sh` (crypto test vectors), `tests/host/wpa_handshake.py` (4-way handshake against
   an access point written in Python, needs python-cryptography), `tests/host/mt7921_layout.c` (message layouts against mt76).
 
+## Bluetooth
+Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the MediaTek MT7921 (USB, inside the Lenovo Yoga 6 13ABR8); ordinary sticks that need no program of their own work the same way.
+
+| | |
+|---|---|
+| `bluetooth add` | looks around for ten seconds and lists keyboards and mice in pairing mode; a digit chooses one. For most keyboards a number appears, to be typed there, then Enter |
+| `bluetooth` | what is paired, and whether it is there |
+| `bluetooth remove 1` | forgets one |
+| `bluetooth off`, `on` | nothing is started until it is on again |
+| `bluetooth report` | the chip, the USB ports that were looked at, and counters. For a photo |
+
+- What is paired comes back by itself, also after a restart. The chip starts a few seconds after the PC, and only when something is paired.
+- The firmware of some PCs never speaks to the chip. Then its USB port is started by sildenOS (`src/kernel/btusb.c`), through the firmware's driver for the USB controller, beside everything else there.
+- Only what is paired gets in, and nothing counts as a key before the line is encrypted. Keys for that stand in `/silden/bluetooth.cfg`; like Wi-Fi's they are readable for whoever has the disk.
+- Not there yet: sound, and an icon in the top bar. A few media keys work: louder, quieter, mute.
+- Test: `tests/vm/bluetooth.py`, with a chip, keyboards and mice written in Python (needs python-cryptography and a QEMU with usb-redir), `tests/host/btcrypt_test.c` with the examples of the standard, and
+  `tests/host/bluetooth_fuzz.sh`, where chip and devices say anything at all.
+
 ## Mouse and touchpad
 
 The pointer is an arrow in one solid colour, the accent colour of the theme (the picture is in `src/kernel/screen.c`). It
@@ -734,4 +752,4 @@ servers), `tests/host/inflate_test.py`, `tests/host/cookie_test.c`, `tests/host/
 ## Licences
 
 Included: the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/vendor/js/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/vendor/js/libm/LICENSE.md`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `assets/fonts/`, stb_image and stb_truetype (public domain), minimp3 (CC0), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `assets/fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/vendor/tcc/COPYING`), BearSSL (MIT, `src/vendor/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/vendor/wren/LICENSE.txt`), LAI (MIT, `src/vendor/lai/LICENSE.txt`), code ported from Linux mt76
-(BSD-3-Clause-Clear, MediaTek Inc.) and the MediaTek MT7961 firmware (`assets/firmware/mediatek/LICENSE-mediatek.txt`).
+(BSD-3-Clause-Clear, MediaTek Inc.), loading the Bluetooth chip's program follows btmtk (ISC, MediaTek Inc.) and the MediaTek MT7961 firmware for Wi-Fi and Bluetooth (`assets/firmware/mediatek/LICENSE-mediatek.txt`).

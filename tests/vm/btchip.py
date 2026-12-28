@@ -1,0 +1,276 @@
+"""A Bluetooth chip for the emulator, as MediaTek's MT7921 looks on USB, with a few devices around it: spoken to over QEMU's usb-redir (usbredir protocol 0.6).
+What it does is written from the standard and with another library for the sums, so it does not repeat what src/kernel/ has wrong."""
+import os, queue, socket, struct, threading, time
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.hazmat.primitives.cmac import CMAC
+from cryptography.hazmat.primitives.asymmetric import ec
+def E(k, d): c = Cipher(algorithms.AES(k[::-1]), modes.ECB()).encryptor(); return c.update(d[::-1])[::-1]
+def cmac(k, m): c = CMAC(algorithms.AES(k)); c.update(m); return c.finalize()
+xor = lambda a, b: bytes(x ^ y for x, y in zip(a, b)); W = lambda *a: struct.pack('<%dH' % len(a), *a)
+KEYS = bytes.fromhex('05010906a101850105071900' '2aff0019e029e71500250175019508810295017508810195067508150026ff0005071900' '2aff008100' '05081901290595057501910295017503' '9101c0' '050c0901a1018502150026ff0319002aff03751095018100c0'.replace(' ', '')) if 0 else \
+    bytes([5,1,9,6,0xA1,1,0x85,1,5,7,0x19,0xE0,0x29,0xE7,0x15,0,0x25,1,0x75,1,0x95,8,0x81,2,0x95,1,0x75,8,0x81,1,0x95,6,0x75,8,0x15,0,0x26,0xFF,0,5,7,0x19,0,0x2A,0xFF,0,0x81,0,5,8,0x19,1,0x29,5,0x95,5,0x75,1,0x91,2,0x95,1,0x75,3,0x91,1,0xC0,5,0x0C,9,1,0xA1,1,0x85,2,0x15,0,0x26,0xFF,3,0x19,0,0x2A,0xFF,3,0x75,16,0x95,1,0x81,0,0xC0])
+MOUSE = bytes([5,1,9,2,0xA1,1,0x85,3,9,1,0xA1,0,5,9,0x19,1,0x29,5,0x15,0,0x25,1,0x95,5,0x75,1,0x81,2,0x95,1,0x75,3,0x81,1,5,1,9,0x30,9,0x31,0x16,1,0xF8,0x26,0xFF,7,0x75,12,0x95,2,0x81,6,9,0x38,0x15,0x81,0x25,0x7F,0x75,8,0x95,1,0x81,6,0xC0,0xC0])
+class Dev:
+    """le: Low Energy. io: what it has for pairing (2: keys to type on, 3: nothing). sc: the newer pairing"""
+    def __init__(s, name, addr, le, keys, sc=0, rpa=0, mtu=185, old=0): s.name = name; s.addr = bytes.fromhex(addr)[::-1]; s.le = le; s.keys = keys; s.io = 2 if keys else 3; s.sc = sc; s.map = KEYS if keys else MOUSE; s.seen = True; s.ltk = None; s.key = None; s.h = None; s.enc = False; s.irk = os.urandom(16) if rpa else None; s.air = s.addr; s.wrong = False; s.old = old; s.typed = None; s.cccd = {}; s.leds = None; s.log = []; s.ch = {}; s.buf = b''; s.mtu = 23; s.mymtu = mtu
+    def hide(s):                                                      # another address for each appearance, as phones have
+        if s.irk: r = os.urandom(2) + bytes([0x40 | os.urandom(1)[0] & 0x3F]); s.air = E(s.irk, r + bytes(13))[:3] + r
+class Chip:
+    def __init__(s, path, devs, loaded=False, vid=0x0E8D, pid=0x7961, acl=1021, leacl=251):
+        s.devs = devs; s.vid = vid; s.pid = pid; s.me = bytes.fromhex('0c0b0a030201'); s.wmt = b''; s.fw = loaded; s.on = loaded or vid != 0x0E8D; s.sent = 0; s.sect = 0; s.errors = []; s.scan = 0; s.acl = acl; s.leacl = leacl; s.lk = threading.RLock(); s.q = {0x81: queue.Queue(), 0x82: queue.Queue()}; s.want = {}; s.conf = 0; s.parts = {}; s.ops = []; s.commands = 0
+        s.srv = socket.socket(socket.AF_UNIX); s.srv.bind(path); s.srv.listen(1); threading.Thread(target=s.serve, daemon=True).start()
+    def err(s, t): s.errors.append(t); print('  chip:', t, flush=True)
+    # ---- usbredir ----
+    def out(s, typ, id, body, data=b''):
+        with s.lk: s.c.sendall(struct.pack('<IIQ' if s.w64 else '<III', typ, len(body) + len(data), id) + body + data)
+    def rd(s, n):
+        b = b''
+        while len(b) < n:
+            k = s.c.recv(n - len(b))
+            if not k: raise EOFError
+            b += k
+        return b
+    def serve(s):
+        while True:
+            s.c, _ = s.srv.accept(); s.w64 = 0; s.q = {0x81: queue.Queue(), 0x82: queue.Queue()}; s.listen = set(); s.pend = {}
+            try: s.talk()
+            except (EOFError, OSError): pass
+    def talk(s):
+        caps = 1 << 1 | 1 << 4 | 1 << 5 | 1 << 6                               # device version, packet sizes, 64 bits ids, 32 bits lengths
+        s.out(0, 0, b'paper chip'.ljust(64, b'\0') + struct.pack('<I', caps))
+        t, l, i = struct.unpack('<III', s.rd(12)); theirs = struct.unpack('<I', s.rd(l)[64:68])[0]; s.w64 = theirs >> 5 & 1
+        ty = [255] * 32; iv = [0] * 32; inf = [0] * 32; mx = [0] * 32; ty[0] = ty[16] = 0; ty[17] = 3; iv[17] = 1; ty[2] = ty[18] = 2; mx[0] = mx[16] = 64; mx[17] = 16; mx[2] = mx[18] = 64
+        s.out(4, 0, struct.pack('<I32B32B32B32B', 1, *([0] * 32), *([0xE0] + [0] * 31), *([1] + [0] * 31), *([1] + [0] * 31)))
+        s.out(5, 0, bytes(ty) + bytes(iv) + bytes(inf) + struct.pack('<32H', *mx)); s.out(1, 0, struct.pack('<BBBBHHH', 1, 0xE0, 1, 1, s.vid, s.pid, 0x100))
+        while True:
+            t, l = struct.unpack('<II', s.rd(8)); i = struct.unpack('<Q' if s.w64 else '<I', s.rd(8 if s.w64 else 4))[0]; b = s.rd(l)
+            if t == 3: s.conf = 0; s.pend = {}
+            elif t == 6: s.conf = b[0]; s.out(8, i, bytes([0, b[0]]))
+            elif t == 7: s.out(8, i, bytes([0, s.conf]))
+            elif t == 9: s.out(11, i, bytes([0, b[0], b[1]]))
+            elif t == 10: s.out(11, i, bytes([0, b[0], 0]))
+            elif t == 15:                                             # events, as long as QEMU listens
+                s.listen.add(b[0]); s.out(17, i, bytes([0, b[0]])); s.flush()
+            elif t == 16: s.listen.discard(b[0]); s.out(17, i, bytes([0, b[0]]))
+            elif t == 21:                                             # not wanted any more
+                with s.lk: s.pend = {e: [x for x in l if x[0] != i] for e, l in s.pend.items()}
+            elif t == 100: s.control(i, b)
+            elif t == 101: s.bulk(i, b)
+    def flush(s):
+        with s.lk:
+            while 0x81 in s.listen and not s.q[0x81].empty(): s.out(103, 0, struct.pack('<BBH', 0x81, 0, len(d := s.q[0x81].get())), d)
+            while s.pend.get(0x82) and not s.q[0x82].empty(): i, n = s.pend[0x82].pop(0); d = s.q[0x82].get(); s.out(101, i, struct.pack('<BBHIH', 0x82, 0, len(d) & 0xffff, 0, len(d) >> 16), d)
+    def control(s, i, b):
+        ep, req, rt, st, val, idx, ln = struct.unpack('<BBBBHHH', b[:10]); d = b[10:]; r = None
+        if rt == 0x80 and req == 6:
+            if val >> 8 == 1: r = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x200, 0xE0, 1, 1, 64, s.vid, s.pid, 0x100, 0, 0, 0, 1)
+            elif val >> 8 == 2: x = bytes([9, 4, 0, 0, 3, 0xE0, 1, 1, 0, 7, 5, 0x81, 3, 16, 0, 1, 7, 5, 2, 2, 64, 0, 0, 7, 5, 0x82, 2, 64, 0, 0, 9, 4, 1, 0, 0, 0xE0, 1, 1, 0]); r = struct.pack('<BBHBBBBB', 9, 2, 9 + len(x), 2, 1, 0, 0xE0, 50) + x
+        elif rt == 0x80 and req == 0: r = b'\1\0'
+        elif rt == 0x20: s.command(d); r = b''
+        elif rt == 0xC0 and req == 0x63: r = struct.pack('<I', {0x70010200: 0x7961, 0x80021004: 1, 0x70010020: 0, 0x80000008: 0}.get(val << 16 | idx, 0))
+        elif rt == 0xC0 and req == 1 and val == 48: r = s.wmt; s.wmt = b''
+        elif rt == 0x5E and req == 2: r = b''
+        elif rt in (0, 1, 2): r = b''
+        if s.vid != 0x0E8D and rt in (0xC0, 0x5E): r = None
+        if r is None: s.out(100, i, struct.pack('<BBBBHHH', ep, req, rt, 4, val, idx, 0)); return
+        r = r[:ln]; s.out(100, i, struct.pack('<BBBBHHH', ep, req, rt, 0, val, idx, len(r) if rt & 0x80 else ln), r if rt & 0x80 else b'')
+    def bulk(s, i, b):
+        ep, st, ln, stream, hi = struct.unpack('<BBHIH', b[:10])
+        if ep & 0x80:
+            with s.lk: s.pend.setdefault(ep, []).append((i, ln))
+            s.flush(); return
+        s.out(101, i, struct.pack('<BBHIH', ep, 0, ln, stream, hi)); s.data(b[10:])
+    # ---- the loader ----
+    def loader(s, d):
+        dirn, op, l, flag = struct.unpack('<BBHB', d[:5]); d = d[5:]; ans = 0
+        if dirn != 1 or l != len(d) + 1: s.err('bad loader command')
+        if op == 1:
+            if flag == 0:
+                if len(d) != 53 or d[0]: s.err('bad description of a part')
+                s.sect = struct.unpack('<I', d[5:9])[0]; s.got = 0; ans = 2 if s.fw else 0
+            else: s.got += len(d); s.sent += len(d); s.wrongpart = (flag == 3) != (s.got == s.sect) or (flag == 1) != (s.got == len(d)); ans = 0; (s.err('parts of the program out of order') if s.wrongpart else None)
+        elif op == 6: s.on = True; ans = 0
+        s.wmt = bytes([0xE4, 7, 2, op, 3, 0, ans, 0, 0])
+    # ---- HCI ----
+    def ev(s, code, d):
+        d = bytes([code, len(d)]) + d
+        for k in range(0, len(d), 16): s.q[0x81].put(d[k:k + 16])
+        s.flush()
+    def done(s, op, d=b'\0'): s.ev(0x0E, b'\1' + W(op) + d)
+    def status(s, op, st=0): s.ev(0x0F, bytes([st, 1]) + W(op))
+    def le(s, sub, d): s.ev(0x3E, bytes([sub]) + d)
+    def at(s, a, le): return next((d for d in s.devs if d.le == le and (d.air == a or d.addr == a)), None)
+    def byh(s, h): return next((d for d in s.devs if d.h == h), None)
+    def later(s, t, f): threading.Timer(t, f).start()
+    def command(s, b):
+        op, n = struct.unpack('<HB', b[:3]); p = b[3:]; s.commands += 1; s.ops.append(op)
+        if n != len(p): s.err('command %04x has the wrong length' % op)
+        if op == 0xFC6F: s.loader(p); return
+        if not s.on: s.err('command %04x before the program is there' % op); return
+        if op == 0x1009: s.done(op, b'\0' + s.me)
+        elif op == 0x0C03:
+            for d in s.devs: d.h = None
+            s.scan = 0; s.done(op)
+        elif op == 0x1005: s.done(op, b'\0' + struct.pack('<HBHH', s.acl, 64, 8, 8))
+        elif op == 0x2002: s.done(op, b'\0' + struct.pack('<HB', s.leacl, 4))
+        elif op == 0x200B: s.active = p[0]; s.done(op)
+        elif op == 0x200C: s.scan = p[0]; s.done(op); s.later(.05, s.advertise)
+        elif op == 0x0401:
+            s.status(op)
+            def found():
+                for d in s.devs:
+                    if not d.le and d.seen: e = bytes([len(d.name) + 1, 9]) + d.name.encode() if not d.old else b''; s.ev(0x2F, b'\1' + d.addr + b'\1\0' + bytes([0x40 if d.keys else 0x80, 0x25, 0]) + W(0x1234) + b'\xC8' + e.ljust(240, b'\0'))
+            s.later(.3, found)
+        elif op == 0x0402: s.done(op)
+        elif op == 0x0419: d = s.at(p[:6], 0); s.status(op); s.ev(7, b'\0' + p[:6] + d.name.encode().ljust(248, b'\0'))
+        elif op == 0x0405:
+            d = s.at(p[:6], 0); s.status(op); ok = d and d.seen
+            if ok: d.reset(0x20 + s.devs.index(d))
+            s.later(.1, lambda: s.ev(3, (b'\0' + W(d.h) if ok else b'\4\0\0') + p[:6] + b'\1\0'))
+        elif op == 0x0409:
+            d = s.at(p[:6], 0); s.status(op); d.reset(0x20 + s.devs.index(d)); s.ev(3, b'\0' + W(d.h) + p[:6] + b'\1\0'); d.came = True
+            s.lcap(d, 1, bytes([2, 1]) + W(4, 0x11, 0x70)) if d.early else None
+        elif op == 0x040A: s.status(op); s.at(p[:6], 0).turned = p[6]
+        elif op == 0x0406: s.status(op); d = s.byh(struct.unpack('<H', p[:2])[0]); s.cut(d, 0x16) if d else None
+        elif op == 0x0411: d = s.byh(struct.unpack('<H', p[:2])[0]); s.status(op, 0 if d else 2); s.ev(0x17, d.addr) if d else s.err('asks one that is gone')
+        elif op == 0x040B:
+            d = s.at(p[:6], 0); s.done(op, b'\0' + p[:6]); good = d.key == p[6:22]; d.authed = good; s.ev(6, bytes([0 if good else 6]) + W(d.h))
+        elif op == 0x040C:
+            d = s.at(p[:6], 0); s.done(op, b'\0' + p[:6]); s.ev(0x16, d.addr) if d.old else s.ev(0x31, d.addr)
+        elif op == 0x042B:
+            d = s.at(p[:6], 0); s.done(op, b'\0' + p[:6]); s.ev(0x32, d.addr + bytes([d.io, 0, 4 | d.keys])); d.pass_ = 104729
+            if d.keys and p[8] & 1: s.ev(0x3B, d.addr + struct.pack('<I', d.pass_)); d.wait = lambda t: s.paired(d, t == d.pass_)
+            else: s.ev(0x33, d.addr + struct.pack('<I', 5))
+        elif op == 0x042C: d = s.at(p[:6], 0); s.done(op, b'\0' + p[:6]); s.paired(d, True)
+        elif op == 0x040D: d = s.at(p[:6], 0); s.done(op, b'\0' + p[:6]); d.pin = p[7:7 + p[6]].decode(); (setattr(d, 'wait', lambda t: s.paired(d, t == int(d.pin))) if d.keys else s.paired(d, d.pin == '0000'))
+        elif op == 0x0413: s.status(op); d = s.byh(struct.unpack('<H', p[:2])[0]); d.enc = d.authed; s.ev(8, bytes([0 if d.enc else 6]) + W(d.h) + b'\1')
+        elif op == 0x200D:
+            t, a = p[5], p[6:12]; s.status(op); d = s.at(a, 1)
+            if s.scan: s.err('connecting while scanning')
+            if not d or not d.seen: s.waiting = True; return
+            if d.h is not None: s.err('connected already')
+            d.reset(0x40 + s.devs.index(d)); d.air_used = d.air; s.later(.05, lambda: s.le(1, b'\0' + W(d.h) + b'\0' + bytes([d.kind()]) + d.air + W(12, 0, 400) + b'\0'))
+        elif op == 0x200E: s.done(op); s.le(1, b'\2' + bytes(17))
+        elif op == 0x2013: s.status(op); d = s.byh(struct.unpack('<H', p[:2])[0]); s.le(3, b'\0' + W(d.h) + p[4:10])
+        elif op == 0x2019:
+            h, r, e, k = struct.unpack('<H8sH16s', p); d = s.byh(h); s.status(op)
+            if d.stk: good = k == d.stk and not e
+            else: good = d.ltk and k == d.ltk and (d.sc or (r == d.rnd and e == d.ediv))
+            if d.wrong: good = False
+            d.enc = bool(good); s.ev(8, bytes([0 if good else 6]) + W(h) + bytes([1 if good else 0]))
+            if good and d.stk: s.give_keys(d)
+        else: s.done(op, b'\0' + bytes(8))
+    def paired(s, d, good):
+        d.authed = good
+        if good: d.key = os.urandom(16); s.ev(0x36, b'\0' + d.addr); s.ev(0x18, d.addr + d.key + b'\5')
+        s.ev(6, bytes([0 if good else 5]) + W(d.h))
+    def advertise(s):
+        while s.scan:
+            for d in s.devs:
+                if d.le and d.seen and d.h is None: a = b'\2\1\5\3\3\x12\x18\3\x19' + W(0x3C1 if d.keys else 0x3C2); a += bytes([len(d.name) + 1, 9]) + d.name.encode(); s.le(2, b'\1\0' + bytes([d.kind()]) + d.air + bytes([len(a)]) + a + b'\xC0')
+            time.sleep(.15)
+    def cut(s, d, why): h = d.h; d.h = None; d.enc = False; d.stk = None; s.ev(5, b'\0' + W(h) + bytes([why]))
+    # ---- what the devices say ----
+    def lcap(s, d, cid, m):
+        m = W(len(m), cid) + m; most = s.leacl if d.le else s.acl; h = d.h
+        for k in range(0, len(m), most): c = m[k:k + most]; s.q[0x82].put(W(h | (0x1000 if k else 0x2000), len(c)) + c)
+        s.flush()
+    def data(s, b):
+        h, n = struct.unpack('<HH', b[:4]); d = s.byh(h & 0xfff); m = b[4:]
+        if n != len(m) or n > (s.leacl if d and d.le else s.acl): s.err('a packet has the wrong length')
+        if not d: return
+        s.ev(0x13, b'\1' + W(h & 0xfff, 1)); d.buf = m if h >> 12 & 3 != 1 else d.buf + m; l, cid = struct.unpack('<HH', d.buf[:4])
+        if len(d.buf) < l + 4: return
+        m = d.buf[4:]; (s.smp if cid == 6 else s.att if cid == 4 else s.sig if cid == 1 else s.chan)(d, *((m,) if cid in (1, 4, 6) else (cid, m)))
+    def smp(s, d, m):
+        say = lambda x: s.lcap(d, 6, x); c = m[0]; ia, ra = s.me, d.air_used; A = ia + b'\0'; B = ra + bytes([d.kind()])
+        if c == 1: d.preq = m; d.pres = bytes([2, d.io, 0, 1 | (4 if d.keys else 0) | (8 if d.sc else 0), 16, 0, 3 if d.irk or not d.sc else 1]); d.step = 0; d.pin_ = threading.Event(); d.typed = None; say(d.pres); return
+        def tk(): return struct.pack('<I', d.typed or 0) + bytes(12)
+        def f4(u, v, x, z): return cmac(x[::-1], u[::-1] + v[::-1] + bytes([z]))[::-1]
+        def c1(r): p1 = bytes([0, d.kind()]) + d.preq + d.pres; return E(tk(), xor(E(tk(), xor(r, p1)), ra + ia + bytes(4)))
+        if c == 5: d.log.append('refused %d' % m[1]); return
+        if d.sc:
+            if c == 12:
+                d.priv = ec.generate_private_key(ec.SECP256R1()); n = d.priv.public_key().public_numbers(); d.pub = n.x.to_bytes(32, 'little') + n.y.to_bytes(32, 'little'); d.peer = m[1:]
+                q = ec.EllipticCurvePublicNumbers(int.from_bytes(m[1:33], 'little'), int.from_bytes(m[33:65], 'little'), ec.SECP256R1()).public_key(); d.dh = d.priv.exchange(ec.ECDH(), q)[::-1]; say(b'\x0c' + d.pub); d.nb = os.urandom(16)
+                if not d.keys: say(b'\3' + f4(d.pub[:32], d.peer[:32], d.nb, 0))
+            elif c == 3:
+                d.ca = m[1:]
+                def go(): d.pin_.wait(30); d.nb = os.urandom(16); say(b'\3' + f4(d.pub[:32], d.peer[:32], d.nb, 0x80 | (d.typed or 0) >> d.step & 1))
+                threading.Thread(target=go, daemon=True).start()
+            elif c == 4:
+                d.na = m[1:]
+                if d.keys and f4(d.peer[:32], d.pub[:32], d.na, 0x80 | d.typed >> d.step & 1) != d.ca: say(b'\5\4'); return
+                say(b'\4' + d.nb); d.step += 1
+            elif c == 13:
+                t = cmac(bytes.fromhex('6C888391AAF5A53860370BDB5A6083BE'), d.dh[::-1]); f5 = lambda k: cmac(t, bytes([k]) + b'btle' + d.na[::-1] + d.nb[::-1] + A[::-1] + B[::-1] + b'\1\0'); mac = f5(0); r = tk()[::-1]
+                f6 = lambda n1, n2, io, a, b: cmac(mac, n1[::-1] + n2[::-1] + r + io[::-1] + a[::-1] + b[::-1])[::-1]
+                if m[1:] != f6(d.na, d.nb, d.preq[1:4], A, B): say(b'\5\x0b'); s.err('the check of the key is wrong'); return
+                d.stk = d.ltk = f5(1)[::-1]; say(b'\x0d' + f6(d.nb, d.na, d.pres[1:4], B, A))
+        elif c == 3:
+            d.ca = m[1:]
+            def go():
+                if d.keys: d.pin_.wait(30)
+                d.nb = os.urandom(16); say(b'\3' + c1(d.nb))
+            threading.Thread(target=go, daemon=True).start()
+        elif c == 4:
+            if c1(m[1:]) != d.ca: say(b'\5\4'); return
+            say(b'\4' + d.nb); d.stk = E(tk(), m[1:9] + d.nb[:8]); d.ltk = None
+    def give_keys(s, d):
+        d.stk = None
+        if not d.sc: d.ltk = os.urandom(16); d.rnd = os.urandom(8); d.ediv = 0x1234; s.lcap(d, 6, b'\6' + d.ltk); s.lcap(d, 6, b'\7' + W(d.ediv) + d.rnd)
+        if d.pres[6] & 2: s.lcap(d, 6, b'\x08' + (d.irk or bytes(16))); s.lcap(d, 6, b'\x09' + bytes([d.idkind()]) + d.addr)
+    def att(s, d, m):
+        say = lambda x: s.lcap(d, 4, x[:d.mtu]); c = m[0]; u = lambda k: struct.unpack('<H', m[k:k + 2])[0]; no = lambda e=0x0A: say(bytes([1, c]) + (m[1:3] if len(m) > 2 else b'\0\0') + bytes([e]))
+        reps = [(1, 1), (2, 1), (1, 2)] if d.keys else [(3, 1)]; T = {}      # number: kind, value
+        def add(k, v): T[len(T) + 1] = (k, v)
+        add(0x2800, W(0x1800)); add(0x2803, b'\2' + W(3, 0x2A00)); add(0x2A00, d.name.encode()); add(0x2800, W(0x1812)); add(0x2803, b'\4' + W(6, 0x2A4E)); add(0x2A4E, b'\1'); add(0x2803, b'\2' + W(8, 0x2A4B)); add(0x2A4B, d.map); d.rep = {}
+        for i, t in reps:
+            add(0x2803, b'\x12' + W(len(T) + 2, 0x2A4D)); add(0x2A4D, b'\0' * 8); d.rep[(i, t)] = len(T)
+            if t == 1: add(0x2902, b'\0\0')
+            add(0x2908, bytes([i, t]))
+        end = len(T); add(0x2800, W(0x180F)); add(0x2803, b'\2' + W(end + 3, 0x2A19)); add(0x2A19, b'\x50')
+        if c == 2: say(b'\3' + W(d.mymtu)); d.mtu = min(d.mymtu, u(1)); return
+        if not d.enc and c in (10, 12, 0x12): no(0x0F); s.err('asked for something before the line was encrypted'); return
+        if c == 6: r = [h for h in range(u(1), min(u(3), len(T)) + 1) if T[h] == (u(5), m[7:])]; say(b'\7' + W(r[0], end)) if r else no()
+        elif c == 8:
+            r = [h for h in range(u(1), min(u(3), len(T)) + 1) if T[h][0] == u(5)]
+            if not r: no(); return
+            o = b''
+            for h in r:
+                if len(o) + 9 <= d.mtu: o += W(h) + T[h][1]
+            say(b'\x09\x07' + o)
+        elif c == 4: r = [h for h in range(u(1), min(u(3), len(T)) + 1)][:(d.mtu - 2) // 4]; say(b'\5\1' + b''.join(W(h, T[h][0]) for h in r)) if r else no()
+        elif c in (10, 12): v = T[u(1)][1]; o = u(3) if c == 12 else 0; say(bytes([c + 1]) + v[o:]) if o <= len(v) else no(7)
+        elif c == 0x12: d.cccd[u(1)] = u(3); say(b'\x13')
+        elif c == 0x52: (setattr(d, 'leds', m[3]) if u(1) == d.rep.get((1, 2)) else None)
+        elif c == 3: d.log.append('mtu')
+        elif c & 1 == 0: no(6)
+    def report(s, d, i, r):
+        if d.le:
+            if d.cccd.get(d.rep[(i, 1)] + 1) != 1: s.err('nobody switched report %d on' % i)
+            s.lcap(d, 4, b'\x1b' + W(d.rep[(i, 1)]) + r)
+        else: s.lcap(d, d.ch[0x13][0], b'\xA1' + bytes([i]) + r)
+    def sig(s, d, m):
+        c, i, l = struct.unpack('<BBH', m[:4]); p = m[4:4 + l]; say = lambda c, i, x: s.lcap(d, 1, bytes([c, i]) + W(len(x)) + x)
+        if c == 2:
+            psm, cid = struct.unpack('<HH', p); mine = 0x50 + psm
+            if psm != 1 and not d.enc: s.err('channel %x before the line was encrypted' % psm)
+            d.ch[psm] = [cid, mine, 0]; say(3, i, W(mine, cid, 0, 0)); say(4, 9, W(cid, 0) + b'\1\2' + W(672))
+        elif c == 3:
+            dst, src, r, _ = struct.unpack('<HHHH', p)
+            if r == 1: return
+            if not d.enc and not r: s.err('let in before the line was encrypted')
+            if r: d.log.append('channel refused'); return
+            psm = {0x70: 0x11, 0x71: 0x13}[src]; d.ch[psm] = [dst, src, 0]; say(4, 9, W(dst, 0) + b'\1\2' + W(672))
+        elif c == 4: x = next(v for v in d.ch.values() if v[1] == struct.unpack('<H', p[:2])[0]); say(5, i, W(x[0], 0, 0)); x[2] |= 1; s.more(d, x)
+        elif c == 5: x = next(v for v in d.ch.values() if v[1] == struct.unpack('<H', p[:2])[0]); x[2] |= 2; s.more(d, x)
+        elif c == 6: say(7, i, p); [d.ch.pop(k) for k in list(d.ch) if d.ch[k][1] == struct.unpack('<H', p[:2])[0]]
+    def more(s, d, x):
+        if d.came and x[2] == 3 and x[1] == 0x70: s.lcap(d, 1, bytes([2, 2]) + W(4, 0x13, 0x71))
+    def chan(s, d, cid, m):
+        if 1 in d.ch and d.ch[1][1] == cid:                           # what it is, in small pieces
+            inner = b'\x08\x22\x25' + bytes([len(d.map)]) + d.map; one = b'\x35' + bytes([len(inner)]) + inner; val = b'\x09\x02\x06' + b'\x35' + bytes([len(one)]) + one; r = b'\x35' + bytes([len(val)]) + val; r = b'\x35' + bytes([len(r)]) + r
+            cs = m[17:]; o = cs[1] if cs[0] else 0; part = r[o:o + 48]; rest = bytes([1, o + 48]) if o + 48 < len(r) else b'\0'; b = struct.pack('>H', len(part)) + part + rest; s.lcap(d, d.ch[1][0], b'\7' + m[1:3] + struct.pack('>H', len(b)) + b)
+def reset(d, h): d.h = h; d.enc = False; d.authed = False; d.stk = None; d.ch = {}; d.buf = b''; d.came = False; d.mtu = 23; d.early = getattr(d, 'early', False)
+Dev.reset = reset; Dev.came = Dev.authed = Dev.early = False; Dev.turned = None; Dev.stk = None; Dev.wait = None; Dev.kind = lambda d: 1 if d.irk or d.addr[5] >> 6 == 3 else 0; Dev.idkind = lambda d: 1 if d.addr[5] >> 6 == 3 else 0

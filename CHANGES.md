@@ -1,5 +1,10 @@
 # What is new
 
+## 1.56
+- **Keyboards and mice on Bluetooth.** `bluetooth add` looks for those that are in pairing mode, a digit chooses one, and for a keyboard you type the number shown. From then on it comes back by itself, also after a restart. The older kind works, and Low Energy.
+- It is made for the MediaTek MT7921 in the Yoga 6, whose firmware leaves the chip switched off: sildenOS starts its USB port and loads its program itself. Ordinary Bluetooth sticks that need no program of their own should work too. So far tried with a pretend chip only: `bluetooth report` says what it finds.
+- Only what is paired gets in, and nothing counts as a key before the line is encrypted. The chip is only started when something is paired.
+
 ## 1.55
 - **sildenOS lights a monitor at USB-C itself** (AMD Ryzen 4000 to 7030), when the firmware shows its picture on the laptop only: `monitor find`. It sets up the line to the dock, a second picture and the monitor's resolution, Full HD at 60 pictures a second at most for now. The laptop's screen stays as it is meanwhile. New, and so far only tried against a pretend chip: it says what happened at every step.
 - When that does not work, `monitor find` offers the firmware's way, now cleaner and in half a minute at most.
