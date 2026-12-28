@@ -25,37 +25,37 @@ static int looks(Hc *h, int a, int sp, int mx, const u8 *dev) {
         else if (b[i + 1] == 5 && me && b[i] >= 7) { int m = b[i + 4] | (b[i + 5] & 7) << 8; if ((b[i + 3] & 3) == 3 && b[i + 2] & 0x80) { if (!ev) ev = b[i + 2], evmax = m; } else if ((b[i + 3] & 3) == 2) { if (b[i + 2] & 0x80) { if (!in) in = b[i + 2], inmax = m; } else if (!out) out = b[i + 2], outmax = m; } } }
     if (!ev || !in || !out) return 0; hc = h; addr = a; speed = sp; max0 = mx; vid = v; pid = dev[10] | dev[11] << 8; rel = dev[12] | dev[13] << 8; own_n = b[5]; return 1;
 }
-static int max_of(int sp, int m) { return sp == 3 ? 512 : m ? m : 8; }
+static int max_of(int sp, int m) { return sp == 3 ? 512 : sp == 2 ? 64 : m ? m : 8; }
 /* One that the firmware has numbered already. It does not say which number, so they are all asked; those that do not exist answer at once */
 static int known(Hc *h) {
     u8 d[32]; int a, sp, miss = 0; static const u8 order[] = { 0, 2, 1 }; for (a = 1; a < 128 && miss < 40; a++) { u64 t = ticks_ms(); for (sp = 0; sp < 3; sp++) { memset(d, 0, 32); if (ctl_(h, a, order[sp], sp == 2 ? 8 : 64, 0x80, 6, 0x100, 0, d, 18, 100) == 18 && d[1] == 1) break; if (ticks_ms() - t > 250) return 0; } if (sp == 3) { miss++; continue; } miss = 0; if ((d[4] == 0xE0 || d[4] == 0xEF || d[4] == 0 || d[4] == 0xFF) && looks(h, a, order[sp], max_of(order[sp], d[7]), d)) return 1; } return 0;
 }
-/* One that nobody spoke to: its port is started, then it gets a number (USB 2.0, 9.1.1). Meanwhile the firmware must not try the same. The firmware of the Yoga 6 lets the number time out when
- * something was asked before it, so (as in EDK2's UsbEnumer.c) the number comes first. turn 0: without a number, only to see who it is; 1: a number; 2: a small number, more time, and the
- * firmware's own work goes on meanwhile; 3: after its power was cut for a moment, when the firmware may take it itself; 4: it is used without a number, as the only one that has none.
+/* One that nobody spoke to: its port is started, then it gets a number (USB 2.0, 9.1.1). Meanwhile the firmware must not try the same. The number comes first, as in
+ * EDK2's UsbEnumer.c: asked before that, the firmware of the Yoga 6 says "done" and hands over nothing but zeros. So every answer is looked at too. turn 0: a number; 1: a small number, more time,
+ * and the firmware's own work goes on meanwhile; 2: after its power was cut for a moment, when the firmware may take it itself; 3: it is used without a number, as the only one that has none.
  * 1: the chip; -1: something else, it needs no further try */
-#define TURNS 5
+#define TURNS 4
 static int left_out(Hc *h, int port, int turn, char *note, int n) {
-    static const char *const how[] = { "asked", "number", "small number", "power cut", "no number" }; u16 st[2]; u8 d[32]; int i, sp, ok = 0, bare = !turn || turn == 4, a = bare ? 0 : turn == 2 ? 10 + port : 40 + port, got = 0, ne = 0, nr = 0; u64 t = 0; const char *bad = 0; memset(d, 0, 32); st[0] = st[1] = 0; ctl_e = ctl_r = 0;
-    if (turn == 3) { h->Clear(h, (u8)port, 8); doze(400); h->Set(h, (u8)port, 8); doze(1200); if (EFI_ERR(h->Port(h, (u8)port, st)) || !(st[0] & 1)) { snprintf(note, n, "%s: empty", how[turn]); return 0; } if (st[0] & 2 && known(h)) { snprintf(note, n, "%s: the firmware took it", how[turn]); return 1; } }
-    if (turn != 2) t = BS->RaiseTPL(8); h->Set(h, (u8)port, 4); BS->Stall(55000); h->Clear(h, (u8)port, 4);
-    for (i = 0; i < 50 && !EFI_ERR(h->Port(h, (u8)port, st)) && (st[0] & 0x10 || !(st[0] & 2)); i++) BS->Stall(2000); sp = st[0] & 0x800 ? 3 : st[0] & 0x400 ? 2 : st[0] & 0x200 ? 1 : 0; BS->Stall(turn == 2 ? 100000 : 12000);
+    static const char *const how[] = { "number", "small number", "power cut", "no number" }; u16 st[2]; u8 d[32]; int i, sp, ok = 0, bare = turn == 3, a = bare ? 0 : turn == 1 ? 10 + port : 40 + port, got = 0, ne = 0, nr = 0; u64 t = 0, t0 = 0; const char *bad = 0; memset(d, 0, 32); st[0] = st[1] = 0; ctl_e = ctl_r = 0;
+    if (turn == 2) { h->Clear(h, (u8)port, 8); doze(400); h->Set(h, (u8)port, 8); doze(1200); if (EFI_ERR(h->Port(h, (u8)port, st)) || !(st[0] & 1)) { snprintf(note, n, "%s: empty", how[turn]); return 0; } if (st[0] & 2 && known(h)) { snprintf(note, n, "%s: the firmware took it", how[turn]); return 1; } }
+    if (turn != 1) t = BS->RaiseTPL(8); h->Set(h, (u8)port, 4); BS->Stall(55000); h->Clear(h, (u8)port, 4);
+    for (i = 0; i < 50 && !EFI_ERR(h->Port(h, (u8)port, st)) && (st[0] & 0x10 || !(st[0] & 2)); i++) BS->Stall(2000); sp = st[0] & 0x800 ? 3 : st[0] & 0x400 ? 2 : st[0] & 0x200 ? 1 : 0; BS->Stall(turn == 1 ? 100000 : 12000);
     for (i = 16; i < 21; i++) h->Clear(h, (u8)port, i); i = sp == 1 ? 8 : sp == 3 ? 512 : 64; ctl_e = ctl_r = 0;
     if (!(st[0] & 2)) bad = "does not start";
-    else { if (!bare) { if (ctl_(h, 0, sp, i, 0, 5, a, 0, 0, 0, turn == 2 ? 1000 : 500) < 0) bad = "takes none", ne = ctl_e, nr = ctl_r; BS->Stall(20000); }                    /* it may have it all the same: it is asked */
-        if (ctl_(h, a, sp, i, 0x80, 6, 0x100, 0, d, 8, 300) < 8) { if (!bad) bad = "no answer"; else ctl_e = ne, ctl_r = nr; }
-        else { i = max_of(sp, d[7]); if (ctl_(h, a, sp, i, 0x80, 6, 0x100, 0, d, 18, 300) < 18) bad = "half an answer"; else { bad = 0; got = 1; ok = looks(h, a, sp, i, d); if (ok && turn && ctl_(h, a, sp, i, 0, 9, own_n, 0, 0, 0, 500) < 0) bad = "does not switch on"; if (ok && (bad || !turn)) hc = 0; } } }
-    if (t) BS->RestoreTPL(t); if (bad) { snprintf(note, n, "%s: %s (%04x, %x, %x)", how[turn], bad, st[0], ctl_e, ctl_r); return 0; }
-    if (!turn || !ok) snprintf(note, n, "%s: %04x:%04x, class %02x/%02x/%02x%s", how[turn], d[8] | d[9] << 8, d[10] | d[11] << 8, d[4], d[5], d[6], ok ? ", Bluetooth" : ""); else snprintf(note, n, "%s: works", how[turn]);
-    return ok ? turn > 0 : got && d[4] != 0xE0 && !ours(d[8] | d[9] << 8, 0) ? -1 : 0;
+    else { if (!bare) { t0 = ticks_us(); if (ctl_(h, 0, sp, i, 0, 5, a, 0, 0, 0, turn == 1 ? 1000 : 500) < 0) bad = "takes none", ne = ctl_e, nr = ctl_r; t0 = ticks_us() - t0; BS->Stall(20000); }                    /* it may have it all the same: it is asked */
+        if (ctl_(h, a, sp, i, 0x80, 6, 0x100, 0, d, 8, 300) < 8 || d[1] != 1) { if (!bad && d[1] != 1 && !ctl_e) bad = "an empty answer"; if (!bad) bad = "no answer"; else ctl_e = ne, ctl_r = nr; }
+        else { i = max_of(sp, d[7]); if (ctl_(h, a, sp, i, 0x80, 6, 0x100, 0, d, 18, 300) < 18 || d[1] != 1) bad = "half an answer"; else { bad = 0; got = 1; ok = looks(h, a, sp, i, d); if (ok && ctl_(h, a, sp, i, 0, 9, own_n, 0, 0, 0, 500) < 0) bad = "does not switch on"; if (ok && bad) hc = 0; } } }
+    if (t) BS->RestoreTPL(t); if (bad) { snprintf(note, n, "%s: %s (%04x, %x, %x, speed %d, %d ms)", how[turn], bad, st[0], ctl_e, ctl_r, sp, (int)(t0 / 1000)); return 0; }
+    snprintf(note, n, "%s: %04x:%04x, class %02x/%02x/%02x%s", how[turn], d[8] | d[9] << 8, d[10] | d[11] << 8, d[4], d[5], d[6], ok ? ", Bluetooth" : "");
+    return ok ? 1 : got && d[4] != 0xE0 && !ours(d[8] | d[9] << 8, 0) ? -1 : 0;
 }
 /* finds the chip. say: what was seen on the way, for a photo. A port that failed is remembered with its reason, and tried again the next time */
 int btusb_open(char *say, int n) {
-    EFI_GUID g = G_HC; EFI_HANDLE *h = 0; u64 m = 0, i; int p, r = 0, k = 0, x, turn; u8 sp, ports, wide; u16 st[2]; char one[110]; static struct { Hc *h; int port, other; char note[330]; } done[16]; static int nd; if (hc) return 1; say[0] = 0; if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &m, &h))) m = 0;
+    EFI_GUID g = G_HC; EFI_HANDLE *h = 0; u64 m = 0, i; int p, r = 0, k = 0, x, turn; u8 sp, ports, wide; u16 st[2]; char one[110]; static struct { Hc *h; int port, other; char note[440]; } done[16]; static int nd; if (hc) return 1; say[0] = 0; if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &m, &h))) m = 0;
     for (i = 0; i < m && !r; i++) { Hc *c = proto(h[i], g); if (c) r = known(c); }
     for (i = 0; i < m && !r; i++) { Hc *c = proto(h[i], g); if (!c || EFI_ERR(c->Can(c, &sp, &ports, &wide))) continue; for (p = 0; p < ports && !r; p++) {
         for (x = 0; x < nd && !(done[x].h == c && done[x].port == p); x++); if (x == nd && (EFI_ERR(c->Port(c, (u8)p, st)) || !(st[0] & 1) || st[0] & 2 || nd == 16)) continue; if (x == nd) { nd++; done[x].h = c; done[x].port = p; done[x].other = 0; }
-        if (!done[x].other) done[x].note[0] = 0; for (turn = 0; turn < TURNS && !r && !done[x].other; turn++) { size_t l = strlen(done[x].note); r = left_out(c, p, turn, one, sizeof one); klog("bluetooth: controller %d, port %d, %s\n", (int)i + 1, p + 1, one); snprintf(done[x].note + l, sizeof done[x].note - l, "%s%s", l ? ", " : "", one); if (r < 0) done[x].other = 1, r = 0, c->Clear(c, (u8)p, 1);      /* off again: it has no number, and must not be taken for the chip */
+        if (!done[x].other) done[x].note[0] = 0; for (turn = 0; turn < TURNS && !r && !done[x].other; turn++) { size_t l = strlen(done[x].note); r = left_out(c, p, turn, one, sizeof one); klog("bluetooth: controller %d, port %d, %s\n", (int)i + 1, p + 1, one); snprintf(done[x].note + l, sizeof done[x].note - l, "%s%s", l ? ", " : "", one); if (r < 0) done[x].other = 1, r = 0; if (done[x].other && turn == TURNS - 1) c->Clear(c, (u8)p, 1);      /* off again: it has no number, and must not be taken for the chip */
         } } }
     for (i = 0; i < m; i++) { Hc *c = proto(h[i], g); if (!c || EFI_ERR(c->Can(c, &sp, &ports, &wide))) { k += snprintf(say + k, n - k, "%scontroller %d says nothing", k ? "; " : "", (int)i + 1); if (k > n - 1) k = n - 1; continue; } k += snprintf(say + k, n - k, "%scontroller %d, %d ports:", k ? "\n          " : "", (int)i + 1, ports); if (k > n - 1) k = n - 1;
         for (p = 0; p < ports; p++) if (!EFI_ERR(c->Port(c, (u8)p, st)) && st[0] & 1) { k += snprintf(say + k, n - k, " %d=%04x", p + 1, st[0]); if (k > n - 1) k = n - 1; } for (x = 0; x < nd; x++) if (done[x].h == c) { k += snprintf(say + k, n - k, "\n            port %d  %s", done[x].port + 1, done[x].note); if (k > n - 1) k = n - 1; } }
