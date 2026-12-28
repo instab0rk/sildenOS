@@ -1,4 +1,4 @@
-// The Bluetooth window (Start+K, or its sign in the top bar): on and off, what is paired, looking for keyboards and mice, and pairing them.
+// The Bluetooth window (Start+K, or its sign in the top bar): on and off, what is paired, looking for keyboards, mice and headphones, and pairing them.
 // The kernel does the work in the background (src/kernel/bluetooth.c); here it is only shown and asked for. So the window can be closed meanwhile, and a
 // notification says how it ended.
 import "silden" for Screen, Sys, Color, Text, Rect, Bluetooth, Windows, Window
@@ -22,7 +22,7 @@ class BluetoothWindow is Window {
     return _items.count - 1 == _sel
   }
   button(what, x, y, label) { Window.button(x, y, label, add(what, 0, Rect.new(x, y, label.count + 4, 1))) }
-  static kind(k) { k == 1 ? "keyboard" : (k == 2 ? "mouse" : (k == 3 ? "keyboard, mouse" : "device")) }
+  static kind(k) { k == 1 ? "keyboard" : (k == 2 ? "mouse" : (k == 3 ? "keyboard, mouse" : (k == 4 ? "headphones" : "device"))) }
 
   pairing(s, dots) {                                  // nothing else counts now
     var r = frame(_x, 1, _w, 13, "BLUETOOTH")
@@ -104,7 +104,7 @@ class BluetoothWindow is Window {
       var on = _sel == 1 + i
       Screen.put(x, y, d[2] ? "●" : "○", d[2] ? Color.ok : Color.line, bg)
       Screen.text(x + 2, y, on ? Color.hi : Color.text, bg, Text.cut(d[0], 26))
-      Screen.text(x + 29, y, d[2] ? Color.ok : Color.sub, bg, d[2] ? BluetoothWindow.kind(d[1]) : "not there")
+      Screen.text(x + 29, y, d[2] ? Color.ok : Color.sub, bg, d[2] ? BluetoothWindow.kind(d[1]) : (d[1] == 4 ? "Enter connects" : "not there"))
       if (on) {
         _gone = Rect.new(r.right - 10, y, 8, 1)
         Screen.text(_gone.x, y, _sure == i ? Color.back : Color.hi, _sure == i ? Color.bad : Color.line, _sure == i ? " SURE?  " : " FORGET ")
@@ -141,7 +141,13 @@ class BluetoothWindow is Window {
     _note = ""
     if (what == "device") {
       if (!forget) {
-        _note = Bluetooth.paired[n][2] ? "It is connected. Del forgets it" : "It comes back when it is used: press a key, or move it"
+        var d = Bluetooth.paired[n]
+        if (!d[2] && d[1] == 4) {
+          ok = Bluetooth.do("join", n)
+          if (ok) _note = "Connecting ... The headphones must be on"
+        } else {
+          _note = d[2] ? "It is connected. Del forgets it" : "It comes back when it is used: press a key, or move it"
+        }
       } else if (_sure != n) {
         _sure = n
         return
@@ -179,7 +185,7 @@ class BluetoothWindow is Window {
       if (_sel != at) _sure = null
       _sel = at
       _note = ""
-      if (_items[at][0] != "device") go(at, false)
+      if (_items[at][0] != "device" || !Bluetooth.paired[_items[at][1]][2]) go(at, false)
     }
     return true
   }

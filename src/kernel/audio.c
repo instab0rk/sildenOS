@@ -114,7 +114,8 @@ static void jacks(int first) {                                      /* headphone
 }
 
 /* ---- the controller ---- */
-static void stream_stop(void) { R32(sd) = R32(sd) & ~2u; until(sd, 2, 0, 20); }
+static int air; static i16 *wired, *airbuf; static int was_state, other = 30;      /* air: it goes to headphones over Bluetooth, and no chip is touched. The ring is only memory then, and the clock says what is heard. other: the volume of whichever of the two is not in use: what suits the room is too much for the ears */
+static void stream_stop(void) { if (air) return; R32(sd) = R32(sd) & ~2u; until(sd, 2, 0, 20); }
 static int stream_set(void) {                                       /* 3.3.35 and on */
     int i; stream_stop(); R8(sd) = 1; if (!until(sd, 1, 1, 20)) return 0; R8(sd) = 0; if (!until(sd, 1, 0, 20)) return 0;
     for (i = 0; i < 16; i++) { u64 a = dev(buf) + i * (RING * 4 / 16); bdl[i * 4] = (u32)a; bdl[i * 4 + 1] = (u32)(a >> 32); bdl[i * 4 + 2] = RING * 4 / 16; bdl[i * 4 + 3] = 0; } flushed(bdl, 256);
@@ -185,7 +186,7 @@ static u32 chip_at(void) { return R32(sd + 4) / 4 % RING; }
 static void begins(void) { base = wiped = now_; base_at = last_at = rdtsc_(); off_by = 0; off_at = 0; }      /* the chip starts at frame now_, a multiple of the ring */
 static void follow(void) {
     u64 t = rdtsc_(), ms; i64 n, w; int e; if (t < last_at) { if (last_at - t > backs) backs = last_at - t; t = last_at; } ms = (t - last_at) / tsc_ms(); if (ms > slowest) slowest = (u32)ms; last_at = t;
-    n = base + (i64)((t - base_at) * 48 / tsc_ms()); if (R8(sd + 3) & 8) fifo++, R8(sd + 3) = 8; e = (int)(((i64)chip_at() - n) % RING); if (e < 0) e += RING; if (e >= RING / 2) e -= RING;
+    n = base + (i64)((t - base_at) * 48 / tsc_ms()); if (!air && R8(sd + 3) & 8) fifo++, R8(sd + 3) = 8; e = air ? 0 : (int)(((i64)chip_at() - n) % RING); if (e < 0) e += RING; if (e >= RING / 2) e -= RING;
     if (e > early) early = e; if (e < late) late = e;
     if (e < NEAR && e > -NEAR) { off_at = 0; if (t - base_at > tsc_ms() * 20) n += e / 8, base = n, base_at = t; }
     else { odd++; if (!off_at || e - off_by > NEAR || off_by - e > NEAR) off_at = t, off_by = e; else if (t - off_at > tsc_ms() * 300) { n += e; base = n; base_at = t; off_at = 0; jumps++; } }      /* only what it says for .3 s without a break is true */
@@ -200,18 +201,30 @@ static void ahead(void) {
 static void tick(void) {
     int i, any = L.on; if (state != 1) return; if (song && !song->done && song->job >= 0 && task_done(song->job)) song->done = 1; if (running) follow();
     for (i = 0; i < MOST; i++) if (src[i]) { Src *s = src[i]; if (running && !(s == song && paused) && s->done && now_ > s->from + length(s)) { klog("sound: %s has ended\n", s->name); drop(s); } else if (!(s == song && paused)) any = 1; }
-    if (any && !running) { memset(buf, 0, RING * 4); flushed(buf, RING * 4); if (!stream_set()) { state = 2; strcpy(why, "the controller does not start the stream"); return; } converters(); hidden(0); jacks(0); now_ = now_ / RING * RING + RING; for (i = 0; i < MOST; i++) if (src[i] && src[i] != song) src[i]->from = now_ + SOON; else if (src[i]) src[i]->from = now_ + SOON - (src[i]->from < 0 ? -src[i]->from : 0); if (L.on) L.from = now_ + SOON - L.h; till = until_(); mix(now_, till); R8(sd) = 2; begins(); running = 1; quiet = 0; }
+    if (any && !running) { memset(buf, 0, RING * 4); flushed(buf, RING * 4); if (!air) { if (!stream_set()) { state = 2; strcpy(why, "the controller does not start the stream"); return; } converters(); hidden(0); jacks(0); } now_ = now_ / RING * RING + RING; for (i = 0; i < MOST; i++) if (src[i] && src[i] != song) src[i]->from = now_ + SOON; else if (src[i]) src[i]->from = now_ + SOON - (src[i]->from < 0 ? -src[i]->from : 0); if (L.on) L.from = now_ + SOON - L.h; till = until_(); mix(now_, till); if (!air) R8(sd) = 2; begins(); running = 1; quiet = 0; }
     if (!running) return;
     ahead(); if (!any) { if (!quiet) quiet = ticks_ms(); if (ticks_ms() - quiet > 1500) { stream_stop(); running = 0; } return; } quiet = 0;
-    if (ticks_ms() - jack_at > 700) { jack_at = ticks_ms(); jacks(0); }
+    if (!air && ticks_ms() - jack_at > 700) { jack_at = ticks_ms(); jacks(0); }
 }
-static void live_now(void) { i64 h; if (L.on && running) { h = now_ - L.from; if (h > L.w) h = L.w; if (h > L.h) L.h = h; } }
+static void live_now(void) { i64 h; if (L.on && running) { h = now_ - L.from - (air ? 9600 : 0); if (h > L.w) h = L.w; if (h > L.h) L.h = h; } }
 static int in_tick; static u64 ticked; static void jingle_tick(void);
 void audio_tick(void) { if (in_tick || state != 1 || thread_id()) return; jingle_tick(); in_tick = 1; ticked = ticks_ms(); hold(1); tick(); live_now(); let(); in_tick = 0; }
 void audio_pump(void) { if (!running || state != 1 || !hold(0)) return; if (running) follow(), ahead(), live_now(); let(); }      /* on any thread: nothing in it needs the firmware */
 void audio_wait(void) { if (running && !in_tick && ticks_ms() - ticked > 150) audio_tick(); }      /* from check_break(): something else takes long */
 int audio_busy(void) { return running; }
-void audio_off(void) { int i; if (state != 1 || thread_id()) return; hold(1); stream_stop(); running = 0; let(); for (i = 0; i < MOST; i++) if (src[i]) drop(src[i]); let_go(); state = 0; }      /* before a restart, and when sound.c wants to look */
+void audio_air(int on); void audio_off(void) { int i; if (air && !thread_id()) audio_air(0); if (state != 1 || thread_id()) return; hold(1); stream_stop(); running = 0; let(); for (i = 0; i < MOST; i++) if (src[i]) drop(src[i]); let_go(); state = 0; }      /* before a restart, and when sound.c wants to look */
+/* headphones have come, or gone. What plays goes on there; when they go, it stops rather than being loud in the room */
+void audio_air(int on) {
+    int i; if (on == air || thread_id()) return; if (on && !airbuf && !(airbuf = page_alloc(RING * 4))) return; look_up(); hold(1); if (running) { stream_stop(); running = 0; if (song && !paused) song->from = song->from < now_ ? song->from - now_ : -1; }
+    if (on) { wired = buf; buf = airbuf; was_state = state; state = 1; air = 1; i = volume; volume = other; other = i; let(); audio_tick(); return; }
+    air = 0; buf = wired; state = was_state; i = volume; volume = other; other = i; let(); if (state != 1) { for (i = 0; i < MOST; i++) if (src[i]) drop(src[i]); } else if (song && !paused) { paused = -song->from; if (paused < 1) paused = 1; }
+    if (state == 1 && L.on && !muted) { muted = 1; set_status(C_GW, "The headphones are gone, so the sound is off. The mute key turns it on"); }
+}
+/* for them: n frames from *at on, as soon as it is their time. 0: not yet, -1: it goes on at another place, which *at says now */
+int audio_take(i64 *at, i16 *o, int n) {
+    int i, r = 1; if (!air || !running) return 0; audio_pump(); if (!running) return 0; hold(1); if (*at < wiped + 64 || *at > now_ + AHEAD) *at = now_, r = -1; else if (*at + n > now_ + NEAR || *at + n > till) r = 0;
+    else { for (i = 0; i < n; i++) { i16 *q = buf + ((*at + i) % RING) * 2; o[i * 2] = q[0]; o[i * 2 + 1] = q[1]; } } let(); return r;
+}
 void live_reset(void) { hold(1); L.w = L.h = L.cut = L.join = 0; L.from = now_ + SOON; let(); }
 void live_play(int on) { if (on && !L.r && !(L.r = malloc(LIVE * 4))) return; if (on == L.on) return; if (on) ready(); hold(1); if (on) { L.from = now_ + SOON - L.h; L.join = L.h; L.cut = L.end = 0; } else if (running) { L.cut = now_ + SOON + SOFT - L.from; if (L.cut > L.w) L.cut = L.w; L.end = L.from + L.cut; } L.on = on; L.t = ticks_ms(); let(); klog("sound: Firefox %s\n", on ? "plays" : "is quiet"); again(); audio_tick(); }
 int live_on(void) { return L.on; }                                              /* Firefox plays something */
@@ -273,8 +286,8 @@ void audio_pause(void) { if (!song) return; audio_tick(); hold(1); if (paused) {
 void audio_stop(void) { if (song) drop(song); again(); }
 
 /* ---- the volume ---- */
-static u64 shown; static void keep(void) { char b[120]; sprintf(b, "volume=%d\nmuted=%d\nblips=%d\njingle=%d\nway=%d\nallowed=%d\ncare=1\n", volume, muted, blips, jingle, how, allowed); if (!sys.readonly) write_file("/system/sound.cfg", b, strlen(b)); }
-static void look_up(void) { static int done; char *t, v[16]; if (done || sys.safemode) return; done = 1; if (!(t = read_file("/system/sound.cfg", 0))) return; if (cfg_get(t, "volume", v, 16)) volume = atoi(v); if (volume < 0 || volume > 100) volume = 25; if (cfg_get(t, "muted", v, 16)) muted = v[0] == '1'; if (cfg_get(t, "blips", v, 16)) blips = v[0] != '0'; if (cfg_get(t, "jingle", v, 16)) jingle = v[0] == '1'; if (cfg_get(t, "allowed", v, 16)) allowed = v[0] == '1'; if (cfg_get(t, "way", v, 16) && atoi(v) >= 0 && atoi(v) < HOWS) how = atoi(v); if (!cfg_get(t, "care", v, 16) && volume > 25) volume = 25, keep(); free(t); }      /* 1.36 and 1.37 made noise on some laptops: quiet to begin with */
+static u64 shown; static void keep(void) { char b[120]; sprintf(b, "volume=%d\nheadphones=%d\nmuted=%d\nblips=%d\njingle=%d\nway=%d\nallowed=%d\ncare=1\n", air ? other : volume, air ? volume : other, muted, blips, jingle, how, allowed); if (!sys.readonly) write_file("/system/sound.cfg", b, strlen(b)); }
+static void look_up(void) { static int done; char *t, v[16]; if (done || sys.safemode) return; done = 1; if (!(t = read_file("/system/sound.cfg", 0))) return; if (cfg_get(t, "volume", v, 16)) volume = atoi(v); if (volume < 0 || volume > 100) volume = 25; if (cfg_get(t, "headphones", v, 16)) other = atoi(v); if (other < 0 || other > 100) other = 30; if (cfg_get(t, "muted", v, 16)) muted = v[0] == '1'; if (cfg_get(t, "blips", v, 16)) blips = v[0] != '0'; if (cfg_get(t, "jingle", v, 16)) jingle = v[0] == '1'; if (cfg_get(t, "allowed", v, 16)) allowed = v[0] == '1'; if (cfg_get(t, "way", v, 16) && atoi(v) >= 0 && atoi(v) < HOWS) how = atoi(v); if (!cfg_get(t, "care", v, 16) && volume > 25) volume = 25, keep(); free(t); }      /* 1.36 and 1.37 made noise on some laptops: quiet to begin with */
 int audio_volume(int *mute) { look_up(); if (state == 2 || (!state && !ready())) return -1; if (mute) *mute = muted; return volume; }
 const char *audio_why(void) { return why; }
 int audio_blips(void) { look_up(); return blips; }
@@ -323,7 +336,7 @@ static void facts(void) {                                            /* everythi
     printf(T_SUB "%-10s" T_TEXT "%p, for the chip %llx; %s" T_TEXT "\n", "memory", (void *)mem, (unsigned long long)seen_at, ring ? T_OK "the chip can read and write it" : T_BAD "the chip cannot read it");
     { char w[260]; odd_line(w, sizeof w); printf(T_SUB "%-10s" T_TEXT "%s\n", "so far", w); }
 }
-static int facts_only(void) {                                        /* nothing is played and nothing is switched on: safe with any chip */
+static int facts_only(void) { if (air) { printf("The sound goes to headphones over Bluetooth now.\n"); return 0; }                                        /* nothing is played and nothing is switched on: safe with any chip */
     if (state == 1) { hold(1); facts(); let(); return 0; } look = 1; looked = 0; guarded(start, 0, "sound"); look = 0; if (looked) printf("Nothing was played or changed.\n"); else printf("%s\n", why); return !looked;
 }
 /* a quarter of a second, then the chip is off again: too short to do harm */
@@ -343,6 +356,7 @@ int c_sound(int c, char **v) {
     int i; if (c > 1 && !strcmp(v[1], "blips")) { look_up(); if (c > 2) blips = strcmp(v[2], "off") != 0, keep(); printf("Notifications %s a sound.\n", blips ? "make" : "do not make"); return 0; }
     if (c > 2 && !strcmp(v[1], "jingle")) { look_up(); jingle = strcmp(v[2], "off") != 0; keep(); printf(jingle ? "sildenOS plays its jingle when it starts.\n" : "sildenOS starts without a jingle.\n"); if (jingle && ready()) audio_jingle(0); return 0; }
     look_up(); if (c > 1 && !strcmp(v[1], "facts")) return facts_only(); if (c > 1 && !strcmp(v[1], "off")) { allowed = 0; keep(); if (state == 1 && codec_id >> 16 == 0x10EC) audio_off(); printf("Sound chips by Realtek stay off.\n"); return 0; }
+    if (air) { if (c > 1 && !strcmp(v[1], "test")) { tone(440, 0, 600, -1, 14000); sleep_ms(0); { Key k; u64 t; for (t = ticks_ms(); ticks_ms() - t < 800; ) k = getkey(50); (void)k; } tone(660, 0, 600, 1, 14000); } if (c > 1 && !strcmp(v[1], "jingle")) audio_jingle(0); printf("The sound goes to the headphones, over Bluetooth. Volume %d%s\n", volume, muted ? ", muted" : ""); return 0; }
     if (c > 1 && (!strcmp(v[1], "on") || !strcmp(v[1], "fix"))) return try_it();
     if (!ready()) { printf("There is no sound: %s.\n" T_SUB "sound facts shows how the chip is set up, without playing anything." T_TEXT "\n", why); return 1; } if (c > 1 && !strcmp(v[1], "jingle")) { audio_jingle(0); return 0; }
     if (c > 2 && !strcmp(v[1], "test") && !strcmp(v[2], "chip")) { printf("One tone for three seconds, from the chip alone.\n"); getkey(1); alone(); return 0; }

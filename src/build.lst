@@ -80,6 +80,7 @@ kernel/btcrypt.c
 kernel/xhci.c
 kernel/btusb.c
 kernel/bluetooth.c
+kernel/sbc.c
 kernel/fold.c
 kernel/select.c
 kernel/pointer.c
