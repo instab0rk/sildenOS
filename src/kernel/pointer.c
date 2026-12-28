@@ -101,17 +101,19 @@ static void find_firmware(int usb_only) {
     }
     klog("pointer: %d firmware mouse device(s), %d touch device(s)\n", nsp, nap);
 }
-void pointer_rescan(int usb_only) { find_firmware(usb_only); }
 /* firmware counts to ours: a device says how many counts it gives per mm (0: unknown); some give tens of thousands */
 static int to16(i32 d, u64 per_mm) { i64 v = (i64)d * 16; if (per_mm) v = v * 8 / (i64)per_mm; return v > 1 << 20 ? 1 << 20 : v < -(1 << 20) ? -(1 << 20) : (int)v; }
 static int scr_own_; static void ap_touch(int x, int y, int b);
+/* The firmware's mouse is no longer listened to (this system's own driver took the device over, perhaps in the middle of a press): its button counts as let go.
+ * Otherwise it would be held for ever, and every movement would highlight text */
+static void fw_let_go(void) { u64 t; if (!src_b[2]) return; t = BS->RaiseTPL(16); src_b[2] = 0; button_news(src_b[0] | src_b[1]); BS->RestoreTPL(t); }
 static void poll_firmware(void) {
     int i;
-    if (!fw_on) return;
+    if (!fw_on || same_pad >= 4) fw_let_go(); if (!fw_on) return;
     for (i = 0; i < nsp; i++) {
         SPState s; memset(&s, 0, sizeof s);
         if (EFI_ERR(sp[i]->GetState(sp[i], &s))) continue;
-        if (twin()) continue;
+        if (twin()) { if (!s.l && !s.r) fw_let_go(); continue; }
         { SPMode *m = sp[i]->Mode; move(2, to16(s.dx, m ? m->rx : 0), to16(s.dy, m ? m->ry : 0), s.dz > 0 ? 1 : s.dz < 0 ? -1 : 0, (s.l ? 1 : 0) | (s.r ? 2 : 0)); }
     }
     for (i = 0; i < nap; i++) {
@@ -119,14 +121,17 @@ static void poll_firmware(void) {
         if (EFI_ERR(ap[i]->GetState(ap[i], &s))) continue;
         if (!memcmp(&s, &last[i], sizeof s)) continue;                /* some firmware answers again and again with the same state */
         last[i] = s;
-        if (scr_own_ || twin()) continue;                            /* touchpad.c reads the screen itself */
+        if (scr_own_ || twin()) { if (scr_own_ || !(s.buttons & 3)) fw_let_go(); continue; }                            /* touchpad.c reads the screen itself */
         if (s.x < m->minx) s.x = m->minx; if (s.x > m->maxx) s.x = m->maxx; if (s.y < m->miny) s.y = m->miny; if (s.y > m->maxy) s.y = m->maxy;
-        { int X = (int)((s.x - m->minx) * 65535 / (m->maxx - m->minx)), Y = (int)((s.y - m->miny) * 65535 / (m->maxy - m->miny)), b = s.buttons & 1 ? 1 : s.buttons & 2 ? 2 : 0; static int lx, ly, lb;
-          if (!b && !lb && (X != lx || Y != ly)) ap_hover = 1;
+        { int X = (int)((s.x - m->minx) * 65535 / (m->maxx - m->minx)), Y = (int)((s.y - m->miny) * 65535 / (m->maxy - m->miny)), b = s.buttons & 1 ? 1 : s.buttons & 2 ? 2 : 0; static int lx, ly, lb; int touchscreen_there(void);
+          /* What moves along without touching is a mouse, but not when the PC has a touch screen: some tell where the next touch is before they say that it is one, and a finger that counted as a mouse would highlight text instead of moving it */
+          if (touchscreen_there()) ap_hover = 0; else if (!b && !lb && (X != lx || Y != ly)) ap_hover = 1;
           if (ap_hover || (b & 2)) mouse_at(X, Y, b); else ap_touch(X, Y, b);        /* a finger, one at a time: the firmware does not tell about more */
           lx = X; ly = Y; lb = b; }
     }
 }
+
+void pointer_rescan(int usb_only) { find_firmware(usb_only); fw_let_go(); }
 
 /* ---------------------------------------------------------------- gestures (gesture.c) */
 #include "gesture.h"

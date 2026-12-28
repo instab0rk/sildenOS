@@ -10,7 +10,7 @@ u64 ticks_ms(void) { return us / 1000; } void klog(const char *f, ...) {} void f
 char *read_file(const char *p, size_t *n) { return 0; } int write_file(const char *p, const void *d, size_t n) { return 1; } char *cfg_get(const char *t, const char *k, char *o, int n) { return 0; }
 void gesture_typed(u64 t) {} void gesture_reset(void) {} void touch_stop(void) {} int gesture_active(void) { return 0; } int touch_active(void) { return 0; } void gesture_size(int w, int h) {} void gesture_tick(u64 t) {} void touch_tick(u64 t) {} int tfr, tfn, tfx; const char *touchscreen_status(void) { return 0; }
 void gesture_typed(u64 t); int kc; int kbd_ctrl(void) { return kc; } void touchpad_mode(int m) {}
-void touchpad_start(void) {} void touchpad_log(void) {} void touchpad_set(int on) {} int touchpad_polled(void) { return pad_on; } const char *touchpad_status(void) { return ""; } int touchpad_reports(void) { return 0; } const char *kbd_mouse_status(void) { return ""; }
+static int there; int touchscreen_there(void) { return there; } void touchpad_start(void) {} void touchpad_log(void) {} void touchpad_set(int on) {} int touchpad_polled(void) { return pad_on; } const char *touchpad_status(void) { return ""; } int touchpad_reports(void) { return 0; } const char *kbd_mouse_status(void) { return ""; }
 void touchpad_input(int dx, int dy, int w, int b); static int tdx, tdy, tb; void touchpad_poll(void) { if (pad_on && (tdx || tdy || tb)) touchpad_input(tdx, tdy, 0, tb); }
 void *proto(EFI_HANDLE h, EFI_GUID g);
 int is_usb(void *h) { return 0; } int linux_focus(void) { return 0; } void linux_pinch(int r, int x, int y) {} int page_busy(void) { return 0; } int canvas_at(int x, int y) { return 0; } int page_scroll(int d) { return 1; }
@@ -18,6 +18,7 @@ int screen_held, shown_at, shows, dones; void gesture_halt(void) {} int scroll_i
 int zoom_show(int s) { shown_at = s; shows++; return 1; } void zoom_done(void) { dones++; }
 int font_steps(int s, int *e, int *lo, int *hi) { *lo = 128; *hi = 640; *e = (s + 32) / 64 * 64; return *e / 64 - 4; }       /* pretend sizes, a quarter apart */
 void aux_tick(void) {} void syn_poll(int g) {} int syn_on(void) { return 0; }
+int tile_on, tray_on; Rect tile_clip; int tiles_grabbed(void) { return 0; } int kbd_logo(void) { return 0; }
 #include "../../src/kernel/pointer.c"
 void gesture_frame(u64 t, const Touch *c, int n, int p) {}
 void touch_frame(u64 t, const Touch *c, int n) { tfr++; tfn = n; if (n) tfx = c->x; }
@@ -52,11 +53,14 @@ int main(void) {
     scr_tap(28700 * 12 / 192, 17900 * 5 / 2 / 54); pointer_poll(&k); ok(k.key == K_F2 && px == i && sys.touch && !visible, "a tap just below a tab name presses it; no arrow, and it did not move"); scr_tap(28700 / 2, 17900 / 2); pointer_poll(&k); ok(k.key == K_CLICK && sys.mx == 96 && sys.my == 27, "a tap in the middle: a click there");
     scr_scroll(-17900 / 10, 14000, 9000); pointer_poll(&k); ok(k.key == K_WHEELDOWN && sys.lines == 5, "the page moves as far as the finger: a tenth of the glass is 5 of 54 lines"); nhs = 0; sys.touch = 0;
     ap[0] = &fap; nap = 1; pad_on = 0; same_pad = 0; tp_seen = 0; us += 1000000; ap_hover = 0; as.x = 2000; as.y = 1000; as.buttons = 1; anew_ = 1; tfr = 0; pointer_poll(&k); ok(tfr == 1 && tfn == 1 && !visible, "the firmware's touch screen: a finger"); as.x += 100; anew_ = 1; pointer_poll(&k); as.buttons = 0; anew_ = 1; pointer_poll(&k); ok(tfr == 3 && tfn == 0, "moved and lifted");
-    as.x = 500; anew_ = 1; pointer_poll(&k); as.x = 700; anew_ = 1; pointer_poll(&k); ok(visible && ap_hover, "a device that moves without touching is a tablet: it moves the arrow"); pad_on = 1; src_b[2] = 0;
+    there = 1; for (i = 0; i < 9; i++) { as.x = 500 + i * 9; anew_ = 1; pointer_poll(&k); } ok(!ap_hover, "a touch screen that tells of places before it is touched stays a touch screen"); there = 0;
+    for (i = 0; i < 4; i++) { as.x = 700 + i * 20; anew_ = 1; pointer_poll(&k); } ok(visible && ap_hover, "a device that moves without touching is a tablet: it moves the arrow"); pad_on = 1; src_b[2] = 0;
     centre(); sys.lines = 0; pad_scroll(-1000, 0); i = 0; { int lines = 0, last = 0; while (pointer_poll(&k) && i < 50) { i++; lines += sys.lines; last = k.key; } ok(last == K_WHEELDOWN && lines == 4 && i == 1 && px / 256 == 960, "fingers 10 mm up: natural scrolling shows 4 lines further down, as one event"); }
     natural = 0; pad_scroll(-1000, 0); pointer_poll(&k); ok(k.key == K_WHEELUP, "classic: the other way round"); natural = 1;
     ascroll = 0; { int i, mid = 0; x = 0; pad_pinch(1000); for (i = 0; i < 100; i++) { us += 5000; pad_pinch(1000 + i * 21 / 4); pointer_poll(&k); if (shown_at % 64) mid++; x += k.key == K_ZOOMIN; }
       ok(!x && mid > 40 && shown_at > 360, "a pinch: the picture follows"); pad_pinch(0); for (i = 0; i < 200; i++) { us += 5000; if (pointer_poll(&k)) x += k.key == K_ZOOMIN, screen_held = 1; } ok(x == 2 && shown_at == 384 && dones == 1, "let go: to the nearest size, then K_ZOOMIN twice"); }
     mouse_input(0, 0, -1, 0); pointer_poll(&k); ok(k.key == K_WHEELDOWN && sys.lines == 3, "a mouse wheel is not turned round, 3 lines a notch"); kc = 1; mouse_input(0, 0, 1, 0); pointer_poll(&k); ok(k.key == K_ZOOMIN, "Ctrl and the wheel: zoom");
+    kc = 0; pad_on = 0; same_pad = 0; tp_seen = 0; scr_own_ = 0; ap_hover = 0; centre(); while (pointer_poll(&k)) us += 10000; us += 1000000; fs.l = 1; fw(1, 0, 0); ok(cur_b == 1, "the firmware's touchpad: pressed"); same_pad = 4; for (i = x = 0; i < 40; i++) { us += 10000; touchpad_input(9, 0, 0, 0); pointer_poll(&k); x += k.key == K_DRAG; }
+    ok(!cur_b && !held && x < 2, "this system takes it over during the press: the button does not stay down, nothing is highlighted"); same_pad = 0; tp_seen = 0; us += 1000000; fs.l = 1; fw(1, 0, 0); pointer_rescan(1); ok(!cur_b, "also when the firmware's mice are looked for again"); fs.l = 0;
     printf(fails ? "SOME FAILED\n" : "ALL PASSED\n"); return fails != 0;
 }
