@@ -1,5 +1,9 @@
 # What is new
 
+## 1.59
+- **Bluetooth: another way to start the chip.** On the Yoga 6 the firmware refused to give a number to a device that had been asked something first. Now the number comes first; if that fails too, the chip is used without one.
+- `bluetooth report` is shorter, and says what each device at an inner USB port is.
+
 ## 1.58
 - **Bluetooth: looks harder for the chip.** Some laptops leave it unstarted at an inner USB port. sildenOS now tries such a port three times: as before, with more time, and after its power was cut for a moment.
 - Searching once more after "no Bluetooth chip found" really tries again; until now it skipped a port that had failed.
