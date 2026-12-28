@@ -94,9 +94,9 @@ static void realtek(void) {
 }
 static void wake(int node) { u64 t = ticks_ms(); ask(node, 0x70500); while (!misses && (ask(node, 0xF0500) >> 4 & 15) && ticks_ms() - t < 300) sleep_ms(2); }      /* what is written while it still wakes up may be lost */
 static void converters(void) { int i; for (i = 0; i < nout; i++) { ask(out[i].dac, 0x20011); ask(out[i].dac, 0x70610); } }      /* 48 kHz, 16 bits, two channels; stream 1 */
-/* Realtek's chips made loud noise on a Yoga 6, even with nothing but silence to play, and that can break speakers. So they stay off, untouched, until somebody says "sound on".
- * look: only find the codec and wake it up, for "sound facts"; no pin, amplifier or register is changed */
-static int allowed, look; static const char OFFNOTE[] = "it is off until it was tried out, because it made loud noise before (sound on tries it, a quarter of a second at a time)";
+/* Realtek's chips made loud noise on a Yoga 6 up to 1.45, because the chip read the wrong memory. That is right since, and start_one() still tries the memory out before anything is played.
+ * From 1.46 to 1.77 they stayed off until "sound on"; now they are on like all others, quiet to begin with. "sound off" keeps them off, untouched, and "sound on" then tries them out in two short steps. */
+static int allowed = 1, look; static const char OFFNOTE[] = "it was switched off (sound on tries it out, a quarter of a second at a time)";
 static int open_codec(void) {
     u32 r = param(0, 4); int f = r >> 16 & 255, fe = f + (r & 255), n, ne, i; codec_id = param(0, 0); nout = 0; afg = 0; if (codec_id >> 16 == 0x10EC && !allowed && !look) return 0;
     for (; f < fe && !afg; f++) if ((param(f, 5) & 127) == 1) afg = f; if (!afg) return 0; if (look) { wake(afg); return 1; } if (how == RESET) { ask(afg, 0x7FF00); sleep_ms(100); ask(afg, 0x7FF00); sleep_ms(200); } wake(afg); sleep_ms(30); if (how != PLAIN) realtek(); r = param(afg, 4);
@@ -286,8 +286,8 @@ void audio_pause(void) { if (!song) return; audio_tick(); hold(1); if (paused) {
 void audio_stop(void) { if (song) drop(song); again(); }
 
 /* ---- the volume ---- */
-static u64 shown; static void keep(void) { char b[120]; sprintf(b, "volume=%d\nheadphones=%d\nmuted=%d\nblips=%d\njingle=%d\nway=%d\nallowed=%d\ncare=1\n", air ? other : volume, air ? volume : other, muted, blips, jingle, how, allowed); if (!sys.readonly) write_file("/system/sound.cfg", b, strlen(b)); }
-static void look_up(void) { static int done; char *t, v[16]; if (done || sys.safemode) return; done = 1; if (!(t = read_file("/system/sound.cfg", 0))) return; if (cfg_get(t, "volume", v, 16)) volume = atoi(v); if (volume < 0 || volume > 100) volume = 25; if (cfg_get(t, "headphones", v, 16)) other = atoi(v); if (other < 0 || other > 100) other = 30; if (cfg_get(t, "muted", v, 16)) muted = v[0] == '1'; if (cfg_get(t, "blips", v, 16)) blips = v[0] != '0'; if (cfg_get(t, "jingle", v, 16)) jingle = v[0] == '1'; if (cfg_get(t, "allowed", v, 16)) allowed = v[0] == '1'; if (cfg_get(t, "way", v, 16) && atoi(v) >= 0 && atoi(v) < HOWS) how = atoi(v); if (!cfg_get(t, "care", v, 16) && volume > 25) volume = 25, keep(); free(t); }      /* 1.36 and 1.37 made noise on some laptops: quiet to begin with */
+static u64 shown; static void keep(void) { char b[120]; sprintf(b, "volume=%d\nheadphones=%d\nmuted=%d\nblips=%d\njingle=%d\nway=%d\nrealtek=%d\ncare=1\n", air ? other : volume, air ? volume : other, muted, blips, jingle, how, allowed); if (!sys.readonly) write_file("/system/sound.cfg", b, strlen(b)); }
+static void look_up(void) { static int done; char *t, v[16]; if (done || sys.safemode) return; done = 1; if (!(t = read_file("/system/sound.cfg", 0))) return; if (cfg_get(t, "volume", v, 16)) volume = atoi(v); if (volume < 0 || volume > 100) volume = 25; if (cfg_get(t, "headphones", v, 16)) other = atoi(v); if (other < 0 || other > 100) other = 30; if (cfg_get(t, "muted", v, 16)) muted = v[0] == '1'; if (cfg_get(t, "blips", v, 16)) blips = v[0] != '0'; if (cfg_get(t, "jingle", v, 16)) jingle = v[0] == '1'; if (cfg_get(t, "realtek", v, 16)) allowed = v[0] == '1'; if (cfg_get(t, "way", v, 16) && atoi(v) >= 0 && atoi(v) < HOWS) how = atoi(v); if (!cfg_get(t, "care", v, 16) && volume > 25) volume = 25, keep(); free(t); }      /* 1.36 and 1.37 made noise on some laptops: quiet to begin with */
 int audio_volume(int *mute) { look_up(); if (state == 2 || (!state && !ready())) return -1; if (mute) *mute = muted; return volume; }
 const char *audio_why(void) { return why; }
 int audio_blips(void) { look_up(); return blips; }
@@ -355,7 +355,7 @@ static const char *kind(int i) { return out[i].kind == PHONES ? "headphones" : o
 int c_sound(int c, char **v) {
     int i; if (c > 1 && !strcmp(v[1], "blips")) { look_up(); if (c > 2) blips = strcmp(v[2], "off") != 0, keep(); printf("Notifications %s a sound.\n", blips ? "make" : "do not make"); return 0; }
     if (c > 2 && !strcmp(v[1], "jingle")) { look_up(); jingle = strcmp(v[2], "off") != 0; keep(); printf(jingle ? "sildenOS plays its jingle when it starts.\n" : "sildenOS starts without a jingle.\n"); if (jingle && ready()) audio_jingle(0); return 0; }
-    look_up(); if (c > 1 && !strcmp(v[1], "facts")) return facts_only(); if (c > 1 && !strcmp(v[1], "off")) { allowed = 0; keep(); if (state == 1 && codec_id >> 16 == 0x10EC) audio_off(); printf("Sound chips by Realtek stay off.\n"); return 0; }
+    look_up(); if (c > 1 && !strcmp(v[1], "facts")) return facts_only(); if (c > 1 && !strcmp(v[1], "on") && !air && ready()) { printf("Sound is on. Volume %d%s\n", volume, muted ? ", muted" : ""); return 0; } if (c > 1 && !strcmp(v[1], "off")) { allowed = 0; keep(); if (state == 1 && codec_id >> 16 == 0x10EC) audio_off(); printf("Sound chips by Realtek stay off.\n"); return 0; }
     if (air) { if (c > 1 && !strcmp(v[1], "test")) { tone(440, 0, 600, -1, 14000); sleep_ms(0); { Key k; u64 t; for (t = ticks_ms(); ticks_ms() - t < 800; ) k = getkey(50); (void)k; } tone(660, 0, 600, 1, 14000); } if (c > 1 && !strcmp(v[1], "jingle")) audio_jingle(0); printf("The sound goes to the headphones, over Bluetooth. Volume %d%s\n", volume, muted ? ", muted" : ""); return 0; }
     if (c > 1 && (!strcmp(v[1], "on") || !strcmp(v[1], "fix"))) return try_it();
     if (!ready()) { printf("There is no sound: %s.\n" T_SUB "sound facts shows how the chip is set up, without playing anything." T_TEXT "\n", why); return 1; } if (c > 1 && !strcmp(v[1], "jingle")) { audio_jingle(0); return 0; }

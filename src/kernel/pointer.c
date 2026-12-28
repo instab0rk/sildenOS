@@ -284,7 +284,7 @@ int linux_pointer(int x, int y, int moved, int buttons, int wheel, int smooth, i
 int pointer_poll(Key *k) {
     int late, dx, dy, dw, dz, b = -1, w = sys.cols * sys.fw * 256, h = sys.rows * sys.fh * 256, ox = px / 256, oy = py / 256, was, n;
     if (!started) start();
-    { extern int screen_hold, locked; static u64 first; if (!first || (!tp_started && (screen_hold || locked))) first = ticks_ms(); late = ticks_ms() - first > 2500; }      /* not during the start: the firmware and the other parts of the system get time to settle first */
+    { extern int screen_hold; static u64 first; if (!first || (!tp_started && screen_hold)) first = ticks_ms(); late = ticks_ms() - first > 2500; }      /* not during the start: the firmware and the other parts of the system get time to settle first. While the login waits it may */
     if (!tp_started && !sys.safemode && !sys.installer && late) { tp_started = 1; touchpad_start(); }
     touchpad_poll(); aux_tick(); syn_poll(gestures); touch_tick(ticks_ms());
     poll_firmware(); if (play) play_step();

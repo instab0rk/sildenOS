@@ -825,6 +825,7 @@ static void ptp_report(const u8 *d, int len) {
 static void touched(void);
 /* nothing to say: no length, or a report without a number (the Wacom screen answers 04 00 ff ff ... then) */
 static int blank(const u8 *r) { int n = r[0] | r[1] << 8; return n < 3 || n > max_in || (report_id_used && (r[2] == 0xff || !r[2])); }
+static int spoke[2]; static u64 up_at;                                                 /* for the log that is kept: who has said something since the start */
 static void poll_dev(void) {
     u8 r[260]; int n, i, guard, me = D == &drv[1], more = 0;                                    /* more: without a signal line, ask on until there is nothing left */
     if (!tp->have_gpio && early[me].h == early[me].t) { u64 t = ticks_ms(); if (glass && t < D->next_) return; D->next_ = t + (nhand ? 10 : 25); }     /* no line that says "something to read": ask now and then */
@@ -839,6 +840,7 @@ static void poll_dev(void) {
         if (!popped(me, r) && xfer(tp->addr, 0, 0, r, max_in) != 1) { if (extra) return; if (++failed > 25) { D->lost_ = ticks_ms() + (D->tries_ ? 3000 : 100); tlog("%s stopped answering\n", glass ? "touch screen" : "touchpad"); tlog_save(); } return; }
         failed = 0; n = r[0] | r[1] << 8;
         if (blank(r)) { if (!tp->have_gpio) return; if (++D->blank_ > 200) { tp->have_gpio = 0; tlog("%s: GPIO %d signals all the time: asking instead\n", glass ? "touch screen" : "touchpad", tp->pin); return; } continue; }
+        if (!spoke[me]) { spoke[me] = 1; klog("touch: the first report from the %s, %d s after it was started\n", glass ? "touch screen" : "touchpad", (int)((ticks_ms() - up_at) / 1000)); }
         D->proven_ = 1; D->blank_ = 0; tp_step(me ? "using what the screen said" : "using what the touchpad said");
         if (armed && !first_at) first_at = ticks_ms();
         i = report_id_used ? 3 : 2;
@@ -870,6 +872,7 @@ void touchpad_poll(void) {
     polls++; { int i; for (i = 0; i < 2; i++) if ((i ? gstate : state) == 1 && drv[i].lost_ && ticks_ms() >= drv[i].lost_) revive(i); }
     if (blackbox_seen && blackbox_text()[0]) { blackbox_seen = 0; tlog("%s", blackbox_text()); tlog("and then it went on\n"); tlog_save(); invalidate(); redraw(); }
     if (evicted) { tlog("the firmware kept asking without end: %s goes back to it\n", evicted == 1 ? "the touchpad" : evicted == 2 ? "the touch screen" : "everything"); evicted = 0; reconnect(); tlog_save(); }
+    { static u64 told; if (up_at && told != up_at && ticks_ms() - up_at > 60000) { int i; told = up_at; for (i = 0; i < 2; i++) if ((i ? gstate : state) == 1 && !spoke[i]) klog("touch: nothing from the %s for a minute: signal line %d, bus busy %d, lost %d, tries %d, nothing to say %d times\n", i ? "touch screen" : "touchpad", drv[i].tp_->have_gpio ? (int)(mrd(drv[i].tp_->gpio_base + drv[i].tp_->pin * 4) >> 16 & 1) : -1, bus_busy, drv[i].lost_ != 0, drv[i].tries_, drv[i].blank_); } }
     touched();
     if (state == 1 && !drv[0].lost_) { D = &drv[0]; if (multi) gesture_tick(ticks_ms()); poll_dev(); }
     if (gstate == 1 && !drv[1].lost_) { D = &drv[1]; poll_dev(); }
@@ -974,7 +977,7 @@ void touchpad_start(void) {
     if (ended && state != 1 && gstate != 1) { for (k = 0; k < nms; k++) unmute(k); lines_back(); strcpy(why, "switched off: starting it did not end, at \""); snprintf(why + strlen(why), sizeof why - strlen(why), "%s\"", step_); }
     armed = (state == 1 || gstate == 1) && !strstr(t, OS_VERSION) && !sys.readonly; first_at = 0; have = 0; firsttime = !strstr(t, "on 1.") && !strstr(t, "on 2.");
     mark_set(armed ? again ? "untouched again" : "untouched" : state == 1 || gstate == 1 ? "on " OS_VERSION : ended ? "off after a hang, " OS_VERSION "." : "on");
-    tlog_save();
+    tlog_save(); up_at = ticks_ms(); spoke[0] = spoke[1] = 0; klog("touch: touchpad %s, touch screen %s\n", state == 1 ? "started" : why[0] ? why : "not there", gstate == 1 ? "started" : gwhy[0] ? gwhy : "not there");
     if (torn) { set_status(C_GW, "The firmware hung while the touchpad was started. Restarting without the touchpad ..."); redraw(); sleep_ms(2500); reboot(0); }
     if (ended && state != 1) set_status(C_GW, "The touchpad did not start (mouse log says more); everything else works"); else set_status(oc, "%s", old); redraw();
 }

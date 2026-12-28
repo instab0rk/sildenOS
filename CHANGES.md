@@ -1,5 +1,11 @@
 # What is new
 
+## 1.78
+- **Sound works from the start on a new installation.** Chips by Realtek, which most laptops have, were off until `sound on` had tried them out, because they once made loud noise. That was mended long ago. The volume is low to begin with, the check that the chip reads the right memory stays, and `sound off` still switches them off for good. Who had not switched them on so far hears them now too.
+- **Touchpad and touch screen already start at the login**, also while a new user is made. Before, they waited until that was done.
+- **The splash screen no longer waits for Wi-Fi.** It connects in the background while you log in. The splash screen still waits until Firefox is up and the processor has calmed down, so nothing stutters after the login.
+- The log now says when they started and when the first touch came, and how things are when none comes for a minute: `log touch:`, and `log last touch:` for the start before.
+
 ## 1.77
 - **STDfs, the Silden Technology Drive file system.** A new installation on a disk of more than 34 GB puts `/home` on it, on a partition of its own with the rest of the disk. So your files have all of it now; before, sildenOS used only the first 32 GB.
 - **An installed system can move there: `stdfs setup`.** It uses the part of the disk that no partition has, asks first, copies `/home`, compares every byte, and keeps the old folder until you say `stdfs tidy`. Nothing else on the disk is touched. Without it all stays as it was.

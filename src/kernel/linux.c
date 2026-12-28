@@ -178,17 +178,17 @@ void linux_boot(void) {
     if (exists(NOTE)) { remove_path(NOTE); skipped = 1; klog("firefox: the last start did not end, so it is not started now\n"); return; } write_file(NOTE, "1\n", 2); note_at = ticks_ms();
     { Rect v = sys.view; sys.view = rect(1, 2, sys.cols - 2, sys.rows - 4); begin(0); sys.view = v; }
 }
-/* The splash screen stays until the PC has time for somebody: Wi-Fi is connected (or not to be had), Firefox shows itself, and the processor has calmed down. Only then does the login
+/* The splash screen stays until the PC has time for somebody: Firefox shows itself, and the processor has calmed down. Only then does the login
  * page come. Any key: at once. Never longer than half a minute */
 static char started_[160]; const char *boot_how(void) { return started_; }
 void boot_wait(void) {
-    u64 MOST = patience > 30 ? (u64)patience * 1000 : 30000; int wifi_settled(void), smp_count(void), smp_load(int i); u64 t0 = ticks_ms(), t, at = t0, was = main_busy_ms(), wifi = 0, fox = 0; int calm = 0, key = 0, busy = 0, others = 0; if (sys.safemode || sys.installer) return;
+    u64 MOST = patience > 30 ? (u64)patience * 1000 : 30000; int wifi_settled(void), wifi_begun(void), smp_count(void), smp_load(int i); u64 t0 = ticks_ms(), t, at = t0, was = main_busy_ms(), wifi = 0, fox = 0; int calm = 0, key = 0, busy = 0, others = 0; if (sys.safemode || sys.installer) return;
     splash_hint("any key: do not wait");
     while ((t = ticks_ms() - t0) < MOST) {
         int w = wifi_settled(), f = !vm_running() || seen_it || installing, i, n; Key k = getkey(30); if (k.ch || (k.key && k.key <= K_DCLICK)) { key = 1; break; }
         if (w && !wifi) wifi = t + 1; if (f && !fox) fox = t + 1;
         if (ticks_ms() - at >= 500) { u64 b = main_busy_ms(), d = ticks_ms() - at; busy = (int)((b - was) * 100 / d); was = b; at += d; cpu_usage(); for (i = 1, others = 0, n = smp_count(); i <= n; i++) others += smp_load(i); if (n) others /= n; calm = busy < 30 && others < 30 ? calm + 1 : 0; }
-        if (w && f && calm > 1) break; splash_step(90 + (int)(t * 9 / MOST), !w ? "Wi-Fi" : !f ? "Firefox" : "almost ready");
+        if (f && calm > 1 && wifi_begun()) break; splash_step(90 + (int)(t * 9 / MOST), !f ? "Firefox" : "almost ready");      /* Wi-Fi connects in the background, in small steps: nobody waits for it. While its start is work for the processor, that is not calm */
     }
     snprintf(started_, sizeof started_, "%s after %d ms (Wi-Fi %d, Firefox %d; main core %d%%, others %d%%)", key ? "a key" : t >= MOST ? "not calm" : "calm", (int)(ticks_ms() - t0), (int)wifi, (int)fox, busy, others); klog("start: %s\n", started_);
 }

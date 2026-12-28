@@ -1070,7 +1070,8 @@ void wifi_tick(void) {
     if (W.state == 0 && S.have && S.auto_on && t > next_try) begin(J_AGAIN);      /* try again: 30 s, then doubling up to 10 min */
 }
 
-/* behind the splash screen: is there nothing more to wait for? Connected, not found twice, or no network to join */
+int wifi_begun(void) { return tried || started || ticks_ms() > 5000; }      /* the card is being started, or will not be */
+/* for the log: is there nothing more to wait for? Connected, not found twice, or no network to join */
 int wifi_settled(void) {
     if (sys.safemode || sys.installer) return 1; if (!tried && !started) return ticks_ms() > 5000; if (job) return 0; if (!S.have || !S.auto_on || !started || !W.up) return 1; return W.state == 3 ? net_online() : W.state == 0 && fails > 1;
 }
