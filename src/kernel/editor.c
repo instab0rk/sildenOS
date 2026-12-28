@@ -1,5 +1,6 @@
 /* Editor tab: a list of files, up to twelve open files, two or three of them side by side, colours for many languages, find and replace, save-and-apply. */
 #include "kernel.h"
+#include "../lang/lang.h"
 typedef struct { char *t; int l, c; } Old;
 typedef struct {                                                 /* an open file. al >= 0: highlighted from line al, byte ac to the cursor */
     char **f_ln, f_path[300]; int f_nl, f_cl, f_cc, f_top, f_left, f_mod, f_errline, f_al, f_ac, f_nund, f_nred, f_typing; Old f_und[100], f_red[100]; } Doc;
@@ -192,9 +193,73 @@ static int seek(const char *w, int l, int c, int dir, int *rl, int *rc) {      /
 static int count(const char *w, int *which) { int i, x, n = 0, k = (int)strlen(w), any = any_case(w), sl = al >= 0 ? al : cl, sc = al >= 0 ? ac : cc; *which = 0; if (k) for (i = 0; i < nl; i++) { int m = (int)strlen(ln[i]) - k; for (x = 0; x <= m; x++) if (same_at(ln[i] + x, w, k, any)) { n++; if (i == sl && x == sc) *which = n; x += k - 1; } } return n; }
 static int find(const char *w, int l, int c, int dir) { if (!seek(w, l, c, dir, &l, &c)) return 0; al = cl = l; ac = c; cc = c + (int)strlen(w); typing = 0; return 1; }      /* it is highlighted then */
 
-static int marked(void); static void part(int *l1, int *c1, int *l2, int *c2);
 static Rect ev, pr[MAXP], tab_[MAXD]; static int ebw, eh, ntab;     /* where ed_draw put things, for the mouse. pr: the text of a pane with its line numbers */
 enum { NUMW = 6 };
+
+/* ---- Tab: the rest of a word ----
+ * Words come from around the cursor first, then from the language, from what sildenOS offers programs, and from the other open files. After a "." only what can stand there.
+ * One that fits is written at once; several are shown in a small list. Right after that, and wherever there is nothing to complete, Tab makes spaces. */
+static const char tags_[] = " html head body title meta link style script div span section article header footer main nav aside table thead tbody tr td th caption form input button label select option textarea img video audio canvas svg iframe strong small code pre blockquote href src class charset width height placeholder onclick ";
+static const char props_[] = " color background background-color border border-radius margin margin-top margin-bottom margin-left margin-right padding display position absolute relative fixed width height max-width min-height font-size font-family font-weight line-height text-align text-decoration flex grid gap justify-content align-items overflow opacity cursor transition transform box-shadow center none block inline solid ";
+enum { MAXSUG = 200, SUGW = 48, SUGH = 8 };
+static char sug[MAXSUG][SUGW]; static int nsug, sugi, sugt, suggest, sug_l, sug_c, sug_undo, past_l = -1, past_c; static Doc *sug_d, *past_d; static Rect sug_r;      /* suggest: the list is open for the word at line sug_l, byte sug_c. past: a Tab here makes spaces */
+static int in_word(int c, int L) { return isalnum((u8)c) || c == '_' || (u8)c >= 0x80 || (c == '-' && (L == L_CSS || L == L_CONF)); }
+static void offer(const char *w, int n, const char *pre, int k, int any) {
+    int i; if (n <= k || n < 2 || n >= SUGW || nsug == MAXSUG || isdigit((u8)*w) || !same_at(w, pre, k, any)) return;
+    for (i = 0; i < nsug; i++) if (!strncmp(sug[i], w, n) && !sug[i][n]) return; memcpy(sug[nsug], w, n); sug[nsug++][n] = 0;
+}
+static void offer_list(const char *l, const char *pre, int k, int any) { int n; while (*l) { while (*l == ' ') l++; for (n = 0; l[n] && l[n] != ' '; n++); offer(l, n, pre, k, any); l += n; } }
+/* the words of a line; dot: only those after a "."; code: not what the last paint() found to be a note or a text */
+static void offer_line(const char *s, int L, int dot, int code, const char *pre, int k, int any) {
+    int i = 0, b; while (s[i]) { if (!in_word(s[i], L)) { i++; continue; } b = i; while (in_word(s[i], L)) i++; if (dot && !(b && (s[b - 1] == '.' || (b > 1 && s[b - 1] == '>' && s[b - 2] == '-')))) continue; if (code && (hue[b] == C_NOTE || hue[b] == C_STR)) continue; offer(s + b, i - b, pre, k, any); }
+}
+static const char *system_text(const char *name) {               /* a file of the interface for programs, read once */
+    static struct { const char *name; char *t; } had[4]; int i; char p[200]; for (i = 0; i < 4 && had[i].name; i++) if (!strcmp(had[i].name, name)) return had[i].t; if (i == 4) return "";
+    snprintf(p, sizeof p, "/system/snap/%s/src/kernel/%s", sys.snapshot, name); if (!(had[i].t = read_file(p, 0))) { snprintf(p, sizeof p, "/src/kernel/%s", name); if (!(had[i].t = read_file(p, 0))) had[i].t = strdup(""); } had[i].name = name; return had[i].t;
+}
+static void offer_header(const char *name, const char *pre, int k, int any) {
+    const char *t = system_text(name), *e; int st = 0; char *l; for (; *t; t = *e ? e + 1 : e) { if (!(e = strchr(t, '\n'))) e = t + strlen(t); if (!(l = malloc(e - t + 1))) return; memcpy(l, t, e - t); l[e - t] = 0; st = paint(l, L_C, st); offer_line(l, L_C, 0, 1, pre, k, any); free(l); }
+}
+/* silden.wren. who 0: its classes; otherwise what this class can do. 0: there is no such class */
+static int offer_wren(const char *who, int wn, const char *pre, int k, int any) {
+    const char *t = system_text("silden.wren"), *p; int in_ = 0, seen = 0, n;
+    for (; t; t = strchr(t, '\n'), t = t ? t + 1 : 0) {
+        if (!strncmp(t, "class ", 6)) { p = t + 6; for (n = 0; in_word(p[n], L_WREN); n++); if (!who) offer(p, n, pre, k, any); in_ = who && n == wn && !strncmp(p, who, n); seen |= in_; continue; }
+        if (!in_ || t[0] != ' ' || t[1] != ' ' || t[2] == ' ') continue; p = t + 2; if (!strncmp(p, "foreign ", 8)) p += 8; if (!strncmp(p, "static ", 7)) p += 7; if (!strncmp(p, "construct ", 10)) p += 10;
+        for (n = 0; in_word(p[n], L_WREN); n++); if (n && p[n - 1] != '_') offer(p, n, pre, k, any);
+    } return seen;
+}
+static void offer_api(const char *pre, int k, int any) { int i; for (i = 0; lang_api[i].name; i++) offer(lang_api[i].name, (int)strlen(lang_api[i].name), pre, k, any); }
+/* what the word before the cursor can become; how many there are */
+static int gather(void) {
+    const char *s = ln[cl], *own; char pre[SUGW]; int L = lang(), b = cc, k, dot, any, on = 0, i, d, known = 0, uses = 0, script = L == L_PY || L == L_JS || L == L_LUA; Doc *me = D;
+    nsug = 0; if (in_word(s[cc], L)) return 0; while (b && in_word(s[b - 1], L)) b--; if ((k = cc - b) >= SUGW - 1 || isdigit((u8)s[b])) return 0;
+    dot = b && (s[b - 1] == '.' || (L == L_C && b > 1 && s[b - 1] == '>' && s[b - 2] == '-')); if (!k && !dot) return 0; memcpy(pre, s + b, k); pre[k] = 0; sug_l = cl; sug_c = b; sug_d = D;
+    if (dot) { on = b - 1; while (on && in_word(s[on - 1], L)) on--; own = s + on; on = b - 1 - on; } else own = 0;
+    for (any = 0; any <= (k && any_case(pre)); any++) {           /* first with the letters as they are, then with capitals too */
+        if (dot && on) { if (L == L_WREN) known = offer_wren(own, on, pre, k, any); else if (script && on == 6 && !strncmp(own, "silden", 6)) known = 1, offer_api(pre, k, any); }
+        if (known || !k) continue;
+        for (d = 0; d < nl; d++) for (i = 0; i < 1 + (d > 0); i++) { int at = i ? cl + d : cl - d; if (at < 0 || at >= nl) continue; offer_line(ln[at], L, dot, 0, pre, k, any); if (!any && script && strstr(ln[at], "silden")) uses = 1; }
+        if (!dot) {
+            if (L == L_HTML) offer_list(tags_, pre, k, any); else if (L == L_CSS) offer_list(props_, pre, k, any);
+            else if (L != L_NONE && L != L_MD && L != L_CONF && L != L_JSON) { offer_list(L == L_WREN ? key_w : L == L_JS ? key_j : L == L_PY ? key_p : L == L_SH ? key_s : L == L_LUA ? key_l : key_c, pre, k, any); offer_list(L == L_WREN ? type_w : L == L_JS ? type_j : L == L_PY ? type_p : L == L_SH ? type_s : L == L_LUA ? type_l : type_c, pre, k, any); }
+            if (L == L_WREN) offer_wren(0, 0, pre, k, any); if (L == L_C && (ends_(path, ".c") || ends_(path, ".h"))) offer_header("silden.h", pre, k, any), offer_header("libc.h", pre, k, any);
+            if (script) { offer("silden", 6, pre, k, any); if (uses) offer_api(pre, k, any); }
+        }
+        for (i = 0; i < ndoc; i++) { D = doc[i]; if (D != me && lang() == L) for (d = 0; d < nl; d++) offer_line(ln[d], L, dot, 0, pre, k, any); } D = me;
+    } return nsug;
+}
+static int listed(void) { return suggest && sug_d == D && cl == sug_l && cc >= sug_c && !focus && !asking && nsug; }
+static void draw_list(void) {
+    Rect v = pr[pcur], r; int i, w = 0, n = nsug < SUGH ? nsug : SUGH, y = v.y + cl - top, under = v.y + v.h - y - 1; sug_r = rect(0, 0, 0, 0); if (!listed()) return;
+    if (under < n + 2 && y - v.y > under) { if (n + 2 > y - v.y) n = y - v.y - 2; } else if (under < n + 2) n = under - 2; if (n < 1) return; for (i = 0; i < nsug; i++) { int x = disp(sug[i], SUGW); if (x > w) w = x; }
+    r = rect(v.x + NUMW + disp(ln[cl], sug_c) - left - 2, under < n + 2 ? y - n - 2 : y + 1, w + 4, n + 2); if (r.x + r.w > v.x + v.w) r.x = v.x + v.w - r.w; if (r.x < v.x) r.x = v.x;
+    if (sugi < sugt) sugt = sugi; if (sugi >= sugt + n) sugt = sugi - n + 1; fill(r, ' ', C_TEXT, C_BACK); box(r, C_LINE, C_BACK, "");
+    for (i = 0; i < n; i++) { int on = sugt + i == sugi; fill(rect(r.x + 1, r.y + 1 + i, r.w - 2, 1), ' ', C_TEXT, on ? C_INPUT : C_BACK); text(r.x + 2, r.y + 1 + i, on ? C_HI : C_TEXT, on ? C_INPUT : C_BACK, "%s", sug[sugt + i]); }
+    sug_r = rect(r.x + 1, r.y + 1, r.w - 2, n);
+}
+
+static int marked(void); static void part(int *l1, int *c1, int *l2, int *c2);
 static void draw_text(Rect v, int here) {
     int y, i, h = v.h, tx = v.x + NUMW, tw = v.w - NUMW, L = lang(), st = 0, l1 = 0, c1 = 0, l2 = 0, c2 = 0, sel = marked(), bl = -1, bc = 0, el = -1, ec = 0, k = asking && here && (!strcmp(ask, "Find:") || !strcmp(ask, "Replace:")) ? an : 0, any = any_case(ans);
     if (cl < top) top = cl; if (cl >= top + h) top = cl - h + 1;
@@ -235,11 +300,12 @@ void ed_draw(Rect v) {
         }
         for (y = 0; y < h; y++) put(v.x + bw - 1, v.y + y, 0x2502, C_LINE, C_BACK);
     }
-    { static const char *const t[] = { "^S", "save", "^F", "find", "^H", "replace", "^G", "line", "^Z ^Y", "undo redo", "^C ^X ^V", "copy cut paste", "^/", "comment", "^N", "new", "^W", "close", "^B", "beside", "^R", "run", "Esc", "files", 0 };
+    { static const char *const t[] = { "^S", "save", "^F", "find", "^H", "replace", "^G", "line", "^Z ^Y", "undo redo", "^C ^X ^V", "copy cut paste", "^/", "comment", "^N", "new", "^W", "close", "^B", "beside", "^R", "run", "Tab", "complete", "Esc", "files", 0 };
       for (x = v.x + 1, i = 0; t[i]; i += 2) { w = (int)(strlen(t[i]) + strlen(t[i + 1])) + 3; if (x + w > v.x + v.w) continue; text(x, v.y + v.h - 1, C_SUB, C_BACK, T_HI "%s " T_SUB "%s", t[i], t[i + 1]); x += w; } }
     for (i = 0; i < v.w; i++) put(v.x + i, v.y + h, 0x2500, C_LINE, C_BACK);
     if (asking == 2) text(v.x + 1, v.y + h + 1, C_HI, C_BACK, "Replace this one with " T_TEXT "%.40s" T_HI "?   Y yes   N the next one   A all the rest   Esc stops", lastwith);
     else if (asking) { x = text(v.x + 1, v.y + h + 1, C_HI, C_BACK, "%s " "%s%s" T_TEXT "_", ask, old ? T_SUB : T_TEXT, ans); if (!strcmp(ask, "Find:") && an) { int q, n = count(ans, &q); if (!n) text(x + 3, v.y + h + 1, C_GW, C_BACK, "not found"); else text(x + 3, v.y + h + 1, C_SUB, C_BACK, "%d of %d   \xe2\x86\x91\xe2\x86\x93 the others   Enter goes there", q, n); } }
+    else if (listed()) text(v.x + 1, v.y + h + 1, C_SUB, C_BACK, "%d of %d   " T_HI "Tab" T_SUB " or " T_HI "Enter" T_SUB " writes it   " T_HI "\xe2\x86\x91\xe2\x86\x93" T_SUB " the others   " T_HI "Esc" T_SUB " closes the list, and Tab makes spaces", sugi + 1, nsug);
     else if (path[0]) text(v.x + 1, v.y + h + 1, mod ? C_GW : C_TEXT, C_BACK, "%s%s   line %d/%d  col %d   " T_SUB "%s", path, mod ? " [changed]" : "", cl + 1, nl, disp(ln[cl], cc) + 1, lang_name[lang()]);
     x = v.x + bw; y0 = v.y; w = v.w - bw;
     if (ndoc > 1) {                                                /* the open files */
@@ -250,6 +316,7 @@ void ed_draw(Rect v) {
     was = D; for (i = npane - 1; i >= 0; i--) { int a = x + w * i / npane, e = x + w * (i + 1) / npane; if (i == pcur) continue; pr[i] = rect(a + (i > 0), y0, e - a - (i > 0), v.y + h - y0); D = pane[i]; draw_text(pr[i], 0); } D = was;      /* the one with the cursor comes last: it scrolls smoothly */
     { int a = x + w * pcur / npane, e = x + w * (pcur + 1) / npane; pr[pcur] = rect(a + (pcur > 0), y0, e - a - (pcur > 0), v.y + h - y0); draw_text(pr[pcur], 1); }
     for (i = 1; i < npane; i++) for (y = y0; y < v.y + h; y++) put(x + w * i / npane, y, 0x2502, C_LINE, C_BACK);
+    draw_list();
 }
 static void ins(const char *s, int n) { int l = strlen(ln[cl]); char *p = malloc(l + n + 1); memcpy(p, ln[cl], cc); memcpy(p + cc, s, n); strcpy(p + cc + n, ln[cl] + cc); free(ln[cl]); ln[cl] = p; cc += n; }
 static void insline(int at, char *s) { ln = realloc(ln, (nl + 1) * sizeof *ln); memmove(ln + at + 1, ln + at, (nl - at) * sizeof *ln); ln[at] = s; nl++; }
@@ -343,7 +410,25 @@ static int ed_mouse(Key k) {
     }
     return 1;
 }
+static void take(int i) {                                        /* writes word i in place of what is there of it */
+    char *s = ln[cl], w[SUGW]; strcpy(w, sug[i]); suggest = 0; if (strlen(w) != (size_t)(cc - sug_c) || strncmp(s + sug_c, w, cc - sug_c)) { if (!sug_undo) save_undo(); memmove(s + sug_c, s + cc, strlen(s + cc) + 1); cc = sug_c; ins(w, (int)strlen(w)); mod = 1; errline = 0; } typing = 0; past_d = D; past_l = cl; past_c = cc;
+}
+static int complete(void) {                                      /* 0: nothing to complete, Tab makes spaces */
+    int i, k; char w[SUGW]; if ((past_d == D && past_l == cl && past_c == cc) || !gather()) return 0; sug_undo = 0; if (nsug == 1) { take(0); return 1; }
+    strcpy(w, sug[0]); for (i = 1; i < nsug; i++) { for (k = 0; w[k] && w[k] == sug[i][k]; k++); w[k] = 0; } while (*w && (sug[0][strlen(w)] & 0xC0) == 0x80) w[strlen(w) - 1] = 0;      /* what they all begin with */
+    for (i = 1; i < nsug; i++) if (!strcmp(sug[i], w)) { memmove(sug[1], sug[0], i * SUGW); strcpy(sug[0], w); }      /* the shortest one is a word by itself: first */
+    if ((int)strlen(w) > cc - sug_c) { char *s = ln[cl]; save_undo(); sug_undo = 1; memmove(s + sug_c, s + cc, strlen(s + cc) + 1); cc = sug_c; ins(w, (int)strlen(w)); mod = 1; errline = 0; typing = 0; } suggest = 1; sugi = sugt = 0; return 1;
+}
+static int ed_key_(Key k);
 int ed_key(Key k) {
+    int r, on; ready(); on = listed(); if (k.ch != 9) past_l = -1; if (!on) { suggest = 0; return ed_key_(k); }
+    if (k.key == K_WHEELUP || k.key == K_WHEELDOWN || k.key == K_CLICK) { int in_ = sys.mx >= sug_r.x && sys.mx < sug_r.x + sug_r.w && sys.my >= sug_r.y && sys.my < sug_r.y + sug_r.h; if (in_ && k.key == K_CLICK) { take(sugt + sys.my - sug_r.y); return 1; } if (in_) k.key = k.key == K_WHEELUP ? K_UP : K_DOWN; }
+    if (!k.ctrl && !k.alt && !k.shift) {
+        if (k.key == K_UP || k.key == K_DOWN) { sugi = (sugi + (k.key == K_UP ? nsug - 1 : 1)) % nsug; return 1; } if (k.key == K_ESC) { suggest = 0; past_d = D; past_l = cl; past_c = cc; return 1; } if (k.ch == 9 || k.ch == '\n') { int whole = strlen(sug[sugi]) == (size_t)(cc - sug_c) && !strncmp(ln[cl] + sug_c, sug[sugi], cc - sug_c); take(sugi); return whole ? ed_key_(k) : 1; }      /* it stands there already: an ordinary Enter or Tab */
+    }
+    r = ed_key_(k); if (!k.ctrl && !k.alt && !k.key && (k.ch == 8 || k.ch > 32)) { int l = sug_l, c = sug_c; sugi = sugt = sug_undo = 0; suggest = cl == l && cc >= c && gather() && sug_c == c; } else if (k.key || k.ch) suggest = 0; return r;      /* more letters: fewer words */
+}
+static int ed_key_(Key k) {
     int n, edit = 0; char *s; ready();
     if (k.key == K_PASTE) {
         const char *p = clipboard();
@@ -416,6 +501,7 @@ int ed_key(Key k) {
     }
     if (k.ch == '\n') { int i = 0; char ind[200]; save_undo(); while (i < cc && i < 190 && (s[i] == ' ' || s[i] == '\t')) ind[i] = s[i], i++; insline(cl + 1, strdup(s + cc)); ln[cl][cc] = 0; cl++; cc = 0; ins(ind, i); edit = 1; typing = 0; }
     else if (k.ch == 8) { save_undo(); if (cc) { int b = cc; do b--; while (b && (s[b] & 0xC0) == 0x80); memmove(s + b, s + cc, n - cc + 1); cc = b; } else if (cl) { int p = strlen(ln[cl - 1]); char *t = malloc(p + n + 1); strcpy(t, ln[cl - 1]); strcat(t, s); free(ln[cl - 1]); ln[cl - 1] = t; delline(cl); cl--; cc = p; } edit = 1; typing = 0; }
+    else if (k.ch == 9 && !k.alt && complete()) return 1;
     else if (k.ch == 9) { if (!typing) save_undo(); ins("    ", 4); edit = 1; }
     else if (k.ch >= 32 && !k.ctrl) { char u[4], *o = u; if (!typing || k.ch == ' ') save_undo(); if (k.ch < 0x80) *o++ = k.ch; else if (k.ch < 0x800) *o++ = 0xC0 | k.ch >> 6, *o++ = 0x80 | k.ch & 63; else *o++ = 0xE0 | k.ch >> 12, *o++ = 0x80 | k.ch >> 6 & 63, *o++ = 0x80 | k.ch & 63; ins(u, (int)(o - u)); edit = 1; typing = 1; }
     if (edit) mod = 1, errline = 0;
