@@ -1,5 +1,10 @@
 # What is new
 
+## 1.58
+- **Bluetooth: looks harder for the chip.** Some laptops leave it unstarted at an inner USB port. sildenOS now tries such a port three times: as before, with more time, and after its power was cut for a moment.
+- Searching once more after "no Bluetooth chip found" really tries again; until now it skipped a port that had failed.
+- `bluetooth report` shows every USB controller, what is at its ports, and why a port did not start.
+
 ## 1.57
 - **Bluetooth has its sign in the top bar, and a window.** Click on it, or press Start+K: on and off, what is paired, and "look for devices" for new keyboards and mice. Choose one with the mouse, a finger or the keys; the number to type on a new keyboard is shown large. Del forgets a device.
 - The sign is dark while Bluetooth rests, bright when something is connected. Closing the window does not stop a pairing: a notification says how it ended.

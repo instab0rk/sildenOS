@@ -17,7 +17,7 @@ enum { BONDS = 8, CONS = 5, CHS = 5, MAPS = 1024, REPS = 16 };
 typedef struct { int have, le; u8 addr[6], key[16], rnd[8], irk[16]; int ktype, ediv, id; char name[40]; u8 map[MAPS]; int nmap; struct { int handle, id; } rep[REPS]; int nrep, led, ledid; u64 not_before; } Bond;
 typedef struct { int st, psm, lcid, rcid, id, cin, cout, asked; } Ch;      /* st: 1 asked for, 2 being agreed on, 3 open; 4 they ask, and wait for the encryption */
 typedef struct { int on, h, le; u8 addr[6]; int at; Bond *b; int enc, hid, ready, interval; Ch ch[CHS]; u8 in[1100]; int need, got; u32 keys_then; } Con;
-static Bond bond[BONDS]; static Con con[CONS]; static int on_ = 1, up, job, quit_, starting, percent; static char why[200], seen_[600], state_[16]; static u8 me[6]; static u64 next_try;
+static Bond bond[BONDS]; static Con con[CONS]; static int on_ = 1, up, job, quit_, starting, percent; static char why[200], seen_[1600], state_[16]; static u8 me[6]; static u64 next_try;
 static void hexs(const u8 *p, int n, char *o) { int i; for (i = 0; i < n; i++) sprintf(o + 2 * i, "%02x", p[i]); o[2 * n] = 0; }
 static int unhex(const char *h, u8 *o, int max) { int n = 0; while (h && h[0] > 32 && h[1] > 32 && n < max) { char t[3] = { h[0], h[1], 0 }; o[n++] = (u8)strtoul(t, 0, 16); h += 2; } return n; }
 static void save(void) {
@@ -217,7 +217,7 @@ static void scan(int how) {                                                /* 0 
 static void step_(int p) { percent = p; }
 static int start_(void) {
     static const u8 mask[8] = { 0xFF, 0xFF, 0xFB, 0xFF, 0x07, 0xF8, 0xBF, 0x3D }, le[8] = { 0x1F, 0, 0, 0, 0, 0, 0, 0 }; u8 b[250]; int s, i; if (up) return 1; percent = 0; why[0] = 0; quit_ = 0;
-    if (!btusb_open(seen_, sizeof seen_)) { snprintf(why, sizeof why, "no Bluetooth chip found"); return 0; } qi_w = qi_r = qc_w = qc_r = qa_w = qa_r = pn[0] = pn[1] = 0; credit = 1; pumping = 0; scanning_ = 0; memset(con, 0, sizeof con);
+    if (!btusb_open(seen_, sizeof seen_)) { snprintf(why, sizeof why, "no Bluetooth chip found: bluetooth report"); return 0; } qi_w = qi_r = qc_w = qc_r = qa_w = qa_r = pn[0] = pn[1] = 0; credit = 1; pumping = 0; scanning_ = 0; memset(con, 0, sizeof con);
     if (!btusb_listen(1) || !btusb_ready(step_)) { snprintf(why, sizeof why, "%s", btusb_why); btusb_close(); return 0; } qi_r = qi_w; pn[0] = pn[1] = 0;
     for (i = 0; i < 3 && (s = cmd(0x0C03, 0, 0)); i++); if (s) { snprintf(why, sizeof why, "the chip does not answer (%x)", s); btusb_close(); return 0; }
     if (cmd(0x1009, 0, 0) || nret < 7) goto bad; memcpy(me, ret + 1, 6); if (cmd(0x1005, 0, 0) || nret < 8) goto bad; len_ = r16(ret + 1); room = r16(ret + 4); shared_ = 1; lelen = 0; leroom = 0;
@@ -303,13 +303,13 @@ int bt_do(int what, int i) {                                              /* 0: 
 }
 int bt_wanted(char *o) { if (strstr(why, "no Bluetooth chip")) { strcpy(o, "no Bluetooth chip that sildenOS knows"); return -1; } return on_; }
 int c_bluetooth(int n, char **v) {
-    const char *a = n > 1 ? v[1] : ""; int i, k; char s[60]; if (sys.safemode || sys.installer) { printf("Not in safe mode, and not in the installer.\n"); return 1; } bt_tick();
+    const char *a = n > 1 ? v[1] : ""; int i, k; char s[60]; void usb_ports(void); if (sys.safemode || sys.installer) { printf("Not in safe mode, and not in the installer.\n"); return 1; } bt_tick();
     if (!strcmp(a, "add")) return c_add(); if (!strcmp(a, "window")) { bt_window(); return 0; }
     if (!strcmp(a, "on")) { on_ = 1; next_try = 0; state_[0] = 0; save(); if (!ready_()) return 1; printf(T_OK "Bluetooth is on." T_TEXT " Pair a keyboard or mouse with " T_HI "bluetooth add" T_TEXT "\n"); return 0; }
     if (!strcmp(a, "off")) { settle(); stop_(); on_ = 0; save(); printf("Bluetooth is off.\n"); return 0; }
     if (!strcmp(a, "remove")) { k = n > 2 ? atoi(v[2]) : 0; for (i = 0; i < BONDS && !(bond[i].have && !--k); i++); if (i == BONDS || n < 3) { printf("usage: bluetooth remove <number>   (the number that \"bluetooth\" shows)\n"); return 1; } settle(); printf("%s is forgotten.\n", bond[i].name); forget(i); return 0; }
     if (*a && strcmp(a, "report")) { printf("usage: bluetooth [add | remove <number> | on | off | window | report]\n"); return 1; } btusb_name(s, sizeof s); if (!strcmp(a, "report") && !up) ready_(); btusb_name(s, sizeof s);
-    printf(T_SUB "chip      " T_TEXT "%s\n", up ? s[0] ? s : "?" : job ? "starting ..." : why[0] ? why : on_ ? "not started: nothing is paired" : "off"); if (up) printf(T_SUB "address   " T_TEXT "%02x:%02x:%02x:%02x:%02x:%02x\n", me[5], me[4], me[3], me[2], me[1], me[0]); if (*a) printf(T_SUB "ports     " T_TEXT "%s\n" T_SUB "lost      " T_TEXT "%u packets, data %d x %d, low energy %d x %d\n", seen_[0] ? seen_ : "the firmware knew the chip", lost_, len_, room, lelen, leroom);
+    printf(T_SUB "chip      " T_TEXT "%s\n", up ? s[0] ? s : "?" : job ? "starting ..." : why[0] ? why : on_ ? "not started: nothing is paired" : "off"); if (up) printf(T_SUB "address   " T_TEXT "%02x:%02x:%02x:%02x:%02x:%02x\n", me[5], me[4], me[3], me[2], me[1], me[0]); if (*a) printf(T_SUB "ports     " T_TEXT "%s\n" T_SUB "lost      " T_TEXT "%u packets, data %d x %d, low energy %d x %d\n", seen_[0] ? seen_ : "not looked at", lost_, len_, room, lelen, leroom); if (*a) usb_ports();
     for (i = k = 0; i < BONDS; i++) if (bond[i].have) { Con *c = 0; int j; for (j = 0; j < CONS; j++) if (con[j].ready && con[j].b == &bond[i]) c = &con[j]; printf(T_HI "%d" T_TEXT "  %-32s %s%s", ++k, bond[i].name, c ? T_OK "connected" T_TEXT ", " : "not there", c ? kind_of(air_kind(c->hid)) : ""); if (*a) printf("%s, %d reports%s", bond[i].le ? ", low energy" : "", c ? air_count(c->hid) : 0, bond[i].le ? bond[i].ktype ? ", newer pairing" : ", older pairing" : ""); printf("\n"); } if (!k) printf("Nothing is paired.\n");
     printf(T_SUB "bluetooth add | remove <number> | on | off | report" T_TEXT "\n"); return 0;
 }

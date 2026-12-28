@@ -10,12 +10,12 @@ typedef struct Hc { EFI_STATUS (*Can)(struct Hc *, u8 *speed, u8 *ports, u8 *wid
     EFI_STATUS (*Async)(struct Hc *, u8 addr, u8 ep, u8 speed, u64 max, u8 on, u8 *toggle, u64 every, u64 len, void *tt, Heard fn, void *ctx); void *SyncInt, *Iso, *AsyncIso;
     EFI_STATUS (*Port)(struct Hc *, u8 port, u16 *st), (*Set)(struct Hc *, u8 port, int what), (*Clear)(struct Hc *, u8 port, int what); } Hc;
 #define G_HC {0x3e745226,0x9818,0x45b6,{0xa2,0xac,0xd7,0xcd,0x0e,0x8b,0xa2,0xbc}}
-static Hc *hc; static int addr, speed, max0, vid, pid, rel, ev, in, out, evmax, inmax, outmax, listening, own_n; static u8 tog[4], tt[8]; char btusb_why[160]; int bt_chip; u32 bt_chip_ver;
+static Hc *hc; static int addr, speed, max0, vid, pid, rel, ev, in, out, evmax, inmax, outmax, listening, own_n; static u8 tog[4], tt[8]; char btusb_why[160]; static int ctl_e, ctl_r; int bt_chip; u32 bt_chip_ver;
 void bt_heard(int acl, const u8 *p, int n);                             /* bluetooth.c; called out of turn */
 static void rest(int us) { static u64 turn; if (!fib_on()) { drowse(us); return; } if (ticks_us() - turn < 300) { drowse(us > 100 ? 100 : us); return; } fib_sleep(ticks_ms() + 1); turn = ticks_us(); }
 static void doze(int ms) { if (fib_on()) fib_sleep(ticks_ms() + ms); else sleep_ms(ms); }
 /* how much came or went, or -1 */
-static int ctl_(Hc *h, int a, int sp, int mx, int type, int req, int val, int idx, void *d, int len, int ms) { Req r; u32 res = 0; u64 l = len; r.Type = (u8)type; r.Req = (u8)req; r.Value = (u16)val; r.Index = (u16)idx; r.Len = (u16)len; return EFI_ERR(h->Control(h, (u8)a, (u8)sp, mx, &r, !len ? 2 : type & 0x80 ? 0 : 1, d, &l, ms, tt, &res)) ? -1 : (int)l; }
+static int ctl_(Hc *h, int a, int sp, int mx, int type, int req, int val, int idx, void *d, int len, int ms) { Req r; u32 res = 0; u64 l = len; r.Type = (u8)type; r.Req = (u8)req; r.Value = (u16)val; r.Index = (u16)idx; r.Len = (u16)len; { EFI_STATUS e = h->Control(h, (u8)a, (u8)sp, mx, &r, !len ? 2 : type & 0x80 ? 0 : 1, d, &l, ms, tt, &res); if (!EFI_ERR(e)) return (int)l; ctl_e = (int)(e & 0xff); ctl_r = (int)res; return -1; } }
 static int ctl(int type, int req, int val, int idx, void *d, int len) { return ctl_(hc, addr, speed, max0, type, req, val, idx, d, len, 500); }
 static int ours(int v, int p) { return v == 0x0E8D || v == 0x0489 || v == 0x13D3 || v == 0x04CA || v == 0x043E || v == 0x0CB5; }      /* whose chips may be MediaTek's: they are asked */
 /* the description of the whole thing: is it Bluetooth (class E0/01/01), and where are its three pipes? */
@@ -30,21 +30,30 @@ static int max_of(int sp, int m) { return sp == 3 ? 512 : m ? m : 8; }
 static int known(Hc *h) {
     u8 d[32]; int a, sp, miss = 0; static const u8 order[] = { 0, 2, 1 }; for (a = 1; a < 128 && miss < 40; a++) { u64 t = ticks_ms(); for (sp = 0; sp < 3; sp++) { memset(d, 0, 32); if (ctl_(h, a, order[sp], sp == 2 ? 8 : 64, 0x80, 6, 0x100, 0, d, 18, 100) == 18 && d[1] == 1) break; if (ticks_ms() - t > 250) return 0; } if (sp == 3) { miss++; continue; } miss = 0; if ((d[4] == 0xE0 || d[4] == 0xEF || d[4] == 0 || d[4] == 0xFF) && looks(h, a, order[sp], max_of(order[sp], d[7]), d)) return 1; } return 0;
 }
-/* One that nobody spoke to: its port is started, then it gets a number (USB 2.0, 9.1.1). Meanwhile the firmware must not try the same */
-static int left_out(Hc *h, int port, char *note, int n) {
-    u16 st[2]; u8 d[32]; int i, sp, ok = 0, a; u64 t; if (EFI_ERR(h->Port(h, (u8)port, st)) || !(st[0] & 1) || st[0] & 2) return 0; t = BS->RaiseTPL(8); h->Set(h, (u8)port, 4); BS->Stall(55000); h->Clear(h, (u8)port, 4);
-    for (i = 0; i < 50 && !EFI_ERR(h->Port(h, (u8)port, st)) && (st[0] & 0x10 || !(st[0] & 2)); i++) BS->Stall(2000); sp = st[0] & 0x800 ? 3 : st[0] & 0x400 ? 2 : st[0] & 0x200 ? 1 : 0; BS->Stall(12000);
-    for (i = 16; i < 21; i++) h->Clear(h, (u8)port, i); a = 100 + port; memset(d, 0, 32);
-    if (!(st[0] & 2)) snprintf(note, n, "port %d does not start (%04x)", port + 1, st[0]); else if (ctl_(h, 0, sp, sp == 1 ? 8 : sp == 3 ? 512 : 64, 0x80, 6, 0x100, 0, d, 8, 300) < 8) snprintf(note, n, "port %d: no answer (%04x)", port + 1, st[0]);
-    else { i = max_of(sp, d[7]); if (ctl_(h, 0, sp, i, 0, 5, a, 0, 0, 0, 300) < 0) snprintf(note, n, "port %d takes no number", port + 1); else { BS->Stall(5000); if (ctl_(h, a, sp, i, 0x80, 6, 0x100, 0, d, 18, 300) < 18) snprintf(note, n, "port %d: silent after its number", port + 1); else { ok = looks(h, a, sp, i, d); snprintf(note, n, "port %d: %04x:%04x, class %02x%s", port + 1, d[8] | d[9] << 8, d[10] | d[11] << 8, d[4], ok ? ", Bluetooth" : ""); if (ok) ok = ctl_(h, a, sp, i, 0, 9, own_n, 0, 0, 0, 300) >= 0; } } }
+/* One that nobody spoke to: its port is started, then it gets a number (USB 2.0, 9.1.1). Meanwhile the firmware must not try the same. turn: 0 the first try, 1 with more time, 2 after its
+ * power was cut for a moment; the firmware may then take it itself. 1: the chip; -1: something else, it needs no further try */
+static int left_out(Hc *h, int port, int turn, char *note, int n) {
+    u16 st[2]; u8 d[32]; int i, sp, ok = 0, a = 100 + port; u64 t; EFI_STATUS e; const char *how[] = { "", ", with more time", ", after a power cut" };
+    if (turn == 2) { h->Clear(h, (u8)port, 8); doze(400); h->Set(h, (u8)port, 8); doze(1200); if (EFI_ERR(h->Port(h, (u8)port, st)) || !(st[0] & 1)) { snprintf(note, n, "port %d is empty after a power cut", port + 1); return 0; } if (st[0] & 2 && known(h)) return 1; }
+    t = BS->RaiseTPL(8); e = h->Set(h, (u8)port, 4); BS->Stall(55000); h->Clear(h, (u8)port, 4);
+    for (i = 0; i < 50 && !EFI_ERR(h->Port(h, (u8)port, st)) && (st[0] & 0x10 || !(st[0] & 2)); i++) BS->Stall(2000); sp = st[0] & 0x800 ? 3 : st[0] & 0x400 ? 2 : st[0] & 0x200 ? 1 : 0; BS->Stall(turn ? 150000 : 12000);
+    for (i = 16; i < 21; i++) h->Clear(h, (u8)port, i); memset(d, 0, 32); ctl_e = 0; ctl_r = 0;
+    if (!(st[0] & 2)) snprintf(note, n, "port %d does not start (%04x, %x)%s", port + 1, st[0], (int)(e & 0xff), how[turn]); else if (ctl_(h, 0, sp, sp == 1 ? 8 : sp == 3 ? 512 : 64, 0x80, 6, 0x100, 0, d, 8, 300) < 8) snprintf(note, n, "port %d: no answer (%04x, %x, %x)%s", port + 1, st[0], ctl_e, ctl_r, how[turn]);
+    else { i = max_of(sp, d[7]); if (ctl_(h, 0, sp, i, 0, 5, a, 0, 0, 0, 300) < 0) snprintf(note, n, "port %d takes no number (%04x, %x, %x)%s", port + 1, st[0], ctl_e, ctl_r, how[turn]); else { BS->Stall(turn ? 20000 : 5000); if (ctl_(h, a, sp, i, 0x80, 6, 0x100, 0, d, 18, 300) < 18) snprintf(note, n, "port %d: silent after its number (%04x, %x, %x)%s", port + 1, st[0], ctl_e, ctl_r, how[turn]);
+        else { ok = looks(h, a, sp, i, d); if (ok && ctl_(h, a, sp, i, 0, 9, own_n, 0, 0, 0, 300) < 0) { hc = 0; ok = 0; snprintf(note, n, "port %d: %04x:%04x, Bluetooth, but it does not switch on (%x, %x)%s", port + 1, d[8] | d[9] << 8, d[10] | d[11] << 8, ctl_e, ctl_r, how[turn]); }
+            else { snprintf(note, n, "port %d: %04x:%04x, class %02x/%02x/%02x%s", port + 1, d[8] | d[9] << 8, d[10] | d[11] << 8, d[4], d[5], d[6], ok ? ", Bluetooth" : ""); if (!ok) ok = d[4] == 0xE0 || ours(d[8] | d[9] << 8, 0) ? 0 : -1; } } } }
     BS->RestoreTPL(t); return ok;
 }
-/* finds the chip. say: what was seen on the way, for a photo */
+/* finds the chip. say: what was seen on the way, for a photo. A port that failed is remembered with its reason, and tried again the next time */
 int btusb_open(char *say, int n) {
-    EFI_GUID g = G_HC; EFI_HANDLE *h = 0; u64 m = 0, i; int p, r = 0, k = 0; u8 sp, ports, wide; char note[100]; static struct { Hc *h; int port; } done[16]; static int nd; int x; if (hc) return 1; say[0] = 0; if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &m, &h))) m = 0;
+    EFI_GUID g = G_HC; EFI_HANDLE *h = 0; u64 m = 0, i; int p, r = 0, k = 0, x, turn; u8 sp, ports, wide; u16 st[2]; char one[110]; static struct { Hc *h; int port, other; char note[330]; } done[16]; static int nd; if (hc) return 1; say[0] = 0; if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &m, &h))) m = 0;
     for (i = 0; i < m && !r; i++) { Hc *c = proto(h[i], g); if (c) r = known(c); }
-    for (i = 0; i < m && !r; i++) { Hc *c = proto(h[i], g); if (!c || EFI_ERR(c->Can(c, &sp, &ports, &wide))) continue; for (p = 0; p < ports && !r; p++) { for (x = 0; x < nd && !(done[x].h == c && done[x].port == p); x++); if (x < nd) continue; note[0] = 0; r = left_out(c, p, note, sizeof note); if (note[0]) { k += snprintf(say + k, n - k, "%scontroller %d, %s", k ? "; " : "", (int)i + 1, note); if (k > n - 1) k = n - 1; klog("bluetooth: controller %d, %s\n", (int)i + 1, note); if (!r && nd < 16) done[nd].h = c, done[nd++].port = p; } } }
-    if (h) BS->FreePool(h); if (!r && !k) snprintf(say, n, "%d USB controllers, no Bluetooth chip on them and no port left out", (int)m); if (r) klog("bluetooth: %04x:%04x, revision %x, number %d, pipes %02x/%d %02x/%d %02x/%d\n", vid, pid, rel, addr, ev, evmax, in, inmax, out, outmax); return r;
+    for (i = 0; i < m && !r; i++) { Hc *c = proto(h[i], g); if (!c || EFI_ERR(c->Can(c, &sp, &ports, &wide))) continue; for (p = 0; p < ports && !r; p++) {
+        for (x = 0; x < nd && !(done[x].h == c && done[x].port == p); x++); if (x == nd && (EFI_ERR(c->Port(c, (u8)p, st)) || !(st[0] & 1) || st[0] & 2 || nd == 16)) continue; if (x == nd) { nd++; done[x].h = c; done[x].port = p; done[x].other = 0; }
+        if (!done[x].other) done[x].note[0] = 0; for (turn = 0; turn < 3 && !r && !done[x].other; turn++) { size_t l = strlen(done[x].note); strcpy(one, "the firmware took it"); r = left_out(c, p, turn, one, sizeof one); klog("bluetooth: controller %d, %s\n", (int)i + 1, one); snprintf(done[x].note + l, sizeof done[x].note - l, "%s%s", l ? ", " : "", one); if (r < 0) done[x].other = 1, r = 0; } } }
+    for (i = 0; i < m; i++) { Hc *c = proto(h[i], g); if (!c || EFI_ERR(c->Can(c, &sp, &ports, &wide))) { k += snprintf(say + k, n - k, "%scontroller %d says nothing", k ? "; " : "", (int)i + 1); if (k > n - 1) k = n - 1; continue; } k += snprintf(say + k, n - k, "%scontroller %d, %d ports:", k ? "; " : "", (int)i + 1, ports); if (k > n - 1) k = n - 1;
+        for (p = 0; p < ports; p++) if (!EFI_ERR(c->Port(c, (u8)p, st)) && st[0] & 1) { k += snprintf(say + k, n - k, " %d=%04x", p + 1, st[0]); if (k > n - 1) k = n - 1; } for (x = 0; x < nd; x++) if (done[x].h == c) { k += snprintf(say + k, n - k, ", %s", done[x].note); if (k > n - 1) k = n - 1; } }
+    if (!m) snprintf(say, n, "the firmware gives no way to its USB controllers"); if (h) BS->FreePool(h); if (r) klog("bluetooth: %04x:%04x, revision %x, number %d, pipes %02x/%d %02x/%d %02x/%d\n", vid, pid, rel, addr, ev, evmax, in, inmax, out, outmax); return r;
 }
 void btusb_name(char *o, int n) { if (!hc) o[0] = 0; else snprintf(o, n, "%04x:%04x%s", vid, pid, bt_chip == 0x7961 ? ", MediaTek MT7921" : bt_chip == 0x7922 ? ", MediaTek MT7922" : bt_chip ? ", MediaTek" : ""); }
 static volatile int stumbled; int btusb_lost(void) { return stumbled > 8; }
