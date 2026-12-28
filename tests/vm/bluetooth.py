@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Bluetooth, with a chip and devices made of Python (btchip.py) at QEMU's USB: loading its program, pairing keyboards and mice of both kinds, typing and moving, going away and coming back, wrong numbers and strangers.
+Needs a QEMU with usb-redir (Debian's and Arch's have it). "old", "new" and "rest" each do a part of it, and can run beside each other in trees of their own."""
+import re
+from vm import *
+from btchip import *
+def ok(s): print('  ok  ', s, flush=True)
+def start(devs, **k):
+    global v, c
+    p = str(B/'bt.sock'); pathlib.Path(p).unlink(missing_ok=True); c = Chip(p, devs, **k); VM.more = ['-chardev', f'socket,id=bt,path={p}', '-device', 'usb-redir,chardev=bt,id=btdev']; v = VM('usb', '--full'); v.wait('READY', 150); v.wait('$ '); v.run('keymap us', '$ '); time.sleep(1)
+def said(cmd, end='$ ', t=60): n = len(v.text()); v.run(cmd); time.sleep(.6); v.mark = n + len(cmd); v.wait(end, t); return re.sub('\x01.', '', v.text()[n:])
+def until(f, what, t=20):
+    e = time.time() + t
+    while time.time() < e:
+        if f(): return
+        time.sleep(.1)
+    v.shot('timeout'); v.quit(); raise SystemExit(f'waited for: {what}\n' + v.text()[-2500:] + '\n' + '\n'.join(c.errors))
+def typed(d, t, s):                                                   # on the Bluetooth keyboard
+    for ch in s:
+        k = 0x28 if ch == '\n' else 0x2C if ch == ' ' else 0x04 + ord(ch.lower()) - 97 if ch.isalpha() else 0x27 if ch == '0' else 0x1E + ord(ch) - 49; m = 2 if ch.isupper() else 0
+        c.report(d, 1, bytes([m, 0, k, 0, 0, 0, 0, 0])); time.sleep(.03); c.report(d, 1, bytes(8)); time.sleep(.03)
+def move(d, x, y, b=0, w=0): c.report(d, 3, bytes([b, x & 255, x >> 8 & 15 | (y & 15) << 4, y >> 4 & 255, w & 255]))
+def where(): return tuple(map(int, re.findall(r'at column (\d+) row (\d+)', said('mouse'))[-1]))
+def pair(d, number=lambda n: n, good=True):
+    n = len(v.text()); v.run('bluetooth add', 'Which one?', 60); m = re.search(r'(\d) +' + re.escape(d.name), re.sub('\x01.', '', v.text()[n:])); assert m, v.text()[n:]; v.mark = len(v.text()); v.type(m[1])
+    if d.keys:
+        v.wait('on the new keyboard', 30); k = int(re.findall(r'Type (\d{6}) on', re.sub('\x01.', '', v.text()[n:]))[-1]); time.sleep(.3)
+        if d.le: d.typed = number(k); d.pin_.set()
+        else: until(lambda: d.wait, 'the question for the number'); d.wait(number(k))
+    v.wait('is connected.' if good else 'did not work', 60); v.wait('$ '); return re.sub('\x01.', '', v.text()[n:])
+def works(d):
+    if d.keys: n = len(v.text()); typed(d, 0, 'echo Hello from the air\n'); v.mark = n; v.wait('\nHello from the air', 10); v.wait('$ ')
+    else:
+        a = where(); [(move(d, 40, 10), time.sleep(.02)) for _ in range(12)]; time.sleep(.3); b = where(); assert b[0] > a[0] and b[1] > a[1], (a, b)
+    ok(f'{d.name}: ' + ('typing' if d.keys else f'the pointer moves, {a} to {b}'))
+def away(d): c.cut(d, 0x13); d.seen = False; time.sleep(.5)
+subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); part = sys.argv[1] if len(sys.argv) > 1 else ''
+def new():
+    K = Dev('Air Keys', 'd1 22 33 44 55 66', 1, 1, sc=1); M = Dev('Air Mouse', '41 22 33 44 55 67', 1, 0, sc=1, rpa=1); start([K, M])
+    t = said('bluetooth'); assert 'not started' in t and not c.commands, t; ok('nothing paired: the chip is left alone')
+    t = pair(K); size = sum(struct.unpack('<I', (ROOT/'assets/firmware/mediatek/BT_RAM_CODE_MT7961_1_2_hdr.bin').read_bytes()[112 + 64 * i:116 + 64 * i])[0] for i in range(4)); assert c.sent == size, (c.sent, size); ok(f'the chip has its whole program, {size} bytes'); ok('the keyboard is paired, with a number typed on it'); works(K)
+    typed(K, 0, 'ls'); c.report(K, 1, bytes([0, 0, 0x2A, 0, 0, 0, 0, 0])); time.sleep(.6); c.report(K, 1, bytes(8)); typed(K, 0, 'echo held\n'); v.wait('\nheld'); ok('a key that is held comes again')
+    M.hide(); pair(M); ok('the mouse is paired'); works(M); works(K); away(K); away(M); t = said('bluetooth'); assert t.count('not there') == 2, t; M.hide(); K.seen = M.seen = True; until(lambda: M.cccd and M.enc and K.enc, 'both come back'); time.sleep(.5); works(K); works(M); ok('both came back by themselves, the mouse with another address')
+    print(said('bluetooth report')); assert not c.errors, c.errors; v.run('reboot'); v.wait('READY', 150); v.wait('$ '); until(lambda: K.enc and M.enc, 'both are there after a restart', 60); time.sleep(.5); works(K); works(M); ok('and after a restart'); said('bluetooth off'); assert K.h is None; ok('off')
+def old():                                                            # BR/EDR; an ordinary stick, that needs no program
+    K = Dev('Old Keys', '00 22 33 44 55 66', 0, 1); M = Dev('Old Mouse', '00 22 33 44 55 67', 0, 0); P = Dev('Older Keys', '00 22 33 44 55 68', 0, 1, old=1); start([K, M, P], vid=0x0A12, pid=1, acl=310)
+    pair(K); assert c.sent == 0; ok('a stick from another maker; the keyboard is paired'); works(K); pair(M); works(M); pair(P); ok('one from before 2007, with a PIN'); works(P); works(K)
+    away(K); away(M); t = said('bluetooth'); assert t.count('not there') == 2, t
+    for d, early in ((K, False), (M, True)): d.seen = True; d.early = early; c.ev(4, d.addr + bytes([0x40 if d.keys else 0x80, 0x25, 0, 1])); until(lambda: d.h is not None and d.enc and d.ch.get(0x13, [0, 0, 0])[2] == 3, d.name + ' comes back'); time.sleep(.5); works(d)
+    ok('they come back when they want to, also one that asks before the line is encrypted')
+    away(K); K.key = os.urandom(16); K.seen = True; K.early = True; c.ev(4, K.addr + bytes([0x40, 0x25, 0, 1])); until(lambda: K.h is None, 'thrown out'); time.sleep(.5); assert 0x13 not in K.ch; ok('one with the address of a paired keyboard, but not its key, does not get in')
+    X = Dev('Stranger', '00 99 33 44 55 66', 0, 1); c.devs.append(X); c.ev(4, X.addr + bytes([0x40, 0x25, 0, 1])); until(lambda: X.turned == 0x0F, 'the stranger is turned away'); ok('a stranger is turned away')
+    said('bluetooth remove 1'); t = said('bluetooth'); assert 'Old Keys' not in t and 'Old Mouse' in t, t; ok('forgotten')
+def rest():                                                           # Low Energy with the older pairing, small packets, and what goes wrong
+    K = Dev('Elder Keys', 'd1 22 33 44 55 66', 1, 1); M = Dev('Elder Mouse', '00 22 33 44 55 67', 1, 0, mtu=23); start([K, M], leacl=27); t = pair(K, lambda n: (n + 1) % 1000000, False); assert 'not the same' in t, t; ok('a wrong number is noticed'); pair(K); ok('the right one is taken'); works(K); pair(M); works(M)
+    v.key('caps_lock'); until(lambda: K.leds == 2, 'the light for Caps Lock'); v.key('caps_lock'); until(lambda: K.leds == 0, 'the light goes out'); ok('the light for Caps Lock'); time.sleep(.3); a = c.report; a(K, 1, bytes([0, 0, 4, 5, 6, 7, 8, 9])); c.cut(K, 8); time.sleep(2.5); v.key('ret'); time.sleep(1); n = len(v.text()); time.sleep(1); assert len(v.text()) - n < 40, 'a key hangs'; ok('no key hangs when the line breaks off'); until(lambda: K.enc, 'it is back'); time.sleep(.5); works(K)
+    away(M); M.wrong = True; M.seen = True; v.wait('has forgotten this PC', 20); M.wrong = False; pair(M); works(M); ok('one that has forgotten this PC: it says so, and can be paired again')
+part_ = {'new': new, 'old': old, 'rest': rest}
+for p in [part] if part else part_: part_[p]()
+assert not c.errors, c.errors; v.quit(); print('ALL PASSED')
