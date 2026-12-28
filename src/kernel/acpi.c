@@ -136,15 +136,15 @@ static int bat_read(void *a) {
     return 1;
 }
 static void start(void) {
-    char *t = read_file("/silden/acpi.cfg", 0), v[16] = "on"; int ok;
+    char *t = read_file("/system/acpi.cfg", 0), v[16] = "on"; int ok;
     if (t) { cfg_get(t, "acpi", v, 16); free(t); }
-    if (!strcmp(v, "trying")) { write_note("/silden/acpi.cfg", "acpi=off\n"); strcpy(why, "switched off: the last start stopped while reading ACPI (lid on turns it back on)"); state = 3; return; }
+    if (!strcmp(v, "trying")) { write_note("/system/acpi.cfg", "acpi=off\n"); strcpy(why, "switched off: the last start stopped while reading ACPI (lid on turns it back on)"); state = 3; return; }
     if (!strcmp(v, "off")) { strcpy(why, "switched off (lid on turns it back on)"); state = 3; return; }
-    if (!sys.readonly) write_note("/silden/acpi.cfg", "acpi=trying\n");
+    if (!sys.readonly) write_note("/system/acpi.cfg", "acpi=trying\n");
     ok = guarded(do_init, 0, "ACPI") == 1; lai_deadline = 0;
-    if (!sys.readonly) write_note("/silden/acpi.cfg", "acpi=on\n");
+    if (!sys.readonly) write_note("/system/acpi.cfg", "acpi=on\n");
     state = ok ? 1 : 2; if (ok) klog("acpi: lid %s, %d batter%s, mains %s\n", lid ? lid_path : "not found", nbat, nbat == 1 ? "y" : "ies", acad ? "found" : "not found"); else klog("acpi: %s\n", why);
-    t = read_file("/silden/lid.cfg", 0); if (t) { action = strstr(t, "nothing") ? 0 : 1; free(t); }
+    t = read_file("/system/lid.cfg", 0); if (t) { action = strstr(t, "nothing") ? 0 : 1; free(t); }
 }
 /* ---- asking, without anybody having to wait ----
  * Answers from the embedded controller take milliseconds, sometimes many. So lid, battery, temperature and fan are asked
@@ -250,8 +250,8 @@ int acpi_ready(void) { acpi_wait(); if (!state && !sys.safemode && !sys.installe
 int lid_action(void) { return action; }
 int c_lid(int c, char **v) {
     if (c > 1) {
-        if (!strcmp(v[1], "sleep") || !strcmp(v[1], "nothing")) { action = v[1][0] == 's'; if (!write_file("/silden/lid.cfg", v[1], strlen(v[1]))) printf(T_GW "Read-only disc: this lasts until you restart." T_TEXT "\n"); }
-        else if (!strcmp(v[1], "on") || !strcmp(v[1], "off")) { write_file("/silden/acpi.cfg", v[1][1] == 'n' ? "acpi=on\n" : "acpi=off\n", v[1][1] == 'n' ? 8 : 9); printf("Restart to apply.\n"); return 0; }
+        if (!strcmp(v[1], "sleep") || !strcmp(v[1], "nothing")) { action = v[1][0] == 's'; if (!write_file("/system/lid.cfg", v[1], strlen(v[1]))) printf(T_GW "Read-only disc: this lasts until you restart." T_TEXT "\n"); }
+        else if (!strcmp(v[1], "on") || !strcmp(v[1], "off")) { write_file("/system/acpi.cfg", v[1][1] == 'n' ? "acpi=on\n" : "acpi=off\n", v[1][1] == 'n' ? 8 : 9); printf("Restart to apply.\n"); return 0; }
         else { printf("usage: lid [sleep | nothing | on | off]\n"); return 1; }
     }
     if (sys.installer) { printf("The lid is watched on the installed system, not when started from a USB stick.\n"); return 0; }

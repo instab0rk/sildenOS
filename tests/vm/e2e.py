@@ -32,8 +32,8 @@ v.run('echo "int main( {" > /src/live/broken.c', '$ '); v.run('build nope', 'no 
 v.run('build first edit', 'Now running update1', 90); v.wait('$ '); ok('live change saved as update1')
 # kernel rebuild on the machine itself; an extra file that is not compiled must give the identical kernel
 v.run('echo note > /src/kernel/NOTE.txt', '$ '); v.run('build same kernel', 'update2 is ready', 240); v.wait('$ '); ok('the kernel rebuilds itself: ' + re.findall(r'built \d+ files in \d+ ms', v.text())[-1])
-v.run('cat /silden/snap/update2/meta.txt', 'crc='); a = v.text()[v.mark:v.mark+8]; v.wait('$ ')
-b = (B/'stage/silden/snap/fresh/meta.txt').read_text().split('crc=')[1][:8]
+v.run('cat /system/snap/update2/meta.txt', 'crc='); a = v.text()[v.mark:v.mark+8]; v.wait('$ ')
+b = (B/'stage/system/snap/fresh/meta.txt').read_text().split('crc=')[1][:8]
 time.sleep(.5); a = re.findall(r'crc=([0-9a-f]{8})', v.text())[-1]; assert a == b, ('KERNEL DIFFERS', a, b); ok(f'self-built kernel is byte-identical to the one built on the host (crc {a})')
 v.run('reboot'); v.wait('READY update2', 120); v.wait('$ '); v.run('hello', 'LIVE EDIT WORKS'); v.wait('$ '); ok('restarts into update2 with the live edit')
 # a kernel that crashes while starting

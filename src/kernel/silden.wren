@@ -189,7 +189,7 @@ class Screen {
 }
 
 class Sys {
-  foreign static firefoxTab                          // true: the WEB tab is Firefox, false: SildenWeb
+  foreign static firefoxTab                          // true: the WEB tab is Firefox, false: sildenWEB
   foreign static version
   foreign static snapshot
   foreign static user                               // the name chosen at the first start
@@ -377,7 +377,7 @@ class Page {
   static typing { state_(3) == 1 }                 // a field is being filled in
   static menu { state_(4) == 1 }                   // a list is open
   static at { state_(5) }
-  static ready { state_(6) == 1 }                  // false: the letters are missing (/silden/fonts)
+  static ready { state_(6) == 1 }                  // false: the letters are missing (/system/fonts)
   static reader { state_(7) == 1 }                 // pages come through a reader service
   static reader=(on) { reader_(on) }
   static scripts { state_(10) == 1 }               // JavaScript is on

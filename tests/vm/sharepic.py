@@ -9,7 +9,7 @@ DOC = '''<!doctype html><meta charset=utf-8><title>Pic</title><style>body{margin
 def get(s):
     got.append(s.path); s.out(PIC, 'image/png') if s.path == '/pic.png' else s.out(DOC.encode())
 H.do_GET = get
-[put(d + f, (ROOT/('src' + f)).read_bytes()) for d in ('/src', '/silden/snap/fresh/src') for f in ('/live/files.wren', '/kernel/silden.wren')]; subprocess.run(['mdel', '-i', disk(), '::/home/pictures/*'], capture_output=True, input=b'')
+[put(d + f, (ROOT/('src' + f)).read_bytes()) for d in ('/src', '/system/snap/fresh/src') for f in ('/live/files.wren', '/kernel/silden.wren')]; subprocess.run(['mdel', '-i', disk(), '::/home/pictures/*'], capture_output=True, input=b'')
 v = VM('disk', '--mem', '4500', '--kbd', 'ps2'); v.wait('READY', 250); v.wait('$ '); time.sleep(1); v.run('keymap us', '$ ')
 code = (ROOT/'tests/vm/topbar.py').read_text(); exec('def ev(' + code.split('def ev(')[1].split('def btn(')[0])           # the pointer
 # a new Firefox covers the page with its welcome, as in firefox.py

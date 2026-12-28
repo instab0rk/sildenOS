@@ -289,9 +289,9 @@ static WrenLoadModuleResult load_mod(WrenVM *vm, const char *name) {
     WrenLoadModuleResult r; char p[400];
     if (thread_id()) { struct lm l; l.vm = vm; l.name = name; on_main(load_main, &l); return l.r; }     /* files are for the main core */
     memset(&r, 0, sizeof r);
-    if (!strcmp(name, "silden")) { snprintf(p, sizeof p, "/silden/snap/%s/src/kernel/silden.wren", sys.snapshot); r.source = read_file(p, 0); if (!r.source) r.source = read_file("/src/kernel/silden.wren", 0); r.onComplete = free_src; return r; }
+    if (!strcmp(name, "silden")) { snprintf(p, sizeof p, "/system/snap/%s/src/kernel/silden.wren", sys.snapshot); r.source = read_file(p, 0); if (!r.source) r.source = read_file("/src/kernel/silden.wren", 0); r.onComplete = free_src; return r; }
     snprintf(p, sizeof p, "%s%s%s", name[0] == '/' ? "" : "/src/live/", name, strstr(name, ".wren") ? "" : ".wren");
-    if (load_step && !strncmp(p, "/src/", 5)) { char q[500]; snprintf(q, sizeof q, "/silden/snap/%s%s", sys.snapshot, p); r.source = read_file(q, 0); }      /* at the start: as it was in the snapshot */
+    if (load_step && !strncmp(p, "/src/", 5)) { char q[500]; snprintf(q, sizeof q, "/system/snap/%s%s", sys.snapshot, p); r.source = read_file(q, 0); }      /* at the start: as it was in the snapshot */
     if (!r.source) r.source = read_file(p, 0); r.onComplete = free_src;
     return r;
 }
@@ -559,18 +559,18 @@ int c_pkill(int c, char **v) {
 /* HTOP is SILDSCOPE since 1.38: the old one is put aside, and a wish to have it at the start goes on */
 static void renamed(void) {
     char *t, *q; if (sys.readonly || exists(PROGS "HTOP/main.wren") != 1 || exists(PROGS "SILDSCOPE/main.wren") != 1) return; make_dir("/home/before-upgrade/programs"); if (!copy_path("/home/programs/HTOP", "/home/before-upgrade/programs/HTOP")) return; remove_path("/home/programs/HTOP");
-    if ((t = read_file("/silden/programs.cfg", 0)) && (q = strstr(t, "\nHTOP")) && (q[5] == '\n' || !q[5])) { char *b = calloc(1, strlen(t) + 8); if (b) { memcpy(b, t, q - t); strcat(b, "\nSILDSCOPE"); strcat(b, q + 5); write_file("/silden/programs.cfg", b, strlen(b)); free(b); } } free(t);
+    if ((t = read_file("/system/programs.cfg", 0)) && (q = strstr(t, "\nHTOP")) && (q[5] == '\n' || !q[5])) { char *b = calloc(1, strlen(t) + 8); if (b) { memcpy(b, t, q - t); strcat(b, "\nSILDSCOPE"); strcat(b, q + 5); write_file("/system/programs.cfg", b, strlen(b)); free(b); } } free(t);
 }
 void programs_boot(void) {
-    char *t, *p, *e; int tab = sys.tab; renamed(); if (!(t = read_file("/silden/programs.cfg", 0))) return;
-    if (strncmp(t, "#2", 2)) { char *v[] = { "programs", "boot", "NETWORK_TOOL", "off", 0 }; if (find_program(v[2], (char[200]){0}, 200)) { size_t n; capture(0, 0); c_programs(4, v); capture(&p, &n); free(p); free(t); if (!(t = read_file("/silden/programs.cfg", 0))) return; } }
+    char *t, *p, *e; int tab = sys.tab; renamed(); if (!(t = read_file("/system/programs.cfg", 0))) return;
+    if (strncmp(t, "#2", 2)) { char *v[] = { "programs", "boot", "NETWORK_TOOL", "off", 0 }; if (find_program(v[2], (char[200]){0}, 200)) { size_t n; capture(0, 0); c_programs(4, v); capture(&p, &n); free(p); free(t); if (!(t = read_file("/system/programs.cfg", 0))) return; } }
     for (p = t; p && *p; p = e) { char *a[2]; if ((e = strchr(p, '\n'))) *e++ = 0; a[0] = p; a[1] = 0; if (*p && *p != '#') program_open(p, 1, a); } free(t); sys.tab = tab < sys.ntabs ? tab : 0; }
 int c_programs(int c, char **v) {
     Entry *e; int i, k, n = 0; char p[400], real[200], *t; const char *x = c > 1 ? v[1] : "";
     if ((!strcmp(x, "open") || !strcmp(x, "stop") || !strcmp(x, "boot")) && c > 2) {
         if (!find_program(v[2], real, sizeof real)) { printf(T_BAD "There is no program called %s in /home/programs." T_TEXT "\n", v[2]); return 1; } if (prog_main(real, p, sizeof p) == 2 && *x == 'b') { printf(T_BAD "%s is not written in Wren: it runs in the terminal until it ends, so it cannot start with the PC." T_TEXT "\n", real); return 1; }
         if (*x == 'o') return program_open(real, c - 2, v + 2); if (x[0] == 's') { WMod *m; for (m = wmods; m && stricmp(m->path, p); m = m->next); if (m) wren_quit(m); return 0; }
-        { char *old = read_file("/silden/programs.cfg", 0), *b = calloc(1, (old ? strlen(old) : 0) + 300), *q, *z; strcpy(b, "#2\n"); int on = c < 4 || strcmp(v[3], "off"); for (q = old; q && *q; q = z) { if ((z = strchr(q, '\n'))) *z++ = 0; if (*q && *q != '#' && stricmp(q, real)) strcat(b, q), strcat(b, "\n"); } if (on) strcat(b, real), strcat(b, "\n"); write_file("/silden/programs.cfg", b, strlen(b)); free(b); free(old); printf("%s %s\n", real, on ? "starts with the PC." : "does not start with the PC."); return 0; }
+        { char *old = read_file("/system/programs.cfg", 0), *b = calloc(1, (old ? strlen(old) : 0) + 300), *q, *z; strcpy(b, "#2\n"); int on = c < 4 || strcmp(v[3], "off"); for (q = old; q && *q; q = z) { if ((z = strchr(q, '\n'))) *z++ = 0; if (*q && *q != '#' && stricmp(q, real)) strcat(b, q), strcat(b, "\n"); } if (on) strcat(b, real), strcat(b, "\n"); write_file("/system/programs.cfg", b, strlen(b)); free(b); free(old); printf("%s %s\n", real, on ? "starts with the PC." : "does not start with the PC."); return 0; }
     }
     if (!strcmp(x, "new") && c > 2) {
         static const char *const first[] = {      /* the same small program in every language; %s is its name */

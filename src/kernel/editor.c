@@ -426,11 +426,11 @@ int ed_key(Key k) {
 void ed_session(int save) {
     char f[60], g[60], b[700], v[300], x[20], *t; size_t n; int i, k; Doc *was = D;
     if (save) {
-        if (!D) return; k = 0; for (i = 0; i < ndoc; i++) { D = doc[i]; if (!path[0]) continue; sprintf(f, "/silden/session.ed%d", k); sprintf(g, "/silden/session.text%d", k++); n = snprintf(b, sizeof b, "path=%s\nline=%d\ncol=%d\ntop=%d\nmod=%d\nshown=%d\n", path, cl, cc, top, mod, shown_in(D) == pcur ? 9 : shown_in(D)); if (mod) { size_t m; t = join(&m); write_file(g, t, m); free(t); } write_file(f, b, n); } D = was; return;
+        if (!D) return; k = 0; for (i = 0; i < ndoc; i++) { D = doc[i]; if (!path[0]) continue; sprintf(f, "/system/session.ed%d", k); sprintf(g, "/system/session.text%d", k++); n = snprintf(b, sizeof b, "path=%s\nline=%d\ncol=%d\ntop=%d\nmod=%d\nshown=%d\n", path, cl, cc, top, mod, shown_in(D) == pcur ? 9 : shown_in(D)); if (mod) { size_t m; t = join(&m); write_file(g, t, m); free(t); } write_file(f, b, n); } D = was; return;
     }
     { Doc *in_[MAXP] = { 0 }, *cur = 0; int np = 0;
       for (i = 0; i < MAXD; i++) {
-        sprintf(f, "/silden/session.ed%d", i); sprintf(g, "/silden/session.text%d", i); if (!(t = read_file(f, 0))) break;
+        sprintf(f, "/system/session.ed%d", i); sprintf(g, "/system/session.text%d", i); if (!(t = read_file(f, 0))) break;
         if (cfg_get(t, "path", v, 300) && v[0] && ed_open(v)) {
             int m = cfg_get(t, "mod", x, 20) && atoi(x); if (m) { char *q = read_file(g, 0); if (q) { split(q); free(q); mod = 1; } }
             if (cfg_get(t, "line", x, 20)) cl = atoi(x); if (cl >= nl) cl = nl - 1; if (cl < 0) cl = 0; if (cfg_get(t, "col", x, 20)) cc = atoi(x); if (cc > (int)strlen(ln[cl])) cc = strlen(ln[cl]); if (cfg_get(t, "top", x, 20)) top = atoi(x);

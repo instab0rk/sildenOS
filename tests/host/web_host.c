@@ -1,4 +1,4 @@
-/* Draws a page with SildenWeb's engine into a PNG, on Arch: web_host page.html out.png [width height zoom full dark]
+/* Draws a page with sildenWEB's engine into a PNG, on Arch: web_host page.html out.png [width height zoom full dark]
  * Pictures and style sheets are looked for next to the page; "dir/map.txt" may name the files for http addresses.
  * JS=3000 runs the page's scripts for three seconds of page time (waiting is skipped), ACT="click #a;type #b hello;key Enter;run document.title"
  * then uses the page, and LOG=1 shows what scripts write to the console. */

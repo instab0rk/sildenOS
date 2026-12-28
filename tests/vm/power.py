@@ -11,7 +11,7 @@ subprocess.run([str(B/'tcc-host'), '-w', '-DPOWER_LIVE', *flags, *inc, '-o', str
 subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); shutil.copy(B/'sildenOS.iso', B/'usb.img')
 sec = [l for l in subprocess.run(['sgdisk', '-i', '2', str(B/'usb.img')], capture_output=True, text=True).stdout.split('\n') if 'First sector' in l][0].split()[2]; img = f'{B/"usb.img"}@@{int(sec)*512}'
 k = (B/'power.efi').read_bytes(); (B/'meta.txt').write_text(f'parent=\ndate=2026-01-01 00:00\nnote=power test\nsize={len(k)}\ncrc={zlib.crc32(k):08x}\nstate=good\ntries=0\n')
-for f, to in (('power.efi', 'silden/snap/fresh/kernel.efi'), ('meta.txt', 'silden/snap/fresh/meta.txt')): subprocess.run(['mcopy', '-o', '-i', img, str(B/f), '::/'+to], check=True)
+for f, to in (('power.efi', 'system/snap/fresh/kernel.efi'), ('meta.txt', 'system/snap/fresh/meta.txt')): subprocess.run(['mcopy', '-o', '-i', img, str(B/f), '::/'+to], check=True)
 def start(): v = VM('usb', '--full', '--mem', '3000', '--smp', '8,cores=4,threads=2'); v.wait('READY', 200); v.wait('$ '); time.sleep(8); v.run('keymap us', '$ '); return v
 def say(line, t=60): m = len(v.text()); v.run(line, '$ ', t); time.sleep(.4); return re.sub('\x01.', '', v.text()[m:])
 def load(x): say(f'run /home/load.c {x}')
@@ -29,5 +29,5 @@ t = say('power full'); assert 'full: as fast' in t and float(re.search(r'limit +
 say('power auto'); load('100 tell'); m = len(v.text()); v.run('linux test', '$ ', 200); time.sleep(1); t = v.text()[m:]; w = {}
 for i, x in re.findall(r'live: thread (\d+) may do (\d+)', t): w.setdefault(int(i), []).append(int(x))
 print('       changes by thread while Linux ran:', {i: len(x) for i, x in sorted(w.items())}); assert sum(len(x) > 2 for i, x in w.items() if i) >= 3, w; load(0); print('      ', 'Linux ran:', 'yes' if 'Linux' in t else t[-300:]); w = [l for l in t.split('\n') if 'crash' in l.lower() or 'EXCEPTION' in l]; assert not w, w; ok('the threads that run Linux follow every change while they work')
-t = say('cat /silden/power.cfg'); assert 'power=auto' in t and 'state=ok' in t, t; say('echo power=auto > /silden/power.cfg'); say('echo state=trying >> /silden/power.cfg'); v.quit(); v = start(); t = say('power'); assert 'left alone: the PC stopped' in t, t; ok('stopped while it was tried for the first time: left alone at the next start'); t = say('power auto'); assert 'GHz at the moment' in t, t; ok('and power auto tries again'); v.quit()
+t = say('cat /system/power.cfg'); assert 'power=auto' in t and 'state=ok' in t, t; say('echo power=auto > /system/power.cfg'); say('echo state=trying >> /system/power.cfg'); v.quit(); v = start(); t = say('power'); assert 'left alone: the PC stopped' in t, t; ok('stopped while it was tried for the first time: left alone at the next start'); t = say('power auto'); assert 'GHz at the moment' in t, t; ok('and power auto tries again'); v.quit()
 print('ALL PASSED')

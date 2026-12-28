@@ -1,6 +1,6 @@
 /* Snapshot records on disk; shared by the kernel and the boot manager. */
 #include "kernel.h"
-#define SNAP "/silden/snap"
+#define SNAP "/system/snap"
 int snap_read(const char *name, Snap *s) {
     char p[200], *t, v[80];
     memset(s, 0, sizeof *s); strncpy(s->name, name, 31);
@@ -25,6 +25,6 @@ int snap_list(Snap **out) {
     for (i = 0; i < n; i++) if (e[i].dir && snap_read(e[i].name, &s[k])) k++;
     free(e); qsort(s, k, sizeof *s, by_order); *out = s; return k;
 }
-int snap_default(char *out) { char *t = read_file("/silden/boot.cfg", 0); int r = t && cfg_get(t, "default", out, 32); free(t); if (!r) out[0] = 0; return r; }
-int set_default(const char *n) { char b[80]; return write_file("/silden/boot.cfg", b, snprintf(b, sizeof b, "default=%s\ntimeout=3\n", n)); }
+int snap_default(char *out) { char *t = read_file("/system/boot.cfg", 0); int r = t && cfg_get(t, "default", out, 32); free(t); if (!r) out[0] = 0; return r; }
+int set_default(const char *n) { char b[80]; return write_file("/system/boot.cfg", b, snprintf(b, sizeof b, "default=%s\ntimeout=3\n", n)); }
 

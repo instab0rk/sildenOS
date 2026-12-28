@@ -21,7 +21,7 @@ class ProgramsTab {
   static plain(line) { line.trimStart("/#-* ").trim() }
   load() {
     _checked = Sys.ticks
-    var t = File.read("/silden/programs.cfg")
+    var t = File.read("/system/programs.cfg")
     _boot = t == null ? [] : t.split("\n")
     var l = File.list("/home/programs")
     _list = []
@@ -74,7 +74,7 @@ class ProgramsTab {
     } else if (k.char == "x") {
       Sys.run("programs stop \"%(name)\"")
     } else if (k.char == "b") {
-      var t = File.read("/silden/programs.cfg")
+      var t = File.read("/system/programs.cfg")
       var on = t != null && t.split("\n").contains(name)
       Sys.run("programs boot \"%(name)\" %(on ? "off" : "on")")
       _checked = null

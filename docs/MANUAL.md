@@ -40,7 +40,7 @@ Without Firefox `tools/linux-image.sh` is not needed; with it, it comes before `
 A start from the USB stick or disc image (also through Ventoy) is **the installer**: only the screen, the disks and
 the keyboard (through the firmware's own driver) run. No live programs, no network, no touchpad, mouse, Wi-Fi, lid,
 battery or other firmware (ACPI) code, so nothing in the laptop's own hardware can get in the way of installing.
-Everything starts on the installed system. The image is recognised by `/silden/installer`, which `install` does not
+Everything starts on the installed system. The image is recognised by `/system/installer`, which `install` does not
 copy. `installer off` (on a stick made with `tools/write-usb.sh`) makes that stick start everything instead.
 
 ## Editing the system from inside
@@ -96,7 +96,7 @@ A key is made of `Start`, `Ctrl`, `Alt`, `Shift` and a letter, digit, sign, `F1`
 | `config keys` | everything that has a key, and which one it is now |
 | `config new` | makes the file again as it came; the old one is `sildenOS.conf.old` |
 
-A setting that is in the file and is changed in SETTINGS, with a command or with a key is changed in the file too. What is not in the file is kept as before, in `/silden`.
+A setting that is in the file and is changed in SETTINGS, with a command or with a key is changed in the file too. What is not in the file is kept as before, in `/system`.
 The file is read by `/src/live/config.wren`; the keys are in `src/kernel/keys.c`, and the list of settings is `/src/config/settings.wren`. Test: `tests/vm/config.py`.
 
 ### The editor
@@ -305,7 +305,7 @@ address written in numbers, and only for that one connection. Web pages can neve
 
 `firewall` shows the list and what was blocked lately. `firewall allow tcp 8080` opens a port (also `8000-8100`, `udp`,
 and an address after it), `firewall block tcp 8080` closes it, `firewall allow | block icmp` is ping, `firewall reset`
-brings the standard list back. The list is kept in `/silden/firewall.cfg` through restarts, upgrades and rollbacks.
+brings the standard list back. The list is kept in `/system/firewall.cfg` through restarts, upgrades and rollbacks.
 `firewall off` lasts until the next start; the status panel then shows OFF in red. Programs: `Sys.firewall` (Wren),
 `fw_status()` (C). It guards against the network, not against programs you run yourself: those have the whole machine.
 Tests: `tests/host/firewall_test.sh` (the rules) and `tests/vm/firewall.py` (scans and tricks from a neighbour machine).
@@ -314,9 +314,9 @@ Tests: `tests/host/firewall_test.sh` (the rules) and `tests/vm/firewall.py` (sca
 sites that only speak that. Certificates are checked against the Mozilla roots (`src/certs/roots.der`, refresh with
 `tools/mkroots.py`); a site with a bad certificate is refused, never retried in a weaker way.
 
-## SildenWeb, the small built-in browser (`browser silden`)
+## sildenWEB, the small built-in browser (`browser silden`)
 
-SildenWeb shows pages the way other browsers do: style sheets, columns, tables, pictures, the page's own letters and
+sildenWEB shows pages the way other browsers do: style sheets, columns, tables, pictures, the page's own letters and
 icons, forms, and their JavaScript.
 
 | Key | |
@@ -353,7 +353,7 @@ longer than in Firefox or Chrome. `js log` in the terminal shows what the script
 
 What a script may do: only things in its page. It gets to read another site's answers only when that site allows it, reaches
 nothing in your network at home unless the page itself comes from there, cannot see cookies that a site keeps from scripts,
-and cannot save files or open files of this PC. `localStorage` is kept per site in `/silden/storage`; `cookies clear [site]`
+and cannot save files or open files of this PC. `localStorage` is kept per site in `/system/storage`; `cookies clear [site]`
 removes that too. While a script works, the pointer, scrolling and everything else go on; after 30 seconds it is stopped,
 with Esc sooner. A page can use up to 600 MB. The engine is not kept apart from the rest of the system by the processor, as
 it is in other browsers: for banking and the like, take one of those.
@@ -363,7 +363,7 @@ fetched when you get near them, and unpacked on the other processor cores. Style
 memory for a while, so the next page of the same site is quick.
 
 **Private**: `cookies` lists the cookies per site and `cookies clear [site]` removes them. Those with an end date are kept in
-`/silden/cookies.txt`, the rest until the PC is switched off. Parts of a page that come from *other* sites get no
+`/system/cookies.txt`, the rest until the PC is switched off. Parts of a page that come from *other* sites get no
 cookies and may not set any, and they only hear which site you are on, not which page. A page that is encrypted never
 loads parts that are not.
 
@@ -389,7 +389,7 @@ draws a page into a picture, to compare with another browser.
 - **What it protects against**: somebody who sits down at your PC. The disk is **not encrypted**: with a USB stick, or the disk in another PC, the
   files can be read. A password for the firmware's setup and boot menu (F2) makes that harder. Snapshots from before 1.14 do not know of the
   password and start without it; `snap delete <name>` removes them.
-- `/silden/user.cfg` has the name and a hash (PBKDF2, HMAC-SHA256, as many rounds as take a quarter of a second), never the password.
+- `/system/user.cfg` has the name and a hash (PBKDF2, HMAC-SHA256, as many rounds as take a quarter of a second), never the password.
 
 ## When something goes wrong at the start
 
@@ -463,15 +463,15 @@ processor's virtualization (AMD-V, so AMD processors only for now).
   Put away (Start+Q), it keeps its memory; closed (`browser close`), it uses nothing. What is read from its disks stays in memory
   as well, at most a sixteenth of the PC's, so that the next start is quicker; other things get that memory when they need it.
   `log` shows how many reads a start took, and how long.
-- **What stays**: Firefox itself, its profile and logins, in `/silden/linux/data.img`, which grows with what is in it (4 GB
-  at most). The rest is read-only. Deleting that file and `/silden/linux/firefox.txt` while Firefox is closed starts afresh.
+- **What stays**: Firefox itself, its profile and logins, in `/system/linux/data.img`, which grows with what is in it (4 GB
+  at most). The rest is read-only. Deleting that file and `/system/linux/firefox.txt` while Firefox is closed starts afresh.
 - **Safety**: the processor keeps Linux inside its own memory. Of sildenOS' files it
-  can reach only the shared folder, never `/src` or `/silden`, and its two disk images. Firefox itself does not let web pages see files
+  can reach only the shared folder, never `/src` or `/system`, and its two disk images. Firefox itself does not let web pages see files
   you do not pick. Its network goes through sildenOS, and the firewall's rules count for it as well.
 - If it says that virtualization is switched off: in the firmware's setup (F2 when the Lenovo starts), set "AMD V(TM)
   Technology", "SVM Mode" or "Virtualization" to Enabled and save with F10.
-- `browser silden` gives the tab to SildenWeb, the small built-in browser; `browser firefox` changes back.
-- `/silden/linux/linux.cfg` may hold `mb=4000`, `cores=6` and `append=scale=2` (larger pages).
+- `browser silden` gives the tab to sildenWEB, the small built-in browser; `browser firefox` changes back.
+- `/system/linux/linux.cfg` may hold `mb=4000`, `cores=6` and `append=scale=2` (larger pages).
 - No graphics acceleration, no camera.
 - How it is made: `src/kernel/vm.c` (processors, memory), `vmdev.c` (disks, network, screen, keys), `share.c` (shared folder, clipboard), `linux.c`
   (the tab), and `linux/`: the
@@ -494,10 +494,10 @@ hidden; from then on the laptop sends its name out whenever it looks for it, as 
   frame aggregation yet. 5 GHz channels 36-165 (149-165 at 25 mW, as Norway allows).
   WPA2/WPA3 mixed networks work through their WPA2 side. WPA3-only, protected-management-frames-required,
   enterprise (802.1X), WEP and WPA1 networks are refused with a message.
-- The driver is new and was written without the card at hand. Every step goes to `/silden/wifi.log` on the boot disk
+- The driver is new and was written without the card at hand. Every step goes to `/system/wifi.log` on the boot disk
   (`wifi log` shows it). If the card stops the start, the next start skips Wi-Fi; `wifi on` tries again.
   Starting the card and joining go on in the background. `log` has a line "slow: ..." for whatever held up keys and the screen for a tenth of a second.
-- The card runs MediaTek's firmware from `/silden/firmware` (`assets/firmware/mediatek`, redistributable, see its licence).
+- The card runs MediaTek's firmware from `/system/firmware` (`assets/firmware/mediatek`, redistributable, see its licence).
 - Tests without the card: `tests/host/wifi_test.sh` (finding and joining, hidden networks too, with a pretend card and access
   points), `tests/host/wpa_test.sh` (crypto test vectors), `tests/host/wpa_handshake.py` (4-way handshake against
   an access point written in Python, needs python-cryptography), `tests/host/mt7921_layout.c` (message layouts against mt76).
@@ -520,7 +520,7 @@ Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the
 - The firmware of some PCs never speaks to the chip. Then sildenOS takes the USB controller over with a driver of its own (`src/kernel/xhci.c`), and
   gives it back when Bluetooth is switched off or the chip is not there. Meanwhile other things at that controller's ports do not work; if something is in use there already, it is left alone and you are
   asked to unplug it.
-- Only what is paired gets in, and nothing counts as a key before the line is encrypted. Keys for that stand in `/silden/bluetooth.cfg`; like Wi-Fi's they are readable for whoever has the disk.
+- Only what is paired gets in, and nothing counts as a key before the line is encrypted. Keys for that stand in `/system/bluetooth.cfg`; like Wi-Fi's they are readable for whoever has the disk.
 - Not there yet: sound. A few media keys work: louder, quieter, mute.
 - Test: `tests/vm/bluetooth.py`, with a chip, keyboards and mice written in Python (needs python-cryptography and a QEMU with usb-redir), `tests/host/btcrypt_test.c` with the examples of the standard, and
   `tests/host/bluetooth_fuzz.sh`, where chip and devices say anything at all.
@@ -564,7 +564,7 @@ firmware tells it: one finger at a time, so no pinching. `mouse` shows which it 
   simple mouse it pretends to be. `mouse` says which. Many laptops (Lenovo, AMD) switch their touchpads on in ACPI only
   for a modern Windows, so ACPI is told so first (`\OSTP`), and devices that still count as switched off are asked
   directly. It starts about three seconds after the prompt appears; `mouse log` shows what it found, step by step (also in
-  `/silden/touchpad.log`), `mouse log all` the last movements too.
+  `/system/touchpad.log`), `mouse log all` the last movements too.
 - **Taking over from the firmware.** Laptops with a mouse pointer in their setup screens (the Yoga) read the touchpad and
   the touch screen themselves, and do not always stop when asked. So sildenOS does not ask: it puts its own functions
   into the firmware's I2C table (`EFI_I2C_MASTER_PROTOCOL`), and the firmware's mouse driver hears "nothing to report".
@@ -645,7 +645,7 @@ pretend ACPI tables, I2C controller, touchpad and firmware driver, since the emu
 ## Files and aliases
 
 `F2` is the file manager; your own files belong in `/home`. `alias ll="ls /home"` makes a command that is kept after
-restarts (in `/silden/aliases.cfg`), `unalias ll` removes it. `;` separates commands, `command > file` saves what it prints and `>>` adds it to the end.
+restarts (in `/system/aliases.cfg`), `unalias ll` removes it. `;` separates commands, `command > file` saves what it prints and `>>` adds it to the end.
 
 ## Upgrading an installed system
 
@@ -660,7 +660,7 @@ with its SHA-256 sum before anything changes. Linux for Firefox (about 75 MB) is
 | `update check` | only look |
 | `update notify off` / `on` | once a day sildenOS asks GitHub by itself and tells you when there is something new; it never installs by itself |
 
-Another place than GitHub: a line `from=https://...` in `/silden/update.cfg` (a folder with `latest/download/update.txt`, see `tests/vm/update.py`).
+Another place than GitHub: a line `from=https://...` in `/system/update.cfg` (a folder with `latest/download/update.txt`, see `tests/vm/update.py`).
 
 Without internet, from a USB stick:
 
@@ -705,6 +705,10 @@ files and settings (safe mode), and any other key opens the list of snapshots, w
 Snapshots cover the kernel and `/src`. They do not cover `/home`, your settings or the boot
 manager (`upgrade` replaces that too, and keeps the old one as `/efi/boot/bootx64.old`).
 
+They are in `/system`, with all else that sildenOS needs itself (settings, firmware, Linux). Before 1.68 that folder was
+called `/silden`. The boot manager gives it the name that the chosen version knows, so older snapshots still start, and
+programs may say either name.
+
 ## Desktop
 
 The first tab is the desktop: one terminal, or several as tiles. Everything else (files, editor, Firefox, programs) opens on top of it.
@@ -716,7 +720,7 @@ The first tab is the desktop: one terminal, or several as tiles. Everything else
 | Start+Q | closes the terminal. On another tab: ends the program there, or puts Firefox away, and goes back to the terminals |
 | Start+arrows, or a click | the next terminal gets the keys (its frame is bright) |
 | Start+D | back to the terminals, from everywhere; what was open goes on |
-| Start+B | Firefox (or SildenWeb) |
+| Start+B | Firefox (or sildenWEB) |
 | Start+Shift+arrows | the next or the previous workspace: 1 the terminals, 2 Firefox, then everything else in the order you opened it, until Start+Q closes it |
 
 **Search** (`src/live/search.wren`): type parts of a name, in any order; words may also be in the path (`holiday list`). Arrow keys choose, Enter opens, Esc closes.
@@ -729,12 +733,12 @@ the tiles by `src/kernel/term.c`.
 
 ### The trash
 
-FILES shows what is in the selected file on the right: text, or the picture itself (PNG, JPEG, WebP, BMP, GIF, SVG). Enter opens a picture in SildenWeb. Tests: `tests/vm/preview.py`.
+FILES shows what is in the selected file on the right: text, or the picture itself (PNG, JPEG, WebP, BMP, GIF, SVG). Enter opens a picture in sildenWEB. Tests: `tests/vm/preview.py`.
 
 What you delete in `/home` or `/src`, with Del in FILES or with `rm`, goes to the trash and stays there for 30 days. In FILES, Ctrl+Z brings the last one back
 and B shows the trash: Enter puts a file back where it was, Del deletes it for good, E empties the trash. `trash`, `trash back 2`, `trash back a.txt`,
 `trash delete 2` and `trash empty` do the same. If the old name is taken, the file comes back as `name-2`. Shift+Del and `rm -f` delete for good, and
-elsewhere on the disk there is no trash. What Firefox and Linux delete does not go through it either. The files are in `/silden/trash`; they
+elsewhere on the disk there is no trash. What Firefox and Linux delete does not go through it either. The files are in `/system/trash`; they
 take up space until they are gone. The code is in `src/kernel/trash.c`.
 
 ## Quick settings

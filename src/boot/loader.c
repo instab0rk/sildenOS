@@ -25,15 +25,19 @@ static void draw(int left) {
     flush();
 }
 static void menu_on(void) { if (!screen_hold) return; screen_hold = 0; invalidate(); }                     /* from the splash screen to the list */
+int name_folder(int old);
+/* does this kernel know the folder by its name of today? It was /silden before 1.68 */
+static int knows(const char *k, size_t n) { size_t i; for (i = 0; i + 12 < n; i++) if (k[i] == '/' && !memcmp(k + i, "/system/snap", 12)) return 1; return 0; }
 int monitor_word(void); void monitor_load(void);
 /* load, check and start a snapshot; only returns when that failed */
 static void start(int i, int safe) {
     if (!safe && !screen_hold) { screen_hold = 1; splash_draw(); } if (!safe) { splash_step(15, ""); splash_hint("                                                         "); } else menu_on();
     static char opt[100]; char p[200]; size_t len; char *k; EFI_HANDLE img; EFI_LOADED *li, *me = proto(IH, (EFI_GUID)G_LOADED); EFI_STATUS st; int trial = strcmp(s[i].state, "good") != 0;
-    snprintf(p, sizeof p, "/silden/snap/%s/kernel.efi", s[i].name);
+    snprintf(p, sizeof p, "/system/snap/%s/kernel.efi", s[i].name);
     k = read_file(p, &len);
     if (!k || len != s[i].size || crc32(0, k, len) != s[i].crc) { snprintf(msg, sizeof msg, "%s: the kernel file is missing or damaged", s[i].name); s[i].tries = 99; strcpy(s[i].state, "bad"); if (!sys.readonly) snap_write(&s[i]); free(k); return; }
     if (trial && !sys.readonly) { s[i].tries++; snap_write(&s[i]); }
+    if (!sys.readonly) name_folder(!knows(k, len));
     st = BS->LoadImage(0, IH, 0, k, len, &img);
     if (EFI_ERR(st)) { snprintf(msg, sizeof msg, "%s: the firmware refused it (%llx). Is Secure Boot off?", s[i].name, st); return; }
     li = proto(img, (EFI_GUID)G_LOADED); li->Device = me->Device;
@@ -47,12 +51,12 @@ u64 efi_main(EFI_HANDLE h, EFI_ST *st) {
     IH = h; ST = st; BS = st->BS; t0 = rdtsc_(); BS->Stall(20000); per = (rdtsc_() - t0) / 20; if (!per) per = 1;
     BS->SetWatchdogTimer(0, 0, 0, 0);
     li = proto(IH, (EFI_GUID)G_LOADED); input_init();
-    ST->ConOut->OutputString(ST->ConOut, L"\r\nsildenOS boot manager: version 1.67, starting graphics ...\r\n");
+    ST->ConOut->OutputString(ST->ConOut, L"\r\nsildenOS boot manager: version 1.68, starting graphics ...\r\n");
     screen_hold = 1;                                              /* nothing is drawn before the splash screen */
     if (!screen_init()) { ST->ConOut->OutputString(ST->ConOut, L"sildenOS: this machine has no UEFI graphics output.\r\n"); BS->Stall(10000000); return 1; }
     if (!fs_init(li->Device)) { menu_on(); text(2, 2, C_BAD, C_BACK, "sildenOS: cannot read the disk it was started from."); flush(); BS->Stall(10000000); return 1; }
     load_themes(); monitor_load(); settings_load();
-    { char *t = read_file("/silden/video.cfg", 0); if (t && strstr(t, "fast")) video_wc(); free(t); }      /* the kernel found out that this works here; without it a full screen takes most of a second */
+    { char *t = read_file("/system/video.cfg", 0); if (t && strstr(t, "fast")) video_wc(); free(t); }      /* the kernel found out that this works here; without it a full screen takes most of a second */
     splash_draw(); splash_step(0, ""); splash_hint("press any key for the list of snapshots, and safe mode");
     n = snap_list(&s);
     if (!n) { menu_on(); text(2, 2, C_BAD, C_BACK, "sildenOS: no snapshots found on this disk. Start from the USB stick and install again."); flush(); BS->Stall(20000000); return 1; }
@@ -64,7 +68,7 @@ u64 efi_main(EFI_HANDLE h, EFI_ST *st) {
         i = idx(s[sel].parent); if (i < 0 || i == sel) i = 0;
         snprintf(msg, sizeof msg, "%s did not start properly: rolled back to %s", s[sel].name, s[i].name); sel = i; if (!sys.readonly) set_default(s[sel].name);
     }
-    { char *r = read_file("/silden/session.cfg", 0); if (r && !strncmp(r, "resume=1", 8) && !msg[0]) { free(r); start(sel, 0); } else free(r); }   /* waking from sleep: no waiting */
+    { char *r = read_file("/system/session.cfg", 0); if (r && !strncmp(r, "resume=1", 8) && !msg[0]) { free(r); start(sel, 0); } else free(r); }   /* waking from sleep: no waiting */
     if (!msg[0]) for (end = ticks_ms() + 1200;;) {               /* a moment to press a key */
         Key k; i64 left = (i64)(end - ticks_ms()); if (left <= 0) { start(sel, 0); menu = 1; break; }
         k = getkey(left > 100 ? 100 : (int)left); if (k.ch == 's' || k.ch == 'S') { start(sel, 1); menu = 1; break; } if (k.ch || k.key) { menu = 1; break; }

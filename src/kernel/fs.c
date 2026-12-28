@@ -28,11 +28,28 @@ void abs_path(char *out, const char *p) {
 EFI_FILE *open_root(EFI_HANDLE h) { EFI_SFS *v = proto(h, (EFI_GUID)G_SFS); EFI_FILE *r; return v && !EFI_ERR(v->OpenVolume(v, &r)) ? r : 0; }
 int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst, int depth); int remove_path(const char *path);
 char file_locked[2][64];                                        /* the disk of Linux (vmdev.c) and the log (cpu.c) are written without the firmware: nobody may change or delete them meanwhile */
+/* The folder with what sildenOS needs (/system) was called /silden before 1.68. Which name a disk has depends on the version that is started there: the boot manager
+ * gives it the one that version knows (name_folder). Until then, on other disks, and for programs that say the old name, both names lead to the one that is there. */
+static EFI_FILE *own; static int own_new;                       /* the disk we started from, and whether it is known to have the new name */
+static int there(EFI_FILE *r, const char *n) { u16 w[16]; EFI_FILE *f; to16(w, n, 0); if (EFI_ERR(r->Open(r, &f, w, 1, 0))) return 0; f->Close(f); return 1; }
+static int in_folder(const char *p, const char *n) { return !strnicmp(p, n, 6) && (!p[6] || p[6] == '/'); }
+/* p: without the first "/"; b: room for the other name */
+static const char *real_path(EFI_FILE *r, const char *p, char *b, int n) {
+    const char *o = 0;
+    if (!r) return p;
+    if (in_folder(p, "system")) { if (r == own && own_new) return p; if (there(r, "system")) { if (r == own) own_new = 1; } else if (there(r, "silden")) o = "silden"; }
+    else if (in_folder(p, "silden") && !there(r, "silden") && there(r, "system")) o = "system";
+    if (!o) return p;
+    snprintf(b, n, "%s%s", o, p + 6); return b;
+}
+const char *own_path(const char *p, char *b, int n) { while (*p == '/') p++; return real_path(own, p, b, n); }      /* for fatmap.c, which reads the disk itself */
+static int locked(const char *p, const char *l) { l++; return l[-1] && (!stricmp(p, l) || (in_folder(p, "silden") && in_folder(l, "system") && !stricmp(p + 6, l + 6))); }
 static EFI_FILE *fopen_in(EFI_FILE *r, const char *path, u64 mode, u64 attr) {
-    u16 w[600]; EFI_FILE *f; const char *p = path;
+    u16 w[600]; EFI_FILE *f; const char *p = path; char other[600];
     while (*p == '/') p++;
+    p = real_path(r, p, other, sizeof other);
     to16(w, *p ? p : "\\", 1);
-    if (r == root && mode & 2 && ((file_locked[0][0] && !stricmp(p, file_locked[0] + 1)) || (file_locked[1][0] && !stricmp(p, file_locked[1] + 1)))) return 0;
+    if (r == root && mode & 2 && (locked(p, file_locked[0]) || locked(p, file_locked[1]))) return 0;
     if (!r || EFI_ERR(r->Open(r, &f, w, mode, attr))) return 0;
     return f;
 }
@@ -55,7 +72,8 @@ int file_rename(const char *from, const char *to) {
     k = (int)(strrchr(a, '/') - a); same = k == (int)(strrchr(b, '/') - b) && !strnicmp(a, b, k); if (info(f, i, sizeof u)) { to16(i->Name, same ? b + k + 1 : b, 1); for (n = 0; i->Name[n]; n++); i->Size = 80 + 2 * (n + 1); ok = !EFI_ERR(f->SetInfo(f, &gfi, i->Size, i)); } f->Close(f);
     if (!ok && !same && copy_between(root, a, root, b, 0)) ok = remove_path(a); return ok;
 }
-      /* for vmdev.c, which reads and writes pieces */
+/* for the boot manager: the folder gets the name that the version about to start knows; 0: the disk did not want to */
+int name_folder(int old) { const char *to = old ? "silden" : "system", *from = old ? "system" : "silden"; if (there(root, to) || !there(root, from)) return 1; own_new = 0; return file_rename(from[1] == 'y' ? "/system" : "/silden", to[1] == 'y' ? "/system" : "/silden"); }
 char *read_file(const char *path, size_t *len) { EFI_FILE *f = fo(path, 1, 0); return f ? slurp(f, len) : 0; }
 
 static int many;                                                  /* one of many files: the disk is not asked to confirm each */
@@ -158,9 +176,10 @@ int fs_init(EFI_HANDLE dev) {
     EFI_BLK *blk = proto(dev, (EFI_GUID)G_BLK);
     strcpy(sys.cwd, "/src");
     if (!(root = open_root(dev))) return 0;
+    own = root; own_new = 0;
     if (blk && blk->Media->ReadOnly) sys.readonly = 1;
     fs_stat();
-    if (!sys.readonly) { if (!write_file_raw("/silden/rwtest", "x", 1)) sys.readonly = 1; else remove_path("/silden/rwtest"); }
+    if (!sys.readonly) { if (!write_file_raw("/system/rwtest", "x", 1)) sys.readonly = 1; else remove_path("/system/rwtest"); }
     return 1;
 }
 
@@ -179,10 +198,10 @@ void settings_save(void) {
     char b[300]; int n;
     if (sys.readonly || sys.safemode) return;
     n = snprintf(b, sizeof b, "theme=%s\nresolution=%s\nfont=%d\nkeymap=%s\nnotify=%s\n", sys.theme, res_word(), font_choice, sys.keymap, notify_wanted ? "on" : "off");
-    write_file("/silden/settings.cfg", b, n);
+    write_file("/system/settings.cfg", b, n);
 }
 void settings_load(void) {
-    char *t = read_file("/silden/settings.cfg", 0), v[40], *x;
+    char *t = read_file("/system/settings.cfg", 0), v[40], *x;
     if (!t) t = read_file("/src/config/settings.cfg", 0);
     if (!t) return;
     if (cfg_get(t, "font", v, 40)) font_choice = atoi(v);

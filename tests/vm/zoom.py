@@ -5,7 +5,7 @@ from vm import *
 def ok(s): print('  ok  ', s, flush=True)
 subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL)
 v = VM('usb', '--full'); v.wait('READY', 120); v.wait('$ '); v.run('keymap us', '$ ')
-def cfg(): m = len(v.text()); v.run('cat /silden/settings.cfg', '$ '); return v.text()[m:]
+def cfg(): m = len(v.text()); v.run('cat /system/settings.cfg', '$ '); return v.text()[m:]
 v.run("echo '" + ' '.join(f'word{i}' for i in range(60)) + " END' > /home/long.txt", '$ '); v.run('cat /home/long.txt', '$ ')
 v.shot('z20')
 for i in range(8): v.key('ctrl', 'equal'); time.sleep(.5)

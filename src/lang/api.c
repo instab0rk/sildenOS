@@ -87,7 +87,7 @@ static void f_read(Val *a, int n, Val *r) { size_t len; char *b = exists(S(0, ""
 static void f_write(Val *a, int n, Val *r) { yes(r, n > 1 && a[1].t == V_STR && write_file(S(0, ""), a[1].s, a[1].len)); }
 static void f_files(Val *a, int n, Val *r) { Entry *e; int i, k = list_dir(S(0, "."), &e); Val *l; if (k < 0) return; l = list(r, k); for (i = 0; i < k; i++) { char b[140]; snprintf(b, sizeof b, "%s%s", e[i].name, e[i].dir ? "/" : ""); str(&l[i], b); } free(e); }
 static void f_exists(Val *a, int n, Val *r) { num(r, exists(S(0, ""))); }
-static void f_remove(Val *a, int n, Val *r) { char p[512]; int i, depth = 0; abs_path(p, S(0, "")); for (i = 0; p[i]; i++) depth += p[i] == '/'; if (depth < 2 || !strnicmp(p, "/silden", 7) || !strnicmp(p, "/efi", 4)) { fail("%.80s is needed by the system", p); return; } yes(r, remove_path(p)); }
+static void f_remove(Val *a, int n, Val *r) { char p[512]; int i, depth = 0; abs_path(p, S(0, "")); for (i = 0; p[i]; i++) depth += p[i] == '/'; if (depth < 2 || !strnicmp(p, "/system", 7) || !strnicmp(p, "/efi", 4)) { fail("%.80s is needed by the system", p); return; } yes(r, remove_path(p)); }
 static void f_folder(Val *a, int n, Val *r) { yes(r, exists(S(0, "")) == 2 || make_dir(S(0, ""))); }
 static void f_copy(Val *a, int n, Val *r) { yes(r, copy_path(S(0, ""), S(1, ""))); }
 static void f_here(Val *a, int n, Val *r) { if (n && a[0].t == V_STR) { char c[540]; snprintf(c, sizeof c, "cd \"%s\"", a[0].s); run_command(c); } str(r, sys.cwd); }
@@ -121,7 +121,7 @@ void *lang_alloc(void *p, size_t n) {
 void *lang_level(void) { return lang_alloc(0, 1); }
 void lang_end(void *level) { while (all_.prev != &all_) { void *p = all_.prev + 1; lang_alloc(p, 0); if (p == level) break; } }
 
-char *lang_lib(const char *name) { char p[200], *b, *t; size_t n; snprintf(p, sizeof p, "/silden/snap/%s/src/lang/%s", sys.snapshot, name); if (!(b = read_file(p, &n))) { snprintf(p, sizeof p, "/src/lang/%s", name); if (!(b = read_file(p, &n))) return 0; } t = lang_alloc(0, n + 1); memcpy(t, b, n); t[n] = 0; free(b); return t; }
+char *lang_lib(const char *name) { char p[200], *b, *t; size_t n; snprintf(p, sizeof p, "/system/snap/%s/src/lang/%s", sys.snapshot, name); if (!(b = read_file(p, &n))) { snprintf(p, sizeof p, "/src/lang/%s", name); if (!(b = read_file(p, &n))) return 0; } t = lang_alloc(0, n + 1); memcpy(t, b, n); t[n] = 0; free(b); return t; }
 
 /* ---- errors ---- */
 void lang_failed(const char *path, const char *t) {

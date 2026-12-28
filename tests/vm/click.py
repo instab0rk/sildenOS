@@ -36,8 +36,8 @@ def until(f, t, what):
         time.sleep(.5)
     shot('timeout'); print(clean(v.text())[-2500:]); v.quit(); raise SystemExit('TIMEOUT: ' + what)
 def fresh(cfg, user=None):
-    for f in ('kernel.efi', 'meta.txt'): put('/silden/snap/fresh/' + f, subprocess.run(['mtype', '-i', str(B/'esp.img'), '::/silden/snap/fresh/' + f], capture_output=True, check=True).stdout)
-    subprocess.run(['mcopy', '-o', '-i', disk(), str(ROOT/'linux/kernel'), str(ROOT/'linux/system.img'), '::/silden/linux/'], check=True); subprocess.run(['mdel', '-i', disk(), '::/silden/user.cfg'], capture_output=True); put('/silden/browser.cfg', cfg)
+    for f in ('kernel.efi', 'meta.txt'): put('/system/snap/fresh/' + f, subprocess.run(['mtype', '-i', str(B/'esp.img'), '::/system/snap/fresh/' + f], capture_output=True, check=True).stdout)
+    subprocess.run(['mcopy', '-o', '-i', disk(), str(ROOT/'linux/kernel'), str(ROOT/'linux/system.img'), '::/system/linux/'], check=True); subprocess.run(['mdel', '-i', disk(), '::/system/user.cfg'], capture_output=True); put('/system/browser.cfg', cfg)
 def play(n, lines): put('/home/' + n, '\n'.join(lines).encode() + b'\n')
 def start(): return VM('disk', '--mem', '4500', '--kbd', 'ps2', '--smp', '8,cores=4,threads=2')
 def term(line, t=20): v.key('f1'); time.sleep(.6); m = len(v.text()); v.run(line, '$ ', t); time.sleep(.3); return clean(v.text()[m:])
@@ -56,4 +56,4 @@ assert 'LOGIN locked' not in v.text()[m:]; v.wait('LOGIN locked', 90); v.type('h
 time.sleep(95); v.type('hemmelig\n'); v.wait('READY', 30); ok('Firefox was ready before the password: the desktop comes at once'); v.key('f5'); time.sleep(4); goto(bx + 100, by + 100); clicks('a click after that', press); v.run('sleep') if 0 else None; v.quit()
 # the PC stops while Firefox starts
 v = start(); v.wait('LOGIN locked', 200); v.type('hemmelig\n'); time.sleep(5); v.quit(); v = start(); v.wait('LOGIN locked', 200); time.sleep(1); v.type('hemmelig\n'); v.wait('READY', 60); time.sleep(1); t = clean(v.text()); assert 'the last start did not end' in t and '@up' not in t; shot('ck_skip'); t = term('log last LINUX'); assert 'LINUX' in t, t; ok('a start that did not end: the next one goes without Firefox, and log last tells')
-v.key('f5'); time.sleep(1); v.key('ret'); until(lambda: '@firefox' in v.text(), 90, 'F5 opens it'); v.quit(); subprocess.run(['mdel', '-i', disk(), '::/silden/user.cfg'], capture_output=True); print('ALL PASSED')
+v.key('f5'); time.sleep(1); v.key('ret'); until(lambda: '@firefox' in v.text(), 90, 'F5 opens it'); v.quit(); subprocess.run(['mdel', '-i', disk(), '::/system/user.cfg'], capture_output=True); print('ALL PASSED')

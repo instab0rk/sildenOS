@@ -1,5 +1,5 @@
 /* Cookies (RFC 6265): what sites set with Set-Cookie and get back with every request, so logins, consent choices
- * and "you were here before" work. Cookies with an end date are kept in /silden/cookies.txt; the rest last until
+ * and "you were here before" work. Cookies with an end date are kept in /system/cookies.txt; the rest last until
  * the PC is switched off. A site can only set cookies for itself and its own subdomains. */
 #ifndef COOKIE_TEST
 #include "kernel.h"
@@ -56,7 +56,7 @@ static char *dupn(const char *s, int n) { char *p = malloc(n + 1); memcpy(p, s, 
 
 static void load(void) {
     char *t, *l, *z; loaded = 1;
-    if (sys.safemode || !(t = read_file("/silden/cookies.txt", 0))) return;
+    if (sys.safemode || !(t = read_file("/system/cookies.txt", 0))) return;
     for (l = t; l && *l; l = z) {
         char *f[7]; int i;
         if ((z = strchr(l, '\n'))) *z++ = 0;
@@ -78,7 +78,7 @@ void cookies_save(void) {
         if (n + need > cap) b = realloc(b, cap = (n + need) * 2);
         n += snprintf(b + n, cap - n, "%s\t%d\t%s\t%d\t%lld\t%s\t%s\n", c->domain, c->hostonly, c->path, c->secure | c->httponly << 1, (long long)c->expires, c->name, c->value);
     }
-    write_file("/silden/cookies.txt", b, n); free(b); dirty = 0;
+    write_file("/system/cookies.txt", b, n); free(b); dirty = 0;
 }
 /* one Set-Cookie header, for a page at url. script: it comes from document.cookie, which can neither make nor change the ones that are kept from scripts */
 void cookie_put(const char *url, const char *line, int script);
@@ -152,7 +152,7 @@ int c_cookies(int c, char **v) {
     if (!loaded) load();
     if (c > 1 && !strcmp(v[1], "clear")) {
         int n0 = njar; for (i = 0; i < njar; ) if (c < 3 || domain_match(jar[i].domain, v[2]) || domain_match(v[2], jar[i].domain)) drop(i); else i++;
-        dirty = 1; cookies_save(); { Entry *e; int k, m = list_dir("/silden/storage", &e), gone = 0; for (k = 0; k < m; k++) if (!e[k].dir && (c < 3 || strstr(e[k].name, v[2]))) { char f[300]; snprintf(f, sizeof f, "/silden/storage/%s", e[k].name); gone += remove_path(f); } if (m > 0) free(e); printf("%d cookies removed%s\n", n0 - njar, gone ? ", and what scripts had stored" : ""); } return 0;
+        dirty = 1; cookies_save(); { Entry *e; int k, m = list_dir("/system/storage", &e), gone = 0; for (k = 0; k < m; k++) if (!e[k].dir && (c < 3 || strstr(e[k].name, v[2]))) { char f[300]; snprintf(f, sizeof f, "/system/storage/%s", e[k].name); gone += remove_path(f); } if (m > 0) free(e); printf("%d cookies removed%s\n", n0 - njar, gone ? ", and what scripts had stored" : ""); } return 0;
     }
     if (c > 1) { printf("usage: cookies [clear [site]]\n"); return 1; }
     for (i = 0; i < njar; i++) {

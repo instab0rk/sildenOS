@@ -232,12 +232,12 @@ static u64 total_memory(void) {
 }
 
 /* What happened since the start, also what Linux says: the last 32 KB are kept, and while the PC starts they are saved again and again, so that after a
- * freeze the next start still has them ("log last"). That goes straight to the place of /silden/start.log on the disk (fatmap.c): through the firmware's file
+ * freeze the next start still has them ("log last"). That goes straight to the place of /system/start.log on the disk (fatmap.c): through the firmware's file
  * system it is a dozen waits for the disk each time, and the whole PC waits too. The file has two halves; every start takes the one that is older. */
 int xchg_(volatile int *p, int v); void pause_(void); enum { LOGN = 32768 }; static char logs[LOGN]; static u32 logn; static volatile int log_l; static u64 log_at; static u32 log_was;
 static void log_add(const char *s) { static int bol = 1; char t[24]; const char *q; int tries = 0; while (xchg_(&log_l, 1)) { if (++tries > 20000) return; pause_(); } for (; *s; s++) { if (bol) { u64 m = ticks_ms(); sprintf(t, "%4d.%d ", (int)(m / 1000), (int)(m / 100 % 10)); for (q = t; *q; q++) logs[logn++ % LOGN] = *q; } bol = *s == '\n'; logs[logn++ % LOGN] = *s; } log_l = 0; }
 static char *log_text(size_t *n) { u32 e = logn, b = e > LOGN - 1024 ? e - (LOGN - 1024) : 0, i; char *o = malloc(e - b + 1); for (i = b; i < e; i++) o[i - b] = logs[i % LOGN]; o[e - b] = 0; *n = e - b; return o; }
-int fat_map(int m, const char *path); int fat_write(int m, u64 p, void *from, u64 n); static const char LOGF[] = "/silden/start.log"; extern char file_locked[2][64]; static u8 *logb; static int half; static u32 log_no; u32 fat_sum(int m); static u32 log_sum; static const char CRASHF[] = "/silden/crash.log"; static int crashed;
+int fat_map(int m, const char *path); int fat_write(int m, u64 p, void *from, u64 n); static const char LOGF[] = "/system/start.log"; extern char file_locked[2][64]; static u8 *logb; static int half; static u32 log_no; u32 fat_sum(int m); static u32 log_sum; static const char CRASHF[] = "/system/crash.log"; static int crashed;
 static u32 log_mark(const char *b) { return !strncmp(b, "start ", 6) ? (u32)strtoul(b + 6, 0, 10) : 0; }
 void log_begin(void) {
     size_t n = 0; char *t; u32 a, b; if (sys.readonly || sys.installer) return; t = read_file(LOGF, &n);

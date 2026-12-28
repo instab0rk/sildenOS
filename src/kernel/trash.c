@@ -1,7 +1,7 @@
-/* The trash: what is deleted in /home or /src goes to /silden/trash first, one folder for each, and can be put back for 30 days. A folder there is called after
+/* The trash: what is deleted in /home or /src goes to /system/trash first, one folder for each, and can be put back for 30 days. A folder there is called after
  * the time (20261226-143001-1) and has two things in it: from.txt, where it was, and f, the folder with the file itself. Firefox does not see it. */
 #include "kernel.h"
-#define BIN "/silden/trash"
+#define BIN "/system/trash"
 int file_rename(const char *from, const char *to);
 /* days, counted from 1970-01-01 */
 i64 day_no(int y, int m, int d) { i64 era; int yoe, doy; y -= m <= 2; era = y / 400; yoe = (int)(y - era * 400); doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1; return era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468; }

@@ -135,11 +135,11 @@ static void start_(void) {                                           /* for the 
 }
 static int good;                                                      /* a new one is ready in J */
 static void take_(void) { if (!J.px || made != serial || wall_n == serial || sys.xres != J.w || sys.yres != J.h) return; wall_n = serial; if (!good) { if (wall_px) drop(); return; } free(wall_px); wall_px = J.px; wall_w = J.w; wall_h = J.h; J.px = 0; invalidate(); }
-static void keep(void) { if (!sys.readonly) { const char *t = strcmp(want, "off") ? want : "none"; write_file("/silden/wallpaper.cfg", t, strlen(t)); } }      /* "off" is from before 1.39, when it was what one began with */
+static void keep(void) { if (!sys.readonly) { const char *t = strcmp(want, "off") ? want : "none"; write_file("/system/wallpaper.cfg", t, strlen(t)); } }      /* "off" is from before 1.39, when it was what one began with */
 const char *wall_name(void) { const char *s = strrchr(want, '/'); return s ? s + 1 : want; }
 void wall_tick(void) {                                               /* from getkey() */
     static char theme[16]; if (sys.safemode || sys.installer || screen_hold || locked) return;
-    if (!ready) { char *t = read_file("/silden/wallpaper.cfg", 0); ready = 1; if (t) { char *z = strpbrk(t, "\r\n"); if (z) *z = 0; if (*t && strcmp(t, "off")) snprintf(want, sizeof want, "%s", strcmp(t, "none") ? t : "off"); free(t); } strcpy(theme, sys.theme); begin(); }
+    if (!ready) { char *t = read_file("/system/wallpaper.cfg", 0); ready = 1; if (t) { char *z = strpbrk(t, "\r\n"); if (z) *z = 0; if (*t && strcmp(t, "off")) snprintf(want, sizeof want, "%s", strcmp(t, "none") ? t : "off"); free(t); } strcpy(theme, sys.theme); begin(); }
     if (strcmp(theme, sys.theme)) { strcpy(theme, sys.theme); begin(); }
     if (job >= 0 && task_done(job)) {
         good = task_join(job) == 1; job = -1; free(J.d); J.d = 0; if (made == serial) { if (good) klog("wallpaper: %s, %d ms\n", J.name, (int)(ticks_ms() - at)); else klog("wallpaper: %s cannot be shown\n", J.name), set_status(C_BAD, "%s is not a picture that sildenOS can show", wall_name()); }

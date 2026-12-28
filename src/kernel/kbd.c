@@ -269,26 +269,26 @@ static void stop(void) {
     give_back(); strcpy(why, "firmware driver (keyboard firmware)");
 }
 void kbd_init(void) {
-    char *t = sys.safemode ? 0 : read_file("/silden/keyboard.cfg", 0), v[16] = "own";
+    char *t = sys.safemode ? 0 : read_file("/system/keyboard.cfg", 0), v[16] = "own";
     if (t) { cfg_get(t, "keyboard", v, 16); free(t); }
     if (sys.installer) { strcpy(why, "firmware driver (installer)"); strcpy(aux_why, "off when started from a USB stick (installer mode)"); return; }
     if (sys.safemode) { strcpy(why, "firmware driver (safe mode)"); return; }
-    if (!strcmp(v, "trying")) { if (!sys.readonly) write_note("/silden/keyboard.cfg", "keyboard=firmware\n"); strcpy(why, "firmware driver (the last start stopped while switching)"); return; }
+    if (!strcmp(v, "trying")) { if (!sys.readonly) write_note("/system/keyboard.cfg", "keyboard=firmware\n"); strcpy(why, "firmware driver (the last start stopped while switching)"); return; }
     if (strcmp(v, "own")) { strcpy(why, "firmware driver (keyboard firmware)"); return; }
     void kbd_fast_repeat(void); kbd_fast_repeat();
-    if (!sys.readonly) write_note("/silden/keyboard.cfg", "keyboard=trying\n");
+    if (!sys.readonly) write_note("/system/keyboard.cfg", "keyboard=trying\n");
     start();
-    if (!sys.readonly) write_note("/silden/keyboard.cfg", "keyboard=own\n");
+    if (!sys.readonly) write_note("/system/keyboard.cfg", "keyboard=own\n");
     klog("keyboard: %s\n", why);
 }
 int kbd_own(void) { return on; }
 int usbhid_own(int own); void usbhid_show(void);
 int c_keyboard(int c, char **v) {
-    if (c > 2 && !strcmp(v[1], "usb") && (!strcmp(v[2], "own") || !strcmp(v[2], "firmware"))) { usbhid_own(v[2][0] == 'o'); if (!write_file("/silden/usb.cfg", v[2], strlen(v[2]))) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n"); return 0; }
+    if (c > 2 && !strcmp(v[1], "usb") && (!strcmp(v[2], "own") || !strcmp(v[2], "firmware"))) { usbhid_own(v[2][0] == 'o'); if (!write_file("/system/usb.cfg", v[2], strlen(v[2]))) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n"); return 0; }
     if (c > 1) {
         if (strcmp(v[1], "own") && strcmp(v[1], "firmware")) { printf("usage: keyboard [own | firmware]        the laptop's own\n       keyboard usb own | firmware     keyboards and mice on USB\n"); return 1; }
         if (v[1][0] == 'o') { if (!start()) { printf(T_BAD "%s" T_TEXT "\n", why); return 1; } } else stop();
-        if (!write_file("/silden/keyboard.cfg", v[1][0] == 'o' ? "keyboard=own\n" : "keyboard=firmware\n", v[1][0] == 'o' ? 13 : 18)) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n");
+        if (!write_file("/system/keyboard.cfg", v[1][0] == 'o' ? "keyboard=own\n" : "keyboard=firmware\n", v[1][0] == 'o' ? 13 : 18)) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n");
     }
     printf("built-in keyboard  " T_HI "%s" T_TEXT "\n", why);
     printf("layout             " T_HI "%s" T_TEXT "   (keymap no | us)\n", sys.keymap);

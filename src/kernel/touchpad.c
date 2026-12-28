@@ -6,7 +6,7 @@
  * as a mouse (movement, buttons, sometimes a wheel); it is then asked to report every finger instead, and gesture.c
  * makes movement, taps, scrolling and zooming of that. If it refuses, or with "mouse gestures off", it stays a mouse.
  *
- * Everything is written to /silden/touchpad.log.
+ * Everything is written to /system/touchpad.log.
  */
 #include "kernel.h"
 #include <lai/core.h>
@@ -27,7 +27,7 @@ static void tlog(const char *f, ...) {
     klog("touchpad: %s", b);
     if (tln + n + 10 < (int)sizeof tl) { tln += snprintf(tl + tln, sizeof tl - tln, "%6d ", (int)ticks_ms()); memcpy(tl + tln, b, n); tln += n; }
 }
-static void tlog_save(void) { if (!sys.readonly) write_file("/silden/touchpad.log", tl, tln); }
+static void tlog_save(void) { if (!sys.readonly) write_file("/system/touchpad.log", tl, tln); }
 
 #ifdef TP_LIVE
 #include "../../tests/vm/touchpad_live.h"                               /* tests/vm/live.py: pretend hardware in a running system */
@@ -530,19 +530,19 @@ static int bring_up(Dev *d, int screens_too) {
 static int state, gstate;                                       /* 0 not tried, 1 working, 2 none or failed, 3 off; gstate: the touch screen */
 static char why[120], gwhy[220];
 
-/* "on", "off" or "trying": in /silden/touchpad.cfg, or on a read-only start (a live USB stick) in the firmware's
+/* "on", "off" or "trying": in /system/touchpad.cfg, or on a read-only start (a live USB stick) in the firmware's
  * settings memory, so that a start that hangs while starting the touchpad is noticed there too */
 #ifndef TP_TEST
 static EFI_GUID var_g = {0x5f1d3e2a,0x7b4c,0x4e91,{0x9a,0x3d,0x52,0x1c,0x8e,0x6f,0x40,0xb7}};
 static u16 var_n[] = { 'S','i','l','d','e','n','T','o','u','c','h','p','a','d',0 };
 static void mark_get(char *out, int n) {
-    char *t = read_file("/silden/touchpad.cfg", 0); u64 k = n - 1; out[0] = 0;
+    char *t = read_file("/system/touchpad.cfg", 0); u64 k = n - 1; out[0] = 0;
     if (t) { snprintf(out, n, "%s", t); free(t); return; }
     if (sys.readonly && !EFI_ERR(ST->RT->GetVariable(var_n, &var_g, 0, &k, out))) out[k] = 0;
 }
 static void mark_set(const char *v) {
     char b[64]; int n = snprintf(b, sizeof b, "touchpad=%s\n", v);
-    if (!sys.readonly) { write_file("/silden/touchpad.cfg", b, n); return; }
+    if (!sys.readonly) { write_file("/system/touchpad.cfg", b, n); return; }
     ST->RT->SetVariable(var_n, &var_g, 7, strncmp(v, "on", 2) ? n : 0, b);     /* "on" removes it */
 }
 #endif
@@ -749,8 +749,8 @@ static void give_back(int pad, int screen) {                                    
 #else
 static int nheld, fw_left, gave_pad, gave_screen, gave; static void give_back(int pad, int screen) { gave++; gave_pad = pad; gave_screen = screen; } static void free_pointers(void) {} void pointer_rescan(int usb_only) {}
 static char test_mark[32];
-static void mark_get(char *out, int n) { char *t = read_file("/silden/touchpad.cfg", 0); if (t) { snprintf(out, n, "%s", t); free(t); } else snprintf(out, n, "%s", test_mark); }
-static void mark_set(const char *v) { char b[64]; snprintf(b, sizeof b, "touchpad=%s\n", v); if (!sys.readonly) write_note("/silden/touchpad.cfg", b); else snprintf(test_mark, sizeof test_mark, "%s", strncmp(v, "on", 2) ? b : ""); }
+static void mark_get(char *out, int n) { char *t = read_file("/system/touchpad.cfg", 0); if (t) { snprintf(out, n, "%s", t); free(t); } else snprintf(out, n, "%s", test_mark); }
+static void mark_set(const char *v) { char b[64]; snprintf(b, sizeof b, "touchpad=%s\n", v); if (!sys.readonly) write_note("/system/touchpad.cfg", b); else snprintf(test_mark, sizeof test_mark, "%s", strncmp(v, "on", 2) ? b : ""); }
 #endif
 static void mute_names(void) {                                                    /* the bus is often named in the device's path */
 #ifndef TP_TEST
@@ -962,7 +962,7 @@ void touchpad_start(void) {
     { int hung = strstr(t, "trying") != 0, twice = strstr(t, "untouched again") != 0; again = strstr(t, "untouched") != 0;
       if (hung || twice || (strstr(t, "off after") && strstr(t, " " OS_VERSION "."))) {
           if (hung || twice) mark_set("off after a hang, " OS_VERSION "."); strcpy(why, hung ? "switched off: the last start stopped while starting it (mouse touchpad on tries again)" : twice ? "switched off: twice the PC froze or was switched off before the first touch (mouse touchpad on tries again)" : "switched off by itself after a hang (mouse touchpad on tries again)");
-          { char *l = read_file("/silden/touchpad.log", 0); if (l && !tln) tln = snprintf(tl, sizeof tl, "%s", l); if (tln >= (int)sizeof tl) tln = sizeof tl - 1; free(l); }      /* how far it came, for "mouse log" */
+          { char *l = read_file("/system/touchpad.log", 0); if (l && !tln) tln = snprintf(tl, sizeof tl, "%s", l); if (tln >= (int)sizeof tl) tln = sizeof tl - 1; free(l); }      /* how far it came, for "mouse log" */
           state = gstate = 3; klog("touchpad: %s\n", why); set_status(C_GW, "Touchpad and touch screen are left to the firmware, because the PC did not start properly with them. To try again: mouse touchpad on"); return; } }
     snprintf(old, sizeof old, "%s", sys.status);
     mark_set("trying"); tln = 0; tlog("sildenOS %s touchpad driver\n", OS_VERSION);

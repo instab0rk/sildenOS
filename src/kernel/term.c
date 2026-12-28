@@ -328,5 +328,5 @@ void term_restore(const char *p) {
     for (i = 0; i < n; i++) { if (i && !blank()) break; sprintf(k, "folder%d", i + 1); if ((v = session_get(k)) && exists(v) == 2) strncpy(sys.cwd, v, 255); restore_one(part(p, i, f)); remove_path(f); }
     v = session_get("terminal"); i = v ? atoi(v) : 0; if (i >= 0 && i < nt) to(i);
 }
-void hist_save(void) { int i, n = 0, k = 1; char *b; for (i = 0; i < nhist; i++) k += strlen(hist[i]) + 1; b = malloc(k); for (i = 0; i < nhist; i++) n += sprintf(b + n, "%s\n", hist[i]); write_file("/silden/session.hist", b, n); free(b); }
-void hist_load(void) { char *t = read_file("/silden/session.hist", 0), *p, *e; if (!t) return; for (p = t; *p && nhist < 200; p = e) { if ((e = strchr(p, '\n'))) *e++ = 0; else e = p + strlen(p); if (*p) hist[nhist++] = strdup(p); } free(t); }
+void hist_save(void) { int i, n = 0, k = 1; char *b; for (i = 0; i < nhist; i++) k += strlen(hist[i]) + 1; b = malloc(k); for (i = 0; i < nhist; i++) n += sprintf(b + n, "%s\n", hist[i]); write_file("/system/session.hist", b, n); free(b); }
+void hist_load(void) { char *t = read_file("/system/session.hist", 0), *p, *e; if (!t) return; for (p = t; *p && nhist < 200; p = e) { if ((e = strchr(p, '\n'))) *e++ = 0; else e = p + strlen(p); if (*p) hist[nhist++] = strdup(p); } free(t); }

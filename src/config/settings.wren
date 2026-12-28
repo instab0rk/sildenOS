@@ -115,10 +115,10 @@ class Settings {
       Item.new(6, "country", "Wi-Fi country", "wifi country \%", "NO|SE|DK|FI|IS|DE|FR|NL|GB|US", "Norway|Sweden|Denmark|Finland|Iceland|Germany|France|Netherlands|United Kingdom|United States", "Every country has its own rules for channels and power. Another one: wifi country XX"),
       Item.new(6, "firewall", "Firewall", "firewall \%", "on|off", "on|off until the next start", "What may pass: type firewall in the terminal"),
       Item.new(6, "updates", "Look for updates", "update notify \%", "on|off", "once a day|never", "Only says that there is a new version. update installs it"),
-      Item.new(7, "browser", "Browser (F5)", "browser \%", "firefox|silden", "Firefox|SildenWeb", "SildenWeb is small and starts at once; Firefox can do everything"),
+      Item.new(7, "browser", "Browser (F5)", "browser \%", "firefox|silden", "Firefox|sildenWEB", "sildenWEB is small and starts at once; Firefox can do everything"),
       Item.new(7, "firefox-boot", "Start Firefox with the PC", "browser boot \%", "on|off", null, "It is ready sooner then, but takes memory"),
       Item.new(7, "share", "Firefox may use", "browser share \%", "home|downloads|off", "/home|only /home/downloads|none of your files", "Counts from the next start of Firefox"),
-      Item.new(7, "js", "JavaScript in SildenWeb", "js \%", "on|off", null, "From the next page on. Firefox has its own settings"),
+      Item.new(7, "js", "JavaScript in sildenWEB", "js \%", "on|off", null, "From the next page on. Firefox has its own settings"),
       Item.new(8, "lock-after", "Lock by itself", "lock after \%", "off|1|2|5|10|15|30|60", "never|after 1 minute|after 2 minutes|after 5 minutes|after 10 minutes|after 15 minutes|after 30 minutes|after an hour", "When nobody uses the PC"),
       Item.new(8, "lock-now", "Lock now", "lock", null, null, "Enter locks the PC. Also Start+L"),
       Item.new(8, "password", "Password", "user password", null, null, "Enter opens the form"),
@@ -137,7 +137,7 @@ class Settings {
     return __programs
   }
   static boots(name) {
-    if (__boots == null) __boots = Text.lower(File.read("/silden/programs.cfg") || "").replace("\r", "").split("\n")
+    if (__boots == null) __boots = Text.lower(File.read("/system/programs.cfg") || "").replace("\r", "").split("\n")
     return __boots.contains(Text.lower(name))
   }
   // what the settings are called in the file, under the words above

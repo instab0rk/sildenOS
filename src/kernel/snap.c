@@ -1,6 +1,6 @@
-/* Snapshots: /silden/snap/<name> holds a kernel and the complete source it was built from. */
+/* Snapshots: /system/snap/<name> holds a kernel and the complete source it was built from. */
 #include "kernel.h"
-#define SNAP "/silden/snap"
+#define SNAP "/system/snap"
 extern int *nobreak;
 
 /* compare /src with the source stored in the running snapshot. Returns bit 1: live files differ, bit 2: kernel files differ */
@@ -57,12 +57,12 @@ int snap_update(const char *note) {
     snprintf(k, sizeof k, SNAP "/%s/kernel.efi", sys.snapshot);
     if (d & 2) {
         printf("Rebuilding the kernel from /src ...\n");
-        if (!cc_kernel("/src", "/silden/kernel.new")) { printf(T_BAD "Build failed. Nothing was changed; %s keeps running." T_TEXT "\n", sys.snapshot); if (cc_errline) printf("Type " T_HI "fix" T_TEXT " to open the editor at the error.\n"); return 0; }
-        strcpy(k, "/silden/kernel.new");
+        if (!cc_kernel("/src", "/system/kernel.new")) { printf(T_BAD "Build failed. Nothing was changed; %s keeps running." T_TEXT "\n", sys.snapshot); if (cc_errline) printf("Type " T_HI "fix" T_TEXT " to open the editor at the error.\n"); return 0; }
+        strcpy(k, "/system/kernel.new");
     }
     printf("Saving snapshot " T_HI "%s" T_TEXT " ...\n", name);
     (*nobreak)++; ok = snap_create(name, *note ? note : d & 2 ? "kernel change" : "live change", k, 0) && set_default(name); (*nobreak)--;
-    remove_path("/silden/kernel.new");
+    remove_path("/system/kernel.new");
     if (!ok) { printf(T_BAD "Could not write the snapshot (disk full?)" T_TEXT "\n"); return 0; }
     if (!(d & 2)) {                                       /* same kernel, live files already running: just continue as the new snapshot */
         Snap s; strcpy(sys.snapshot, name); if (snap_read(name, &s)) { strcpy(s.state, "good"); snap_write(&s); }

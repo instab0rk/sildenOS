@@ -165,7 +165,7 @@ void screen_touch(u64 t, const Touch *c, int n, int w, int h) { scr_seen = moved
 
 /* ---------------------------------------------------------------- settings */
 static void load_cfg(void) {
-    char *t = sys.safemode ? 0 : read_file("/silden/mouse.cfg", 0), v[16];
+    char *t = sys.safemode ? 0 : read_file("/system/mouse.cfg", 0), v[16];
     if (!t) return;
     if (cfg_get(t, "speed", v, 16)) { speed = atoi(v); if (speed < 1) speed = 1; if (speed > 40) speed = 40; }
     if (cfg_get(t, "pointer", v, 16)) enabled = strcmp(v, "off") != 0;
@@ -175,7 +175,7 @@ static void load_cfg(void) {
     if (cfg_get(t, "gestures", v, 16)) gestures = strcmp(v, "off") != 0;
     free(t);
 }
-static int save_cfg(void) { char b[160]; int n = snprintf(b, sizeof b, "pointer=%s\nspeed=%d\nfirmware=%s\nscroll=%s\nscrollspeed=%d\ngestures=%s\n", enabled ? "on" : "off", speed, fw_on ? "on" : "off", natural ? "natural" : "classic", scroll_speed, gestures ? "on" : "off"); return write_file("/silden/mouse.cfg", b, n); }
+static int save_cfg(void) { char b[160]; int n = snprintf(b, sizeof b, "pointer=%s\nspeed=%d\nfirmware=%s\nscroll=%s\nscrollspeed=%d\ngestures=%s\n", enabled ? "on" : "off", speed, fw_on ? "on" : "off", natural ? "natural" : "classic", scroll_speed, gestures ? "on" : "off"); return write_file("/system/mouse.cfg", b, n); }
 
 /* ---------------------------------------------------------------- for the screen and getkey */
 static void start(void) {

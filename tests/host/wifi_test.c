@@ -28,8 +28,8 @@ void klog(const char *f, ...) {} void con_write(const char *s, size_t n) {} void
 void *proto(EFI_HANDLE h, EFI_GUID g) { return 0; } u64 rdtsc_(void) { return us; }
 void random_bytes(void *p, int n) { static u32 x = 12345; u8 *b = p; while (n--) { x = x * 1103515245 + 12345; *b++ = x >> 16; } }
 static char cfg_[1000]; static int have_cfg;
-char *read_file(const char *p, size_t *n) { char *r; if (strcmp(p, "/silden/wifi.cfg") || !have_cfg) return 0; r = malloc(strlen(cfg_) + 1); strcpy(r, cfg_); return r; }
-int write_file(const char *p, const void *d, size_t n) { if (!strcmp(p, "/silden/wifi.cfg")) { memcpy(cfg_, d, n); cfg_[n] = 0; have_cfg = 1; } return 1; }
+char *read_file(const char *p, size_t *n) { char *r; if (strcmp(p, "/system/wifi.cfg") || !have_cfg) return 0; r = malloc(strlen(cfg_) + 1); strcpy(r, cfg_); return r; }
+int write_file(const char *p, const void *d, size_t n) { if (!strcmp(p, "/system/wifi.cfg")) { memcpy(cfg_, d, n); cfg_[n] = 0; have_cfg = 1; } return 1; }
 int write_note(const char *p, const char *t) { return write_file(p, t, strlen(t)); } int net_online(void) { return 1; }
 char *cfg_get(const char *t, const char *key, char *o, int n) { int k = strlen(key); while (t && *t) { if (!strncmp(t, key, k) && t[k] == '=') { int i = 0; for (t += k + 1; *t && *t != '\n' && i < n - 1; ) o[i++] = *t++; o[i] = 0; return o; } t = strchr(t, '\n'); if (t) t++; } return 0; }
 static const char *lines_[4]; static int nline; static const char *keys_ = "";

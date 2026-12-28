@@ -2,7 +2,7 @@
  * then for the older kind the description of the device (SDP: volume 3, part B) and its reports (HID profile 1.1.1), for the newer one pairing (SMP: volume 3, part H; the sums are in btcrypt.c) and
  * reports as values that change (ATT and GATT: volume 3, parts F and G; HID over GATT 1.0). btusb.c brings the packets, usbhid.c makes keys and movements of the reports.
  * Nothing that is not paired gets in, and nothing is read as a key before the line is encrypted: a stranger nearby could type otherwise (CVE-2023-45866).
- * What is paired stands in /silden/bluetooth.cfg, with its key; the chip is only started when something is paired, or for "bluetooth add". Test: tests/vm/bluetooth.py */
+ * What is paired stands in /system/bluetooth.cfg, with its key; the chip is only started when something is paired, or for "bluetooth add". Test: tests/vm/bluetooth.py */
 #include "kernel.h"
 #include "fiber.h"
 void random_bytes(void *p, int n); static void tell_number(void);
@@ -23,12 +23,12 @@ static int unhex(const char *h, u8 *o, int max) { int n = 0; while (h && h[0] > 
 static void save(void) {
     char *o = malloc(BONDS * 3200 + 100), *p = o; int i, k; if (sys.readonly || !o) { free(o); return; } p += sprintf(p, "state=%s\n", state_[0] ? state_ : on_ ? "ok" : "off");
     for (i = 0; i < BONDS; i++) { Bond *b = &bond[i]; if (!b->have) continue; p += sprintf(p, "device=%d ", b->le); hexs(b->addr, 6, p); p += 12; *p++ = ' '; hexs(b->key, 16, p); p += 32; *p++ = ' '; hexs(b->rnd, 8, p); p += 16; p += sprintf(p, " %d %d %d ", b->ediv, b->ktype, b->id); hexs(b->irk, 16, p); p += 32; p += sprintf(p, " %d %d %d", b->led, b->ledid, b->nrep); for (k = 0; k < b->nrep; k++) p += sprintf(p, " %d %d", b->rep[k].handle, b->rep[k].id); p += sprintf(p, "\nname=%s\nmap=", b->name); hexs(b->map, b->nmap, p); p += b->nmap * 2; *p++ = '\n'; }
-    *p = 0; write_note("/silden/bluetooth.cfg", o); free(o);
+    *p = 0; write_note("/system/bluetooth.cfg", o); free(o);
 }
 static int num(char **p) { while (**p == ' ') (*p)++; { int v = atoi(*p); while (**p > ' ') (*p)++; return v; } }
 static int hexf(char **p, u8 *o, int n) { while (**p == ' ') (*p)++; { int k = unhex(*p, o, n); while (**p > ' ') (*p)++; return k; } }
 static void load(void) {
-    char *t = read_file("/silden/bluetooth.cfg", 0), *p = t, *e; Bond *b = 0; int n = 0, k; memset(bond, 0, sizeof bond); on_ = 1; state_[0] = 0; if (!t) return;
+    char *t = read_file("/system/bluetooth.cfg", 0), *p = t, *e; Bond *b = 0; int n = 0, k; memset(bond, 0, sizeof bond); on_ = 1; state_[0] = 0; if (!t) return;
     for (; *p; p = e) { e = strchr(p, '\n'); if (e) *e++ = 0; else e = p + strlen(p);
         if (!strncmp(p, "state=", 6)) { on_ = strcmp(p + 6, "off") != 0; if (!strcmp(p + 6, "trying")) strcpy(state_, "trying"); }
         else if (!strncmp(p, "device=", 7) && n < BONDS) { b = &bond[n]; p += 7; b->le = num(&p); if (hexf(&p, b->addr, 6) != 6 || hexf(&p, b->key, 16) != 16) { memset(b, 0, sizeof *b); b = 0; continue; } n++; b->have = 1; hexf(&p, b->rnd, 8); b->ediv = num(&p); b->ktype = num(&p); b->id = num(&p); hexf(&p, b->irk, 16); b->led = num(&p); b->ledid = num(&p); b->nrep = num(&p); if (b->nrep < 0 || b->nrep > REPS) b->nrep = 0; for (k = 0; k < b->nrep; k++) b->rep[k].handle = num(&p), b->rep[k].id = num(&p); }

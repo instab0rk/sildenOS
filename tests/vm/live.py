@@ -16,7 +16,7 @@ def image(loop):
     sec = [l for l in subprocess.run(['sgdisk', '-i', '2', str(B/'usb.img')], capture_output=True, text=True).stdout.split('\n') if 'First sector' in l][0].split()[2]
     img = f'{B/"usb.img"}@@{int(sec)*512}'; k = (B/'live.efi').read_bytes(); import zlib
     (B/'meta.txt').write_text(f'parent=\ndate=2026-01-01 00:00\nnote=live test\nsize={len(k)}\ncrc={zlib.crc32(k):08x}\nstate=good\ntries=0\n')
-    for f, to in (('bootx64.efi', 'efi/boot/REAL.EFI'), ('fakefw.efi', 'efi/boot/bootx64.efi'), ('live.efi', 'silden/snap/fresh/kernel.efi'), ('meta.txt', 'silden/snap/fresh/meta.txt')): subprocess.run(['mcopy', '-o', '-i', img, str(B/f), '::/'+to], check=True)
+    for f, to in (('bootx64.efi', 'efi/boot/REAL.EFI'), ('fakefw.efi', 'efi/boot/bootx64.efi'), ('live.efi', 'system/snap/fresh/kernel.efi'), ('meta.txt', 'system/snap/fresh/meta.txt')): subprocess.run(['mcopy', '-o', '-i', img, str(B/f), '::/'+to], check=True)
 def boot(): v = VM('usb', '--full', '--acpi', str(B/'pad.aml')); v.wait('READY', 150); v.wait('$ '); return v
 def alive(v, t=20):
     v.mark = len(v.text()); v.type('echo a$((1+1))live\n') if 0 else v.type('echo still here\n'); e = time.time() + t
@@ -26,7 +26,7 @@ def alive(v, t=20):
     return False
 def moves(v): v.run('mouse log all', '$ '); time.sleep(1); t = v.text(); t = t[t.rindex('last movements'):]; return len(re.findall(r'^\s*\d+ touchpad', t, re.M))
 def started(loop):
-    image(loop); v = boot(); time.sleep(22); v.run('keymap us', '$ '); assert alive(v), 'FROZEN'; v.run('mouse', 'movement'); time.sleep(1); m = v.text()[-1500:]; v.run('mouse log', '$ '); time.sleep(1); t = v.text(); v.run('cat /silden/touchpad.cfg', '$ '); time.sleep(.5); c = v.text()[-400:]
+    image(loop); v = boot(); time.sleep(22); v.run('keymap us', '$ '); assert alive(v), 'FROZEN'; v.run('mouse', 'movement'); time.sleep(1); m = v.text()[-1500:]; v.run('mouse log', '$ '); time.sleep(1); t = v.text(); v.run('cat /system/touchpad.cfg', '$ '); time.sleep(.5); c = v.text()[-400:]
     return v, m, t, c
 def hangs():
     for loop in (9, 10):                                               # the Lenovo Yoga 6 with 1.16: the touch screen's driver asked without end, and the touchpad went down with it
@@ -38,9 +38,9 @@ def hangs():
     image(8); v = boot(); v.wait('READY', 60); v.wait('$ '); time.sleep(8); v.run('keymap us', '$ '); assert alive(v); v.run('mouse', 'movement'); assert 'switched off by itself after a hang' in v.text(); v.run('mouse log', '$ '); time.sleep(1); assert 'in a callback of the firmware' in v.text(); ok('firmware that hangs for good: the PC restarts by itself without the touchpad, and says where it was'); v.quit()
 if 'start' in sys.argv: hangs(); print('ALL PASSED'); sys.exit()
 image(1); v = boot(); time.sleep(7); v.run('keymap us', '$ '); v.run('mouse', 'movement'); t = v.text(); assert 'every finger (precision' in t and 'every finger (touch screen' in t, t[-1500:]; ok('both devices run on our driver')
-v.run('cat /silden/touchpad.cfg', '$ '); assert 'touchpad=untouched' in v.text(), v.text()[-300:]
+v.run('cat /system/touchpad.cfg', '$ '); assert 'touchpad=untouched' in v.text(), v.text()[-300:]
 time.sleep(12); assert alive(v), 'FROZEN'; ok('fingers on the touchpad, firmware that reads as long as there is something: the PC does not freeze'); assert moves(v) > 10; ok('and the pointer moves'); v.shot('live')
-time.sleep(8); assert alive(v); v.run('mouse', 'movement'); assert 'every finger (precision' in v.text()[-1500:]; v.run('cat /silden/touchpad.cfg', '$ '); time.sleep(.5); assert 'touchpad=on 1.' in v.text()[-300:], v.text()[-300:]; ok('still ours after 20 seconds, and noted as proven')
+time.sleep(8); assert alive(v); v.run('mouse', 'movement'); assert 'every finger (precision' in v.text()[-1500:]; v.run('cat /system/touchpad.cfg', '$ '); time.sleep(.5); assert 'touchpad=on 1.' in v.text()[-300:], v.text()[-300:]; ok('still ours after 20 seconds, and noted as proven')
 v.run('mouse touchpad off', '$ '); assert alive(v); v.run('mouse touchpad on', '$ ', 40); time.sleep(14); assert alive(v); ok('off and on again, with fingers on it')
 v.run('mouse log', '$ '); time.sleep(1); t = v.text(); assert 'I2C controller:' not in t and 'kept asking' not in t, t[-2500:]; ok('the I2C controller was used correctly')
 v.quit()
@@ -50,7 +50,7 @@ image(4); v = boot(); time.sleep(20); v.run('keymap us', '$ '); assert alive(v),
 v.run('mouse touchpad off', '$ '); time.sleep(1); t = v.text(); assert t.rindex('FW driver on pad') > t.rindex('FW driver off pad'); ok('and it is started again after mouse touchpad off'); v.quit()
 image(5); v = boot(); time.sleep(20); v.shot('blackbox'); v.quit(); ok('firmware that hangs: build/blackbox.png')
 # the old kernel's freeze: switched off hard at the first touch
-image(1); v = boot(); time.sleep(7); v.quit(); v = boot(); v.run('keymap us', '$ '); time.sleep(2); v.run('cat /silden/touchpad.cfg', '$ '); time.sleep(.5); assert 'untouched again' in v.text(), v.text()[-1500:]; ok('after a hard switch-off before the first touch: on all the same'); v.quit()
+image(1); v = boot(); time.sleep(7); v.quit(); v = boot(); v.run('keymap us', '$ '); time.sleep(2); v.run('cat /system/touchpad.cfg', '$ '); time.sleep(.5); assert 'untouched again' in v.text(), v.text()[-1500:]; ok('after a hard switch-off before the first touch: on all the same'); v.quit()
 v = boot(); time.sleep(8); v.run('keymap us', '$ '); v.run('mouse', 'movement'); assert 'switched off: twice' in v.text(), v.text()[-1500:]; ok('after two in a row, the firmware keeps the touchpad'); v.quit()
 hangs()
 print('ALL PASSED')

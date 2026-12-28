@@ -2,11 +2,11 @@
  *
  * Ported from the Linux mt76 driver (BSD-3-Clause-Clear, Copyright (C) 2020 MediaTek Inc., Felix Fietkau,
  * Lorenzo Bianconi): register map, DMA rings, firmware download, MCU messages, TX/RX descriptors.
- * The card runs MediaTek's own firmware (/silden/firmware, redistributable, see LICENSE-mediatek.txt); this file
+ * The card runs MediaTek's own firmware (/system/firmware, redistributable, see LICENSE-mediatek.txt); this file
  * talks to it. The 802.11 station side (scan, join, WPA2-Personal) is written here, in place of mac80211 and
  * wpa_supplicant, and only does what a laptop at home needs: one network, WPA2-PSK with CCMP, or open.
  *
- * Every step is written to /silden/wifi.log, so a failure on real hardware can be read afterwards.
+ * Every step is written to /system/wifi.log, so a failure on real hardware can be read afterwards.
  */
 #include "net.h"
 #include "wpa.h"
@@ -22,7 +22,7 @@ static void wlog(const char *f, ...) {
     if (wln + n + 12 >= (int)sizeof wl) { memmove(wl, wl + sizeof wl / 2, wln - sizeof wl / 2); wln -= sizeof wl / 2; }
     wln += snprintf(wl + wln, sizeof wl - wln, "%6d ", (int)ticks_ms()); memcpy(wl + wln, b, n); wln += n;
 }
-static u64 log_due; static void log_save(void) { if (fib_on()) { log_due = ticks_ms() + 4000; return; } log_due = 0; if (!sys.readonly) write_file("/silden/wifi.log", wl, wln); }      /* in the background: a little later, once */
+static u64 log_due; static void log_save(void) { if (fib_on()) { log_due = ticks_ms() + 4000; return; } log_due = 0; if (!sys.readonly) write_file("/system/wifi.log", wl, wln); }      /* in the background: a little later, once */
 
 /* ================================================================ PCI */
 typedef struct {
@@ -336,8 +336,8 @@ static int send_scatter(const u8 *p, u32 len) {
     return 1;
 }
 static int load_patch(void) {
-    size_t n; u8 *f = (u8 *)read_file("/silden/firmware/WIFI_MT7961_patch_mcu_1_2_hdr.bin", &n); u32 req, nreg, i; int s, ok = 0;
-    if (!f) { strcpy(W.why, "firmware file missing: /silden/firmware/WIFI_MT7961_patch_mcu_1_2_hdr.bin"); return 0; }
+    size_t n; u8 *f = (u8 *)read_file("/system/firmware/WIFI_MT7961_patch_mcu_1_2_hdr.bin", &n); u32 req, nreg, i; int s, ok = 0;
+    if (!f) { strcpy(W.why, "firmware file missing: /system/firmware/WIFI_MT7961_patch_mcu_1_2_hdr.bin"); return 0; }
     req = 1; s = mcu_send(K_MCU, 0x10, 0, 0, &req, 4, 1);
     wlog("patch semaphore: %d (1 = already loaded, 2 = go ahead)\n", s);
     if (s == 1) { free(f); return 1; }
@@ -360,8 +360,8 @@ out:
     free(f); return ok;
 }
 static int load_ram(void) {
-    size_t n; u8 *f = (u8 *)read_file("/silden/firmware/WIFI_RAM_CODE_MT7961_1.bin", &n); const u8 *hdr; int nreg, i; u32 off = 0, override = 0;
-    if (!f) { strcpy(W.why, "firmware file missing: /silden/firmware/WIFI_RAM_CODE_MT7961_1.bin"); return 0; }
+    size_t n; u8 *f = (u8 *)read_file("/system/firmware/WIFI_RAM_CODE_MT7961_1.bin", &n); const u8 *hdr; int nreg, i; u32 off = 0, override = 0;
+    if (!f) { strcpy(W.why, "firmware file missing: /system/firmware/WIFI_RAM_CODE_MT7961_1.bin"); return 0; }
     hdr = f + n - 36; nreg = hdr[2];
     memcpy(W.fwver, hdr + 7, 10); W.fwver[10] = '-'; memcpy(W.fwver + 11, hdr + 17, 15); W.fwver[26] = 0;
     wlog("firmware %s, %d regions\n", W.fwver, nreg);
@@ -961,10 +961,10 @@ static void cfg_save(void) {
     hexs((u8 *)S.ssid, S.ssid_len, sh); hexs(S.pmk, 32, ph);
     snprintf(b, sizeof b, "state=%s\ncountry=%s\nauto=%d\nhidden=%d\n%s%s%s%s%s", cfg_state[0] ? cfg_state : "ok", country, S.auto_on, S.hidden,
              S.have ? "ssid=" : "", S.have ? sh : "", S.have ? "\npmk=" : "", S.have ? ph : "", S.have ? "\n" : "");
-    write_note("/silden/wifi.cfg", b);
+    write_note("/system/wifi.cfg", b);
 }
 static void cfg_load(void) {
-    char *t = read_file("/silden/wifi.cfg", 0), v[80];
+    char *t = read_file("/system/wifi.cfg", 0), v[80];
     memset(&S, 0, sizeof S); S.auto_on = 1;
     if (!t) return;
     if (cfg_get(t, "state", v, sizeof v)) snprintf(cfg_state, sizeof cfg_state, "%s", v);
@@ -1118,9 +1118,9 @@ int wifi_wanted(char *land, char *name) { static int looked = -1; if (looked < 0
 int c_wifi(int argc, char **argv) {
     const char *a = argc > 1 ? argv[1] : "";
     if (!strcmp(a, "log")) {
-        if (!wln) { char *t = read_file("/silden/wifi.log", 0); if (t) { printf("%s", t); free(t); } else printf(T_SUB "no Wi-Fi log yet" T_TEXT "\n"); }
+        if (!wln) { char *t = read_file("/system/wifi.log", 0); if (t) { printf("%s", t); free(t); } else printf(T_SUB "no Wi-Fi log yet" T_TEXT "\n"); }
         else { con_write(wl, wln); log_save(); }
-        printf(T_SUB "(saved as /silden/wifi.log on the boot disk)" T_TEXT "\n"); return 0;
+        printf(T_SUB "(saved as /system/wifi.log on the boot disk)" T_TEXT "\n"); return 0;
     }
     if (*a && strcmp(a, "status")) settle();
     if (!strcmp(a, "country")) {

@@ -30,7 +30,7 @@ v.key('f3'); v.key('ctrl', 'z');
 for _ in range(20): v.key('ctrl', 'z')
 v.key('ctrl', 's'); time.sleep(2); v.key('f1'); v.run('diff', 'matches'); v.wait('$ '); ok('undo restores the file exactly')
 # a live module that hangs while starting
-v.run('echo "void init(void){ for(;;); }" > /src/live/hang.c', '$ '); v.run('cp /src /silden/snap/fresh/src2', '$ ')
+v.run('echo "void init(void){ for(;;); }" > /src/live/hang.c', '$ '); v.run('cp /src /system/snap/fresh/src2', '$ ')
 v.run('edit /src/kernel/main.c', '$ '); time.sleep(.6); v.key('ctrl', 'f'); v.type('screen_init\n'); v.key('home'); v.type('for(;;); '); v.key('ctrl', 's'); time.sleep(2); v.key('f1'); v.run('rm /src/live/hang.c', '$ ')
 v.run('build hangs', 'update1 is ready', 120); v.wait('$ '); t = time.time(); v.run('reboot'); v.wait('READY fresh', 280); ok(f'a kernel that hangs at start is reset and rolled back ({int(time.time()-t)} s)'); v.shot('x_after')
 v.quit(); print('ALL PASSED')
