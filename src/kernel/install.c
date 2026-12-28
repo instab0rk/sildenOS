@@ -1,6 +1,6 @@
 /* Installer: lists disks, writes GPT + FAT32, copies the system, registers it with the firmware. */
 #include "kernel.h"
-extern int *nobreak; u64 rdtsc_(void);
+extern int *nobreak; int home_new(EFI_HANDLE dev), home_open(EFI_HANDLE dev); void home_close(void); extern EFI_FILE *home_root; u64 rdtsc_(void);
 typedef struct { EFI_HANDLE h; EFI_BLK *b; EFI_DP *dp; char bus[12], model[44], parts[60]; u64 bytes; int self; } Disk;
 static Disk dk[32]; static int nd;
 
@@ -150,13 +150,13 @@ int cmd_install(int argc, char **argv) {
     { size_t kn; char *k; char kp[200]; snprintf(kp, sizeof kp, "/system/snap/%s/kernel.efi", sys.snapshot); k = read_file(kp, &kn); keep = root;
       printf("  4/5 creating snapshot fresh ...\n"); flush();
       if (ok && k) { int w = sys.readonly, sm = sys.safemode; char sn[32]; strcpy(sn, sys.snapshot); root = to; sys.readonly = 0; sys.safemode = 0; sys.snapshot[0] = 0;
-          ok = make_dir("/system/snap") && make_dir("/home/documents") && make_dir("/home/downloads") && write_file("/system/kernel.new", k, kn) && snap_create("fresh", "fresh install", "/system/kernel.new", 1) && snap_read("fresh", &s);
+          ok = make_dir("/system/snap") && make_dir("/home"); if (ok && home_new(p)) printf("      /home gets the rest of the disk, with STDfs\n"); ok = ok && make_dir("/home/documents") && make_dir("/home/downloads") && write_file("/system/kernel.new", k, kn) && snap_create("fresh", "fresh install", "/system/kernel.new", 1) && snap_read("fresh", &s);
           if (ok) { strcpy(s.state, "good"); ok = snap_write(&s) && set_default("fresh"); settings_save(); } remove_path("/system/kernel.new");
           if (ok) copy_between(keep, "/system/firmware", to, "/system/firmware", 0);          /* Wi-Fi firmware */
-          if (ok) copy_between(keep, "/system/fonts", to, "/system/fonts", 0); if (ok) medium_linux(keep, to); if (ok) copy_between(keep, "/home/programs", to, "/home/programs", 0);                /* letters for web pages */
+          if (ok) copy_between(keep, "/system/fonts", to, "/system/fonts", 0); if (ok) medium_linux(keep, to); if (ok) ok = copy_between(keep, "/home/programs", home_root ? home_root : to, "/home/programs", 0);                /* letters for web pages */
           /* read the kernel back and compare */
           if (ok) { size_t m; char *q = read_file("/system/snap/fresh/kernel.efi", &m); ok = q && m == kn && !memcmp(q, k, m); free(q); }
-          root = keep; sys.readonly = w; sys.safemode = sm; strcpy(sys.snapshot, sn); }
+          home_close(); root = keep; sys.readonly = w; sys.safemode = sm; strcpy(sys.snapshot, sn); }
       else ok = 0; free(k); }
     to->Close(to);
     if (!ok) { printf(T_BAD "Copying failed. The disk is not bootable." T_TEXT "\n"); (*nobreak)--; return 1; }
@@ -187,27 +187,27 @@ int cmd_upgrade(int argc, char **argv) {
     if (!(k = read_file(src, &kn))) { printf(T_BAD "cannot read %s" T_TEXT "\n", src); return 1; }
     if (!EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) for (i = 0; i < (int)n && !to; i++) {
         EFI_BLK *b = proto(h[i], (EFI_GUID)G_BLK); if (h[i] == li->Device || (b && b->Media->ReadOnly)) continue;
-        if ((root = open_root(h[i]))) { sys.readonly = 0; if (snap_default(def) && snap_list(&l) > 0) to = root; else root->Close(root); }
+        if ((root = open_root(h[i]))) { sys.readonly = 0; if (snap_default(def) && snap_list(&l) > 0) { to = root; if (home_open(h[i]) < 0) printf(T_GW "/home of that disk could not be opened; its files are left alone." T_TEXT "\n"); } else root->Close(root); }
     }
     root = from; sys.readonly = w;
     if (!to) { printf("No installed sildenOS found on another disk. Use " T_HI "install" T_TEXT " for a new installation, or " T_HI "update" T_TEXT " in an installed sildenOS to get the newest version from the internet.\n"); free(k); return 1; }
     root = to; cnt = snap_list(&l); printf("Found an installed sildenOS with %d snapshot%s; it starts " T_HI "%s" T_TEXT " now.\n", cnt, cnt == 1 ? "" : "s", def);
     for (i = 0; i < cnt; i++) if (!strncmp(l[i].name, "update", 6) && atoi(l[i].name + 6) > max) max = atoi(l[i].name + 6); root = from; snprintf(name, sizeof name, "update%d", max + 1);
     printf("Version %s becomes " T_HI "%s" T_TEXT ". Your files, settings and snapshots stay. The old source is copied to /home/before-upgrade.\n", OS_VERSION, name);
-    a = read_line(T_HI "Continue? (y/n) "); if (*a != 'y' && *a != 'Y') { printf("Cancelled. Nothing was changed.\n"); free(k); return 1; }
+    a = read_line(T_HI "Continue? (y/n) "); if (*a != 'y' && *a != 'Y') { home_close(); printf("Cancelled. Nothing was changed.\n"); free(k); return 1; }
     (*nobreak)++; snprintf(src, sizeof src, "/system/snap/%s/src", me);
     root = to; sys.readonly = 0; sys.safemode = 0; strcpy(sys.snapshot, def); printf("  copying ...\n"); flush();
     make_dir("/home/documents"); make_dir("/home/downloads"); remove_path("/home/before-upgrade");
     ok = (exists("/src") != 2 || (copy_tree("/src", "/home/before-upgrade", 1) && remove_path("/src"))) && copy_between(from, src, to, "/src", 0) && write_file("/system/kernel.new", k, kn) && snap_create(name, "upgrade to " OS_VERSION, "/system/kernel.new", 0) && set_default(name);
     if (ok) copy_between(from, "/system/firmware", to, "/system/firmware", 0); if (ok) copy_between(from, "/system/fonts", to, "/system/fonts", 0); if (ok) { int had = exists("/system/linux/system.img") == 1; if (medium_linux(from, to) && !had) remove_path("/system/browser.cfg"); }          /* it may say "sildenWEB" only because there was no Linux */
-    if (ok) { Entry *e; int pn, z; char p[300], q[300]; root = from; pn = list_dir("/home/programs", &e); root = to; if (exists("/home/programs/built-in") == 2) { make_dir("/home/before-upgrade/programs"); copy_path("/home/programs/built-in", "/home/before-upgrade/programs/built-in"); } for (z = 0; z < pn; z++) if (e[z].dir) { static const char *const part[] = { "main.wren", "Modules" }; int y; for (y = 0; y < 2; y++) { snprintf(p, 300, "/home/programs/%s/%s", e[z].name, part[y]); if (!exists(p)) continue; make_dir("/home/before-upgrade/programs"); snprintf(q, 300, "/home/before-upgrade/programs/%s", e[z].name); make_dir(q); snprintf(q, 300, "/home/before-upgrade/programs/%s/%s", e[z].name, part[y]); copy_path(p, q); } } if (pn >= 0) free(e); copy_between(from, "/home/programs", to, "/home/programs", 0); }      /* what the programs have saved (Data) stays */
+    if (ok) { Entry *e; int pn, z; char p[300], q[300]; root = from; pn = list_dir("/home/programs", &e); root = to; if (exists("/home/programs/built-in") == 2) { make_dir("/home/before-upgrade/programs"); copy_path("/home/programs/built-in", "/home/before-upgrade/programs/built-in"); } for (z = 0; z < pn; z++) if (e[z].dir) { static const char *const part[] = { "main.wren", "Modules" }; int y; for (y = 0; y < 2; y++) { snprintf(p, 300, "/home/programs/%s/%s", e[z].name, part[y]); if (!exists(p)) continue; make_dir("/home/before-upgrade/programs"); snprintf(q, 300, "/home/before-upgrade/programs/%s", e[z].name); make_dir(q); snprintf(q, 300, "/home/before-upgrade/programs/%s/%s", e[z].name, part[y]); copy_path(p, q); } } if (pn >= 0) free(e); copy_between(from, "/home/programs", home_root ? home_root : to, "/home/programs", 0); }      /* what the programs have saved (Data) stays */
     if (ok && (exists("/system/claude.cfg") || exists("/system/claude.ses"))) { remove_path("/system/claude.cfg"); remove_path("/system/claude.ses"); printf("  the API key and the conversation that version 1.8 kept were removed\n"); }
     if (ok) {                                                        /* the boot manager as well: the old one is kept beside it, and comes back if the new one cannot be read back */
         size_t bn, on, m; char *b, *o, *q; root = from; b = read_file("/efi/boot/bootx64.efi", &bn); root = to; o = read_file("/efi/boot/bootx64.efi", &on);
         if (b && o && (bn != on || memcmp(b, o, bn)) && write_file("/efi/boot/bootx64.old", o, on)) { int good = write_file("/efi/boot/bootx64.efi", b, bn); q = read_file("/efi/boot/bootx64.efi", &m); if (!good || !q || m != bn || memcmp(q, b, bn)) write_file("/efi/boot/bootx64.efi", o, on); free(q); }
         free(b); free(o);
     }
-    remove_path("/system/kernel.new"); root = from; sys.readonly = w; sys.safemode = sm; strcpy(sys.snapshot, me); to->Close(to); free(k); (*nobreak)--;
+    remove_path("/system/kernel.new"); home_close(); root = from; sys.readonly = w; sys.safemode = sm; strcpy(sys.snapshot, me); to->Close(to); free(k); (*nobreak)--;
     if (!ok) { printf(T_BAD "The upgrade failed (disk full?). The installed system still starts %s." T_TEXT "\n", def); return 1; }
     printf(T_OK "Done." T_TEXT " Remove the USB stick and type " T_HI "reboot" T_TEXT ". If %s does not start, the machine returns to %s by itself.\n", name, def); return 0;
 }

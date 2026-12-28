@@ -1,5 +1,13 @@
 # What is new
 
+## 1.77
+- **STDfs, the Silden Technology Drive file system.** A new installation on a disk of more than 34 GB puts `/home` on it, on a partition of its own with the rest of the disk. So your files have all of it now; before, sildenOS used only the first 32 GB.
+- **An installed system can move there: `stdfs setup`.** It uses the part of the disk that no partition has, asks first, copies `/home`, compares every byte, and keeps the old folder until you say `stdfs tidy`. Nothing else on the disk is touched. Without it all stays as it was.
+- What it does that FAT32 cannot: a power cut leaves the state of a second ago, never half of one; every block has a sum, so damage is noticed instead of handed on; files may be larger than 4 GB; large folders stay fast.
+- `stdfs` shows how it is, `stdfs check` reads and checks everything, `stdfs speed` measures it next to FAT32.
+- The part that the PC starts from (`/system`, `/src`, Linux for Firefox) stays on FAT32: the PC's firmware can read nothing else.
+- STDfs is new. It went through thousands of made-up power cuts and damaged disks, but not yet through years on real ones: keep a copy of what you cannot lose somewhere else. If you go back to a version before 1.77, `/home` there says where your files are.
+
 ## 1.76
 - **Bluetooth headphones and speakers.** They are found like keyboards and mice: Start+K, LOOK FOR DEVICES, PAIR. All sound goes to them while they are connected: Firefox, the jingle, notifications. This also works on a PC whose own sound chip does nothing.
 - They are called when sildenOS starts, and after they were out of reach for a moment. Otherwise choose them in the window, or `bluetooth connect`. Many come by themselves when they are switched on.

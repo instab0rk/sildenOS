@@ -27,8 +27,8 @@ static void stats(Rect r) {
       y++; text(x, y++, C_SUB, C_BACK, "%.*s", w, s->cpu); y++; }
     p = s->mem_total ? (int)(mem_used() * 100 / s->mem_total) : 0;
     text(x, y++, C_SUB, C_BACK, "MEMORY  " T_TEXT "%d / %d MB", (int)(mem_used() >> 20), (int)(s->mem_total >> 20)); bar(x, y++, w, p); y++;
-    p = s->disk_total ? (int)((s->disk_total - s->disk_free) * 100 / s->disk_total) : 0;
-    text(x, y++, C_SUB, C_BACK, "DISK    " T_TEXT "%d / %d MB", (int)((s->disk_total - s->disk_free) >> 20), (int)(s->disk_total >> 20)); bar(x, y++, w, p); y++;
+    { u64 dt = s->disk_total, df = s->disk_free; int home_space(u64 *, u64 *); home_space(&dt, &df); p = dt ? (int)((dt - df) * 100 / dt) : 0;
+    text(x, y++, C_SUB, C_BACK, "DISK    " T_TEXT "%d / %d MB", (int)((dt - df) >> 20), (int)(dt >> 20)); } bar(x, y++, w, p); y++;
     snprintf(b, sizeof b, "%dx%d", s->xres, s->yres); y = row(x, y, "SCREEN", C_TEXT, b);
     snprintf(b, sizeof b, "%dx%d  %d px", s->cols, s->rows, s->fh); y = row(x, y, "TEXT", C_TEXT, b);
     y = row(x, y, "THEME", C_TEXT, s->theme);

@@ -9,7 +9,7 @@ class VM:
     def __init__(s, mode='usb', *opts):
         s.log = B/'serial.txt'; s.sock = str(B/'qmp.sock')
         for p in (s.log, B/'qmp.sock'): p.unlink(missing_ok=True)
-        s.p = subprocess.Popen([str(ROOT/'run.sh'), mode, *opts, '--', '-display','none','-serial',f'file:{s.log}','-qmp',f'unix:{s.sock},server,nowait', *VM.more], stderr=subprocess.PIPE); atexit.register(s.p.kill)
+        s.p = subprocess.Popen([str(ROOT/'run.sh'), mode, *opts, *(['--size', os.environ['SIZE']] if 'SIZE' in os.environ else []), '--', '-display','none','-serial',f'file:{s.log}','-qmp',f'unix:{s.sock},server,nowait', *VM.more], stderr=subprocess.PIPE); atexit.register(s.p.kill)
         for _ in range(400):
             try: s.c = socket.socket(socket.AF_UNIX); s.c.connect(s.sock); break
             except OSError: time.sleep(.1)
@@ -43,3 +43,7 @@ class VM:
         try: s.cmd('quit')
         except Exception: pass
         s.p.wait()
+def stdfs(*a):
+    """what is on the STDfs partition of the disk; None: it has none (tests/host/stdfs_look.c)"""
+    L = B/'stdfs_look'; L.exists() or subprocess.run(['gcc', '-DSTDFS_TEST', '-I', str(ROOT/'tests/host'), '-O1', '-w', '-o', str(L), str(ROOT/'tests/host/stdfs_look.c')], check=True)
+    r = subprocess.run([str(L), str(B/'disk.img'), *a], capture_output=True); return None if b'no STDfs partition' in r.stdout else r.stdout
