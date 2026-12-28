@@ -48,11 +48,11 @@ say "making the bootable image (${ESP_MB} MB)"
 E=$B/esp.img; rm -f $E $ISO; truncate -s ${ESP_MB}M $E
 mformat -i $E -F -c 2 -v SILDENOS ::
 mcopy -i $E -s -Q $S/efi $S/system $S/src $S/home ::/
-# USB sticks and disks use the large, writable partition; CDs can only point at an image below 32 MB, so Linux is not on it, and of the sources only what runs from them twice (install takes them from the snapshot)
+# USB sticks and disks use the large, writable partition; CDs can only point at an image below 32 MB, so Linux is not on it, and the sources only once, in the snapshot: the installer runs nothing from them
 I=$B/iso; rm -rf $I; mkdir -p $I/efi; cp README.md CHANGES.md docs/MANUAL.md $I/ 2>/dev/null || true
-truncate -s 31M $I/efi/cd.img; mformat -i $I/efi/cd.img -c 2 -v SILDENOS ::
-mv $S/src/vendor/tcc/include $B/keep; rm -rf $S/system/linux $S/src/{vendor,web,font,certs}; mkdir -p $S/src/vendor/tcc; mv $B/keep $S/src/vendor/tcc/include
-mcopy -i $I/efi/cd.img -s -Q $S/efi $S/system $S/src $S/home ::/
+truncate -s 31M $I/efi/cd.img; mformat -i $I/efi/cd.img -c 1 -v SILDENOS ::
+rm -rf $S/system/linux
+mcopy -i $I/efi/cd.img -s -Q $S/efi $S/system $S/home ::/
 xorriso -as mkisofs -quiet -V SILDENOS -J -R -o $ISO \
   -append_partition 2 0xef $E -appended_part_as_gpt \
   -e efi/cd.img -no-emul-boot $I 2>&1 | grep -v '^$' || true

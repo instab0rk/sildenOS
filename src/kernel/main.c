@@ -47,8 +47,7 @@ static void kernel_main(void) {
     if (session_resumed()) term_restore("/system/session.term");
     redraw();
     printf(T_HI "%s %s" T_TEXT "  snapshot " T_PC "%s" T_TEXT "\n", OS_NAME, OS_VERSION, sys.snapshot);
-    if (sys.installer) printf(T_HI "sildenOS installer" T_TEXT ". " T_HI "disks" T_TEXT " lists the disks, " T_HI "install" T_TEXT " puts sildenOS on one (it erases that disk).\n"
-                              T_SUB "Only what installing needs runs here; the touchpad, Wi-Fi, network, battery and live programs start on the installed system." T_TEXT "\n");
+    if (sys.installer) printf(T_HI "sildenOS installer" T_TEXT ". " T_HI "disks" T_TEXT ", " T_HI "install" T_TEXT ", " T_HI "upgrade" T_TEXT ", " T_HI "repair" T_TEXT ", " T_HI "forgot" T_TEXT "; " T_HI "setup" T_TEXT " is the menu.\n");
     else if (sys.safemode) { printf(T_GW "Safe mode: live files and settings were not loaded." T_TEXT "\n"); if (exists("/system/home.cfg") == 1) printf("Your files are on STDfs: " T_HI "stdfs on" T_TEXT " opens /home.\n"); }
     else { void linux_init(void); update_boot(); linux_init(); snprintf(p, sizeof p, "/system/snap/%s/src/live", sys.snapshot); { void builtin_init(void); builtin_init(); } load_step = loading; cc_load_all(p, 0); load_step = 0; { void programs_boot(void); programs_boot(); } }
     back = session_resumed(); if (back) { ed_session(0); printf(T_OK "Welcome back." T_TEXT " Everything is as you left it.\n"); session_done(); }
@@ -57,12 +56,13 @@ static void kernel_main(void) {
     { void user_boot(void); user_boot(); }
     splash_step(100, "ready");
     if (!sys.installer && src_diff(0)) printf(T_GW "/src has changes that are not in a snapshot." T_TEXT " " T_HI "diff" T_TEXT " shows them, " T_HI "build" T_TEXT " keeps them.\n");
-    printf("Type " T_HI "help" T_TEXT " for commands, " T_HI "Start+Space" T_TEXT " to find programs, files and settings, " T_HI "Start+H" T_TEXT " for all the keys.\n" T_HI "Start+Enter" T_TEXT " opens one more terminal, " T_HI "Start+Q" T_TEXT " closes a window, " T_HI "Start+B" T_TEXT " is the browser.\n");
+    if (!sys.installer) printf("Type " T_HI "help" T_TEXT " for commands, " T_HI "Start+Space" T_TEXT " to find programs, files and settings, " T_HI "Start+H" T_TEXT " for all the keys.\n" T_HI "Start+Enter" T_TEXT " opens one more terminal, " T_HI "Start+Q" T_TEXT " closes a window, " T_HI "Start+B" T_TEXT " is the browser.\n");
     { int log_crashed(void); if (log_crashed()) printf(T_GW "sildenOS did not end properly last time: a crash, or the power was cut." T_TEXT " " T_HI "log crash" T_TEXT " shows what happened just before.\n"); }
     set_status(C_TEXT, "Ready"); { void linux_hint(void); linux_hint(); } splash_end(); redraw();
     if (!back && !sys.safemode && !sys.installer) { void audio_jingle(int start); audio_jingle(1); }
     { void lag_start(void); lag_start(); }
     klog("READY %s %dx%d ro=%d live=%d\n", sys.snapshot, sys.xres, sys.yres, sys.readonly, sys.nmodules);
+    if (sys.installer) { int c_setup(int c, char **v); c_setup(0, 0); }
     for (;;) {
         char *l, *c;
         l = strdup(read_line(0)); for (c = l; *c == ' '; c++); if (*c) run_command(c); free(l);

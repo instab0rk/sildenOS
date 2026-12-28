@@ -20,6 +20,11 @@ kernel/fatmap.c
 kernel/vmdev.c
 kernel/share.c
 kernel/linux.c
+kernel/zstd.c
+kernel/sqfs.c
+kernel/box.c
+kernel/lxfs.c
+kernel/lx.c
 kernel/login.c
 kernel/wc.c
 kernel/edid.c
@@ -34,6 +39,7 @@ kernel/editor.c
 kernel/snapmeta.c
 kernel/snap.c
 kernel/install.c
+kernel/setup.c
 kernel/update.c
 kernel/medium.c
 kernel/netdev.c

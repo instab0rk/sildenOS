@@ -102,6 +102,9 @@ void con_write(const char *s, size_t n) {
     if (ticks_ms() - last > 40) refresh();
     check_break();
 }
+/* for programs that write as to a terminal (lx.c): the cursor, and changes inside the line */
+void term_cursor(int on) { cur_on = on; cux = cx; cuy = cy; }
+void term_edit(int what, int n) { if (!n) n = what == 'K' || what == 'J' ? 0 : 1; if (what == 'K' && !n) { if (LEN(cy) > cx) LEN(cy) = cx; } else if (what == 'C') { cx += n; if (cx >= width()) cx = width() - 1; } else if (what == 'D') cx = cx > n ? cx - n : 0; else if (what == 'G') cx = n > width() ? width() - 1 : n - 1; else if (what == 'P' && cx < LEN(cy)) { int l = LEN(cy); if (n > l - cx) n = l - cx; memmove(L(cy) + cx, L(cy) + cx + n, (l - cx - n) * sizeof(TC)); LEN(cy) = l - n; } else if (what == 'J' && (n == 2 || n == 3)) term_clear(); }
 void capture(char **b, size_t *n) { if (b) { *b = cap_buf; *n = cap_n; cap_on = 0; } else { cap_buf = malloc(256); cap_buf[0] = 0; cap_n = 0; cap_max = 256; cap_on = 1; } }
 void capture_stop(void) { if (cap_on) { cap_on = 0; free(cap_buf); } }
 /* The buffer is wrapped for the width there was when the text came. It is wrapped again for the width there is now:

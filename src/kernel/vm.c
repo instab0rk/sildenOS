@@ -89,8 +89,8 @@ static int gw(u64 a, const void *d, u64 n) { const u8 *s = d; while (n) { u8 *p 
 
 /* ---- the real interrupt controller of this core ---- */
 static int x2(void) { return rdmsr_(0x1B) >> 10 & 1; }                       /* it is reached through registers, not memory */
-static void la_w(u32 r, u32 x) { if (x2()) wrmsr_(0x800 + (r >> 4), x); else *(volatile u32 *)(vm_lapic + r) = x; }
-static u32 la_r(u32 r) { return x2() ? (u32)rdmsr_(0x800 + (r >> 4)) : *(volatile u32 *)(vm_lapic + r); }
+void la_w(u32 r, u32 x) { if (x2()) wrmsr_(0x800 + (r >> 4), x); else *(volatile u32 *)(vm_lapic + r) = x; }
+u32 la_r(u32 r) { return x2() ? (u32)rdmsr_(0x800 + (r >> 4)) : *(volatile u32 *)(vm_lapic + r); }
 static void kick(Vcpu *t) {
     int m = !thread_id(); u64 tpl = 0; if (!t->inside) return; if (m) tpl = BS->RaiseTPL(31);                      /* the main core shares its controller with the firmware */
     if (x2()) wrmsr_(0x830, (u64)t->phys << 32 | 0x4000 | V_KICK); else { while (la_r(0x300) >> 12 & 1) pause_(); la_w(0x310, t->phys << 24); la_w(0x300, 0x4000 | V_KICK); }

@@ -118,20 +118,8 @@ static int boot_entry(EFI_DP *hd) {
     { u16 bo[] = { 'B','o','o','t','O','r','d','e','r',0 }; n = sizeof order - 2; if (EFI_ERR(ST->RT->GetVariable(bo, &g, 0, &n, order + 1))) n = 0; order[0] = slot; for (i = 0; i < (int)(n / 2); i++) if (order[1 + i] != slot) order[1 + cnt++] = order[1 + i]; return !EFI_ERR(ST->RT->SetVariable(bo, &g, 7, (1 + cnt) * 2, order)); }
 }
 
-int cmd_install(int argc, char **argv) {
-    Disk *d; int i, ok; char *a, src[200], want[40]; u8 guid[16]; EFI_HANDLE p; EFI_DP *hd = 0; EFI_FILE *to, *keep; u64 bs, first, last, max; Snap s;
-    printf(T_HI "Install sildenOS on this machine" T_TEXT "\n\n"); cmd_disks();
-    if (!nd) return 1;
-    printf("\n" T_BAD "The disk you choose is erased completely, including Windows, Linux and all files on it." T_TEXT "\n");
-    a = read_line(T_HI "Disk number (empty = cancel): "); i = atoi(a);
-    if (i < 1 || i > nd) { printf("Cancelled. Nothing was changed.\n"); return 1; }
-    d = &dk[i - 1];
-    if (d->self) { printf(T_BAD "sildenOS is running from that disk." T_TEXT "\n"); return 1; }
-    if (d->bytes < (u64)256 << 20) { printf(T_BAD "That disk is too small (256 MB is the minimum)." T_TEXT "\n"); return 1; }
-    printf("\n  %s  %s  %u GB  (%s)\n", d->bus, d->model, (u32)(d->bytes / 1000000000), d->parts); snprintf(want, 40, "ERASE %d", i);
-    printf("To erase it and install, type " T_HI "%s" T_TEXT "\n", want);
-    a = read_line(T_HI "> "); if (strcmp(a, want)) { printf("Cancelled. Nothing was changed.\n"); return 1; }
-
+static int install_to(Disk *d) {
+    int ok; char src[200]; u8 guid[16]; EFI_HANDLE p; EFI_DP *hd = 0; EFI_FILE *to, *keep; u64 bs, first, last, max; Snap s;
     (*nobreak)++; bs = d->b->Media->BlockSize; first = (1 << 20) / bs; last = d->b->Media->LastBlock - 16384 / bs - 1; max = ((u64)32 << 30) / bs; if (last - first + 1 > max) last = first + max - 1;
     last = (last + 1) / first * first - 1;                             /* end on a 1 MB boundary */
     printf("\n  1/5 formatting ...\n"); flush();
@@ -165,6 +153,38 @@ int cmd_install(int argc, char **argv) {
     d->b->Flush(d->b); (*nobreak)--;
     printf("\n" T_OK "Installed and verified." T_TEXT " Remove the USB stick and type " T_HI "reboot" T_TEXT ".\nAt the first start you choose your user name and password.\n");
     return 0;
+}
+
+static int fits(Disk *d) { if (d->self) { printf(T_BAD "sildenOS is running from that disk." T_TEXT "\n"); return 0; } if (d->bytes < (u64)256 << 20) { printf(T_BAD "That disk is too small (256 MB is the minimum)." T_TEXT "\n"); return 0; } return 1; }
+int cmd_install(int argc, char **argv) {
+    Disk *d; int i; char *a, want[40]; printf(T_HI "Install sildenOS on this machine" T_TEXT "\n\n"); cmd_disks(); if (!nd) return 1;
+    printf("\n" T_BAD "The disk you choose is erased completely, including Windows, Linux and all files on it." T_TEXT "\n");
+    a = read_line(T_HI "Disk number (empty = cancel): "); i = atoi(a); if (i < 1 || i > nd) { printf("Cancelled. Nothing was changed.\n"); return 1; } d = &dk[i - 1]; if (!fits(d)) return 1;
+    printf("\n  %s  %s  %u GB  (%s)\n", d->bus, d->model, (u32)(d->bytes / 1000000000), d->parts); snprintf(want, 40, "ERASE %d", i);
+    printf("To erase it and install, type " T_HI "%s" T_TEXT "\n", want); a = read_line(T_HI "> "); if (strcmp(a, want)) { printf("Cancelled. Nothing was changed.\n"); return 1; } return install_to(d);
+}
+
+/* ---- for the menu of the installer (setup.c) ---- */
+int disks_count(void) { scan(); return nd; }
+/* what stands in the menu about disk i; 0: it cannot be used */
+int disk_line(int i, char *o, int n, char *more, int m) { Disk *d = &dk[i]; if (i < 0 || i >= nd) return 0; snprintf(o, n, "%-5s %-28.28s %5u GB", d->bus, d->model, (u32)(d->bytes / 1000000000)); snprintf(more, m, d->self ? "The installer has started from this one" : d->bytes < (u64)256 << 20 ? "Too small" : "Now on it: %s", d->parts); return !d->self && d->bytes >= (u64)256 << 20; }
+int disk_install(int i) { return i >= 0 && i < nd && fits(&dk[i]) ? install_to(&dk[i]) : 1; }
+/* the first disk with a sildenOS that is not this one. Its root is open afterwards; def: what it starts */
+static EFI_FILE *installed(EFI_HANDLE *dev, char *def) {
+    EFI_GUID g = G_SFS; EFI_HANDLE *h; u64 n = 0; int i, w = sys.readonly; EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED); EFI_FILE *to = 0, *from = root; Snap *l;
+    if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) return 0;
+    for (i = 0; i < (int)n && !to; i++) { EFI_BLK *b = proto(h[i], (EFI_GUID)G_BLK); if (h[i] == li->Device || (b && b->Media->ReadOnly) || !(root = open_root(h[i]))) continue; if (exists("/system/installer") != 1 && snap_default(def) && snap_list(&l) > 0) { free(l); to = root; *dev = h[i]; } else root->Close(root); }
+    root = from; sys.readonly = w; BS->FreePool(h); return to;
+}
+int installed_line(char *o, int n) { char def[32], u[40] = ""; EFI_HANDLE h; EFI_FILE *to = installed(&h, def), *from = root; char *t; Snap s; if (!to) return 0; root = to; if ((t = read_file("/system/user.cfg", 0))) cfg_get(t, "name", u, sizeof u); free(t); if (!snap_read(def, &s)) s.note[0] = 0; root = from; to->Close(to); snprintf(o, n, "%s%s%s%s%.60s", u[0] ? "Installed for " : "Installed", u, ", starting with snapshot ", def, s.note[0] ? "" : ""); if (s.note[0]) snprintf(o + strlen(o), n - strlen(o), " (%.60s)", s.note); return u[0] ? 2 : 1; }
+/* the way it starts: the boot manager from here, the firmware's list, and which snapshot. Nothing else is touched */
+int cmd_repair(int argc, char **argv) {
+    char def[32], *b, *q, *a; EFI_HANDLE h; EFI_FILE *to = installed(&h, def), *from = root; int w = sys.readonly, ok, i, n; size_t bn, m; Snap *l; EFI_DP *p; if (!to) { printf("No installed sildenOS was found.\n"); return 1; }
+    b = read_file("/efi/boot/bootx64.efi", &bn); (*nobreak)++; root = to; sys.readonly = 0; printf("  the boot manager ...\n"); ok = b && make_dir("/efi") && make_dir("/efi/boot") && write_file("/efi/boot/bootx64.efi", b, bn) && (q = read_file("/efi/boot/bootx64.efi", &m)) && m == bn && !memcmp(q, b, bn); free(b); (*nobreak)--;
+    if (!ok) printf(T_BAD "It could not be written." T_TEXT "\n"); printf("  the firmware's list ...\n"); for (p = proto(h, (EFI_GUID)G_DP); p && p->Type != 0x7f && p->Len >= 4 && !(p->Type == 4 && p->SubType == 1); p = (EFI_DP *)((u8 *)p + p->Len)); if (!p || p->Type != 4 || !boot_entry(p)) printf(T_GW "  the firmware refused; it can still find the disk by itself" T_TEXT "\n");
+    n = snap_list(&l); printf("\nIts snapshots:\n"); for (i = 0; i < n; i++) printf("  " T_HI "%2d" T_TEXT "  %-12s %-17s %s%s\n", i + 1, l[i].name, l[i].date, l[i].note, strcmp(l[i].name, def) ? "" : T_OK "  starts now" T_TEXT);
+    a = read_line(T_HI "Which one should start (empty = as it is)? "); i = atoi(a); if (i > 0 && i <= n) { strcpy(l[i - 1].state, "good"); ok = snap_write(&l[i - 1]) && set_default(l[i - 1].name) && ok; printf("From now on it starts " T_HI "%s" T_TEXT ".\n", l[i - 1].name); } free(l);
+    root = from; sys.readonly = w; to->Close(to); printf(ok ? T_OK "Done." T_TEXT "\n" : T_BAD "Not everything worked." T_TEXT "\n"); return !ok;
 }
 
 /* From the USB stick, for whoever does not remember the password of the installed sildenOS. The disk is not encrypted, so this gives nothing away */
