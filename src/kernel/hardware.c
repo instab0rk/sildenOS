@@ -92,7 +92,7 @@ static UsbIo *usb_at(EFI_HANDLE h, EFI_GUID g) {
     if (EFI_ERR(u->Interface(u, usb_f)) || !leads((void *)u->Device) || EFI_ERR(u->Device(u, usb_d)) || usb_d[1] != 1) return 0; return u;
 }
 /* The ports of the USB controllers, asked from the controllers themselves (xHCI 1.2, 5.3 and 5.4.8): the firmware leaves out some that are inside the laptop. Only read */
-static void usb_ports(void) {
+void usb_ports(void) {
     int b, d, f, i, n; static const char *const fast[] = { "?", "full", "low", "high", "super", "super+" };
     for (b = 0; b < 32; b++) for (d = 0; d < 32; d++) for (f = 0; f < 8; f++) { u32 id = laihost_pci_readd(0, b, d, f, 0), cmd, s; u64 bar; volatile u32 *c, *p; if (id == 0xffffffff || !id) { if (!f) break; continue; }
         if (laihost_pci_readd(0, b, d, f, 8) >> 8 == 0x0C0330) { bar = laihost_pci_readd(0, b, d, f, 0x10); if (bar & 4) bar |= (u64)laihost_pci_readd(0, b, d, f, 0x14) << 32; bar &= ~15ULL; cmd = laihost_pci_readd(0, b, d, f, 4);
