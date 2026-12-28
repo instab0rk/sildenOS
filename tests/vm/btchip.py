@@ -32,7 +32,7 @@ class Chip:
         return b
     def serve(s):
         while True:
-            s.c, _ = s.srv.accept(); s.w64 = 0; s.q = {0x81: queue.Queue(), 0x82: queue.Queue()}; s.listen = set(); s.pend = {}
+            s.c, _ = s.srv.accept(); s.w64 = 0; s.q = {0x81: queue.Queue(), 0x82: queue.Queue()}; s.listen = set(); s.pend = {}; s.rest = b''
             try: s.talk()
             except (EOFError, OSError): pass
     def talk(s):
@@ -59,7 +59,7 @@ class Chip:
     def flush(s):
         with s.lk:
             while 0x81 in s.listen and not s.q[0x81].empty(): s.out(103, 0, struct.pack('<BBH', 0x81, 0, len(d := s.q[0x81].get())), d)
-            while s.pend.get(0x82) and not s.q[0x82].empty(): i, n = s.pend[0x82].pop(0); d = s.q[0x82].get(); s.out(101, i, struct.pack('<BBHIH', 0x82, 0, len(d) & 0xffff, 0, len(d) >> 16), d)
+            while s.pend.get(0x82) and (s.rest or not s.q[0x82].empty()): i, n = s.pend[0x82].pop(0); d = s.rest or s.q[0x82].get(); s.rest = d[n:]; d = d[:n]; s.out(101, i, struct.pack('<BBHIH', 0x82, 0, len(d) & 0xffff, 0, len(d) >> 16), d)
     def control(s, i, b):
         ep, req, rt, st, val, idx, ln = struct.unpack('<BBBBHHH', b[:10]); d = b[10:]; r = None
         if rt == 0x80 and req == 6:

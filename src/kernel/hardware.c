@@ -91,25 +91,13 @@ static UsbIo *usb_at(EFI_HANDLE h, EFI_GUID g) {
     UsbIo *u = proto(h, g); memset(usb_d, 0, 512); memset(usb_f, 0, 512); if (!u || !leads(u) || !leads((void *)u->Device) || !leads((void *)u->Interface)) return 0;
     if (EFI_ERR(u->Interface(u, usb_f)) || !leads((void *)u->Device) || EFI_ERR(u->Device(u, usb_d)) || usb_d[1] != 1) return 0; return u;
 }
-/* What a USB controller has written down (xHCI 1.2, 5.4.6, 6.2, 6.4.2 and 6.5), only read: its slots, that is the devices it knows, as "number: port, address, state (1 default, 2 addressed, 3 in use),
- * packet size"; and what happened last, newest at the end: "c" a command (9 a slot, 11 an address, 12 in use, 13 changed, 10 gone), "t" a transfer, each with slot and result (1 good, 4 no answer, 17 a wrong
- * setting, 19 wrong moment), "p" something changed at a port */
-static void usb_diary(volatile u32 *c, u64 bar) {
-    volatile u32 *o = (void *)(bar + (c[0] & 255)), *r = (void *)(bar + (c[6] & ~31u) + 0x20), *e; u64 a = (o[12] & ~63u) | (u64)o[13] << 32, s; int i, k, n = o[14] & 255, big = c[4] & 4 ? 16 : 8; if (n > (int)(c[1] & 255)) n = c[1] & 255;
-    printf("%-12sslots", ""); if (a && mapped(a)) for (i = 1; i <= n; i++) { s = *(volatile u64 *)(a + i * 8) & ~63ULL; if (!s || !mapped(s)) continue; e = (void *)s; if (e[3] >> 27) printf(" %d: %d,%d,%d,%d", i, e[1] >> 16 & 255, e[3] & 255, e[3] >> 27, e[big + 1] >> 16); } printf("\n%-12slast ", "");
-    a = (r[4] & ~63u) | (u64)r[5] << 32; if (!(r[2] & 0xffff) || !a || !mapped(a)) { printf(" not to be seen\n"); return; } e = (void *)a; n = e[2] & 0xffff; a = (e[0] & ~63u) | (u64)e[1] << 32; if (!n || !a || !mapped(a) || !mapped(a + n * 16 - 1)) { printf(" not to be seen\n"); return; }
-    s = (r[6] & ~15u) | (u64)r[7] << 32; k = s >= a && s < a + n * 16 ? (int)((s - a) / 16) : 0;
-    for (i = 1, big = 0; i < n && big < 48; i++) { e = (void *)(a + ((k + n - i) % n) * 16); if ((e[3] >> 10 & 63) > 32 || ((e[3] >> 10 & 63) == 32 && e[2] >> 24 != 1 && e[2] >> 24 != 13)) big++; }      /* so far back for 48 things worth telling */
-    for (i--; i > 0; i--) { e = (void *)(a + ((k + n - i) % n) * 16); s = (e[0] & ~15u) | (u64)e[1] << 32; switch (e[3] >> 10 & 63) {
-        case 33: printf(" c%d/%d=%d", s && mapped(s) ? ((volatile u32 *)s)[3] >> 10 & 63 : 0, e[3] >> 24, e[2] >> 24); break; case 32: if (e[2] >> 24 != 1 && e[2] >> 24 != 13) printf(" t%d=%d", e[3] >> 24, e[2] >> 24); break; case 34: printf(" p%d", e[0] >> 24); } } printf("\n");
-}
 /* The ports of the USB controllers, asked from the controllers themselves (xHCI 1.2, 5.3 and 5.4.8): the firmware leaves out some that are inside the laptop. Only read */
-void usb_ports(int all) {
+void usb_ports(void) {
     int b, d, f, i, n; static const char *const fast[] = { "?", "full", "low", "high", "super", "super+" };
     for (b = 0; b < 32; b++) for (d = 0; d < 32; d++) for (f = 0; f < 8; f++) { u32 id = laihost_pci_readd(0, b, d, f, 0), cmd, s; u64 bar; volatile u32 *c, *p; if (id == 0xffffffff || !id) { if (!f) break; continue; }
         if (laihost_pci_readd(0, b, d, f, 8) >> 8 == 0x0C0330) { bar = laihost_pci_readd(0, b, d, f, 0x10); if (bar & 4) bar |= (u64)laihost_pci_readd(0, b, d, f, 0x14) << 32; bar &= ~15ULL; cmd = laihost_pci_readd(0, b, d, f, 4);
             printf(T_SUB "%-12s" T_TEXT "%02x:%02x.%d %04x:%04x", "USB ports", b, d, f, id & 0xffff, id >> 16); if (!(cmd & 2) || !bar || !mapped(bar) || !mapped(bar + 0x1000)) { printf(", asleep\n"); } else {
-                c = (void *)bar; p = (void *)(bar + (c[0] & 255)); n = c[1] >> 24; printf(", %d ports, %s:", n, p[1] & 1 ? "stopped" : "runs"); for (i = 0; i < n && i < 32; i++) { s = p[0x100 + i * 4]; if (s & 1) printf(" %d %s%s", i + 1, fast[(s >> 10 & 15) < 6 ? s >> 10 & 15 : 0], s & 2 ? "" : " (not in use)"); } printf(" | power"); for (i = 0; i < n && i < 32; i++) printf(" %x", p[0x100 + i * 4]); printf("\n"); if (all) usb_diary(c, bar); } }
+                c = (void *)bar; p = (void *)(bar + (c[0] & 255)); n = c[1] >> 24; printf(", %d ports, %s:", n, p[1] & 1 ? "stopped" : "runs"); for (i = 0; i < n && i < 32; i++) { s = p[0x100 + i * 4]; if (s & 1) printf(" %d %s%s", i + 1, fast[(s >> 10 & 15) < 6 ? s >> 10 & 15 : 0], s & 2 ? "" : " (not in use)"); } printf(" | power"); for (i = 0; i < n && i < 32; i++) printf(" %x", p[0x100 + i * 4]); printf("\n"); } }
         if (!f && !(laihost_pci_readd(0, b, d, 0, 0x0C) >> 16 & 0x80)) break; }
 }
 static int bluetooth(void *a_) {
@@ -136,7 +124,7 @@ int c_hardware(int c, char **v) {
         if (!f && !(laihost_pci_readd(0, bus, d, 0, 0x0C) >> 16 & 0x80)) break;
     }
     if (sys.installer || sys.safemode) { printf(T_GW "This start only runs the basics. For the rest type installer off, then reboot, and hardware again." T_TEXT "\n"); return 0; }
-    { void usbhid_show(void); usbhid_show(); } guarded(bluetooth, 0, "the list of USB devices"); usb_ports(0); L("touchpad"); printf("%s\n", touchpad_status()); L("screen"); printf("%s\n", touchscreen_status() ? touchscreen_status() : "no touch screen on I2C"); { const char *touch_seen(void); if (touch_seen()[0]) printf("%-12s%s\n", "", touch_seen()); }
+    { void usbhid_show(void); usbhid_show(); } guarded(bluetooth, 0, "the list of USB devices"); usb_ports(); L("touchpad"); printf("%s\n", touchpad_status()); L("screen"); printf("%s\n", touchscreen_status() ? touchscreen_status() : "no touch screen on I2C"); { const char *touch_seen(void); if (touch_seen()[0]) printf("%-12s%s\n", "", touch_seen()); }
     L("PS/2"); printf("%s\n", kbd_mouse_status()); if (kbd_aux_name()[0]) { L(""); printf("%s\n", kbd_aux_name()); }
     { int fan, t = temperature(&fan); L("heat"); if (t >= 0) printf("%d\xc2\xb0""C, ", t); else printf("no sensor, "); if (fan >= 0) printf("fan %d, ", fan); printf("%s\n", fan_kind()); }
     if (acpi_ready()) { guarded(listed, 0, "hardware"); lai_deadline = 0; } return 0;
