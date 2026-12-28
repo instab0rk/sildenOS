@@ -617,7 +617,8 @@ Programs can have it too: `Screen.scrollBegin(x, y, w, h, top, lines)`, draw the
 area, `Screen.scrollEnd()` (C: `scroll_begin`, `scroll_end`); the keys `wheelup` and `wheeldown` still say when `top`
 changes. Without that a program scrolls by whole lines, as before. `video` tells how long a picture takes.
 
-- **PS/2 mice and touchpads**, with the wheel, when `keyboard own` is on (the default).
+- **PS/2 mice and touchpads**, with the wheel, when `keyboard own` is on (the default). Hold the middle button and move: that scrolls, as on a ThinkPad with the TrackPoint.
+- **Synaptics touchpads on the PS/2 port** (ThinkPads; `src/kernel/synaptics.c`), version 7.5 and newer, with the same gestures as those of newer laptops, and the TrackPoint and its buttons behind them. `mouse` shows what was found.
 - **USB mice**, if the PC's firmware has a driver for them (many do not).
 
 `mouse` shows the state, `mouse speed 1-40` (default 10) sets the speed, `mouse off` hides the pointer,
@@ -640,7 +641,7 @@ the emulator; `--acpi file.aml` adds such tables to `run.sh`), `tests/host/touch
 pretend ACPI tables, I2C controller, touchpad and firmware driver, since the emulator has no I2C touchpad; needs iasl from
 `acpica`), `tests/vm/takeover.py` (with `tests/vm/fakefw.c`, pretend laptop firmware that keeps using the I2C buses),
 `tests/vm/live.py` (a kernel with pretend I2C hardware, fingers on it, and five kinds of firmware that is in the way),
-`tests/host/gesture_test.c` (pretend fingers), `tests/host/gesture_feel.c` (how scrolling feels, in numbers), `tests/vm/zoom.py` (text sizes), `tests/vm/scroll.py` (smooth scrolling, measured in pictures), `tests/vm/splash.py` (the start and the zoom, in pictures), `tests/vm/select.py` (copy and paste), `tests/vm/touch.py`
+`tests/host/gesture_test.c` (pretend fingers), `tests/host/synaptics_test.c` (a pretend touchpad of a ThinkPad), `tests/host/gesture_feel.c` (how scrolling feels, in numbers), `tests/vm/zoom.py` (text sizes), `tests/vm/scroll.py` (smooth scrolling, measured in pictures), `tests/vm/splash.py` (the start and the zoom, in pictures), `tests/vm/select.py` (copy and paste), `tests/vm/touch.py`
 (fingers in the running system: `mouse play <file>` plays them back).
 
 ## Files and aliases
@@ -885,7 +886,7 @@ GitHub does the rest (`.github/workflows/release.yml`): it builds the ISO, start
 
 Tests: `tests/vm/web.py` (the browser), `tests/vm/js.py` (JavaScript; `tests/data/js/*.txt` are Chrome's answers), `tests/vm/linux.py`, `tests/vm/e2e.py`, `tests/vm/extra.py`, `tests/vm/net.py` (needs root and openssl), `tests/vm/firewall.py` (needs root), `tests/vm/new11.py`, `tests/vm/sleep.py`, `tests/vm/kbd.py`, `tests/vm/mouse.py`, `tests/vm/hang.py`, `tests/vm/battery.py`, `tests/vm/fan.py`, `tests/vm/cores.py`, `tests/vm/lag.py`, `tests/vm/zoom.py`, `tests/vm/select.py`, `tests/vm/touch.py`, `tests/vm/takeover.py`. They reset the virtual machine.
 Without the emulator: `tests/host/web_fuzz.py` (damaged pages for the page engine), `tests/host/js_fuzz.sh` (random changes by scripts), `tests/host/brotli_test.py`, `tests/host/touchpad_test.sh`, `tests/host/tls13_test.sh` (against OpenSSL's and, if installed, GnuTLS's
-servers), `tests/host/inflate_test.py`, `tests/host/cookie_test.c`, `tests/host/pointer_test.c`, `tests/host/gesture_test.c`, `tests/host/wifi_test.sh`, `tests/host/wpa_test.sh`, `tests/host/wpa_handshake.py`, `tests/host/mt7921_layout.c`.
+servers), `tests/host/inflate_test.py`, `tests/host/cookie_test.c`, `tests/host/pointer_test.c`, `tests/host/gesture_test.c`, `tests/host/synaptics_test.c`, `tests/host/wifi_test.sh`, `tests/host/wpa_test.sh`, `tests/host/wpa_handshake.py`, `tests/host/mt7921_layout.c`.
 
 ## Licences
 

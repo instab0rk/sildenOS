@@ -12,7 +12,7 @@
 #include "kernel.h"
 void touchpad_start(void); void touchpad_poll(void); int touchpad_polled(void); const char *touchpad_status(void); int touchpad_reports(void);
 const char *touchscreen_status(void); void touchpad_mode(int multi); void touchpad_set(int on); void touchpad_log(void);
-const char *kbd_mouse_status(void);
+const char *kbd_mouse_status(void); void aux_tick(void); void syn_poll(int gestures); int syn_on(void);
 
 #define G_SPTR {0x31878c87,0x0b75,0x11d5,{0x9a,0x4f,0x00,0x90,0x27,0x3f,0xc1,0x4d}}
 #define G_APTR {0x8d59d32b,0xc655,0x4ae9,{0x9b,0x15,0xf2,0x59,0x04,0x99,0x2a,0x43}}
@@ -38,6 +38,13 @@ static const char *src_name[3] = { "PS/2", "touchpad", "firmware" };
 /* One report. dx16, dy16: 1/16 counts of a device with about 8 counts per mm. Slow movement is exact (0.75 pixel per
  * count at 1920 wide, speed 10); fast movement goes up to 2.4 times as far, by speed rather than by size of the report. */
 static u64 moved_at;
+/* The middle button held while the pointer moves: that scrolls, as people know it from the TrackPoint. Pressed and let go without moving it is a click, which is why the press waits
+ * until it is clear which of the two it is. 1: a click has to be sent now. midscroll: 1/256 pixels, positive shows what is further down */
+static volatile int midscroll; static int mid_down, mid_far;
+static void button_news(int all) { if (all != cur_b) { int n = (bh + 1) & 31; if (n != bt) { bq[bh] = all; bh = n; } cur_b = all; } }
+static int middle(int *dx, int *dy, int *b) {
+    int click = 0; if (*b & 4) { if (!mid_down) mid_down = 1, mid_far = 0; if (mid_far < 1024) mid_far += abs(*dx) + abs(*dy); if (mid_far >= 1024) midscroll += *dy; *dx = *dy = 0; *b &= ~4; } else if (mid_down) mid_down = 0, click = mid_far < 1024; return click;
+}
 static void move(int src, int dx16, int dy16, int wheel, int b) {
     moved_at = ticks_ms();
     u64 t = BS->RaiseTPL(16), now = ticks_ms(); int w = sys.cols * sys.fw, dt = (int)(now - src_t[src]), ax = dx16 < 0 ? -dx16 : dx16, ay = dy16 < 0 ? -dy16 : dy16, v, m, all, cap;
@@ -48,11 +55,11 @@ static void move(int src, int dx16, int dy16, int wheel, int b) {
     m = v <= 600 ? 256 : v >= 3500 ? 614 : 256 + (v - 600) * 358 / 2900;
     dx16 = (int)((i64)dx16 * speed * w / 1600 * m / 256); dy16 = (int)((i64)dy16 * speed * w / 1600 * m / 256);     /* now 1/256 pixel */
     cap = w * 256 / 8; if (dx16 > cap) dx16 = cap; if (dx16 < -cap) dx16 = -cap; if (dy16 > cap) dy16 = cap; if (dy16 < -cap) dy16 = -cap;
+    if (src == 0 && middle(&dx16, &dy16, &b)) button_news(src_b[0] | src_b[1] | src_b[2] | 4);
     adx += dx16; ady += dy16; awh += wheel; nin++; src_n[src]++; src_t[src] = now;
     if (dx16 || dy16 || b != src_b[src]) { tr[trn & 31].t = (u32)now; tr[trn & 31].dx = dx16 / 256; tr[trn & 31].dy = dy16 / 256; tr[trn & 31].src = src; tr[trn & 31].b = b; trn++; }
     src_b[src] = b; all = src_b[0] | src_b[1] | src_b[2];                                       /* one device's "nothing pressed" must not end another's click */
-    if (all != cur_b) { int n = (bh + 1) & 31; if (n != bt) { bq[bh] = all; bh = n; } cur_b = all; }
-    BS->RestoreTPL(t);
+    button_news(all); BS->RestoreTPL(t);
     if (moved) ((EFI_STATUS (*)(EFI_EVENT))BS->SignalEvent)(moved);
 }
 /* dx, dy in counts (y grows downwards), wheel in notches (up is positive), buttons: 1 left, 2 right, 4 middle.
@@ -188,7 +195,7 @@ EFI_EVENT pointer_event(void) { return moved; }
 /* firmware pointers are asked rather than waited for: an event that is always "ready" would keep the CPU busy */
 int pointer_events(EFI_EVENT *ev, int max) { return 0; }
 int pointer_busy(void);
-int pointer_wait_ms(void) { int b = pointer_busy(); return touchpad_polled() ? (b ? 3 : 8) : b ? 8 : nsp + nap ? 20 : 100; }  /* the touchpad is read by asking it, so often */
+int pointer_wait_ms(void) { int b = pointer_busy(); return touchpad_polled() || syn_on() ? (b ? 3 : 8) : b ? 8 : nsp + nap ? 20 : 100; }  /* the touchpad is read by asking it, so often */
 int pointer_cell(int *x, int *y) {
     if (!enabled || !sys.fw || !sys.fh) return 0;
     *x = px / 256 / sys.fw; *y = py / 256 / sys.fh;
@@ -276,10 +283,10 @@ int pointer_poll(Key *k) {
     if (!started) start();
     { extern int screen_hold, locked; static u64 first; if (!first || (!tp_started && (screen_hold || locked))) first = ticks_ms(); late = ticks_ms() - first > 2500; }      /* not during the start: the firmware and the other parts of the system get time to settle first */
     if (!tp_started && !sys.safemode && !sys.installer && late) { tp_started = 1; touchpad_start(); }
-    touchpad_poll(); touch_tick(ticks_ms());
+    touchpad_poll(); aux_tick(); syn_poll(gestures); touch_tick(ticks_ms());
     poll_firmware(); if (play) play_step();
     { u64 t = BS->RaiseTPL(16);
-      dx = adx; dy = ady; dw = awh; dz = azoom; n = nin; adx = ady = awh = azoom = nin = 0;
+      dx = adx; dy = ady; dw = awh; dz = azoom; n = nin; ascroll += midscroll; adx = ady = awh = azoom = nin = midscroll = 0;
       if (bt != bh) { b = bq[bt]; bt = (bt + 1) & 31; }
       BS->RestoreTPL(t); }
     reports += n;

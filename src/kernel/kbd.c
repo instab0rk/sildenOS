@@ -118,10 +118,12 @@ int kbd_held(int c) { return c == 29 ? lct : c == 97 ? rct : c == 42 ? lsh : c =
 /* ---- a PS/2 mouse or touchpad on the controller's second port ---- */
 void mouse_input(int dx, int dy, int wheel, int b);
 static int aux_on, aux_id, aux_n, aux_stale, aux_packets; static u8 aux_p[4]; static char aux_why[80] = "not started (needs: keyboard own)"; static EFI_HANDLE fw_mouse;
+int syn_start(void); void syn_end(void); int syn_on(void); int syn_byte(int b); void syn_fresh(void); void syn_late(void); static int aux_mid, aux_again; static volatile u32 aux_at;      /* aux_mid: in the middle of a packet; aux_at: when the last byte came */
 static void aux_byte(int b) {
     int dx, dy, w = 0;
-    aux_stale = 0;
+    aux_stale = 0; aux_at = (u32)ticks_ms(); aux_mid = 1;
     if (!aux_on) return;
+    if (syn_on()) { static int n; if (!(++n % 6)) aux_packets++; if (syn_byte(b)) aux_again = 1; return; }
     if (!aux_n && !(b & 8)) return;                              /* out of step: the first byte always has bit 3 set */
     aux_p[aux_n++] = b;
     if (aux_n < (aux_id == 3 ? 4 : 3)) return;
@@ -132,15 +134,27 @@ static void aux_byte(int b) {
     aux_packets++;
     mouse_input(dx, -dy, -w, aux_p[0] & 7);                     /* PS/2 counts up and wheel-down as positive */
 }
+/* The controller holds a single byte, and the next one comes a thousandth of a second after that was fetched. Our timer looks every 10 ms, and a touchpad sends 480 bytes
+ * a second: with one byte for every look it is late, and keys wait behind it. So while something moves another thread of the processor fetches them (pump), and until that one
+ * is there the timer waits a moment for the rest of a packet. port_: who is at the controller */
+static volatile int port_, pumping, pump_end; static volatile u16 pq[512]; static volatile u32 pqh, pqt; int xchg_(volatile int *p, int v); void pause_(void); u64 rdtsc_(void); u64 tsc_ms(void);
+static void port_take(void) { while (xchg_(&port_, 1)) pause_(); }
+static int pump(void *arg) {
+    u64 ms = tsc_ms(), last = rdtsc_(); pumping = 1;
+    while (!pump_end && rdtsc_() - last < ms * 300) { int s, i; port_take(); if (pqh - pqt < 500) { s = inb_(0x64); if (s != 0xFF && s & 1) { pq[pqh & 511] = inb_(0x60) | (s & 0x20) << 3; pqh++; if (s & 0x20) last = rdtsc_(); } } port_ = 0; for (i = 0; i < 300; i++) pause_(); }
+    pumping = 0; return 1;
+}
 static void kpoll(EFI_EVENT e, void *ctx) {
-    int i, s, aux = 0;
+    int i, s, aux = 0; u64 t0 = rdtsc_(), ms = tsc_ms(); port_take();
+    while (pqt != pqh) { s = pq[pqt & 511]; pqt++; if (s & 0x100) aux_byte(s & 255), aux = 1; else scan(s & 255); }
     for (i = 0; i < 32; i++) {
         s = inb_(0x64);
+        if (s != 0xFF && !(s & 1) && aux && !pumping && ((syn_on() ? aux_mid : aux_n) != 0) && rdtsc_() - t0 < ms * 6) { u64 t = rdtsc_(); while (!((s = inb_(0x64)) & 1) && rdtsc_() - t < ms * 3 / 2) pause_(); }
         if (s == 0xFF || !(s & 1)) break;
         if (s & 0x20) { aux_byte(inb_(0x60)); aux = 1; continue; }   /* from the mouse or touchpad */
         scan(inb_(0x60));
     }
-    if (!aux && aux_n && ++aux_stale > 5) aux_n = 0;            /* half a packet, then nothing: start again */
+    port_ = 0; if (!aux && (aux_n || aux_mid) && ++aux_stale > 5) aux_n = aux_mid = 0, syn_late();            /* half a packet, then nothing: start again */
 }
 
 int kbd_get(Key *k) {
@@ -196,6 +210,7 @@ static void aux_off(int cfg0, const char *why) {                  /* back to how
 }
 /* who is it? Synaptics and Elan touchpads and TrackPoints pretend to be a simple mouse until they are asked in their own way */
 static char aux_who[90];
+int aux_send(int c) { return aux_cmd(c); } int aux_answer(int *v) { return read_aux(v); }      /* for synaptics.c */
 static int aux_ask(int c, int *a, int n) { int i; if (!aux_cmd(c)) return 0; for (i = 0; i < n; i++) if (!read_aux(&a[i])) return 0; return 1; }
 static int syn_ask(int q, int *a) { int i; for (i = 6; i >= 0; i -= 2) if (!aux_cmd(0xE8) || !aux_cmd(q >> i & 3)) return 0; return aux_ask(0xE9, a, 3); }
 static void aux_name(void) {
@@ -217,12 +232,18 @@ static void aux_start(void) {
     if (cfg != cfg0) ctl_write_cfg(cfg);
     if (!aux_cmd(0xF6)) { aux_off(cfg0, "no PS/2 mouse or touchpad"); return; }
     aux_name(); aux_cmd(0xF6);
-    if (aux_cmd(0xF3) && aux_cmd(200) && aux_cmd(0xF3) && aux_cmd(100) && aux_cmd(0xF3) && aux_cmd(80) && aux_cmd(0xF2) && read_aux(&v)) aux_id = v;   /* the wheel "knock" */
-    if (aux_cmd(0xF3)) aux_cmd(100);
+    syn_fresh(); if (syn_start()) ; else { aux_cmd(0xF6); if (aux_cmd(0xF3) && aux_cmd(200) && aux_cmd(0xF3) && aux_cmd(100) && aux_cmd(0xF3) && aux_cmd(80) && aux_cmd(0xF2) && read_aux(&v)) aux_id = v;   /* the wheel "knock" */
+    if (aux_cmd(0xF3)) aux_cmd(100); }
     if (!aux_cmd(0xF4)) { aux_off(cfg0, "the mouse did not start"); return; }
     /* the keyboard must still answer, and still be set up as before */
-    if (!dev_cmd(0xEE, 0xEE) || !ctl_read(0x20, &v) || (v & 0x51) != (cfg0 & 0x51)) { aux_cmd(0xF5); aux_off(cfg0, "switched off again: the keyboard did not answer properly with it on"); dev_cmd(0xF4, 0xFA); return; }
-    aux_on = 1; snprintf(aux_why, sizeof aux_why, "own driver, %s", aux_id == 3 ? "with wheel" : "no wheel");
+    if (!dev_cmd(0xEE, 0xEE) || !ctl_read(0x20, &v) || (v & 0x51) != (cfg0 & 0x51)) { syn_end(); aux_cmd(0xF5); aux_off(cfg0, "switched off again: the keyboard did not answer properly with it on"); dev_cmd(0xF4, 0xFA); return; }
+    aux_on = 1; snprintf(aux_why, sizeof aux_why, "own driver, %s", syn_on() ? "a touchpad with all its fingers" : aux_id == 3 ? "with wheel" : "no wheel");
+}
+int smp_threads(void);
+/* from the main program, all the time (pointer.c): the other thread, and a touchpad that has to be told everything again */
+void aux_tick(void) {
+    static int job = -1, again; if (job >= 0) { if (!task_done(job)) goto lost; task_join(job); job = -1; } if (on && aux_on && !pump_end && (u32)ticks_ms() - aux_at < 100 && smp_threads() > 1) job = spawn(pump, 0);
+lost: if (aux_again) { aux_again = 0; if (on && aux_on && again < 5) { u64 t = BS->RaiseTPL(31); again++; port_take(); aux_start(); pqt = pqh; port_ = 0; BS->RestoreTPL(t); klog("keyboard: the touchpad was started again: %s\n", aux_why); } }
 }
 const char *kbd_mouse_status(void) { static char b[120]; if (!aux_on) return aux_why; snprintf(b, sizeof b, "%s, %d packets", aux_why, aux_packets); return b; }
 static int is_ps2_keyboard(EFI_HANDLE h) { return is_pnp(h, 0x0300); }
@@ -264,8 +285,8 @@ static int start(void) {
 }
 static void stop(void) {
     if (!on) return;
-    BS->SetTimer(tick, 0, 0); BS->CloseEvent(tick); on = 0;
-    if (aux_on) { u64 t = BS->RaiseTPL(31); aux_cmd(0xF5); BS->RestoreTPL(t); aux_on = 0; strcpy(aux_why, "not started (needs: keyboard own)"); }
+    BS->SetTimer(tick, 0, 0); BS->CloseEvent(tick); on = 0; { int i; pump_end = 1; for (i = 0; i < 100 && pumping; i++) BS->Stall(1000); pump_end = 0; pqt = pqh; }
+    if (aux_on) { u64 t = BS->RaiseTPL(31); syn_end(); aux_cmd(0xF5); BS->RestoreTPL(t); aux_on = 0; strcpy(aux_why, "not started (needs: keyboard own)"); }
     give_back(); strcpy(why, "firmware driver (keyboard firmware)");
 }
 void kbd_init(void) {
@@ -281,7 +302,7 @@ void kbd_init(void) {
     if (!sys.readonly) write_note("/system/keyboard.cfg", "keyboard=own\n");
     klog("keyboard: %s\n", why);
 }
-int kbd_own(void) { return on; }
+int kbd_own(void) { return on; } const char *kbd_why(void) { return why; }
 int usbhid_own(int own); void usbhid_show(void);
 int c_keyboard(int c, char **v) {
     if (c > 2 && !strcmp(v[1], "usb") && (!strcmp(v[2], "own") || !strcmp(v[2], "firmware"))) { usbhid_own(v[2][0] == 'o'); if (!write_file("/system/usb.cfg", v[2], strlen(v[2]))) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n"); return 0; }
@@ -292,7 +313,7 @@ int c_keyboard(int c, char **v) {
     }
     printf("built-in keyboard  " T_HI "%s" T_TEXT "\n", why);
     printf("layout             " T_HI "%s" T_TEXT "   (keymap no | us)\n", sys.keymap);
-    if (on || fed) printf("bytes read         %d\n", (int)bytes); usbhid_show();
+    if (on || fed) printf("bytes read         %d\n", (int)bytes); { char b[300]; void linux_keys(char *, int); linux_keys(b, sizeof b); printf("keys for Firefox   %s\n" T_SUB "                   how many ms it was down, + until Linux took it, + until the next picture" T_TEXT "\n", b); } usbhid_show();
     printf(T_SUB "own: sildenOS reads the PS/2 keyboard itself, so every key of the layout works (also < > |).\n"
            "firmware: the PC's own driver, US keys only. For USB: keyboard usb own | firmware." T_TEXT "\n");
     return 0;

@@ -319,7 +319,14 @@ int vm_frozen(void) { return M.on && M.frozen; }
 void vm_freeze(int on) { int i; if (!M.on || M.frozen == on) return; xchg_(&M.frozen, on); for (i = 0; i < M.n; i++) kick(&M.v[i]); }
 void linux_watch(void);
 /* what the main core does for Linux, whenever it waits for something (input.c) */
-void vm_poll(void) { if (!M.on) return; if (M.npool < POOL) { u64 t = ticks_us(); M.wants = 0; while (M.npool < POOL && refill(1) && ticks_us() - t < 5000); } vmdev_poll(); linux_watch(); }
+/* A core that sleeps is woken by its own timer or by a kick. In some PCs that can come late or not at all, and then Firefox stands still until something else happens, such as another key.
+ * So the main core, which comes by every few milliseconds, looks after them, and counts how often that was needed */
+static struct { u32 timers, kicks; int most; } late; 
+static void wake_late(void) {
+    int i, k; u64 t = rdtsc_(), ms = M.tsc_khz; if (M.frozen || M.stop) return; for (i = 0; i < M.n; i++) { Vcpu *v = &M.v[i]; u64 d = v->deadline, nap = v->nap; static u64 told[MAXV]; u32 w = 0; if (!nap || t < nap + ms * 3 || t < told[i] + ms * 3) continue;
+        if (d && t > d + ms * 3) { late.timers++; if (d != 1 && (int)((t - d) / ms) > late.most) late.most = (int)((t - d) / ms); told[i] = t; kick(v); continue; } for (k = 0; k < 8; k++) w |= v->irr[k]; if (w || (!i && pic_pending() >= 0)) late.kicks++, told[i] = t, kick(v); } }
+void vm_late(char *o, int n) { snprintf(o, n, "%u timers late, up to %d ms; %u calls repeated", late.timers, late.most, late.kicks); }
+void vm_poll(void) { if (!M.on) return; wake_late(); if (M.npool < POOL) { u64 t = ticks_us(); M.wants = 0; while (M.npool < POOL && refill(1) && ticks_us() - t < 5000); } vmdev_poll(); linux_watch(); }
 /* the main core's rest while Linux runs: until a request, an interrupt, or the time is over */
 u64 vm_due(void);
 void vm_rest(int ms) { static int can = -1; u64 end = rdtsc_() + M.tsc_khz * ms, due = vm_due(); u32 seen = vm_work, c[4]; if (can < 0) { cpuid2(1, 0, c); can = (c[2] >> 3 & 1) && !(c[2] >> 31); } if (vmdev_busy() || M.wants) return; if (due && due < end) end = due; while (vm_work == seen && !M.stop && rdtsc_() < end) { if (can && (end != due || rdtsc_() + M.tsc_khz < end)) vm_doze(&vm_work, seen); else BS->Stall(50); } }      /* a picture that waits is shown on time: the last millisecond before it without sleep */

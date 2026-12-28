@@ -211,7 +211,7 @@ int vm_net_in(const u8 *ip, const u8 *q, int len) {
 static void net_out(void) { static Seg s[40]; static u8 b[1700]; int n, head, k = 0; while (k++ < 128 && (n = take(&dev[NET].q[1], s, 40, &head)) >= 0) { u32 l = gather(s, n, 0, b, 0, sizeof b); done(NET, 1, head, 0); if (l > 12 + 14) from_linux(b + 12, (int)l - 12); } if (k > 128) or_(&dev[NET].kick, 2); }
 
 /* ---- keyboard and pointer ---- */
-enum { NEV = 1024 }; static struct { u16 type, code; u32 value; } ev[2][NEV]; static u32 evh[2], evt[2];
+enum { NEV = 1024 }; static struct { u16 type, code; u32 value; } ev[2][NEV]; static u32 evh[2], evt[2]; static u64 taken_at[NEV];      /* when Linux took it: vm_took() */
 static void bit(u8 *b, int k) { b[k >> 3] |= 1 << (k & 7); }
 static void input_cfg(int i) {
     Dev *d = &dev[i]; u8 *b = d->cfg + 8; int sel = d->cfg[0], sub = d->cfg[1], n = 0, k; memset(b, 0, 128);
@@ -223,8 +223,9 @@ static void input_cfg(int i) {
 }
 extern u64 last_key_at; void vm_inputs(u32 *o) { o[0] = evh[0]; o[1] = evt[0]; o[2] = evh[1]; o[3] = evt[1]; }
 void vm_input(int k, int type, int code, int value) { last_key_at = ticks_ms(); /* using Firefox is using the PC: it does not lock */ if (!running || evh[k] - evt[k] >= (type == 1 || !type ? NEV : NEV / 2)) return;  /* when Linux is behind, movements are left out, but not that a key was let go */ ev[k][evh[k] % NEV].type = type; ev[k][evh[k] % NEV].code = code; ev[k][evh[k] % NEV].value = value; evh[k]++; }
-static void input_go(int i) { int k = i - KEYS, n, head; Seg s[4]; while (evt[k] != evh[k] && (n = take(&dev[i].q[0], s, 4, &head)) >= 0) { done(i, 0, head, gather(s, n, 1, &ev[k][evt[k] % NEV], 0, 8)); evt[k]++; } while ((n = take(&dev[i].q[1], s, 4, &head)) >= 0) done(i, 1, head, 0); }
+static void input_go(int i) { int k = i - KEYS, n, head; Seg s[4]; while (evt[k] != evh[k] && (n = take(&dev[i].q[0], s, 4, &head)) >= 0) { done(i, 0, head, gather(s, n, 1, &ev[k][evt[k] % NEV], 0, 8)); if (!k) taken_at[evt[k] % NEV] = ticks_ms(); evt[k]++; } while ((n = take(&dev[i].q[1], s, 4, &head)) >= 0) done(i, 1, head, 0); }
 
+u64 vm_took(u32 i) { return (int)(evt[0] - i) > 0 && evt[0] - i < NEV ? taken_at[i % NEV] : 0; }
 /* ---- the screen ----
  * Linux draws into its own memory and says which part has changed. Nothing is copied but from there to the real screen. The answer to that
  * message comes when it is the picture's turn (vm_news), so Linux never draws more pictures than can be seen. */
