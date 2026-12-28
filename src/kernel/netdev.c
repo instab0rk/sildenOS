@@ -16,28 +16,34 @@ typedef struct {
     EFI_STATUS (*GetStatus)(void *, u32 *irq, void **txbuf); EFI_STATUS (*Transmit)(void *, u64 hdr, u64 len, void *buf, void *src, void *dst, u16 *proto);
     EFI_STATUS (*Receive)(void *, u64 *hdr, u64 *len, void *buf, void *src, void *dst, u16 *proto); EFI_EVENT WaitForPacket; SNPMODE *Mode;
 } SNP;
-static SNP *snp; static u8 *txpool; static u32 txbusy;
+static SNP *snp; static EFI_HANDLE snp_h; static u8 *txpool; static u32 txbusy;
+/* The card may be in a dock that is unplugged: the firmware takes its driver away then, from a timer of its own, between two of our lines. So sildenOS holds the card as a driver does (usbhid.c),
+ * the firmware tells it beforehand, and it lets go: snp_gone(). Without that the firmware keeps half of a driver, for a device whose memory it has freed. While the card is spoken to, that timer waits */
+int driver_take(EFI_HANDLE h, EFI_GUID *g, void **x, u32 how); void driver_leave(EFI_HANDLE h, EFI_GUID *g);
+#define WITH_CARD(none) u64 tpl_ = BS->RaiseTPL(8); if (!snp || proto(snp_h, (EFI_GUID)G_SNP) != snp) { snp = 0; BS->RestoreTPL(tpl_); return none; }
+#define DONE_CARD BS->RestoreTPL(tpl_);
+void snp_gone(EFI_HANDLE h) { EFI_GUID g = G_SNP; if (!snp_h || h != snp_h) return; if (snp) klog("NET the firmware takes the network card away\n"); snp = 0; snp_h = 0; driver_leave(h, &g); }
+static void snp_drop(void) { EFI_GUID g = G_SNP; EFI_HANDLE h = snp_h; u64 t = BS->RaiseTPL(8); snp = 0; snp_h = 0; if (h) driver_leave(h, &g); BS->RestoreTPL(t); }
 static void snp_reclaim(void) { void *b; int i; for (i = 0; i < 16; i++) { b = 0; if (EFI_ERR(snp->GetStatus(snp, 0, &b)) || !b) break; if ((u8 *)b >= txpool && (u8 *)b < txpool + 16 * 2048) txbusy &= ~(1u << (((u8 *)b - txpool) / 2048)); } }
 static int snp_send(Nic *n, const u8 *f, int len) {
-    int i, t; u8 *b;
+    int i, t, ok = 0; u8 *b; WITH_CARD(0)
     for (t = 0; t < 50; t++) { snp_reclaim(); for (i = 0; i < 16; i++) if (!(txbusy >> i & 1)) goto got; BS->Stall(200); }
     txbusy = 0; i = 0;
 got:
     b = txpool + i * 2048; memcpy(b, f, len);
-    for (t = 0; t < 20; t++) { EFI_STATUS s = snp->Transmit(snp, 0, len, b, 0, 0, 0); if (!EFI_ERR(s)) { txbusy |= 1u << i; return 1; } snp_reclaim(); BS->Stall(100); }
-    return 0;
+    for (t = 0; t < 20 && !ok; t++) { EFI_STATUS s = snp->Transmit(snp, 0, len, b, 0, 0, 0); if (!EFI_ERR(s)) { txbusy |= 1u << i; ok = 1; } else { snp_reclaim(); BS->Stall(100); } }
+    DONE_CARD return ok;
 }
-static int snp_recv(Nic *n, u8 *f, int cap) { u64 l = cap; return EFI_ERR(snp->Receive(snp, 0, &l, f, 0, 0, 0)) ? 0 : (int)l; }
-static int snp_alive(Nic *n) { return proto(n->h, (EFI_GUID)G_SNP) == snp; }
-static int snp_link(Nic *n) { u32 irq = 0; snp->GetStatus(snp, &irq, 0); return !snp->Mode->MediaSup || snp->Mode->Media; }
+static int snp_recv(Nic *n, u8 *f, int cap) { u64 l = cap; EFI_STATUS s; WITH_CARD(0) s = snp->Receive(snp, 0, &l, f, 0, 0, 0); DONE_CARD return EFI_ERR(s) ? 0 : (int)l; }
+static int snp_alive(Nic *n) { WITH_CARD(0) DONE_CARD return 1; }
+static int snp_link(Nic *n) { u32 irq = 0; int r; WITH_CARD(0) snp->GetStatus(snp, &irq, 0); r = !snp->Mode->MediaSup || snp->Mode->Media; DONE_CARD return r; }
 static int snp_open(EFI_HANDLE h, Nic *n) {
     EFI_GUID g = G_SNP; SNP *s = 0; int i;
     if (!proto(h, g)) return 0;
     /* take the adapter away from the firmware's own network stack, which would swallow our packets */
-    if (EFI_ERR(BS->OpenProtocol(h, &g, (void **)&s, IH, 0, 0x20)) || !s) s = proto(h, g);
+    snp_drop(); if (!driver_take(h, &g, (void **)&s, 0x30) || !s) s = proto(h, g); if (!s) return 0; snp_h = h;
     if (s->Mode->State == 0) s->Start(s);
-    if (s->Mode->State == 1 && EFI_ERR(s->Initialize(s, 0, 0)) && EFI_ERR(s->Initialize(s, 0, 0))) return 0;
-    if (s->Mode->State != 2 || s->Mode->HwAddrSize != 6) return 0;
+    if ((s->Mode->State == 1 && EFI_ERR(s->Initialize(s, 0, 0)) && EFI_ERR(s->Initialize(s, 0, 0))) || s->Mode->State != 2 || s->Mode->HwAddrSize != 6) { snp_drop(); return 0; }
     s->Filters(s, (1 | 4 | 2) & s->Mode->FilterMask, 0, 0, 0, 0);
     if (!txpool) txpool = page_alloc(16 * 2048);
     snp = s; txbusy = 0; n->h = h; memcpy(n->mac, s->Mode->Addr, 6); strcpy(n->kind, "firmware driver"); strcpy(n->name, "Ethernet");
@@ -213,15 +219,25 @@ int usb_wake(int *ms) {
 static Nic one;
 #ifdef NET_TESTWIFI                                                 /* tests/vm/twonets.py: the first network card plays the Wi-Fi, connected 12 s after the start */
 #define FIRST 1
-static Nic *wifi_nic_(void) { static Nic w; static SNP *mine; EFI_GUID g = G_SNP; EFI_HANDLE *h; u64 n = 0; if (!mine && !EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) { if (n > 1 && snp_open(h[0], &w)) mine = snp, snp = 0; BS->FreePool(h); strcpy(w.kind, "MT7921 driver"); strcpy(w.name, "Wi-Fi test"); } if (!mine || ticks_ms() < 12000) return 0; if (snp != mine) snp = mine, txbusy = 0; return &w; }
+static Nic *wifi_nic_(void) { static Nic w; static SNP *mine; EFI_GUID g = G_SNP; EFI_HANDLE *h; u64 n = 0; if (!mine && !EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) { if (n > 1 && snp_open(h[0], &w)) mine = snp, snp = 0, snp_h = 0; BS->FreePool(h); strcpy(w.kind, "MT7921 driver"); strcpy(w.name, "Wi-Fi test"); } if (!mine || ticks_ms() < 12000) return 0; if (snp != mine) snp = mine, snp_h = w.h, txbusy = 0; return &w; }
 #define wifi_nic wifi_nic_
 #else
 #define FIRST 0
+#endif
+#ifdef NET_TESTPULL                                                 /* tests/vm/netpull.py: 6 s after the start the card is taken away as the firmware does it when a dock is unplugged, 8 s later it is back, and so on */
+static void pull(EFI_EVENT e, void *ctx) {
+    static int k; EFI_GUID g = G_PCIIO, gs = G_SNP; EFI_HANDLE *h; u64 n = 0, i, m = 0; u32 c; EFI_STATUS r = 0; if (!ctx || EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) return;
+    for (i = 0; i < n; i++) if (pci_id(h[i], &c) && c >> 24 == 2) r = k & 1 ? BS->ConnectController(h[i], 0, 0, 1) : BS->DisconnectController(h[i], 0, 0); BS->FreePool(h); h = 0; if (!EFI_ERR(BS->LocateHandleBuffer(2, &gs, 0, &m, &h))) BS->FreePool(h);
+    klog("PULL %s: %x, %d left\n", k++ & 1 ? "back" : "out", (unsigned)r & 0xff, (int)m);
+}
 #endif
 /* the Wi-Fi card in place of the adapter in use; 0: it is not connected */
 Nic *nic_wifi(void) { Nic *w = wifi_nic(); if (!w) return 0; one = *w; return &one; }
 Nic *nic_find(void) {
     EFI_GUID gu = G_USBIO, gs = G_SNP; EFI_HANDLE *h; u64 n = 0; int i, again;
+#ifdef NET_TESTPULL
+    { static EFI_EVENT ev; if (!ev) { BS->CreateEvent(0x80000200, 8, pull, &one, &ev); BS->SetTimer(ev, 1, 80000000); } }
+#endif
 #ifdef NET_TESTWIFI
     wifi_nic();
 #endif
@@ -235,7 +251,7 @@ Nic *nic_find(void) {
     }
     if (!EFI_ERR(BS->LocateHandleBuffer(2, &gs, 0, &n, &h))) {
         int pass; for (pass = 0; pass < (wifi_nic() ? 1 : 2); pass++) for (i = FIRST; i < (int)n; i++) { memset(&one, 0, sizeof one); if (snp_open(h[i], &one) && (pass || snp_link(&one))) { BS->FreePool(h); return &one; } }
-        BS->FreePool(h);
+        BS->FreePool(h); snp_drop();
     }
     return nic_wifi();
 }

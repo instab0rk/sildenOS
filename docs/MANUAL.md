@@ -282,7 +282,7 @@ Tests: `tests/vm/power.py` (a laptop made of numbers, then a pretend Ryzen), `te
 - **a built-in network port** that the PC's firmware has a driver for
 - **Wi-Fi** with a MediaTek MT7921 card (PCI 14c3:7961, also sold as AMD RZ608; in the Lenovo Yoga 6 13ABR8)
 
-A cable comes before Wi-Fi. When it gives no address within 6 seconds, or is pulled, Wi-Fi takes over; `net` then says what was left out. Test: `tests/vm/twonets.py`.
+A cable comes before Wi-Fi. When it gives no address within 6 seconds, or is pulled, Wi-Fi takes over; `net` then says what was left out. Tests: `tests/vm/twonets.py`, and `tests/vm/netpull.py` for a dock that is unplugged.
 
 iPhone tethering does not work. Commands: `web`, `get`, `ping`, `dns`, `net`, `firewall`, `cookies`.
 
@@ -676,7 +676,7 @@ snapshots stay, and the old source is copied to `/home/before-upgrade`.
 | `monitor beside` | each screen shows a workspace of its own, in its own resolution. `monitor beside left` (`right`, `above`, `below`) also says where the monitor stands, seen from the laptop; so does `monitor left` alone |
 | `monitor main laptop` / `monitor` | which of the two is the main one: there the login is, and the terminals after a start. While the PC is locked the other one is dark |
 | `monitor swap` | the workspaces of the two change over |
-| `monitor both` | the same picture on all of them. In a resolution that they share, if there is a good one; otherwise it is made larger or smaller for the monitor |
+| `monitor both` | the same picture on all of them. In a resolution that they share, if there is a good one; otherwise, and always with a monitor that sildenOS lit itself, it is made larger or smaller for the monitor |
 | `monitor only` | only the monitor, in its own resolution; the laptop's screen is dark |
 | `monitor laptop` | only the laptop's own |
 | `monitor turn` | the laptop's own screen upside down, and back: for standing it up like a tent, or folded as a tablet. Touch turns with it, a monitor stays as it is. Also **Start+T**, quick settings (Start+A, or a finger on its button) and SETTINGS; it stays that way after a restart. There is no keyboard on the screen yet. Test: `tests/vm/turn.py` |

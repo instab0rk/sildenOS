@@ -96,12 +96,15 @@ static int air_any(void) { int i; for (i = MOST; i < MOST + AIR; i++) if (hid[i]
 typedef struct Bind { EFI_STATUS (*Supported)(struct Bind *, EFI_HANDLE, void *), (*Start)(struct Bind *, EFI_HANDLE, void *), (*Stop)(struct Bind *, EFI_HANDLE, u64 n, EFI_HANDLE *); u32 Version; EFI_HANDLE Image, Me; } Bind;
 static EFI_STATUS not_for_us(Bind *b, EFI_HANDLE h, void *path) { return 0x8000000000000003ULL; }
 static void leave(Hid *d) { EFI_GUID g = G_USBIO; let_up(d); d->u->Async(d->u, d->ep, 0, 0, 0, 0, 0); d->u = 0; ((EFI_STATUS (*)(EFI_HANDLE, EFI_GUID *, EFI_HANDLE, EFI_HANDLE))BS->CloseProtocol)(d->h, &g, IH, d->h); }
-static EFI_STATUS stop(Bind *b, EFI_HANDLE h, u64 n, EFI_HANDLE *kids) { int k; for (k = 0; k < MOST; k++) if (hid[k].u && hid[k].h == h) { leave(&hid[k]); klog("usb: %s is gone\n", hid[k].name); } return 0; }
+void snp_gone(EFI_HANDLE h);
+static EFI_STATUS stop(Bind *b, EFI_HANDLE h, u64 n, EFI_HANDLE *kids) { int k; for (k = 0; k < MOST; k++) if (hid[k].u && hid[k].h == h) { leave(&hid[k]); klog("usb: %s is gone\n", hid[k].name); } snp_gone(h); return 0; }
 static Bind bind = { not_for_us, not_for_us, stop, 0x10 };
-static int ours(EFI_HANDLE h) {                                         /* take it, as a driver */
-    static int in; EFI_GUID g = G_USBIO, gb = {0x18A031AB,0xB443,0x4D1A,{0xA5,0xC0,0x0C,0x09,0x26,0x1E,0x9F,0x71}}; void *x = 0; if (!in) { bind.Image = bind.Me = IH; if (EFI_ERR(BS->Install(&IH, &gb, 0, &bind))) return 0; in = 1; }
-    return !EFI_ERR(BS->OpenProtocol(h, &g, &x, IH, h, 0x10));
+int driver_take(EFI_HANDLE h, EFI_GUID *g, void **x, u32 how) {         /* as a driver: 0x10, and 0x20 for nobody else at the same time. For the network card too (netdev.c) */
+    static int in; EFI_GUID gb = {0x18A031AB,0xB443,0x4D1A,{0xA5,0xC0,0x0C,0x09,0x26,0x1E,0x9F,0x71}}; if (!in) { bind.Image = bind.Me = IH; if (EFI_ERR(BS->Install(&IH, &gb, 0, &bind))) return 0; in = 1; }
+    return !EFI_ERR(BS->OpenProtocol(h, g, x, IH, h, how));
 }
+void driver_leave(EFI_HANDLE h, EFI_GUID *g) { ((EFI_STATUS (*)(EFI_HANDLE, EFI_GUID *, EFI_HANDLE, EFI_HANDLE))BS->CloseProtocol)(h, g, IH, h); }
+static int ours(EFI_HANDLE h) { EFI_GUID g = G_USBIO; void *x = 0; return driver_take(h, &g, &x, 0x10); }
 static void refuse(EFI_HANDLE h) { if (nno < 24) no[nno++] = h; BS->ConnectController(h, 0, 0, 1); }
 /* how long the description of interface no is: that stands in the description of the whole device. Asking the interface itself does not work with all of them */
 static int describes(Io *u, int no) {
