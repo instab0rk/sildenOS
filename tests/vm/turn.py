@@ -18,7 +18,8 @@ def pair():                                                          # the usual
     for i in range(8):
         a = grab('tu_a'); turned(i * .13); b = grab('tu_b'); u = differ(a, b); t = differ(a, b.rotate(180)); assert u[0] > 5000, ('it did not turn', u)
         turned(i * .13); c = grab('tu_c')
-        if t[0] == 0 and differ(a, c)[0] == 0: return
+        d = differ(a, c); x = d[1] or (0, 0, 0, 0); assert x[2] - x[0] <= 10 and x[3] - x[1] <= 20, ('back again it is another picture', d)      # at most the cursor, one letter large
+        if t[0] == 0: return
         assert t[0] in (0, 200), t; print('       the cursor blinked, again')
     raise AssertionError(t)
 def same(name): pair(); ok(name)

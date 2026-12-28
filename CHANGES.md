@@ -1,5 +1,12 @@
 # What is new
 
+## 1.72
+- **Gestures on the touchpads of ThinkPads**, such as the T14 of 2020: two fingers scroll and zoom, three change the workspace, taps click. Synaptics touchpads on the PS/2 port were only a simple mouse so far.
+- **The middle button of the TrackPoint scrolls**: hold it and push the red point up or down, also in Firefox. The pointer stands still meanwhile. Pressed and let go without moving, it is a middle click. Mice at the PS/2 port do the same.
+- Touchpads on the PS/2 port are read as fast as they send, by another thread of the processor. Until now they lagged behind, and keys had to wait for them.
+- **Firefox does not wait for a core that sleeps too long.** In some PCs the timer of a sleeping core may come late; now the main core looks after them.
+- `keyboard`, `hardware` and `browser report` show how long the last keys took on their way to Firefox: how long, not which ones.
+
 ## 1.71
 - **A dock can be unplugged and plugged in again.** Many have a network port, and sildenOS held on to it when the dock was gone; the firmware then stopped the PC when the dock came back. Now it lets go at once, and the Wi-Fi takes over.
 - **"The same" in the window SCREENS** no longer ends with an error and half a picture. sildenOS does not let the firmware change the laptop's resolution any more while a monitor is on that the firmware does not know; the picture is made larger or smaller for the monitor instead. The laptop's resolution can be changed while no monitor is on.

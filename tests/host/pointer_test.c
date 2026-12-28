@@ -17,6 +17,7 @@ int is_usb(void *h) { return 0; } int linux_focus(void) { return 0; } void linux
 int screen_held, shown_at, shows, dones; void gesture_halt(void) {} int scroll_in(int x, int y) { return 0; } int scroll_feed(int d) { return 0; } int scroll_settle(void) { return 0; } int scroll_row(int x, int y, int p) { return y; } void scroll_still(void) {}
 int zoom_show(int s) { shown_at = s; shows++; return 1; } void zoom_done(void) { dones++; }
 int font_steps(int s, int *e, int *lo, int *hi) { *lo = 128; *hi = 640; *e = (s + 32) / 64 * 64; return *e / 64 - 4; }       /* pretend sizes, a quarter apart */
+void aux_tick(void) {} void syn_poll(int g) {} int syn_on(void) { return 0; }
 #include "../../src/kernel/pointer.c"
 void gesture_frame(u64 t, const Touch *c, int n, int p) {}
 void touch_frame(u64 t, const Touch *c, int n) { tfr++; tfn = n; if (n) tfx = c->x; }

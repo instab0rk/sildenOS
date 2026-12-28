@@ -17,7 +17,7 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 typedef struct { int readonly, safemode, xres, yres; char status[160]; int status_col; } Sys;
 enum { C_TEXT = 2, C_GW = 6 };
 static Sys sys;
-static int fails;
+static int fails; const char *syn_status(void) { return 0; } int syn_reports(void) { return 0; } void syn_set(int on) {}
 #define CHECK(c, ...) do { if (!(c)) { printf("  FAIL  "); printf(__VA_ARGS__); printf("\n"); fails++; } else { printf("  ok    "); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 /* ---- time ---- */

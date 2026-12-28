@@ -67,6 +67,7 @@ kernel/light.c
 kernel/wall.c
 kernel/trash.c
 kernel/power.c
+kernel/synaptics.c
 kernel/kbd.c
 kernel/usbhid.c
 kernel/btcrypt.c

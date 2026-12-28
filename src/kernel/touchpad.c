@@ -12,6 +12,7 @@
 #include <lai/core.h>
 #include <lai/host.h>
 #include "gesture.h"
+const char *syn_status(void); int syn_reports(void); void syn_set(int on);      /* synaptics.c: a touchpad on the PS/2 port */
 int gestures_wanted(void); extern volatile int kill_req, kill_force;
 int acpi_namespace(void);
 void touchpad_input(int dx, int dy, int wheel, int buttons);
@@ -977,7 +978,7 @@ void touchpad_start(void) {
     if (torn) { set_status(C_GW, "The firmware hung while the touchpad was started. Restarting without the touchpad ..."); redraw(); sleep_ms(2500); reboot(0); }
     if (ended && state != 1) set_status(C_GW, "The touchpad did not start (mouse log says more); everything else works"); else set_status(oc, "%s", old); redraw();
 }
-const char *touchpad_status(void) { return why[0] ? why : state ? "not found" : "not started yet"; }
+const char *touchpad_status(void) { if (state != 1 && syn_status()) return syn_status(); return why[0] ? why : state ? "not found" : "not started yet"; }
 /* mouse gestures on | off */
 void touchpad_mode(int on) {
     if (state != 1 || !nslot || multi == on) return;
@@ -985,12 +986,12 @@ void touchpad_mode(int on) {
     snprintf(why, sizeof why, "%s (%s), %s", tp->hid, tp->path, what);
 }
 const char *touchscreen_status(void) { return gstate == 1 ? gwhy : gwhy[0] ? gwhy : 0; }
-int touchpad_reports(void) { return have; }
+int touchpad_reports(void) { return have + syn_reports(); }
 static int let_go(void *a) {                                          /* back to a mouse, as the firmware knows it, and the bus back to the firmware */
     int i; for (i = 0; i < 2; i++) if ((i ? gstate : state) == 1) { D = &drv[i]; if (nslot && !glass) set_multi(0); hid_cmd(1, 0); sleep_ms(100); xfer(tp->addr, 0, 0, raw[0], 26 < max_in ? 26 : max_in); }
     D = &drv[0]; state = gstate = 3; lines_back(); for (i = 0; i < nms; i++) unmute(i); reconnect(); return 1;
 }
-void touchpad_set(int on) { armed = 0; mark_set(on ? "on" : "off by you"); if (!on) { guarded(let_go, 0, "giving back the touchpad"); state = gstate = 3; strcpy(why, "switched off (mouse touchpad on)"); } else if (state == 1) { drv[0].tries_ = 0; drv[0].lost_ = 1; } else { state = 0; why[0] = 0; ndev = 0; touchpad_start(); } }
+void touchpad_set(int on) { armed = 0; syn_set(on); mark_set(on ? "on" : "off by you"); if (!on) { guarded(let_go, 0, "giving back the touchpad"); state = gstate = 3; strcpy(why, "switched off (mouse touchpad on)"); } else if (state == 1) { drv[0].tries_ = 0; drv[0].lost_ = 1; } else { state = 0; why[0] = 0; ndev = 0; touchpad_start(); } }
 int touchpad_wanted(void) { char m[64]; mark_get(m, sizeof m); return !strstr(m, "off"); }
 void touchpad_log(void) {
     int i, j, len = multi ? ptp_len : rep_len;

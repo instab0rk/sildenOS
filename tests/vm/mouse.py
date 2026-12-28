@@ -67,6 +67,14 @@ time.sleep(.6); b = region('m_w1', fw, fh, 5, 40)
 for i in range(3): press(v, 'wheel-down')
 time.sleep(.6); c = region('m_w2', fw, fh, 5, 40)
 assert a != b and a == c; ok('wheel up scrolls the terminal back, wheel down returns')
+# the middle button held while the pointer moves, as with a TrackPoint: scrolls, and the pointer stays where it is
+def hold(v, b, on): ev(v, {'type':'btn','data':{'down':on,'button':b}})
+p0 = where(v)[:2]; v.run('help', '$ '); time.sleep(.5); a = region('m_w3', fw, fh, 5, 40); hold(v, 'middle', True)
+for i in range(30): rel(v, 0, -6)
+time.sleep(.6); b = region('m_w4', fw, fh, 5, 40)
+for i in range(40): rel(v, 0, 6)
+hold(v, 'middle', False); time.sleep(.6); c = region('m_w5', fw, fh, 5, 40); m = len(v.text()); p1 = where(v)[:2]
+assert a != b and a == c and p0 == p1, (a != b, a == c, p0, p1); ok('the middle button held: moving scrolls, and the pointer stands still')
 
 # typing hides the pointer
 v.run('clear', '$ ')
