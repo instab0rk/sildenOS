@@ -2,17 +2,20 @@
  * from Linux), hands on keys, pointer and fingers, starts everything behind the splash screen, and talks with linux/system/init.
  * Where Linux cannot run, and after "browser silden", the tab belongs to sildenWEB (src/live/web.wren) instead. */
 #include "vm.h"
-extern u32 vm_frames; void vmdev_state(char *o, int n); void vm_cores(int show); int vm_screen(int *w, int *h); void vm_resize(int w, int h); int vm_news(int *y0, int *y1); void vm_painted(int seen); void vm_pace(char *o, int n); u32 *vm_row(int y); extern int key_own;
+extern u32 vm_frames; void vmdev_state(char *o, int n); void vm_cores(int show); int vm_screen(int *w, int *h); void vm_resize(int w, int h); void vm_size_tick(void); int vm_news(int *y0, int *y1); void vm_painted(int seen); void vm_pace(char *o, int n); u32 *vm_row(int y); extern int key_own;
 void canvas_set(Rect r); int canvas_at(int x, int y); void canvas_place(int *x, int *y); void canvas_dirty(int y0, int y1); int canvas_shown(void); int kbd_find(int ch, int *mod);
 int linux_begin(int w, int h, const char *extra, char *why, int n); const char *linux_ended(void); int vm_able(char *why, int n); void vm_say(const char *s); void vm_goodbye(void); void vm_link(int on); int net_online(void); int kbd_layout_no(void);
 u64 mem_used(void); extern int ev_x, ev_y, screen_hold; extern u32 clip_count, clip_linux; void share_folder(const char *path);
 static const char CFG[] = "/system/browser.cfg", HAVE[] = "/system/linux/firefox.txt";
 static u8 down[256]; static char shares[20] = "home"; static int firefox_, at_boot = 1, patience, buttons, wheel_rest, percent, installing, seen_it; static char note[300], version[40], doing[120], address[400];
 static void ldraw(Rect v); static void lkey(Key k);
-extern int locked; int linux_tab(void) { return !locked && firefox_ && sys.tabs[sys.tab].draw == ldraw; }
-static int there_(void) { return linux_tab() || (side_on && !locked && firefox_ && sys.tabs[side_tab()].draw == ldraw); }      /* on one of the screens */
+extern int locked; int linux_tab(void) { return !locked && firefox_ && sys.tabs[tile_front()].draw == ldraw; }      /* it has the keys */
+int tab_find(const char *n);
+static int there_(void) { return !locked && firefox_ && tile_shown(tab_find("WEB"), 0); }      /* on one of the screens */
 extern int tray_on; int linux_focus(void) { return !tray_on && linux_tab() && vm_running() && seen_it; }
 int firefox_tab(void) { return firefox_; }
+/* it is on this screen, perhaps beside a window that has the keys: wheel and pointer are for the one they are on */
+static int here_(void) { return !tray_on && !locked && firefox_ && vm_running() && seen_it && tile_shown(tab_find("WEB"), 1); }
 /* ---- keys ---- */
 /* the last keys, for a photo when typing goes wrong (keyboard, hardware): how long they were down, when Linux took them, when the next picture came. Not which ones: it might be a password */
 static struct { u64 at, up, pic; u32 no; int code; } last_[8]; static u32 nlast; u64 vm_took(u32 i); void vm_inputs(u32 *o);
@@ -60,17 +63,17 @@ void linux_pinch(int r, int x, int y) {
     static int last; int n; if (!r) { if (last) vm_input(1, 1, 125, 0), vm_input(1, 0, 0, 0); last = 0; return; } if (!linux_focus()) return; if (!last) { place(x, y); vm_input(1, 1, 125, 1); vm_input(1, 0, 0, 0); last = 1000; }
     n = (int)(log((double)r / last) * PINCH); if (!n) return; last = r; vm_input(1, 2, 11, n); { static int whole; whole += n; while (whole >= 120) vm_input(1, 2, 8, 1), whole -= 120; while (whole <= -120) vm_input(1, 2, 8, -1), whole += 120; } vm_input(1, 0, 0, 0);
 }
-int linux_wheel(int d) { if (!linux_focus()) return 0; wheel(d); vm_input(1, 0, 0, 0); return 1; }
+int linux_wheel(int d) { if (!here_()) return 0; wheel(d); vm_input(1, 0, 0, 0); return 1; }
 int linux_pointer(int x, int y, int moved, int b, int notches, int smooth, int touch) {
-    if (touch || !linux_focus() || (!buttons && !canvas_at(x / sys.fw, y / sys.fh))) return 0;
-    if (!moved && b < 0 && !notches && !smooth) return 0; place(x, y); if (b >= 0) press(b); if (notches) vm_input(1, 2, 8, notches), vm_input(1, 2, 11, notches * 120); if (smooth) wheel(smooth); vm_input(1, 0, 0, 0); return 1;
+    if (touch || !here_() || (!buttons && !canvas_at(x / sys.fw, y / sys.fh))) return 0;
+    if (!moved && b < 0 && !notches && !smooth) return 0; if (b > 0 && !linux_tab() && tiles_touch(x / sys.fw, y / sys.fh)) redraw(); place(x, y); if (b >= 0) press(b); if (notches) vm_input(1, 2, 8, notches), vm_input(1, 2, 11, notches * 120); if (smooth) wheel(smooth); vm_input(1, 0, 0, 0); return 1;
 }
 /* ---- starting ---- */
-extern int no_slide; static u64 begun;
+static u64 begun;
 static void begin(int install) {
     begun = ticks_ms();
     share_folder(!strcmp(shares, "off") ? "" : !strcmp(shares, "downloads") ? "/home/downloads" : "/home"); clip_linux = clip_count - 1;
-    char w[300], x[600]; Rect v = sys.view; note[0] = 0; if (vm_running()) return; seen_it = 0; percent = 0; installing = install; strcpy(doing, install ? "starting Linux" : "");
+    char w[300], x[600]; Rect v = sys.view; note[0] = 0; if (vm_running()) return; if (linux_tab()) tiles_sync(), v = sys.view; seen_it = 0; percent = 0; installing = install; strcpy(doing, install ? "starting Linux" : "");
     if (install && sys.readonly) { strcpy(note, "This disk is read-only, so there is no place to keep Firefox. Install sildenOS on a disk first (install)."); return; }
     snprintf(x, sizeof x, "tz=%s share=%s%s", kbd_layout_no() ? "Europe/Oslo" : "UTC", shares, install ? " install=1" : ""); if (!linux_begin(v.w * sys.fw, v.h * sys.fh, x, w, sizeof w)) snprintf(note, sizeof note, "%s", w); if (sys.tabs[sys.tab].draw == ldraw) redraw();
 }
@@ -115,9 +118,10 @@ void linux_said(const char *s) {
 /* ---- the tab ---- */
 static void center(Rect v, int y, int fg, const char *s) { int n = (int)strlen(s); if (n > v.w - 2) n = v.w - 2; text(v.x + (v.w - n) / 2, y, fg, C_BACK, "%.*s", n, s); }
 static void button(Rect v, int y, const char *s, int k) { int w = (int)strlen(s) + 8; Rect r; r.x = v.x + (v.w - w) / 2; r.y = y; r.w = w; r.h = 3; fill(r, ' ', C_BACK, C_HI); text(r.x + 4, y + 1, C_BACK, C_HI, "%s", s); hotspot(r, k); }
+static u64 pic_at;                                                  /* its first picture: until it has settled it misses it when the screen changes its size */
 static void ldraw(Rect v) {
     int w, h, y = v.y + v.h / 3; char why[300], t[200];
-    if (vm_running() && vm_screen(&w, &h) && seen_it) { canvas_set(v); if (w != (v.w * sys.fw & ~7) || h != v.h * sys.fh) vm_resize(v.w * sys.fw, v.h * sys.fh); return; }
+    if (vm_running() && vm_screen(&w, &h) && seen_it) { canvas_set(v); if (!tiles_grabbed() && ticks_ms() - pic_at > 4000) if (w != (v.w * sys.fw & ~7) || h != v.h * sys.fh) vm_resize(v.w * sys.fw, v.h * sys.fh); return; }
     fill(v, ' ', C_TEXT, C_BACK);
     if (vm_running()) {
         if (installing) { int bw = v.w < 90 ? v.w - 10 : 72, x = v.x + (v.w - bw) / 2, i; center(v, y, C_HI, "INSTALLING FIREFOX"); for (i = 0; i < bw; i++) put(x + i, y + 3, i < bw * percent / 100 ? 0x2588 : 0x2591, i < bw * percent / 100 ? C_TEXT : C_LINE, C_BACK); snprintf(t, sizeof t, "%d%%  %s", percent, doing); center(v, y + 5, C_TEXT, t); center(v, y + 7, C_SUB, "It goes on while you use other tabs. Firefox opens here when it is done."); }
@@ -142,7 +146,7 @@ static void note_tick(void) { if (note_at && (seen_it || !vm_running() || ticks_
 static int visible(void) { int w, h, i, x; if (!vm_screen(&w, &h)) return 0; for (i = 1; i < 8; i++) { u32 *r = vm_row(h * i / 8); if (r) for (x = 8; x < w; x += 16) if (r[x] & 0xffffff) return 1; } return 0; }      /* more than an empty screen */
 /* from the main loop: new pictures, and what has changed */
 void linux_tick(void) {
-    static int was, there, linked = -1; int y0, y1, run = vm_running(), here = linux_tab(), shown = there_(); if (!firefox_ && !run) return; note_tick(); if (shown) wake(); else rest_tick();
+    static int was, there, linked = -1; int y0, y1, run = vm_running(), here = linux_tab(), shown = there_(); if (!firefox_ && !run) return; note_tick(); vm_size_tick(); if (shown) wake(); else rest_tick();
     if (bye && (!run || ticks_ms() - bye > 14000)) { if (run) vm_halt(), run = 0; bye = 0; set_status(C_TEXT, "Firefox is closed"); if (again) { again = 0; begin(0); run = vm_running(); was = 0; } redraw(); }
     if (vm_frozen()) { if (there) all_up(), buttons = 0; there = 0; return; }
     if (there && !here && run && !bye) { all_up(); if (buttons) press(0), vm_input(1, 0, 0, 0); } if (here && !there && run) none_held(); there = here; if (here && run) held_check();
@@ -152,7 +156,7 @@ void linux_tick(void) {
     { static u64 next; static int taps; if (!run || !seen_it) taps = 0, next = 0; else if (here && taps < 4 && ticks_ms() > next) { next = ticks_ms() + 1500; taps++; if (!down[42]) key(42, 1), key(42, 0); } }      /* a tap on Shift: until then the window manager may not have given the keyboard to the window */
     if (!run || !seen_it) seen_at = 0; else if (!seen_at) seen_at = ticks_ms(); else if (seen_at > 1 && ticks_ms() - seen_at > 40000) { char t[400]; vmdev_state(t, sizeof t); klog("firefox: %u pictures after 40 s;%s\n", vm_frames, *t ? t : " nothing waits"); vm_say("report\n"); seen_at = 1; }      /* into the log, for the case that it stops */
     { extern int vm_every; int power_hot(int film), live_on(void); vm_every = seen_it && !shown ? 45000 : power_hot(live_on()) ? 33333 : 16667; }      /* nobody looks, or it is hot: fewer pictures. Firefox never draws more than are shown */
-    if (run && vm_news(&y0, &y1)) { key_seen(); if (!seen_it && visible()) { seen_it = 1; disk_report("until the first picture"); klog("firefox: a picture %d ms after the start\n", (int)(ticks_ms() - begun)); if (address[0]) { char m[420]; snprintf(m, sizeof m, "open %s\n", address); vm_say(m); address[0] = 0; } if (shown) redraw(); } else if (shown && (!here || canvas_shown())) canvas_dirty(y0, y1), flush(); vm_painted(shown && seen_it); }
+    if (run && vm_news(&y0, &y1)) { key_seen(); if (!seen_it && visible()) { seen_it = 1; pic_at = ticks_ms(); disk_report("until the first picture"); klog("firefox: a picture %d ms after the start\n", (int)(ticks_ms() - begun)); if (address[0]) { char m[420]; snprintf(m, sizeof m, "open %s\n", address); vm_say(m); address[0] = 0; } if (shown) redraw(); } else if (shown) canvas_dirty(y0, y1), flush(); vm_painted(shown && seen_it); }
 }
 /* ---- which browser ---- */
 static int chosen;                                                              /* sildenWEB because somebody said so, not because Firefox cannot run */
@@ -170,9 +174,9 @@ void linux_init(void) {
 }
 /* behind the splash screen: Linux and Firefox */
 void linux_boot(void) {
-    int tab = sys.tab, i; char why[300]; if (!firefox_ || !version[0] || !at_boot || sys.readonly || !vm_able(why, sizeof why)) return;
+    char why[300]; if (!firefox_ || !version[0] || !at_boot || sys.readonly || !vm_able(why, sizeof why)) return;
     if (exists(NOTE)) { remove_path(NOTE); skipped = 1; klog("firefox: the last start did not end, so it is not started now\n"); return; } write_file(NOTE, "1\n", 2); note_at = ticks_ms();
-    for (i = 0; i < sys.ntabs; i++) if (sys.tabs[i].draw == ldraw) sys.tab = i; no_slide = 1; redraw(); no_slide = 0; begin(0); sys.tab = tab;
+    { Rect v = sys.view; sys.view = rect(1, 2, sys.cols - 2, sys.rows - 4); begin(0); sys.view = v; }
 }
 /* The splash screen stays until the PC has time for somebody: Wi-Fi is connected (or not to be had), Firefox shows itself, and the processor has calmed down. Only then does the login
  * page come. Any key: at once. Never longer than half a minute */

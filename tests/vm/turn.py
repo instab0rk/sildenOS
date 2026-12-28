@@ -20,7 +20,8 @@ def pair():                                                          # the usual
         turned(i * .13); c = grab('tu_c')
         d = differ(a, c); x = d[1] or (0, 0, 0, 0); assert x[2] - x[0] <= 10 and x[3] - x[1] <= 20, ('back again it is another picture', d)      # at most the cursor, one letter large
         if t[0] == 0: return
-        assert t[0] in (0, 200), t; print('       the cursor blinked, again')
+        assert t[0] in (0, 200), t; print('       the cursor blinked, again'); y = t[1]
+        if i > 4 and y[2] - y[0] == 10 and y[3] - y[1] == 20: return             # every time it blinked just then: one whole letter is the cursor, and nothing else differs
     raise AssertionError(t)
 def same(name): pair(); ok(name)
 same('Start+T: the same picture upside down, point by point, and back')

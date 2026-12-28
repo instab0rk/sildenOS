@@ -241,14 +241,23 @@ u32 *vm_row(int y) {                                                            
 }
 void vm_picture(int *w, int *h) { *w = shown_ ? (int)shown_->w : 0; *h = shown_ ? (int)shown_->h : 0; }
 void vm_link(int on) { if (!running) return; dev[NET].cfg[6] = on; dev[NET].gen++; interrupt(NET, 2); }                      /* like pulling out the cable: programs notice */
-int vm_screen(int *w, int *h) { *w = scrw; *h = scrh; return running && shown_ != 0; }
-void vm_resize(int w, int h) { w &= ~7; if (!running || (w == scrw && h == scrh)) return; { u32 *b = calloc(w + 16, 4); if (!b) return; free(rowbuf); rowbuf = b; } scrw = w; scrh = h; *(u32 *)dev[GPU].cfg |= 1; dev[GPU].gen++; interrupt(GPU, 2); }
+/* Another size: Linux' window manager only asks a screen for its size when it is plugged in. So this one is pulled out, and put in again once Linux has seen that */
+static int want_w, want_h; static volatile int gone_; static volatile u64 gone_at; static u64 want_at, back_at; static int tries_;      /* gone_: 1 pulled out, 2 Linux has noticed */
+int vm_screen(int *w, int *h) { *w = want_w ? want_w : scrw; *h = want_w ? want_h : scrh; return running && (shown_ != 0 || gone_ || (back_at && ticks_ms() - back_at < 3000)); }
+static void gpu_event(void) { *(u32 *)dev[GPU].cfg |= 1; dev[GPU].gen++; interrupt(GPU, 2); }
+void vm_size_tick(void) {
+    u64 t = ticks_ms(); if (!running) { want_w = gone_ = 0; back_at = 0; return; }
+    if (want_w && !gone_ && t - want_at > 150 && (!back_at || t - back_at > 600)) { if (want_w != scrw || want_h != scrh) { u32 *b = calloc(want_w + 16, 4); if (b) { free(rowbuf); rowbuf = b; scrw = want_w; scrh = want_h; tries_ = 0; gone_at = t; gone_ = 1; gpu_event(); } } want_w = 0; }
+    if (gone_ && t - gone_at > (gone_ == 2 ? shown_ ? 700 : 60 : 1500)) { klog("firefox: its screen is %d x %d now (%s after %d ms)\n", scrw, scrh, shown_ ? "still used" : "let go", (int)(t - gone_at)); gone_ = 0; back_at = t; gpu_event(); }
+    if (!gone_ && back_at && !want_w && t - back_at > 1500) { if (shown_ && (int)shown_->w == scrw && (int)shown_->h == scrh) back_at = 0; else if (tries_++ < 4) { klog("firefox: it did not notice (%d x %d), once more\n", shown_ ? (int)shown_->w : 0, shown_ ? (int)shown_->h : 0); gone_ = 1; gone_at = t; back_at = 0; gpu_event(); } else back_at = 0; }
+}
+void vm_resize(int w, int h) { w &= ~7; if (!running || w < 64 || h < 64) return; if (w == want_w && h == want_h) return; want_w = w; want_h = h; want_at = ticks_ms(); }
 static void gpu(void) {
     static Seg s[300]; static u8 b[16]; int n, head; u32 h[16], a[110], len; Res *r;
     while (nlate < 60 && (n = take(&dev[GPU].q[0], s, 300, &head)) >= 0) {
         memset(h, 0, sizeof h); gather(s, n, 0, h, 0, 64); memset(a, 0, sizeof a); a[0] = 0x1100; len = 24; if (h[1] & 1) a[1] = 1, a[2] = h[2], a[3] = h[3], a[4] = h[4];
         switch (h[0]) {
-        case 0x100: a[0] = 0x1101; a[8] = scrw; a[9] = scrh; a[10] = 1; len = 24 + 16 * 24; break;
+        case 0x100: a[0] = 0x1101; a[8] = scrw; a[9] = scrh; a[10] = !gone_; if (gone_ == 1) gone_at = ticks_ms(), gone_ = 2; len = 24 + 16 * 24; break;
         case 0x101: if (find_res(h[6]) || !h[6] || !(r = find_res(0)) || h[8] > 8192 || h[9] > 8192) { a[0] = 0x1203; break; } r->id = h[6]; r->fmt = h[7]; r->w = h[8]; r->h = h[9]; break;
         case 0x102: case 0x107: if (h[6] && (r = find_res(h[6]))) { if (shown_ == r) shown_ = 0; free(r->e); r->e = 0; r->n = 0; vm_row(-1); if (h[0] == 0x102) memset(r, 0, sizeof *r); } break;
         case 0x103: if (h[10]) a[0] = 0x1202; else { shown_ = h[11] ? find_res(h[11]) : 0; vm_y0 = 0; vm_y1 = scrh; } break;

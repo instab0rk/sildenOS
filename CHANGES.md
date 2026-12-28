@@ -1,5 +1,15 @@
 # What is new
 
+## 1.74
+- **Every window is a tile.** Programs, files, the editor and Firefox open beside the terminals and make room for each other, instead of taking a workspace each. The window with the bright frame has the keys; a click or **Start+arrows** choose another one.
+- **Start+Shift+arrows** move the window: it changes places with the one beside it. **Start and the left mouse button** drag it there, **Start and the right button** make it larger or smaller. That works over Firefox too.
+- **Nine workspaces.** **Start+1** to **9** go to one, **Start+Shift+1** to **9** send the window there, and **Start+Ctrl+Shift+arrows** go to the next one or the one before (this was Start+Shift+arrows). Three fingers to the side still do the same. The numbers in the top bar show which are in use; a click goes there.
+- **Start+F** gives one window the whole screen, and back. `windows` lists what is where.
+- When a workspace is full, the next window opens on another one. After sleep everything is back in its place, in its size.
+- Firefox follows the size of its tile; its picture is dark for a moment then. FILES shows what is in a file below the list when its tile is narrow. With two screens, a window can be dragged from one to the other.
+- **Zooming in Firefox with two fingers works again and again.** After the first time, the key that means zoom stayed down in there: scrolling zoomed the page, and the next pinch did little or the wrong thing.
+- In `/home/config/sildenOS.conf` the names `left terminal` and so on are now `left window`; the old ones still work.
+
 ## 1.73
 - **Desktop PCs.** sildenOS notices that it runs on one: two monitors stand beside each other from the first start, the larger one is the main screen, and they go by their own names. Made with a Gigabyte B650E EAGLE WIFI6E, a Ryzen 7 9800X3D and a GeForce RTX 5080 in mind; not tried on them yet.
 - **Sizes and refresh rates are read from the monitor**, also from the newer parts of its description, where wide and fast monitors keep theirs. Each screen starts with the largest size that the monitor is made for and the graphics card's firmware offers.

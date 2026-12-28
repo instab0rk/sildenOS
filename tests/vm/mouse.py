@@ -60,7 +60,7 @@ for i in range(40): rel(v, 0, -4)
 press(v, 'left'); time.sleep(.5); v.run('echo back in the terminal', 'back in the terminal'); v.wait('$ '); ok('a click beside it closes it')
 
 # the wheel scrolls the terminal
-v.run('help', '$ '); time.sleep(.5)
+v.full(); v.run('help', '$ '); time.sleep(.5)
 a = region('m_w0', fw, fh, 5, 40)
 for i in range(3): press(v, 'wheel-up')
 time.sleep(.6); b = region('m_w1', fw, fh, 5, 40)

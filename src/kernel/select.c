@@ -58,9 +58,10 @@ static int word(int x, int y) {
 }
 
 /* ---- the menu ---- */
+int tab_find(const char *n);
 static int in(Rect r, int x, int y) { return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h; }
 static int editor(void) { return !strcmp(sys.tabs[sys.tab].name, "EDITOR"); }
-static char *selected(void) { char *t; return on ? grid_text() : canvas_shown() ? page_selected() : (t = sys.tab == 0 ? term_selected() : editor() ? ed_selected() : 0) ? t : 0; }
+static char *selected(void) { char *t; return on ? grid_text() : canvas_shown() && sys.tab == tab_find("WEB") ? page_selected() : (t = sys.tab == 0 ? term_selected() : editor() ? ed_selected() : 0) ? t : 0; }
 static void open_menu(void) {
     char *t = selected(); pop_copy = t && *t; free(t); pop_paste = *clipboard() != 0;
     if (!pop_copy && !pop_paste) return;
@@ -87,7 +88,6 @@ static void copy(void) {
 int select_key(Key k) {
     int c = k.ctrl && !k.alt ? k.ch : 0, was = pop, mine; static int target;    /* 1 terminal, 2 editor, 3 the screen */
     if (!target && (k.key == K_DRAG || k.key == K_DROP) && !strcmp(sys.tabs[sys.tab].name, "SYSTEM") && system_key(k)) return 1;      /* the screens in SETTINGS are moved about */
-    if (sys.tab == 0 && (k.key == K_CLICK || k.key == K_DCLICK || k.key == K_RCLICK || k.key == K_HOLD || (k.key == K_DRAG && !target))) { if (k.key == K_DRAG) term_touch(sys.sx, sys.sy); else term_touch(sys.mx, sys.my); }
     if (k.key == K_COPY) { pop = 0; copy(); return 1; }
     if (k.key == K_PASTE || c == 'v') {
         Key p; pop = 0; memset(&p, 0, sizeof p); p.key = K_PASTE; on = 0;

@@ -35,10 +35,11 @@ void session_load(void) {
     free(t); resumed = 1;
     write_ses(0);                                                /* a crash while waking up must not wake up again */
 }
-void hist_save(void); void hist_load(void);
+void tiles_save(void), tiles_restore(void); void hist_save(void); void hist_load(void);
 void session_done(void) {
     const char *v;
     if ((v = session_get("tab"))) go_tab(v);
+    tiles_restore();
     if ((v = session_get("cwd")) && exists(v) == 2) strncpy(sys.cwd, v, 255);
     hist_load();
     remove_path(SES); remove_path("/system/session.term"); remove_path("/system/session.hist");
@@ -50,7 +51,7 @@ int go_sleep(const char *why) {
     printf(T_HI "Going to sleep" T_TEXT " (%s) ...\n", why); redraw();
     if (!sys.readonly && !sys.safemode) {
         for (i = 0; i < nhooks; i++) guarded(do_hook, &hooks[i], "saving");
-        session_set("tab", sys.tabs[sys.tab].name); session_set("cwd", sys.cwd);
+        tiles_save(); session_set("tab", sys.tab == DESK2 ? "TERMINAL" : sys.tabs[sys.tab].name); session_set("cwd", sys.cwd);
         snprintf(d, 40, "%04d-%02d-%02d %02d:%02d", c.year, c.month, c.day, c.hour, c.min); session_set("slept", d);
         ed_session(1); term_save("/system/session.term"); hist_save();
         ok = write_ses(1);

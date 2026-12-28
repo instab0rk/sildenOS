@@ -4,7 +4,7 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "sildenOS"
-#define OS_VERSION "1.73"
+#define OS_VERSION "1.74"
 
 extern Sys sys;
 void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
@@ -66,8 +66,11 @@ int page_zoom_show(double k, int x, int y); void page_zoom_done(void); int page_
 void page_tick(void); int page_scroll(int d); int page_busy(void); int page_select(Key k); char *page_selected(void); void page_unselect(void); extern int ev_x, ev_y, ev_sx, ev_sy;      /* where the last click or drag was, in pixels of the grid */
 int pointer_pixel(int *x, int *y);
 /* term.c */
-void term_init(void); void con_write(const char *s, size_t n); void term_draw(Rect v);
-void term_new(void); void term_close(void); void term_move(int key); void term_touch(int x, int y); int term_count(void); Rect term_desk(void);      /* the tiles of the desktop */
+void term_init(void); void con_write(const char *s, size_t n); 
+int term_new(void), term_close(void), term_count(void);
+/* tiles.c: windows as tiles, and workspaces */
+void tiles_sync(void), tiles_draw(void), tiles_go(int s), tiles_step(int d), tiles_send(int s), tiles_arrow(int key, int carry), tiles_full(void), tiles_enter(void), tiles_home(void), tiles_close(void), tiles_mouse(int what, int x, int y, int px, int py), tiles_mark(void);
+int tiles_command(int c, char **v), tiles_slide(void), tiles_count(void), tiles_state(int s), tiles_touch(int x, int y), tiles_wheel(Key k), tiles_grabbed(void), tiles_wall(int x, int y), tile_shown(int t, int here), tile_front(void); Rect tiles_area(void); extern int tile_on, tile_back; extern Rect tile_clip, tile_now;
 void term_scroll(int d); void term_clear(void); char *read_line(const char *prompt); void capture(char **buf, size_t *n);
 /* input.c */
 void input_init(void); void flush_keys(void); int set_keymap(const char *n);

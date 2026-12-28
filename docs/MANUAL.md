@@ -721,25 +721,36 @@ programs may say either name.
 
 ## Desktop
 
-The first tab is the desktop: one terminal, or several as tiles. Everything else (files, editor, Firefox, programs) opens on top of it.
+Everything is a window: the terminals, files, the editor, Firefox, programs. The windows of a workspace fill the screen as tiles, beside and below each other; a new one comes last and the others make room.
+The one with the bright frame has the keys. There are nine workspaces, and the top bar has the numbers of those in use.
 
 | | |
 |---|---|
 | Start+Space | the search window: programs, places, files and folders (also Ctrl+Space, but not inside Firefox, or a click on the hint at the bottom right) |
-| Start+Enter | from anywhere else: back to the terminals. There: one more terminal, in the same folder (up to nine; each needs 30 x 6 characters) |
-| Start+Q | closes the terminal. On another tab: ends the program there, or puts Firefox away, and goes back to the terminals |
-| Start+arrows, or a click | the next terminal gets the keys (its frame is bright) |
-| Start+D | back to the terminals, from everywhere; what was open goes on |
+| Start+Enter | to the terminal on this workspace. When a terminal has the keys, or none is here: one more, in the same folder (up to nine) |
 | Start+B | Firefox (or sildenWEB) |
-| Start+Shift+arrows | the next or the previous workspace: 1 the terminals, 2 Firefox, then everything else in the order you opened it, until Start+Q closes it |
+| Start+Q | closes the window: ends the program, puts Firefox away. The last terminal stays |
+| Start+D | to the terminals, from everywhere |
+| Start+arrows, or a click | another window gets the keys. The wheel turns the one under the pointer, whoever has them |
+| Start+Shift+arrows | the window changes places with the one beside it |
+| Start and the left mouse button | the same: drag the window onto another one, also on the other screen |
+| Start and the right mouse button | moves the nearest edge of the window: wider, narrower, higher, lower |
+| Start+F | this window alone on the whole screen, and back. Meanwhile Start+arrows show the others one by one |
+| Start+1 to 9 | that workspace |
+| Start+Shift+1 to 9 | sends the window to that workspace; you stay where you are |
+| Start+Ctrl+Shift+arrows | the next workspace or the one before, as three fingers to the side do: all that are in use, and an empty one |
+
+A tile is at least 30 characters wide and 6 lines high. When there is no room for one more, it opens on another workspace, and the last line says which. A program that is open already is
+not opened twice: the keys go to it, wherever it is. `windows` lists what is on every workspace. The widths and heights hold until the number of windows changes, and come back after sleep like
+everything else. LIVE STATS at the right are there while a program is alone. All of it is `src/kernel/tiles.c`; tests: `tests/vm/tiles.py`, `tests/vm/workspaces.py`, `tests/vm/desktop.py`. Other keys for them: `config`.
 
 **Search** (`src/live/search.wren`): type parts of a name, in any order; words may also be in the path (`holiday list`). Arrow keys choose, Enter opens, Esc closes.
 Programs and places come first, then `/home`, then `/src`. The list of files is made anew in the background each time the window opens. Text opens
 in the editor, a folder in FILES, web pages, pictures, PDF, music and film in Firefox, and anything else shows its folder in FILES.
 
 Every terminal has its own text, folder and line; the commands typed before (arrow up) are shared. One command runs at a time: while it
-does, the other terminals wait. The top bar shows the network, processor, memory, temperature, battery and time. It is drawn by `/src/live/ui.wren`,
-the tiles by `src/kernel/term.c`.
+does, the other terminals wait, but every other window can be used. The top bar shows the network, processor, memory, temperature, battery and time. It is drawn by `/src/live/ui.wren`,
+the text in the terminals by `src/kernel/term.c`.
 
 ### The trash
 
@@ -860,7 +871,7 @@ Test: `tests/vm/settings.py`.
 
 ## Keys
 
-Start+Space searches. Start+A opens quick settings, Start+C the calendar, Start+K Bluetooth, Start+Shift+W changes the wallpaper. Start+S takes a picture of the screen, Start+Shift+D draws on it first. F1-F7 open a tab, Start+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the open ones, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
+Start+Space searches. Start+A opens quick settings, Start+C the calendar, Start+K Bluetooth, Start+Shift+W changes the wallpaper. Start+S takes a picture of the screen, Start+Shift+D draws on it first. F1-F7 open a part of the system, Start+Ctrl+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the workspaces, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
 Norwegian layout is the default (`keymap us` for US). A laptop's built-in keyboard is read by sildenOS itself, so
 every key works, including `<` `>` `|` next to left Shift. `keyboard` shows the driver; `keyboard firmware` goes back
 to the PC's own driver (US keys only), `keyboard own` returns. Safe mode and a start that stopped while switching use

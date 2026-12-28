@@ -69,7 +69,12 @@ u64 last_key_at;
 #define POINTER_TYPED(k)
 #endif
 /* text cursors: solid for 600 ms after any key (so it can be followed while moving), then blinking */
-int cursor_shown(void) { u64 t = ticks_ms(), d = t - last_key_at; return d < 600 || ((d - 600) / 500 & 1) == 0; }
+int cursor_shown(void) {
+#ifndef BOOTMGR
+    if (tile_back) return 0;
+#endif
+    { u64 t = ticks_ms(), d = t - last_key_at; return d < 600 || ((d - 600) / 500 & 1) == 0; }
+}
 #ifndef BOOTMGR
 void page_tick(void); int probe_active(void); void http_go(void); int http_active(void); int fib_run(void); void net_poll(void); static int loading, due;
 #endif

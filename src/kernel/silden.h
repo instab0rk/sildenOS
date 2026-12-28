@@ -36,7 +36,7 @@ enum { K_NONE, K_UP, K_DOWN, K_RIGHT, K_LEFT, K_HOME, K_END, K_INS, K_DEL, K_PGU
        K_CLICK, K_RCLICK, K_WHEELUP, K_WHEELDOWN, K_DCLICK, K_ZOOMIN, K_ZOOMOUT,
        K_DRAG, K_DROP, K_HOLD, K_COPY, K_PASTE, K_SEARCH,
        K_POWER, K_BARNET, K_BARLOAD, K_BARHEAT, K_BARBAT, K_BARCLOCK, K_BARQUICK, K_BARBT, K_BAR,
-       K_PRINT, K_TOAST, K_VOLUP, K_VOLDOWN, K_MUTE };    /* the parts of the top bar (windows.c) */    /* from the mouse or touchpad: the pointer's cell is in os()->mx, my.
+       K_PRINT, K_TOAST, K_VOLUP, K_VOLDOWN, K_MUTE, K_TILE, K_SPACE1, K_SPACE9 = K_SPACE1 + 8 };    /* K_TILE: Start and a mouse button; K_SPACE1...: the numbers of the workspaces in the top bar */    /* the parts of the top bar (windows.c) */    /* from the mouse or touchpad: the pointer's cell is in os()->mx, my.
                                                                     A double click gives K_CLICK, then K_DCLICK. os()->lines: how many
                                                                     lines a K_WHEEL... stands for. K_ZOOM...: a pinch, changes the text size.
                                                                     K_DRAG: moved with the button down, from os()->sx, sy; K_DROP: let go. K_HOLD: a finger resting on the

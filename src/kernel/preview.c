@@ -2,7 +2,7 @@
  * small enough, and screen.c takes its pixels from pic_row() where canvas_pic() has put the sign for pixels. */
 #include "kernel.h"
 #define BIGGEST (64 << 20)
-int image_fit(const u8 *d, int n, int w, int h, u32 back, u32 *o, int *iw, int *ih); void canvas_pic(Rect r);
+int image_fit(const u8 *d, int n, int w, int h, u32 back, u32 *o, int *iw, int *ih); void canvas_pic(Rect r); int tab_find(const char *n);
 static struct { char key[700], path[600], says[40]; int w, h, state; u32 *px, back; u64 since; } P;            /* what is asked for. state: 0 not there yet, 1 there, -1 cannot be shown */
 static struct { char key[700]; u8 *d; size_t n; int w, h, iw, ih; u32 *px, back; } J; static int job = -1;     /* what the other thread works on */
 
@@ -14,7 +14,7 @@ u32 *pic_row(int y) { return P.px && y >= 0 && y < P.h ? P.px + (size_t)y * P.w 
 const char *pic_show(Rect r, const char *path, const char *stamp) {
     char key[700]; if (r.w < 4 || r.h < 2 || strlen(path) > 580 || !is_picture(path)) return 0; snprintf(key, sizeof key, "%d %d %d %d %d %d %06x %.60s %s", r.x, r.y, r.w, r.h, sys.fw, sys.fh, theme_rgb(C_BACK), stamp, path);
     if (strcmp(key, P.key)) { free(P.px); P.px = 0; strcpy(P.key, key); strcpy(P.path, path); P.w = r.w * sys.fw; P.h = r.h * sys.fh; P.back = theme_rgb(C_BACK); P.state = 0; P.since = ticks_ms(); }
-    if (P.state < 0) return 0; if (!P.state) return ""; canvas_pic(r); return P.says;
+    if (P.state < 0 || tile_shown(tab_find("WEB"), 1)) return 0; if (!P.state) return ""; canvas_pic(r); return P.says;
 }
 void pic_tick(void) {                                                /* from getkey() */
     if (job >= 0) { int ok; if (!task_done(job)) return; ok = task_join(job) == 1; job = -1; free(J.d); J.d = 0; if (strcmp(J.key, P.key)) { free(J.px); return; }

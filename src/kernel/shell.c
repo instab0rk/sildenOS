@@ -29,53 +29,34 @@ void unregister(void *o) {
 void go_tab(const char *n) { int i; for (i = 0; i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, n)) sys.tab = i; }
 void set_status(int c, const char *f, ...) { va_list ap; va_start(ap, f); vsnprintf(sys.status, sizeof sys.status, f, ap); va_end(ap); sys.status_col = c; }
 
-/* Workspaces: the terminals are number 1, Firefox is number 2, then whatever was opened, in that order, until it is closed. Start+Shift+arrows go through them */
-int is_program(void *owner); int slide_from(void); void slide_to(int dir); int no_slide;
-static char space[24][16]; static int nspace, slide_way;
-static int tab_named(const char *n) { int i; for (i = 0; i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, n)) return i; return -1; }
-int tab_find(const char *n) { return *n ? tab_named(n) : -1; }
-static void space_drop(const char *n) { int i, j; for (i = j = 0; i < nspace; i++) if (strcmp(space[i], n)) { if (i != j) strcpy(space[j], space[i]); j++; } nspace = j; }
-static void space_add(int t) { int i; const char *n = sys.tabs[t].name; if (!t || !strcmp(n, "WEB") || nspace == 24) return; for (i = 0; i < nspace; i++) if (!strcmp(space[i], n)) return; strcpy(space[nspace++], n); }
-static int space_list(int *l) {                                      /* the tabs that are workspaces */
-    int i, n = 0, w = tab_named("WEB"); for (i = nspace - 1; i >= 0; i--) if (tab_named(space[i]) < 0) space_drop(space[i]);
-    for (i = 1; i < sys.ntabs; i++) if (i == sys.tab || (sys.tabs[i].owner && is_program(sys.tabs[i].owner))) space_add(i);
-    l[n++] = 0; if (w > 0) l[n++] = w; for (i = 0; i < nspace; i++) l[n++] = tab_named(space[i]);
-    if (side_on) { int j, o = side_tab(); for (i = j = 0; i < n; i++) if (l[i] != o) l[j++] = l[i]; n = j; } return n;      /* the other screen has that one */
-}
-static int space_of(const char *name) { int l[26], i, n = space_list(l); for (i = 0; i < n; i++) if (!strcmp(sys.tabs[l[i]].name, name)) return i; return n; }
-void snap_refresh(void);
-static void space_go(int d) {
-    int l[26], n = space_list(l), i; if (!n) { set_status(C_TEXT, "Nothing else is open. Start+O changes what the two screens show"); return; }
-    for (i = 0; i < n && l[i] != sys.tab; i++); if (i == n) i = d > 0 ? -1 : 0; i = (i + d + n) % n; if (l[i] != sys.tab) slide_way = d; sys.tab = l[i]; klog("workspace: %s\n", sys.tabs[sys.tab].name); snap_refresh(); set_status(C_TEXT, "Workspace %d of %d: %s", i + 1, n, l[i] ? sys.tabs[sys.tab].name : "terminals");
-}
+/* The windows of the workspaces are in tiles.c */
+int is_program(void *owner); void slide_to(int dir); void snap_refresh(void);
+int tab_find(const char *n) { int i; for (i = 0; *n && i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, n)) return i; return -1; }
 
 static int do_chrome(void *a) { sys.chrome(); return 0; }
 static int do_draw(void *a) { Tab *t = a; if (t->draw) t->draw(sys.view); return 0; }
-/* two screens beside each other (screen.c). seen: the workspace that this screen showed last */
-static char seen[16]; void tab_seen(void) { strcpy(seen, sys.tab == DESK2 ? "" : sys.tabs[sys.tab].name); } void clock_big(int y);
-static void desk2(Rect v) {                                         /* nothing is on this screen */
-    static const char *const l[] = { "Nothing is on this screen yet", "Start+B  Firefox     Start+Shift+arrows  what else is open", "Start+O  changes the two screens over     Start+Tab  to the other one" }; int i, y = v.y + v.h / 2 - 5;
+void clock_big(int y);
+void desk_empty(Rect v) {                                           /* a workspace without windows */
+    static const char *const l[] = { "Nothing is on this workspace yet", "Start+Enter  a terminal     Start+B  Firefox     Start+Space  everything else", "Start+Ctrl+Shift+arrows  the other workspaces     Start+Shift+1 to 9  sends a window to one" }; int i, y = v.y + v.h / 2 - 5;
     fill(v, ' ', C_TEXT, C_BACK); if (v.h > 16) clock_big(y); for (i = 0; i < 3; i++) text(v.x + (v.w - (int)strlen(l[i])) / 2, y + 7 + i * 2 - (i > 1), i ? C_SUB : C_TEXT, C_BACK, "%s", l[i]);
 }
-static void draw_tab(void) { Tab *t = &sys.tabs[sys.tab]; if (sys.tab == DESK2) desk2(sys.view); else if (!t->owner) t->draw(sys.view); else if (guarded(do_draw, t, t->name) == -1000) { t->draw = 0; sys.tab = 0; set_status(C_BAD, "Tab %s crashed and was switched off", t->name); } }
+static void no_draw(Rect v) { }                                    /* TERMINAL: tiles.c draws the terminals */
+void tab_draw_one(void) { Tab *t = &sys.tabs[sys.tab]; if (sys.tab == DESK2) return; if (!t->owner) t->draw(sys.view); else if (guarded(do_draw, t, t->name) == -1000) { t->draw = 0; set_status(C_BAD, "Tab %s crashed and was switched off", t->name); } }
 static void draw_other(void) {
     hotspot_clear(); scroll_off(); if (sys.chrome == safe_chrome || guarded(do_chrome, 0, "interface (chrome)") == -1000) safe_chrome();
-    draw_tab(); fill(rect(0, sys.rows - 1, sys.cols, 1), ' ', C_SUB, C_NODE); text(1, sys.rows - 1, C_SUB, C_NODE, "The pointer brings the keys to this screen, and so does Start+Tab");
+    tiles_draw(); fill(rect(0, sys.rows - 1, sys.cols, 1), ' ', C_SUB, C_NODE); text(1, sys.rows - 1, C_SUB, C_NODE, "The pointer brings the keys to this screen, and so does Start+Tab");
 }
 static u64 other_at; static int other_dark; void side_lock(void) { extern int locked; if (locked && side_on && !other_dark) side_black(), other_dark = 1; }      /* from lock_draw() */
-/* a workspace that the other screen has was asked for: there it is, and the keys go there. This screen keeps what it had */
-static void clash(void) { int t; if (!side_on || sys.tab != side_tab()) return; t = tab_find(seen); sys.tab = t < 0 || t == side_tab() ? DESK2 : t; side_focus(); other_at = 0; }
 void redraw(void) {
     static int busy; int way; extern int locked; void lock_draw(void);
     if (locked) { lock_draw(); return; }                       /* login.c */
     if (busy) return;                                        /* a crash message inside a draw must not draw again */
-    if (other_dark) other_dark = 0, other_at = 0, invalidate(); if (sys.tab == DESK2 && !side_on) sys.tab = 0; clash();
+    if (other_dark) other_dark = 0, other_at = 0, invalidate();
     busy = 1; (*nobreak)++; hotspot_clear();
-    { char *last = seen; const char *n = sys.tab == DESK2 ? "" : sys.tabs[sys.tab].name; way = 0;
-      if (strcmp(last, n)) { if (last[0] && !no_slide) { int new = sys.tab, old = tab_named(last), a = space_of(last), b = space_of(n); if (old >= 0) sys.tab = old; if (slide_from()) way = slide_way ? slide_way : b > a ? 1 : -1; sys.tab = new; } if (!no_slide) strcpy(last, n); } slide_way = 0; }
+    tiles_sync(); way = tiles_slide();
     if (sys.chrome == safe_chrome) sys.chrome();
     else if (guarded(do_chrome, 0, "interface (chrome)") == -1000) { sys.chrome = safe_chrome; sys.chrome(); prompt_again = 1; set_status(C_BAD, "Live interface crashed: using the built-in one"); }
-    scroll_off(); draw_tab();
+    scroll_off(); tiles_draw(); tiles_mark();
     scroll_end(); popup_draw(); notify_draw(); tray_draw(); audio_draw();
     if (way) slide_to(way); if (side_on && !screen_hold && ticks_ms() - other_at >= 150) side_paint(draw_other), other_at = ticks_ms();
     (*nobreak)--; busy = 0;
@@ -85,21 +66,28 @@ void redraw(void) {
 void tab_key(Tab *t, Key k);
 static u64 zoomed_at;
 static int zoom(int d) {
-    if (canvas_shown() && page_zoom_key(d)) return 1;                                      /* on a web page: only the page */
+    if (canvas_shown() && sys.tab == tab_find("WEB") && page_zoom_key(d)) return 1;                                      /* on a web page: only the page */
     int h = d ? font_next(d) : 0;
     if (h || !d) { set_font(h); zoomed_at = ticks_ms(); set_status(C_TEXT, "Text size: %d px%s, %d x %d characters", sys.fh, d ? "" : " (automatic)", sys.cols, sys.rows); }
     return 1;
 }
 void zoom_tick(void) { if (zoomed_at && ticks_ms() - zoomed_at > 1200) { zoomed_at = 0; settings_save(); } }
-/* The desktop is the first tab, the terminals; the other tabs lie on top of it like windows. Start+Enter back to it, or there one more terminal, Start+Q closes what is in
- * front, Start+B Firefox, Start+D back to the desktop, Start+Q ends what is in front (Firefox only rests), Start with the arrow keys goes from one terminal to the next */
+/* Start+Enter to the terminal that is here, or one more, Start+Q closes the window that has the keys (Firefox only rests), Start+B Firefox, Start+D to the terminals, Start+arrows to the
+ * window beside this one, with Shift they take it along; Start+1 to 9 another workspace, with Shift the window goes there; Start+Ctrl+Shift+arrows the next workspace, or the one before */
 int linux_tab(void); void firefox_open(const char *what); void firefox_rest(void); int program_close(void *owner);
-static void home(void) { sys.tab = 0; }
+/* 1 to 9, whatever is above the digit on this keyboard. *shift: Shift is down */
+int kbd_find(int ch, int *mod);
+static int digit(Key k, int *shift) { int m = 0, c; *shift = k.shift; if (k.key || k.ch < 33) return 0; if (k.ch >= '1' && k.ch <= '9') return k.ch - '0'; c = kbd_find(k.ch, &m); if (c < 2 || c > 10 || m != 1) return 0; *shift = 1; return c - 1; }
 static int desktop_key(Key k) {
-    int c = k.ch < 128 ? tolower(k.ch) : 0; Tab *t = &sys.tabs[sys.tab];
+    int c = k.ch < 128 ? tolower(k.ch) : 0, n, up, arrow = k.key == K_LEFT || k.key == K_RIGHT || k.key == K_UP || k.key == K_DOWN;
     if (k.key == K_SEARCH || (c == ' ' && !k.alt && (k.logo || k.ctrl))) { win_toggle("search"); return 1; }
+    if (k.key >= K_SPACE1 && k.key <= K_SPACE9) { tiles_go(k.key - K_SPACE1); return 1; }
+    if (k.logo && k.ctrl && k.shift && !k.alt && arrow) { tiles_step(k.key == K_LEFT || k.key == K_UP ? -1 : 1); return 1; }
     if (!k.logo || k.ctrl || k.alt) return 0;
-    if (c == 'd') { home(); return 1; }
+    if (arrow) { tiles_arrow(k.key, k.shift); return 1; }
+    if ((n = digit(k, &up))) { if (up) tiles_send(n - 1); else tiles_go(n - 1); return 1; }
+    if (c == 'f') { tiles_full(); return 1; }
+    if (c == 'd') { tiles_home(); return 1; }
     if (c == 'p') { win_toggle("power"); return 1; }
     if (c == 'a') { win_toggle("quick"); return 1; }
     if (c == 'm') { static const char *const say[] = { "The same on every screen", "Only on the laptop", "Only on the monitor", "The screens are beside each other: something of its own on each" }; int r; if (k.shift || k.ch == 'M') { win_toggle("screens"); return 1; } r = monitor_use(-1); if (r > 0) set_status(C_TEXT, "%s. Start+M: the next choice", say[monitor_show]); else set_status(C_GW, r ? "That screen does not take a picture" : "There is one screen. For a monitor plugged in just now: monitor find"); return 1; }
@@ -108,24 +96,25 @@ static int desktop_key(Key k) {
     if (c == 'c') { win_toggle("calendar"); return 1; }
     if (c == 'k') { win_toggle("bluetooth"); return 1; }
     if (c == 'w' && (k.shift || k.ch == 'W')) { if (!sys.safemode && !sys.installer) wall_next(1); return 1; }
-    if (c == '\n') { if (sys.tab) home(); else term_new(); return 1; }
+    if (c == '\n') { tiles_enter(); return 1; }
     if (c == 'b') { for (int i = 0; i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, "WEB")) { firefox_open(0); return 1; } set_status(C_GW, "There is no browser in this start of sildenOS"); return 1; }
-    if (c == 'q') { if (!sys.tab) term_close(); else { char name[16]; strcpy(name, t->name); if (linux_tab()) firefox_rest(); else if (t->owner && is_program(t->owner)) program_close(t->owner); space_drop(name); if (side_on && !side_tab()) sys.tab = DESK2; else home(); } return 1; }
-    if (!sys.tab && !k.shift && term_count() > 1 && (k.key == K_LEFT || k.key == K_RIGHT || k.key == K_UP || k.key == K_DOWN)) { term_move(k.key); return 1; }
+    if (c == 'q') { tiles_close(); return 1; }
     return 0;
 }
 int handle_global_key(Key k) {
-    int i; if (keys_change(0, &k)) return 1;
+    extern int click_new, tile_what; extern int tray_on; int i;
+    if (k.key == K_TILE) { if (!tray_on) tiles_mouse(tile_what, sys.mx, sys.my, ev_x, ev_y); return 1; }
+    if (click_new) { i = k.key == K_DRAG; click_new = 0; if (!tray_on) tiles_touch(i ? sys.sx : sys.mx, i ? sys.sy : sys.my); }      /* first the window gets the keys, then the click */
+    if (!tray_on && (k.key == K_WHEELUP || k.key == K_WHEELDOWN) && !k.ctrl && tiles_wheel(k)) return 1;
+    if (keys_change(0, &k)) return 1;
     if (k.logo && k.ch == 'l') { void lock_soon(void); lock_soon(); return 1; }
     if (audio_key(k) || shot_key(k) || notify_key(k) || tray_key(k) || desktop_key(k)) return 1;
     if (select_key(k)) return 1;
     if (k.key == K_ZOOMIN || k.key == K_ZOOMOUT) return zoom(k.key == K_ZOOMIN ? 1 : -1);
     if (k.ctrl && !k.alt && (k.ch == '+' || k.ch == '=' || k.ch == '-' || k.ch == '0')) return zoom(k.ch == '0' ? 0 : k.ch == '-' ? -1 : 1);
     if (k.key == K_F12) { for (i = 0; i < theme_count() && strcmp(theme_name(i), sys.theme); i++); set_theme(theme_name((i + 1) % theme_count())); settings_save(); set_status(C_TEXT, "Theme: %s", sys.theme); return 1; }
-    /* Start(Windows)+Shift+arrows, also Start+arrows outside the terminals, and Ctrl+PgUp/PgDn for keyboards whose firmware hides the Start key */
-    if ((k.logo && (k.key == K_UP || k.key == K_DOWN)) || ((k.logo || (k.ctrl && k.shift)) && (k.key == K_LEFT || k.key == K_RIGHT)) || (k.ctrl && (k.key == K_PGUP || k.key == K_PGDN))) {
-        space_go(k.key == K_LEFT || k.key == K_UP || k.key == K_PGUP ? -1 : 1); return 1;
-    }
+    /* for keyboards whose firmware hides the Start key */
+    if ((k.ctrl && k.shift && !k.logo && (k.key == K_LEFT || k.key == K_RIGHT)) || (k.ctrl && (k.key == K_PGUP || k.key == K_PGDN))) { tiles_step(k.key == K_LEFT || k.key == K_PGUP ? -1 : 1); return 1; }
     if (k.key >= K_F1 && k.key < K_F1 + sys.ntabs) { sys.tab = k.key - K_F1; snap_refresh(); return 1; }
     return 0;
 }
@@ -383,6 +372,7 @@ void shell_init(void) {
         { "edit", "open the editor, or a file in it", c_edit }, { "run", "run a .py, .js, .lua, .c or .wren file", c_run }, { "fix", "open the editor at the last compile error", c_fix }, { "diff", "what changed in /src since this snapshot", c_diff },
         { "build", "save your changes in /src as the next snapshot (update1, update2, ...), rebuilding the kernel if needed", c_build }, { "update", "is there a new version of sildenOS on the internet? Then install it", c_update }, { "modules", "list loaded live files", c_modules }, { "unload", "remove a live file until next start", c_unload },
         { "snap", "list snapshots; snap delete <name>", c_snap }, { "rollback", "go back to a snapshot (default: the one before this)", c_rollback }, { "install", "install sildenOS on an internal disk (erases it)", cmd_install }, { "reboot", "restart", c_reboot }, { "poweroff", "turn the machine off", c_reboot },
+        { "windows", "the windows on every workspace, and where they are", tiles_command },
         { "monitor", "a second screen: monitor window, or both | beside | only | laptop, and monitor find for one plugged in just now (Start+M). monitor turn: the laptop's screen upside down (Start+T)", c_monitor },
         { "js", "JavaScript on web pages: js on | off | log, or js <code>", c_js }, { "lag", "what kept this PC busy in the first two minutes after the start", c_lag }, { "log", "what happened since the start; log last: the start before (after a freeze)", c_log }, { "programs", "what is in /home/programs: programs open | stop | boot | new <name>", c_programs }, { "pkill", "stop a program: pkill network_tool (kill does the same)", c_pkill }, { "kill", "the same as pkill", c_pkill }, { "plist", "what is running: ID, processor use, memory; plist <name>", c_plist }, { "user", "your name and password: user new | password | name | remove", c_user }, { "lock", "lock the PC (or Start+L); lock after 10: by itself after 10 minutes", c_lock }, { "browser", "Firefox or sildenWEB: browser firefox | silden | boot | share | install", c_browser }, { "web", "open the browser: web <address or search words>", c_web }, { "linux", "the Linux that Firefox runs in: linux status | stop | test", c_linux }, { "theme", "list themes or switch (also in the SYSTEM tab)", c_theme }, { "res", "list resolutions or switch", c_res }, { "video", "screen speed test; video fast | safe", c_video }, { "font", "text size: 16 20 24 32 auto", c_font }, { "keymap", "keyboard layout: us, no", c_keymap }, { "keyboard", "built-in keyboard driver: keyboard own | firmware", c_keyboard }, { "wifi", "Wi-Fi: wifi scan, wifi connect, wifi off, wifi log", c_wifi }, { "bluetooth", "keyboards and mice on Bluetooth: bluetooth add, bluetooth remove, bluetooth off", c_bluetooth }, { "mouse", "pointer and touchpad: mouse speed 1-40, mouse off, mouse log", c_mouse }, { "cookies", "cookies kept for web sites; cookies clear [site]", c_cookies }, { "clear", "empty the terminal", c_clear },
         { "ls", "list a directory", c_ls }, { "cd", "change directory", c_cd }, { "pwd", "show current directory", c_pwd }, { "cat", "print a file", c_cat }, { "cp", "copy files or directories", c_cp }, { "mv", "move or rename", c_mv }, { "trash", "what was deleted: trash back <number> | delete <number> | empty", c_trash }, { "wallpaper", "the picture behind the terminals: wallpaper [name | off | next]", c_wallpaper }, { "play", "music: play <file.mp3 or .wav>, play pause, play stop", c_play }, { "volume", "how loud: volume 60, volume +10, volume mute, volume on", c_volume }, { "sound", "the sound chip; sound test, sound blips on or off, sound jingle on or off", c_sound }, { "brightness", "of the screen, where the firmware can: brightness 60", c_brightness }, { "rm", "delete, into the trash; rm -f: for good", c_rm }, { "mkdir", "make a directory", c_mkdir },
@@ -393,6 +383,6 @@ void shell_init(void) {
         { "help", "this list", c_help }, { "sysinfo", "machine details", c_sysinfo }, { "hardware", "what this PC is made of, and what sildenOS can use; for a photo", c_hardware }, { "notify", "the last notifications: notify clear | on | off, or notify <text>", c_notify }, { "screenshot", "a picture of the screen: screenshot [area | <file.png>]", c_screenshot }, { "draw", "draw on the screen, then take a picture of it (Start+Shift+D)", c_draw }, { "disks", "list disks", c_disks }, { "date", "date and time", c_date } };
     int i; for (i = 0; i < (int)(sizeof t / sizeof *t); i++) add_command(t[i].n, t[i].h, t[i].f);
     { void lang_init(void); lang_init(); } windows_init(); ui_init(); safe_chrome = sys.chrome;
-    add_tab("TERMINAL", term_draw, 0); add_tab("EDITOR", ed_draw, ed_key); add_tab("SNAPSHOTS", snap_draw, snap_key); add_tab("SYSTEM", system_draw, system_key);
+    add_tab("TERMINAL", no_draw, 0); add_tab("EDITOR", ed_draw, ed_key); add_tab("SNAPSHOTS", snap_draw, snap_key); add_tab("SYSTEM", system_draw, system_key);
     sys.status_col = C_TEXT;
 }

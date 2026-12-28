@@ -23,7 +23,8 @@ static int asked, sy, sx, hpos; static char *hsave;                      /* aske
 #define STATE X(buf) X(len) X(cont) X(cux) X(cuy) X(cy) X(cx) X(top_off) X(fg) X(in_seq) X(s_on) X(s_y0) X(s_x0) X(s_y1) X(s_x1) X(s_w) X(map_y) X(map_o) X(map_n) \
     X(lb) X(ln) X(lp) X(un) X(nun) X(run) X(asked) X(sy) X(sx) X(hpos) X(hsave) X(sys.cwd)
 #define MAXT 9
-static struct { u8 *mem; Rect r; } tm[MAXT]; static int nt, cur, may; static Rect desk;     /* r: the inside of its tile. may: a shell waits for a command, so another terminal can have the keys */
+int tiles_pending(void), tile_term(void), tiles_wheel(Key k); extern int tile_back;
+static struct { u8 *mem; Rect r; int id; } tm[MAXT]; static int nt, cur, may, ids;     /* r: the inside of its tile. id: stays the same, while the others move up when one is closed. may: a shell waits for a command, so another terminal can have the keys */
 static int pack(u8 *m, int out) {
     int n = 0;
 #define X(v) if (m) { if (out) memcpy(m + n, &v, sizeof v); else memcpy(&v, m + n, sizeof v); } n += sizeof v;
@@ -36,47 +37,28 @@ static void to(int i) { if (i == cur) return; if (hpos >= nhist) hpos = 1 << 20;
 static int blank(void) {
     TC *b = page_alloc(LINES * MAXC * sizeof(TC)); u16 *l = calloc(LINES, 2); u8 *c = calloc(LINES, 1), *m = malloc(pack(0, 0));
     if (!b || !l || !c || !m) { if (b) page_free(b, LINES * MAXC * sizeof(TC)); free(l); free(c); free(m); return 0; }
-    if (nt) { if (hpos >= nhist) hpos = 1 << 20; pack(tm[cur].mem, 1); } buf = b; len = l; cont = c; cur = nt++; tm[cur].mem = m; tm[cur].r = rect(0, 0, 0, 0);
+    if (nt) { if (hpos >= nhist) hpos = 1 << 20; pack(tm[cur].mem, 1); } buf = b; len = l; cont = c; cur = nt++; tm[cur].mem = m; tm[cur].id = ++ids; tm[cur].r = rect(0, 0, 0, 0);
     cux = cuy = cy = cx = top_off = in_seq = s_on = map_n = ln = lp = nun = run = asked = sy = sx = 0; hsave = 0; hpos = nhist; fg = C_TEXT; return 1;
 }
 void term_init(void) { blank(); }
 static int width(void) { int w = tm[cur].r.w > 0 ? tm[cur].r.w : sys.view.w > 0 ? sys.view.w : 80; return w < MAXC ? w : MAXC; }
-/* ---- tiles: columns beside each other, the last ones with one more terminal when it does not come out even ---- */
-static Rect tile(int i, int n, Rect v) {
-    int c = 1, k, m, first = 0, x, y; while (c * c < n) c++;
-    for (k = 0; k < c; k++, first += m) { m = n / c + (k >= c - n % c); if (i < first + m) break; }
-    i -= first; x = v.w * k / c; y = v.h * i / m; return rect(v.x + x, v.y + y, v.w * (k + 1) / c - x, v.h * (i + 1) / m - y);
-}
+/* ---- the windows of the terminals; tiles.c says where they lie ---- */
 static Rect inside(Rect r) { return rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2); }
-static void lay(void) { int i; for (i = 0; i < nt; i++) tm[i].r = inside(tile(i, nt, desk)); if (sys.tab == 0) sys.view = tm[cur].r; }
 static int allowed(void) { if (!may) set_status(C_GW, "This terminal waits for an answer first. Ctrl+C stops it"); return may; }
-static void go(int i) { if (i == cur || i < 0 || i >= nt || !allowed()) return; s_on = 0; to(i); if (sys.tab == 0) sys.view = tm[cur].r; }
-void term_new(void) {
-    int i; if (!allowed()) return;
-    for (i = 0; i <= nt; i++) { Rect r = tile(i, nt + 1, desk); if (nt == MAXT || (desk.w && (r.w < 30 || r.h < 6))) { set_status(C_GW, "There is no room for one more terminal"); return; } }
-    if (!blank()) { set_status(C_BAD, "Not enough memory for one more terminal"); return; } if (desk.w) lay();
-}
+int term_current(void) { return cur; }
+int term_id(int i) { return i >= 0 && i < nt ? tm[i].id : 0; }
+int term_index(int id) { int i; for (i = 0; i < nt; i++) if (tm[i].id == id) return i; return -1; }
+/* gives the keys to a terminal, if the shell can change over just now */
+int term_focus(int i) { if (i == cur) return 1; if (i < 0 || i >= nt || !may) return 0; s_on = 0; to(i); return 1; }
+int term_new(void) { if (!allowed()) return 0; if (nt == MAXT) { set_status(C_GW, "There are %d terminals; more are not possible", MAXT); return 0; } if (!blank()) { set_status(C_BAD, "Not enough memory for one more terminal"); return 0; } return 1; }
 static void undo_forget(void);
-void term_close(void) {
-    int i; if (!allowed()) return; if (nt == 1) { set_status(C_SUB, "The last terminal stays. Ctrl+L empties it"); return; }
+int term_close(void) {
+    int i; if (!allowed()) return 0; if (nt == 1) { set_status(C_SUB, "The last terminal stays. Ctrl+L empties it"); return 0; }
     undo_forget(); free(hsave); page_free(buf, LINES * MAXC * sizeof(TC)); free(len); free(cont); free(tm[cur].mem);
-    for (nt--, i = cur; i < nt; i++) tm[i] = tm[i + 1]; if (cur == nt) cur--; pack(tm[cur].mem, 0); if (hpos > nhist) hpos = nhist; if (desk.w) lay();
+    for (nt--, i = cur; i < nt; i++) tm[i] = tm[i + 1]; if (cur == nt) cur--; pack(tm[cur].mem, 0); if (hpos > nhist) hpos = nhist; return 1;
 }
 int term_count(void) { return nt; }
-Rect term_desk(void) { return desk; }
-static int at(int x, int y) { int i; for (i = 0; i < nt; i++) { Rect r = tm[i].r; if (x >= r.x - 1 && x <= r.x + r.w && y >= r.y - 1 && y <= r.y + r.h) return i; } return -1; }
-void term_touch(int x, int y) { go(at(x, y)); }                          /* a click, a finger: that one gets the keys */
-/* the neighbour in a direction: the one whose edge is beside ours, at the height of our top or beside it */
-void term_move(int key) {
-    Rect a = tm[cur].r, r; int i, best = -1, far = 1 << 30, side = key == K_LEFT || key == K_RIGHT;
-    for (i = 0; i < nt; i++) {
-        int d, off; if (i == cur) continue; r = tm[i].r;
-        d = key == K_LEFT ? a.x - r.x - r.w : key == K_RIGHT ? r.x - a.x - a.w : key == K_UP ? a.y - r.y - r.h : r.y - a.y - a.h; if (d < 0) continue;
-        off = side ? r.y > a.y ? r.y - a.y : a.y >= r.y + r.h ? a.y - r.y : 0 : r.x != a.x ? 10000 : 0; if (off >= 10000) continue;
-        if (d * 1000 + off < far) far = d * 1000 + off, best = i;
-    }
-    go(best);
-}
+void term_wheel(int i, Key k) { int c = cur; if (i < 0 || i >= nt) return; to(i); term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); to(c); }
 static void newline(void) { cy++; cx = 0; LEN(cy) = 0; cont[cy % LINES] = 0; }
 static void wrap(void) { newline(); cont[cy % LINES] = 1; }
 static void putch(int c) {
@@ -93,7 +75,7 @@ static void putch(int c) {
 }
 static u64 lastfull, drawn; static int at_prompt;                /* read_line() is waiting for a key */
 static void draw(Rect v, int mine);
-static void refresh(void) { if (ticks_ms() - lastfull > (side_on && !side_tab() ? 150 : 500)) { lastfull = ticks_ms(); redraw(); } else if (sys.tab == 0) { draw(tm[cur].r, 1); tray_draw(); flush(); } last = ticks_ms(); }
+static void refresh(void) { if (ticks_ms() - lastfull > (side_on && !side_tab() ? 150 : 500)) { lastfull = ticks_ms(); redraw(); } else if (sys.tab == 0 && tile_term()) { draw(tm[cur].r, 1); tray_draw(); flush(); } last = ticks_ms(); }
 void con_write(const char *s, size_t n) {
     char t[256]; const char *p, *e;
     if (smp_write(s, n)) return;                      /* printed on another processor thread */
@@ -189,7 +171,7 @@ static void draw(Rect v, int mine) {
             TC *l = L(i);
             for (x = 0; x < LEN(i); x++, o++) if (y + o / w >= -mine && y + o / w < v.h + mine) { int h = s_on && s_in(i, x); put(v.x + o % w, v.y + y + o / w, l[x].ch, h ? C_BACK : l[x].fg, h ? C_HI : C_BACK); }
         }
-        if (cur_on && !in_other && !tray_on && !top_off && cuy >= a && cuy <= e && cursor_shown()) {
+        if (cur_on && !in_other && !tile_back && !tray_on && !top_off && cuy >= a && cuy <= e && cursor_shown()) {
             o = size(a, cuy - 1) + cux;
             if (y + o / w >= 0 && y + o / w < v.h) put(v.x + o % w, v.y + y + o / w, cux < LEN(cuy) ? L(cuy)[cux].ch : ' ', C_BACK, C_TEXT);
         }
@@ -198,11 +180,11 @@ static void draw(Rect v, int mine) {
     if (mine) { scroll_end(); if (!cur_on) scroll_off(); }                       /* a program runs: fingers and the wheel are for it */
     if (top_off) text(v.x + v.w - 26, v.y, C_BACK, C_GW, " scrolled back %5d lines ", top_off);
 }
-/* the desktop: v is all of it. Afterwards sys.view is the current terminal */
-void term_draw(Rect v) {
-    int i, c = cur, on = cur_on; char t[300]; desk = v; lay(); cur_on = 0;
-    for (i = 0; i < nt; i++) if (i != c) { to(i); snprintf(t, sizeof t, "%d  %.*s", i + 1, tm[i].r.w - 10, sys.cwd); box(tile(i, nt, v), C_LINE, C_BACK, 0); text(tm[i].r.x + 1, v.y + (tm[i].r.y - 1 - v.y), C_SUB, C_BACK, " %s ", t); draw(tm[i].r, 0); }
-    to(c); cur_on = on; if (nt > 1) snprintf(t, sizeof t, "%d  %.*s", c + 1, tm[c].r.w - 10, sys.cwd); box(tile(c, nt, v), nt > 1 ? C_TEXT : C_LINE, C_BACK, nt > 1 ? t : "TERMINAL"); draw(tm[c].r, 1);
+/* one of them, with its frame: r. front: it has the keys. many: there are other windows beside it */
+void term_tile(int i, Rect r, int front, int many) {
+    int c = cur, on = cur_on; char t[300]; if (i < 0 || i >= nt) return; tm[i].r = inside(r); if (i != c) cur_on = 0; to(i);
+    snprintf(t, sizeof t, "%d  %.*s", i + 1, r.w - 12, sys.cwd); box(r, front && many ? C_TEXT : C_LINE, C_BACK, front && many ? t : 0); if (front && !many) text(r.x + 2, r.y, C_HI, C_BACK, " TERMINAL "); if (!front) text(r.x + 2, r.y, C_SUB, C_BACK, " %s ", t);
+    draw(tm[i].r, front && i == c); to(c); cur_on = on;
 }
 
 /* ---- line editor ---- */
@@ -240,6 +222,7 @@ again:
     printf("%s" T_TEXT, prompt ? prompt : shell_prompt()); sy = cy; sx = cx;
     for (;;) {
         Key k; int px = 0, py = 0, was; u32 out;
+        if (!prompt && (i = tiles_pending()) >= 0 && i != cur) { s_on = 0; to(i); if (!asked) goto again; }      /* another window has got the keys meanwhile */
         /* repaint the line from the end of the prompt */
         for (i = sy + 1; i <= cy; i++) LEN(i) = 0;
         cy = sy; cx = sx; LEN(cy) = sx; fg = C_HI;
@@ -261,7 +244,7 @@ again:
         }
         if (k.key == K_PGUP) { term_scroll(sys.view.h / 2); continue; }
         if (k.key == K_PGDN) { term_scroll(-sys.view.h / 2); continue; }
-        if (k.key == K_WHEELUP || k.key == K_WHEELDOWN) { int c = cur, w = at(sys.mx, sys.my); if (w >= 0) to(w); term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); to(c); continue; }      /* the one under the pointer */
+        if (k.key == K_WHEELUP || k.key == K_WHEELDOWN) { term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); continue; }
         if (k.key >= K_CLICK) continue;                            /* clicks do nothing in the terminal */
         top_off = 0;
         if (k.ctrl && k.ch == 'z') { undo(); continue; }

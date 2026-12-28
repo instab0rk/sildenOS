@@ -3,12 +3,12 @@
  * A key can also stand for a command. The file is read by /src/live/config.wren. */
 #include "kernel.h"
 static const struct { const char *name, *keys, *what; int scope; } acts[] = {
-    { "search", "Start+Space, Ctrl+Space", "the search window" }, { "terminal", "Start+Enter", "back to the terminals; there: one more" }, { "close", "Start+Q", "closes what is in front" },
+    { "search", "Start+Space, Ctrl+Space", "the search window" }, { "terminal", "Start+Enter", "to the terminal here, or one more" }, { "close", "Start+Q", "closes the window" },
     { "desktop", "Start+D", "back to the terminals" }, { "browser", "Start+B", "Firefox or sildenWEB" }, { "quick", "Start+A", "quick settings" }, { "calendar", "Start+C", "the calendar" },
     { "bluetooth", "Start+K", "the Bluetooth window" }, { "power", "Start+P", "lock, sleep, restart, power off" }, { "lock", "Start+L", "locks the PC" },
-    { "next workspace", "Start+Shift+Right, Ctrl+PgDn", "the next workspace" }, { "previous workspace", "Start+Shift+Left, Ctrl+PgUp", "the one before" },
-    { "left terminal", "Start+Left", "the terminal to the left; elsewhere: the workspace before" }, { "right terminal", "Start+Right", "the terminal to the right; elsewhere: the next workspace" },
-    { "upper terminal", "Start+Up", "the terminal above" }, { "lower terminal", "Start+Down", "the terminal below" },
+    { "next workspace", "Start+Ctrl+Shift+Right, Ctrl+PgDn", "the next workspace" }, { "previous workspace", "Start+Ctrl+Shift+Left, Ctrl+PgUp", "the one before" },
+    { "left window", "Start+Left", "the window to the left gets the keys" }, { "right window", "Start+Right", "the one to the right" }, { "upper window", "Start+Up", "the one above" }, { "lower window", "Start+Down", "the one below" },
+    { "move left", "Start+Shift+Left", "takes the window to the left" }, { "move right", "Start+Shift+Right", "to the right" }, { "move up", "Start+Shift+Up", "up" }, { "move down", "Start+Shift+Down", "down" }, { "whole screen", "Start+F", "this window alone, and back" },
     { "screens", "Start+Shift+M", "the window for the screens" }, { "monitor", "Start+M", "what the monitor shows: the next choice" }, { "other screen", "Start+Tab", "the keys go to the other screen" },
     { "swap screens", "Start+O", "changes what is on the two screens over" }, { "turn", "Start+T", "the laptop's screen upside down, and back" },
     { "screenshot", "Start+S, Print", "the whole screen" }, { "screenshot part", "Start+Shift+S, Shift+Print", "a part of it" }, { "draw", "Start+Shift+D", "draws on the screen" },
@@ -45,7 +45,8 @@ static int each(const char *list, int i, char *o) { while (i--) { if (!(list = s
 void keys_clear(void) { while (nbind) free(bind_[--nbind].run); memset(other, 0, sizeof other); }
 /* act: the name of something, with its keys, or "none"; or, when there is no such thing, 0 is given back. Otherwise what is wrong with it, or "" */
 const char *keys_set(int scope, const char *act, const char *list) {
-    static char bad[100]; char one[40]; int a, i; Key k; for (a = 0; a < ACTS && (acts[a].scope != scope || stricmp(acts[a].name, act)); a++); if (a == ACTS) return 0;
+    static const char *const old[] = { "left terminal", "left window", "right terminal", "right window", "upper terminal", "upper window", "lower terminal", "lower window" };      /* what they were called before 1.74 */
+    static char bad[100]; char one[40]; int a, i; Key k; for (i = 0; i < 8 && !scope; i += 2) if (!stricmp(act, old[i])) act = old[i + 1]; for (a = 0; a < ACTS && (acts[a].scope != scope || stricmp(acts[a].name, act)); a++); if (a == ACTS) return 0;
     if (!stricmp(list, "none")) { other[a] = 1; return ""; }
     for (i = 0; each(list, i, one); i++) { if (!parse(one, &k)) { snprintf(bad, sizeof bad, "%s is not a key", one); return bad; } if (nbind == 120) return "too many keys"; bind_[nbind].k = k; bind_[nbind].act = a; bind_[nbind].scope = scope; bind_[nbind++].run = 0; other[a] = 1; }
     return i ? "" : "a key is missing";

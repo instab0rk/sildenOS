@@ -26,6 +26,7 @@ kernel/edid.c
 kernel/screen.c
 kernel/input.c
 kernel/term.c
+kernel/tiles.c
 kernel/fs.c
 kernel/shell.c
 kernel/editor.c

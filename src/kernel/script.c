@@ -57,7 +57,7 @@ static void s_pixels(WrenVM *vm) {
 }
 int pointer_glide(int line); static void s_sto(WrenVM *vm) { ret_bool(vm, pointer_glide(NUM(1))); }
 static void s_panel(WrenVM *vm) {                                 /* right of the view, for a tab that asked for it */
-    int x = sys.view.x + sys.view.w + 1, w = sys.cols - x, v[4], i; Tab *t = &sys.tabs[sys.tab]; if (!t->panel || t->owner != me(vm) || w < 20) { wrenSetSlotNull(vm, 0); return; }
+    int x = sys.view.x + sys.view.w + 1, w = (tiles_count() > 1 ? tile_now.x + tile_now.w : sys.cols) - x, v[4], i; Tab *t = &sys.tabs[sys.tab]; if (!t->panel || t->owner != me(vm) || w < 20) { wrenSetSlotNull(vm, 0); return; }
     v[0] = x; v[1] = sys.view.y - 1; v[2] = w; v[3] = sys.view.h + 2; wrenEnsureSlots(vm, 2); wrenSetSlotNewList(vm, 0); for (i = 0; i < 4; i++) { wrenSetSlotDouble(vm, 1, v[i]); wrenInsertInList(vm, 0, -1, 1); }
 }
 static void s_view(WrenVM *vm) { int v[4], i; v[0] = sys.view.x; v[1] = sys.view.y; v[2] = sys.view.w; v[3] = sys.view.h; wrenEnsureSlots(vm, 2); wrenSetSlotNewList(vm, 0); for (i = 0; i < 4; i++) { wrenSetSlotDouble(vm, 1, v[i]); wrenInsertInList(vm, 0, -1, 1); } }
@@ -110,6 +110,7 @@ static const char *kname(Key k) {
 static void s_hotspot(WrenVM *vm) {                                /* Screen.hotspot(x, y, w, h, "f2") */
     const char *n = STR(5); int i, k = !strcmp(n, "enter") ? -'\n' : !strcmp(n, "tab") ? -9 : !strcmp(n, "backspace") ? -8 : 0;
     for (i = 1; !k && i < (int)(sizeof kn / sizeof *kn); i++) if (!strcmp(kn[i], n)) k = i;
+    if (!k && !strncmp(n, "workspace", 9) && n[9] >= '1' && n[9] <= '9') k = K_SPACE1 + n[9] - '1';
     if (!k && *n && !n[1]) k = -(u8)*n;                              /* a single character */
     if (k) hotspot(rect(NUM(1), NUM(2), NUM(3), NUM(4)), k);
 }
@@ -127,6 +128,7 @@ static void y_key(WrenVM *vm) {
 static void y_sleep(WrenVM *vm) { sleep_ms(NUM(1)); } static void y_intr(WrenVM *vm) { ret_bool(vm, interrupted()); }
 int firefox_tab(void); static void y_firefox(WrenVM *vm) { ret_bool(vm, firefox_tab()); }
 static void y_tab(WrenVM *vm) { ret_str(vm, sys.tabs[sys.tab].name); }
+static void y_tiles(WrenVM *vm) { ret_num(vm, tiles_count()); } static void y_space(WrenVM *vm) { ret_num(vm, tiles_state(NUM(1) - 1)); }
 static void y_tabs(WrenVM *vm) { const char *n[12]; int i; for (i = 0; i < sys.ntabs; i++) n[i] = sys.tabs[i].name; ret_list_str(vm, n, sys.ntabs); }
 static void y_gotab(WrenVM *vm) { go_tab(STR(1)); } static void y_edit(WrenVM *vm) { ret_bool(vm, open_in_editor(STR(1))); }
 static void y_themes(WrenVM *vm) { const char *n[40]; int i, k = theme_count(); for (i = 0; i < k && i < 40; i++) n[i] = theme_name(i); ret_list_str(vm, n, i); }
@@ -245,7 +247,7 @@ static const struct { const char *cls, *sig; WrenForeignMethodFn fn; } binds[] =
     { "Sys", "cpuUsage", y_usage }, { "Sys", "cpuHistory(_)", y_hist }, { "Sys", "memUsed", y_memused }, { "Sys", "memTotal", y_memtotal }, { "Sys", "diskTotal", y_disktotal }, { "Sys", "diskFree", y_diskfree },
     { "Sys", "link", y_link }, { "Sys", "bluetooth", y_bluetooth }, { "Sys", "readonly", y_ro }, { "Sys", "dirty", y_dirty }, { "Sys", "modules", y_mods }, { "Sys", "ticks", y_ticks }, { "Sys", "cursorShown", y_curs }, { "Sys", "mouseX", y_mx }, { "Sys", "mouseY", y_my }, { "Sys", "mouse", y_mouse }, { "Sys", "battery_", y_bat }, { "Sys", "installer", y_inst }, { "Sys", "volume", y_volume }, { "Sys", "song", y_song }, { "Sys", "play(_)", y_play }, { "Sys", "temperature", y_temp }, { "Sys", "fanSpeed", y_fan }, { "Sys", "network", y_net }, { "Sys", "firewall", y_wall }, { "Sys", "args", y_args },
     { "Sys", "clock_", y_clock }, { "Sys", "status(_,_)", y_status }, { "Sys", "notify(_,_)", y_notify }, { "Sys", "unread", y_unread }, { "Sys", "statusText", y_stext }, { "Sys", "statusColor", y_scol }, { "Sys", "run(_)", y_run }, { "Sys", "key_(_)", y_key }, { "Sys", "sleep(_)", y_sleep }, { "Sys", "interrupted", y_intr },
-    { "Sys", "tab", y_tab }, { "Sys", "tabs", y_tabs }, { "Sys", "goTab(_)", y_gotab }, { "Sys", "edit(_)", y_edit }, { "Sys", "themes", y_themes }, { "Sys", "setTheme(_)", y_settheme }, { "Sys", "themeColor(_)", y_themecolor },
+    { "Sys", "tab", y_tab }, { "Sys", "tiles", y_tiles }, { "Sys", "workspace(_)", y_space }, { "Sys", "tabs", y_tabs }, { "Sys", "goTab(_)", y_gotab }, { "Sys", "edit(_)", y_edit }, { "Sys", "themes", y_themes }, { "Sys", "setTheme(_)", y_settheme }, { "Sys", "themeColor(_)", y_themecolor },
     { "Term", "write(_)", t_write }, { "Term", "clear()", t_clear },
     { "File", "read(_)", f_read }, { "File", "read(_,_)", f_read }, { "File", "write(_,_)", f_write }, { "File", "readSealed(_)", f_rsealed }, { "File", "writeSealed(_,_)", f_wsealed }, { "File", "sealedName(_)", f_nsealed }, { "File", "remove(_)", f_remove }, { "File", "trash(_)", f_trash }, { "File", "untrash(_)", f_back }, { "File", "trashDrop(_)", f_drop }, { "File", "trashList", f_bin }, { "File", "makeDir(_)", f_mkdir }, { "File", "exists(_)", f_exists }, { "File", "copy(_,_)", f_copy }, { "File", "list_(_)", f_list },
     { "Web", "fetch_(_,_)", w_fetch }, { "Web", "fetch_(_,_,_)", w_fetch }, { "Web", "join(_,_)", w_join }, { "Web", "network", y_net },
@@ -491,7 +493,7 @@ int wren_procs(Proc *p, int max) {
 }
 int wren_task(int job, char *who) { int i; for (i = 0; i < 64; i++) if (wt[i].used && wt[i].id == job) { WMod *o; for (o = wmods; o; o = o->next) if (o == wt[i].owner) { wname(o, who, 24); return 1; } } return 0; }
 /* ends a program; one that asks for it itself (or waits in a call of its own) is ended when it is back. 1: done, 2: soon */
-static int wren_quit(WMod *m) { int tab = sys.tab; if (m->busy) { m->quit = 1; return 2; } wren_unload(m->path); if (sys.tab != tab && tab) go_tab("PROGRAMS"); return 1; }
+static int wren_quit(WMod *m) { if (m->busy) { m->quit = 1; return 2; } wren_unload(m->path); return 1; }
 static void y_procs(WrenVM *vm) {
     Proc *p = calloc(200, sizeof *p); int i, n = p ? proc_list(p, 200) : 0; wrenEnsureSlots(vm, 3); wrenSetSlotNewList(vm, 0);
     for (i = 0; i < n; i++) {
