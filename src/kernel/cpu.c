@@ -207,7 +207,7 @@ int tick_fine(int on) {                                         /* 1: a wait is 
     return tk_state == 1;
 }
 /* is this address in the page tables? */
-int mapped(u64 a) { u64 *t = (u64 *)(cr3_() & PTE_ADDR); int l = cr4_() >> 12 & 1 ? 5 : 4; for (; l >= 1; l--) { u64 e = t[a >> (12 + 9 * (l - 1)) & 511]; if (!(e & 1)) return 0; if (l == 1 || e & 0x80) return 1; t = (u64 *)(e & PTE_ADDR); } return 1; }
+int mapped(u64 a) { u64 *t = (u64 *)(cr3_() & PTE_ADDR); int l = cr4_() >> 12 & 1 ? 5 : 4; i64 top = (i64)a >> (11 + 9 * l); if (top && top != -1) return 0; for (; l >= 1; l--) { u64 e = t[a >> (12 + 9 * (l - 1)) & 511]; if (!(e & 1)) return 0; if (l == 1 || e & 0x80) return 1; t = (u64 *)(e & PTE_ADDR); } return 1; }
 
 /* ---- pages ---- */
 int vm_spare_free(void); u64 vm_spare(void);                    /* vm.c: memory of a Linux that has ended */

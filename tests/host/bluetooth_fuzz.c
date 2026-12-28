@@ -22,9 +22,9 @@ int fib_on(void) { return 0; } void fib_sleep(u64 u) { } Fib *fib_go(void (*f)(v
 static void *read_file(const char *n, int *l) { return 0; } static int write_note(const char *n, const char *t) { return 1; } void random_bytes(void *p, int n) { while (n--) *(u8 *)p++ = (u8)R(); }
 typedef int Rect; enum { C_OK, C_BAD, C_GW }; static int tray_on; static void notify(int c, const char *cmd, const char *t, const char *f, ...) { }
 #include "btview_part.h"
-void usb_ports(int all) { } void bt_window(void) { } void bt_window_tick(void) { }
+void usb_ports(void) { } void bt_window(void) { } void bt_window_tick(void) { }
 int kbd_caps; int kbd_ready(void) { return 1; } void kbd_feed(int b) { keys_in++; } void mouse_input(int x, int y, int w, int b) { moves_in++; } static void drowse(int us);
-int btusb_open(char *s, int n) { s[0] = 0; return 1; } int btusb_listen(int o) { return 1; } int btusb_ready(void (*f)(int)) { return 1; } int btusb_lost(void) { return 0; } void btusb_name(char *o, int n) { snprintf(o, n, "paper"); } void btusb_close(void) { } char btusb_why[8];
+int btusb_open(char *s, int n, int *b) { *b = 0; s[0] = 0; return 1; } int btusb_listen(int o) { return 1; } int btusb_ready(void (*f)(int)) { return 1; } int btusb_lost(void) { return 0; } void btusb_name(char *o, int n) { snprintf(o, n, "paper"); } void btusb_close(void) { } char btusb_why[8];
 int btusb_command(const u8 *p, int n); int btusb_data(const u8 *p, int n);
 #include "../../src/kernel/btcrypt.c"
 #define proto proto_usb

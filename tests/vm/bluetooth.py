@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Bluetooth, with a chip and devices made of Python (btchip.py) at QEMU's USB: loading its program, pairing keyboards and mice of both kinds, typing and moving, going away and coming back, wrong numbers and strangers.
-Needs a QEMU with usb-redir (Debian's and Arch's have it). "old", "new" and "rest" each do a part of it, and can run beside each other in trees of their own."""
+Needs a QEMU with usb-redir (Debian's and Arch's have it). "old", "new" and "rest" each do a part of it, and can run beside each other in trees of their own.
+"own" is for a build with -DBT_OWN=16 in src/build.lst: the chip hangs at a second USB controller, as if the firmware had left it out, and sildenOS' own driver (xhci.c) takes that one over."""
 import re
 from vm import *
 from btchip import *
 def ok(s): print('  ok  ', s, flush=True)
 def start(devs, **k):
     global v, c
-    p = str(B/'bt.sock'); pathlib.Path(p).unlink(missing_ok=True); c = Chip(p, devs, **k); VM.more = ['-chardev', f'socket,id=bt,path={p}', '-device', 'usb-redir,chardev=bt,id=btdev']; v = VM('usb', '--full'); v.wait('READY', 150); v.wait('$ '); v.run('keymap us', '$ '); time.sleep(1)
+    p = str(B/'bt.sock'); pathlib.Path(p).unlink(missing_ok=True); c = Chip(p, devs, **k); VM.more = ['-chardev', f'socket,id=bt,path={p}', *(['-device', 'qemu-xhci,id=x2,addr=0x10', '-device', 'usb-mouse,bus=x2.0', '-device', 'usb-redir,chardev=bt,id=btdev,bus=x2.0'] if part == 'own' else ['-device', 'usb-redir,chardev=bt,id=btdev'])]; v = VM('usb', '--full'); v.wait('READY', 150); v.wait('$ '); v.run('keymap us', '$ '); time.sleep(1)
 def said(cmd, end='$ ', t=60): n = len(v.text()); v.run(cmd); time.sleep(.6); v.mark = n + len(cmd); v.wait(end, t); return re.sub('\x01.', '', v.text()[n:])
 def until(f, what, t=20):
     e = time.time() + t
@@ -67,6 +68,11 @@ def window():                                                         # the wind
     n = len(v.text()); keys('esc', ('meta_l', 'k'), 'down', 'ret'); until(lambda: c.scan, 'it looks around', 20); time.sleep(1.5); v.shot('bt_looks'); keys('up', 'ret', 'f1'); until(lambda: 'notify: Bluetooth: Air Mouse is connected' in log(n), 'the notification', 20); time.sleep(1); v.shot('bt_toast'); works(M); ok('chosen while it still looks around, and the window closed meanwhile')
     keys(('meta_l', 'k')); time.sleep(.4); v.shot('bt_two'); keys('delete'); time.sleep(.3); v.shot('bt_sure'); assert 'is forgotten' not in log(n); keys('delete'); until(lambda: 'Old Keys is forgotten' in log(n) and K.h is None, 'forgotten'); time.sleep(.3); v.shot('bt_forgot'); ok('Del asks first, then forgets')
     keys('up'); keys('ret'); until(lambda: M.h is None, 'off'); time.sleep(1); v.shot('bt_off'); keys('ret'); until(lambda: M.enc, 'on again, and the mouse is back', 30); time.sleep(1); v.shot('bt_on'); ok('off and on')
-part_ = {'window': window, 'new': new, 'old': old, 'rest': rest}
-for p in [part] if part else part_: part_[p]()
+def own():
+    K = Dev('Air Keys', 'd1 22 33 44 55 66', 1, 1, sc=1); M = Dev('Old Mouse', '00 22 33 44 55 77', 0, 0); start([K, M]); until(lambda: '(QEMU USB Mouse)' in v.text(), 'the mouse at the same controller')
+    t = said('bluetooth report', 'Nothing is paired'); v.wait('$ '); assert re.search(r'port \d 0627:0001, class 00', t) and '0e8d:7961, class e0/01/01, Bluetooth' in t and 'address   01:02' in t, t; ok('taken from the firmware: a mouse and the chip, and it has its program')
+    pair(K); works(K); M.hide() if M.le else None; pair(M); works(M); n = len(v.text()); said('bluetooth off'); until(lambda: '(QEMU USB Mouse)' in v.text()[n:], 'the firmware has its controller back'); ok('off: the firmware has its controller back, and the mouse there works again')
+    K.seen = M.seen = True; said('bluetooth on'); until(lambda: K.h is not None and K.enc, 'back', 30); time.sleep(1); works(K); v.run('reboot'); v.wait('READY', 150); v.wait('$ '); until(lambda: K.h is not None and K.enc, 'there after a restart', 60); time.sleep(1); works(K); ok('and after a restart')
+part_ = {'window': window, 'new': new, 'old': old, 'rest': rest, 'own': own}
+for p in [part] if part else ('window', 'new', 'old', 'rest'): part_[p]()
 assert not c.errors, c.errors; v.quit(); print('ALL PASSED')

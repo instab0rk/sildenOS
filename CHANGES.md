@@ -1,5 +1,10 @@
 # What is new
 
+## 1.61
+- **Bluetooth: sildenOS has its own driver for the USB controller of the chip.** The Yoga 6's firmware leaves the three devices inside the laptop out and refuses to give them a number. sildenOS now takes such a controller over, asks the devices itself, and gives it back when the chip is not there.
+- A controller with something plugged in is left alone, since that would stop working. sildenOS then asks you to unplug it and look again. While Bluetooth is on, that controller's USB ports only serve Bluetooth; "off" gives them back.
+- Fixed: `bluetooth report` crashed on the Yoga 6, and the PC stood still while the ports were tried.
+
 ## 1.60
 - **Bluetooth: an empty answer is no longer believed.** The Yoga 6's firmware says "done" when a device without a number is asked, and hands over only zeros. sildenOS took that for another device and stopped before its new ways; it also chose a wrong packet size from it.
 - `bluetooth report` also shows what the USB controllers have written down themselves: which devices they know, and how the last commands ended.

@@ -411,7 +411,9 @@ Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the
 - **The window**: Start+K, or the sign in the top bar, which is dark while the chip rests and bright when something is connected. Up and Down choose, Enter does it, Del twice forgets
   a device, Esc stops a pairing or closes the window. It may be closed while something is being paired; a notification says how it ended (`src/kernel/btwin.c`).
 - What is paired comes back by itself, also after a restart. The chip starts a few seconds after the PC, and only when something is paired.
-- The firmware of some PCs never speaks to the chip. Then its USB port is started by sildenOS (`src/kernel/btusb.c`), through the firmware's driver for the USB controller, beside everything else there.
+- The firmware of some PCs never speaks to the chip. Then sildenOS takes the USB controller over with a driver of its own (`src/kernel/xhci.c`), and
+  gives it back when Bluetooth is switched off or the chip is not there. Meanwhile other things at that controller's ports do not work; if something is in use there already, it is left alone and you are
+  asked to unplug it.
 - Only what is paired gets in, and nothing counts as a key before the line is encrypted. Keys for that stand in `/silden/bluetooth.cfg`; like Wi-Fi's they are readable for whoever has the disk.
 - Not there yet: sound. A few media keys work: louder, quieter, mute.
 - Test: `tests/vm/bluetooth.py`, with a chip, keyboards and mice written in Python (needs python-cryptography and a QEMU with usb-redir), `tests/host/btcrypt_test.c` with the examples of the standard, and

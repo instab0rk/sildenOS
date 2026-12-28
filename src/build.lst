@@ -70,6 +70,7 @@ kernel/power.c
 kernel/kbd.c
 kernel/usbhid.c
 kernel/btcrypt.c
+kernel/xhci.c
 kernel/btusb.c
 kernel/bluetooth.c
 kernel/btwin.c

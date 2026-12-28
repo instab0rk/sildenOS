@@ -6,7 +6,7 @@
 #include "kernel.h"
 #include "fiber.h"
 void random_bytes(void *p, int n); static void tell_number(void);
-int btusb_open(char *say, int n), btusb_listen(int on), btusb_command(const u8 *p, int n), btusb_data(const u8 *p, int n), btusb_ready(void (*step)(int)), btusb_lost(void); void btusb_name(char *o, int n), btusb_close(void); extern char btusb_why[];
+int btusb_open(char *say, int n, int *busy), btusb_listen(int on), btusb_command(const u8 *p, int n), btusb_data(const u8 *p, int n), btusb_ready(void (*step)(int)), btusb_lost(void); void btusb_name(char *o, int n), btusb_close(void); extern char btusb_why[];
 void bt_c1(const u8 *k, const u8 *r, const u8 *preq, const u8 *pres, int iat, const u8 *ia, int rat, const u8 *ra, u8 *out), bt_s1(const u8 *k, const u8 *r1, const u8 *r2, u8 *out), bt_f4(const u8 *u, const u8 *v, const u8 *x, int z, u8 *out), bt_f5(const u8 *w, const u8 *n1, const u8 *n2, const u8 *a1, const u8 *a2, u8 *mac, u8 *ltk), bt_f6(const u8 *w, const u8 *n1, const u8 *n2, const u8 *r, const u8 *io, const u8 *a1, const u8 *a2, u8 *out);
 u32 bt_g2(const u8 *u, const u8 *v, const u8 *x, const u8 *y); int bt_mine(const u8 *irk, const u8 *a), bt_public(const u8 *d, u8 *pub), bt_shared(const u8 *d, const u8 *pub, u8 *out);
 int air_open(const u8 *map, int len, const char *name); void air_report(int i, int id, const u8 *r, int n), air_close(int i); int air_kind(int i); u32 air_count(int i); extern int kbd_caps;
@@ -217,7 +217,7 @@ static void scan(int how) {                                                /* 0 
 static void step_(int p) { percent = p; }
 static int start_(void) {
     static const u8 mask[8] = { 0xFF, 0xFF, 0xFB, 0xFF, 0x07, 0xF8, 0xBF, 0x3D }, le[8] = { 0x1F, 0, 0, 0, 0, 0, 0, 0 }; u8 b[250]; int s, i; if (up) return 1; percent = 0; why[0] = 0; quit_ = 0;
-    if (!btusb_open(seen_, sizeof seen_)) { snprintf(why, sizeof why, "no Bluetooth chip found"); return 0; } qi_w = qi_r = qc_w = qc_r = qa_w = qa_r = pn[0] = pn[1] = 0; credit = 1; pumping = 0; scanning_ = 0; memset(con, 0, sizeof con);
+    { int busy; if (!btusb_open(seen_, sizeof seen_, &busy)) { strcpy(why, busy ? "unplug dock and USB devices, then look again" : "no Bluetooth chip found"); return 0; } } qi_w = qi_r = qc_w = qc_r = qa_w = qa_r = pn[0] = pn[1] = 0; credit = 1; pumping = 0; scanning_ = 0; memset(con, 0, sizeof con);
     if (!btusb_listen(1) || !btusb_ready(step_)) { snprintf(why, sizeof why, "%s", btusb_why); btusb_close(); return 0; } qi_r = qi_w; pn[0] = pn[1] = 0;
     for (i = 0; i < 3 && (s = cmd(0x0C03, 0, 0)); i++); if (s) { snprintf(why, sizeof why, "the chip does not answer (%x)", s); btusb_close(); return 0; }
     if (cmd(0x1009, 0, 0) || nret < 7) goto bad; memcpy(me, ret + 1, 6); if (cmd(0x1005, 0, 0) || nret < 8) goto bad; len_ = r16(ret + 1); room = r16(ret + 4); shared_ = 1; lelen = 0; leroom = 0;
@@ -303,13 +303,13 @@ int bt_do(int what, int i) {                                              /* 0: 
 }
 int bt_wanted(char *o) { if (strstr(why, "no Bluetooth chip")) { strcpy(o, "no Bluetooth chip that sildenOS knows"); return -1; } return on_; }
 int c_bluetooth(int n, char **v) {
-    const char *a = n > 1 ? v[1] : ""; int i, k; char s[60]; void usb_ports(int all); if (sys.safemode || sys.installer) { printf("Not in safe mode, and not in the installer.\n"); return 1; } bt_tick();
+    const char *a = n > 1 ? v[1] : ""; int i, k; char s[60]; void usb_ports(void); if (sys.safemode || sys.installer) { printf("Not in safe mode, and not in the installer.\n"); return 1; } bt_tick();
     if (!strcmp(a, "add")) return c_add(); if (!strcmp(a, "window")) { bt_window(); return 0; }
     if (!strcmp(a, "on")) { on_ = 1; next_try = 0; state_[0] = 0; save(); if (!ready_()) return 1; printf(T_OK "Bluetooth is on." T_TEXT " Pair a keyboard or mouse with " T_HI "bluetooth add" T_TEXT "\n"); return 0; }
     if (!strcmp(a, "off")) { settle(); stop_(); on_ = 0; save(); printf("Bluetooth is off.\n"); return 0; }
     if (!strcmp(a, "remove")) { k = n > 2 ? atoi(v[2]) : 0; for (i = 0; i < BONDS && !(bond[i].have && !--k); i++); if (i == BONDS || n < 3) { printf("usage: bluetooth remove <number>   (the number that \"bluetooth\" shows)\n"); return 1; } settle(); printf("%s is forgotten.\n", bond[i].name); forget(i); return 0; }
     if (*a && strcmp(a, "report")) { printf("usage: bluetooth [add | remove <number> | on | off | window | report]\n"); return 1; } btusb_name(s, sizeof s); if (!strcmp(a, "report") && !up) { settle(); if (!up) { printf(T_SUB "Starting the chip ..." T_TEXT "\n"); redraw(); begin(J_START); settle(); } } btusb_name(s, sizeof s);
-    printf(T_SUB "chip      " T_TEXT "%s\n", up ? s[0] ? s : "?" : job ? "starting ..." : why[0] ? why : on_ ? "not started: nothing is paired" : "off"); if (up) printf(T_SUB "address   " T_TEXT "%02x:%02x:%02x:%02x:%02x:%02x\n", me[5], me[4], me[3], me[2], me[1], me[0]); if (*a) printf(T_SUB "ports     " T_TEXT "%s\n" T_SUB "lost      " T_TEXT "%u packets, data %d x %d, low energy %d x %d\n", seen_[0] ? seen_ : "not looked at", lost_, len_, room, lelen, leroom); if (*a) usb_ports(1);
+    printf(T_SUB "chip      " T_TEXT "%s\n", up ? s[0] ? s : "?" : job ? "starting ..." : why[0] ? why : on_ ? "not started: nothing is paired" : "off"); if (up) printf(T_SUB "address   " T_TEXT "%02x:%02x:%02x:%02x:%02x:%02x\n", me[5], me[4], me[3], me[2], me[1], me[0]); if (*a) printf(T_SUB "ports     " T_TEXT "%s\n" T_SUB "lost      " T_TEXT "%u packets, data %d x %d, low energy %d x %d\n", seen_[0] ? seen_ : "not looked at", lost_, len_, room, lelen, leroom); if (*a) usb_ports();
     for (i = k = 0; i < BONDS; i++) if (bond[i].have) { Con *c = 0; int j; for (j = 0; j < CONS; j++) if (con[j].ready && con[j].b == &bond[i]) c = &con[j]; printf(T_HI "%d" T_TEXT "  %-32s %s%s", ++k, bond[i].name, c ? T_OK "connected" T_TEXT ", " : "not there", c ? kind_of(air_kind(c->hid)) : ""); if (*a) printf("%s, %d reports%s", bond[i].le ? ", low energy" : "", c ? air_count(c->hid) : 0, bond[i].le ? bond[i].ktype ? ", newer pairing" : ", older pairing" : ""); printf("\n"); } if (!k) printf("Nothing is paired.\n");
     printf(T_SUB "bluetooth add | remove <number> | on | off | report" T_TEXT "\n"); return 0;
 }
