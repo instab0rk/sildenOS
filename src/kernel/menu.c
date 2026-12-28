@@ -4,7 +4,7 @@
 #include "kernel.h"
 void hotspot_only_bar(int all); int hotspot_at(int x, int y); void scroll_off(void); void lock_soon(void); void settings_open(int c); void setting_do(const char *c, const char *name); int user_have(int *minutes); int power_mode(void); int fan_policy(void); int lid_action(void);
 int wifi_wanted(char *land, char *name); const char *wifi_heard(int i, int *percent, int *now); int firewall_on(void); int net_link(char *o, int n, int *percent); void net_status(char *o, int n); int battery(int *flags, int *minutes); int temperature(int *fan); int firefox_tab(void); void firefox_open(const char *what); int utf8_next(const char **s);
-int tray_on;                                                        /* 1 a menu, 2 the power window, 3 the frame of a screenshot (shot.c), 4 quick settings (quick.c), 5 the calendar (cal.c), 6 Bluetooth (btwin.c) */
+int tray_on;                                                        /* 1 a menu, 2 the power window, 3 the frame of a screenshot (shot.c), 4 quick settings (quick.c), 5 the calendar (cal.c), 6 Bluetooth (btwin.c), 7 the screens (monwin.c) */
 enum { LINE, HEAD, DO, SHOW, OPEN, SET, NEWTERM, SEARCH, WEB, LOCK, POWERW, TAB, NOTE, CAL, QUICK };       /* DO quietly, SHOW in the terminal, OPEN something with a tab of its own */
 static struct { int what, arg, mark; char name[64], cmd[90]; } it[32]; static int n, sel, part_; static Rect win; static u64 opened;
 static int full(void) { return !sys.safemode && !sys.installer; }
@@ -62,7 +62,7 @@ static void power_draw(void) {
 
 /* ---- both ---- */
 void tray_draw(void) {                                             /* at the end of redraw() */
-    int i; if (!tray_on) return; scroll_off(); hotspot_only_bar(tray_on == 2); if (tray_on == 2) { power_draw(); return; } if (tray_on == 4) { quick_draw(); return; } if (tray_on == 5) { cal_draw(); return; } if (tray_on == 6) { bt_window_draw(); return; }
+    int i; if (!tray_on) return; scroll_off(); hotspot_only_bar(tray_on == 2); if (tray_on == 2) { power_draw(); return; } if (tray_on == 4) { quick_draw(); return; } if (tray_on == 5) { cal_draw(); return; } if (tray_on == 6) { bt_window_draw(); return; } if (tray_on == 7) { mon_draw(); return; }
     fill(win, ' ', C_TEXT, C_NODE); box(win, C_TEXT, C_NODE, 0);
     for (i = 0; i < n; i++) {
         int y = win.y + 1 + i, on = i == sel, bg = on ? C_INPUT : C_NODE, x; if (it[i].what == LINE) { for (x = 1; x < win.w - 1; x++) put(win.x + x, y, 0x2500, C_LINE, C_NODE); continue; }
@@ -80,7 +80,7 @@ static int inside(Rect r) { return sys.mx >= r.x && sys.my >= r.y && sys.mx < r.
 int tray_key(Key k) {
     int i, d; if (k.key == K_RCLICK && tray_on != 2 && (i = hotspot_at(sys.mx, sys.my)) >= K_POWER) k.key = i;      /* the right button does the same as the left one */
     if (k.key >= K_POWER && k.key <= K_BAR) { if (tray_on && part_ == k.key) { if (ticks_ms() - opened > 450) tray_on = 0; } else open_(k.key); return 1; }      /* a double click does not close it again */
-    if (tray_on == 4 && quick_key(k)) return 1; if (tray_on == 5 && cal_key(k)) return 1; if (tray_on == 6 && bt_window_key(k)) return 1;
+    if (tray_on == 4 && quick_key(k)) return 1; if (tray_on == 5 && cal_key(k)) return 1; if (tray_on == 6 && bt_window_key(k)) return 1; if (tray_on == 7 && mon_key(k)) return 1;
     if (!tray_on) return 0; if (k.key == K_F12 || k.key == K_ZOOMIN || k.key == K_ZOOMOUT) { if (tray_on != 2) tray_on = 0; return 0; }
     if (k.key == K_CLICK || k.key == K_DCLICK) {
         if (tray_on == 2) { for (i = 0; i < NPW; i++) if (inside(button(i))) { power_do(i); return 1; } if (!inside(win) && ticks_ms() - opened > 450) tray_on = 0; return 1; }

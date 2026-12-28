@@ -74,6 +74,7 @@ kernel/xhci.c
 kernel/btusb.c
 kernel/bluetooth.c
 kernel/btwin.c
+kernel/monwin.c
 kernel/select.c
 kernel/spot.c
 kernel/pointer.c

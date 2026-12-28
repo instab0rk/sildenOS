@@ -23,7 +23,7 @@ static void kernel_main(void) {
     cpu_init(); input_init();
     for (i = 0; i < 40 && ST->Vendor[i]; i++) sys.firmware[i] = (char)ST->Vendor[i]; sprintf(sys.firmware + i, "  UEFI %d.%d", ST->h.rev >> 16, (ST->h.rev & 0xffff) / 10);
     screen_hold = !sys.safemode; if (screen_hold && cfg_get(o, "splash", v, 40) && atoi(v)) screen_keep();       /* the boot manager's splash screen stays */
-    if (cfg_get(o, "monitor", v, 40) && v[0] >= '0' && v[0] <= '2') { extern int monitor_show; monitor_show = v[0] - '0'; }
+    if (cfg_get(o, "monitor", v, 40) && v[0] >= '0' && v[0] <= '7') { void monitor_from(int n); monitor_from(v[0] - '0'); }
     if (!screen_init()) { u16 *m = L"sildenOS: this machine has no UEFI graphics output.\r\n"; ST->ConOut->OutputString(ST->ConOut, m); BS->Stall(10000000); reboot(0); }
     term_init(); shell_init();
     if (!fs_init(li->Device)) { splash_end(); fill(rect(0, 0, sys.cols, sys.rows), ' ', C_TEXT, C_BACK); text(3, 3, C_BAD, C_BACK, "Cannot open the disk this system was started from."); flush(); BS->Stall(10000000); reboot(0); }

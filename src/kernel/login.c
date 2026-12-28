@@ -33,12 +33,12 @@ static int mid(int y, int c, const char *s) { int n = 0; const char *p = s; whil
 static const char *const day[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" }, *const mon[] = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
 static const char *const big[] = { "███ ", " █  ", "███ ", "███ ", "█ █ ", "███ ", "███ ", "███ ", "███ ", "███ ", "  ",   "█ █ ", "██  ", "  █ ", "  █ ", "█ █ ", "█   ", "█   ", "  █ ", "█ █ ", "█ █ ", "█ ",
     "█ █ ", " █  ", "███ ", "███ ", "███ ", "███ ", "███ ", "  █ ", "███ ", "███ ", "  ",   "█ █ ", " █  ", "█   ", "  █ ", "  █ ", "  █ ", "█ █ ", "  █ ", "█ █ ", "  █ ", "█ ",   "███ ", "███ ", "███ ", "███ ", "  █ ", "███ ", "███ ", "  █ ", "███ ", "███ ", "  " };
+void clock_big(int y) { Clock c = now(); int i, k, d[5]; d[0] = c.hour / 10; d[1] = c.hour % 10; d[2] = 10; d[3] = c.min / 10; d[4] = c.min % 10; for (i = 0; i < 5; i++) { int px = (sys.cols - 17) / 2; for (k = 0; k < 5; k++) text(px, y + i, C_HI, C_BACK, "%s", big[i * 11 + d[k]]), px += d[k] == 10 ? 2 : 4; } }
 void lock_draw(void) {
     int w = 46, x = (sys.cols - w) / 2, y = sys.rows / 2 - 3, i, k; Clock c = now(); char t[120]; static const char *const head[] = { "", "WELCOME TO sildenOS", "NEW PASSWORD", "REMOVE THE PASSWORD", "NEW NAME" };
-    hotspot_clear(); scroll_off(); fill(rect(0, 0, sys.cols, sys.rows), ' ', C_TEXT, C_BACK);
+    void side_lock(void); side_lock(); hotspot_clear(); scroll_off(); fill(rect(0, 0, sys.cols, sys.rows), ' ', C_TEXT, C_BACK);
     if (kind == ENTER_) {
-        int d[5]; d[0] = c.hour / 10; d[1] = c.hour % 10; d[2] = 10; d[3] = c.min / 10; d[4] = c.min % 10;
-        if (y > 9) { for (i = 0; i < 5; i++) { int px = (sys.cols - 17) / 2; for (k = 0; k < 5; k++) text(px, y - 9 + i, C_HI, C_BACK, "%s", big[i * 11 + d[k]]), px += d[k] == 10 ? 2 : 4; }
+        if (y > 9) { clock_big(y - 9);
             { static const int mm[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 }; int yy = c.year - (c.month < 3), wd = (yy + yy / 4 - yy / 100 + yy / 400 + mm[(c.month + 11) % 12] + c.day) % 7; snprintf(t, sizeof t, "%s %d %s", day[wd], c.day, mon[(c.month + 11) % 12]); mid(y - 3, C_SUB, t); } }
         mid(y, C_HI, user_name);
     } else { mid(y - 3, C_HI, head[kind]); if (kind == CREATE) mid(y - 1, C_TEXT, "Choose a user name and a password. They are asked for when the PC starts and when it is locked."); }

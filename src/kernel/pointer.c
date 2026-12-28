@@ -29,7 +29,7 @@ static volatile int adx, ady, awh, cur_b, bh, bt, nin; static volatile u8 bq[32]
 static int px, py, have_pos, visible, last_b, wheel_left, started, enabled = 1, speed = 10, tp_started;
 static u64 reports, last_click; static int lcx = -1, lcy; static int ap_hover;       /* ap_hover: this device also moves without touching: a tablet or an emulator's mouse */
 
-static struct { Rect r; int key; } hs[48]; static int nhs;
+static struct { Rect r; int key; } hs[48]; static int nhs; static Rect hs2[48]; static int hk2[48], nh2;
 
 /* ---------------------------------------------------------------- input from the drivers */
 static int src_b[3]; static u64 src_t[3]; static u32 src_n[3]; static int same_pad, fw_on = 1; static u64 tp_seen;
@@ -150,7 +150,7 @@ static void cell_px(int x, int y, int *cx, int *cy) {               /* 1/100 mm 
     lpx = X < 0 ? 0 : X; lpy = Y < 0 ? 0 : Y; *cx = X < 0 ? 0 : X / w >= sys.cols ? sys.cols - 1 : X / w; *cy = Y < 0 ? 0 : Y / h >= sys.rows ? sys.rows - 1 : Y / h; if (Y > 0) *cy = scroll_row(*cx, *cy, Y);
 }
 static void tput(char what, int x, int y) { int n = (tqh + 1) & 31; if (what == 'd' && tqh != tqt && tq[(tqh - 1) & 31].what == 'd') { cell_px(x, y, &tq[(tqh - 1) & 31].x, &tq[(tqh - 1) & 31].y); tq[(tqh - 1) & 31].px = lpx; tq[(tqh - 1) & 31].py = lpy; return; } if (n == tqt) return; tq[tqh].what = what; cell_px(x, y, &tq[tqh].x, &tq[tqh].y); tq[tqh].px = lpx; tq[tqh].py = lpy; tqh = n; }
-void scr_contact(void) { gesture_reset(); if (visible) { visible = 0; sys.mouse = 0; flush(); } }
+void scr_contact(void) { gesture_reset(); side_glass(); if (visible) { visible = 0; sys.mouse = 0; flush(); } }
 void scr_tap(int x, int y) { tput('t', x, y); } void scr_hold(int x, int y) { tput('h', x, y); } void scr_drag(int x, int y) { tput('d', x, y); } void scr_drop(void) { tput('u', 0, 0); }
 void scr_scroll(int dy, int x, int y) { cell_px(x, y, &tcx, &tcy); tscroll -= (int)((i64)dy * sys.yres * 256 / scr_h); moved_at = ticks_ms(); }      /* 1/256 pixel: the text stays under the finger */
 void scr_pinch(int r, int x, int y) { int a, b; if (r) cell_px(x, y, &a, &b); pinch(r, lpx, lpy); }
@@ -199,6 +199,8 @@ int pointer_pixel(int *x, int *y) { if (!visible || !enabled) return 0; *x = px 
 void pointer_typed(void) { gesture_typed(ticks_ms()); touch_stop(); ascroll = tscroll = wheel_go = 0; scroll_still(); if (zstate == 1) zstate = 2; if (visible) { visible = 0; sys.mouse = 0; flush(); } }     /* any key hides the arrow until it is moved again */
 static int nclick; static char lastclick[90];                                        /* for "mouse": where the last click went */
 void hotspot_clear(void) { nhs = 0; }
+void hotspot_swap(void) { int i, n = nhs > nh2 ? nhs : nh2; for (i = 0; i < n; i++) { Rect r = hs[i].r; int k = hs[i].key; hs[i].r = hs2[i]; hs[i].key = hk2[i]; hs2[i] = r; hk2[i] = k; } i = nhs; nhs = nh2; nh2 = i; }      /* those of the other screen (screen.c) */
+void pointer_center(void) { px = sys.cols * sys.fw * 128; py = sys.rows * sys.fh * 128; have_pos = visible = 1; }
 void hotspot(Rect r, int key) { if (nhs < 48) { hs[nhs].r = r; hs[nhs].key = key; nhs++; } }
 /* a menu lies on top: only the top bar can still be pressed; all: not even that */
 void hotspot_only_bar(int all) { int i, n = 0; for (i = 0; i < nhs && !all; i++) if (!hs[i].r.y && hs[i].key >= K_POWER) hs[n++] = hs[i]; nhs = n; }
@@ -285,7 +287,7 @@ int pointer_poll(Key *k) {
     if (!have_pos) { px = w / 2; py = h / 2; have_pos = 1; }
     was = visible;
     if (dx || dy || have_pos == 2) {
-        px += dx; py += dy;
+        px += dx; py += dy; if (side_on && !cur_b && b < 0 && have_pos == 1 && side_cross(&px, &py)) { w = sys.cols * sys.fw * 256; h = sys.rows * sys.fh * 256; ascroll = wheel_left = wheel_go = 0; visible = 1; redraw(); }
         if (px < 0) px = 0; if (py < 0) py = 0; if (px >= w) px = w - 1; if (py >= h) py = h - 1;
         visible = 1; if (have_pos == 2) have_pos = 1;                /* only moving it shows the arrow */
     }
