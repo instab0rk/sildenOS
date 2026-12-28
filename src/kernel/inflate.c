@@ -122,3 +122,9 @@ int inflate_any(const u8 *in, size_t n, u8 **out, size_t *outn, size_t limit, ch
 bad:
     free(z.out); snprintf(why, wn, z.err == 2 ? "the unpacked page is too large" : "the compressed page is damaged"); return 0;
 }
+#ifndef INFLATE_TEST
+/* raw deflate of which the size is known, as in a zip file (zip.c). How many bytes came out, or -1. May run on another core */
+i64 inflate_into(const u8 *in, size_t n, u8 *out, size_t size) {
+    Z z; if (!size) return 0; memset(&z, 0, sizeof z); z.in = in; z.n = n; z.out = out; z.cap = z.limit = size; return inflate_raw(&z) ? -1 : (i64)z.on;
+}
+#endif

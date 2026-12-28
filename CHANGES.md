@@ -1,5 +1,13 @@
 # What is new
 
+## 1.75
+- **USB drives open by themselves.** Plug one in and it is a folder in `/usb`, called as the drive is; a click on the message opens it. FAT32 and exFAT, for reading and writing; SD cards in a reader too. **`eject`** before you pull it out, or Eject in the menu of FILES. `drives` lists them. Drives with NTFS or ext4 are named, but cannot be read. Not tried on a real PC yet.
+- **Zip files.** FILES shows what is in one, and Enter unpacks it into a folder with its name. `zip <folder>`, `unzip <file.zip>` and `unzip -l` do it in the terminal. Zip files with a password cannot be opened.
+- **The right mouse button opens a menu in FILES**: open, copy, cut, paste, rename, delete, pack, unpack, new folder, eject. A finger that rests does the same, and the M key.
+- **Long work goes on in the background**: packing, unpacking, and copying to and from drives. The bottom line says how far it is; Esc in FILES or `jobs stop` ends it, and nothing half done is left.
+- **Start+Enter always opens one more terminal**, also when another window has the keys. Start+D goes back to one that is open.
+- Files in FILES are renamed instead of copied and deleted, so that is quick for large ones too.
+
 ## 1.74
 - **Every window is a tile.** Programs, files, the editor and Firefox open beside the terminals and make room for each other, instead of taking a workspace each. The window with the bright frame has the keys; a click or **Start+arrows** choose another one.
 - **Start+Shift+arrows** move the window: it changes places with the one beside it. **Start and the left mouse button** drag it there, **Start and the right button** make it larger or smaller. That works over Firefox too.

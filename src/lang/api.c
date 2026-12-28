@@ -85,7 +85,7 @@ static void f_version(Val *a, int n, Val *r) { str(r, OS_VERSION); }
 /* ---- files and the web ---- */
 static void f_read(Val *a, int n, Val *r) { size_t len; char *b = exists(S(0, "")) == 1 ? read_file(S(0, ""), &len) : 0; if (b) own(r, b, len); }
 static void f_write(Val *a, int n, Val *r) { yes(r, n > 1 && a[1].t == V_STR && write_file(S(0, ""), a[1].s, a[1].len)); }
-static void f_files(Val *a, int n, Val *r) { Entry *e; int i, k = list_dir(S(0, "."), &e); Val *l; if (k < 0) return; l = list(r, k); for (i = 0; i < k; i++) { char b[140]; snprintf(b, sizeof b, "%s%s", e[i].name, e[i].dir ? "/" : ""); str(&l[i], b); } free(e); }
+static void f_files(Val *a, int n, Val *r) { Entry *e; int i, k = list_dir(S(0, "."), &e); Val *l; if (k < 0) return; l = list(r, k); for (i = 0; i < k; i++) { char b[410]; snprintf(b, sizeof b, "%s%s", e[i].name, e[i].dir ? "/" : ""); str(&l[i], b); } free(e); }
 static void f_exists(Val *a, int n, Val *r) { num(r, exists(S(0, ""))); }
 static void f_remove(Val *a, int n, Val *r) { char p[512]; int i, depth = 0; abs_path(p, S(0, "")); for (i = 0; p[i]; i++) depth += p[i] == '/'; if (depth < 2 || !strnicmp(p, "/system", 7) || !strnicmp(p, "/efi", 4)) { fail("%.80s is needed by the system", p); return; } yes(r, remove_path(p)); }
 static void f_folder(Val *a, int n, Val *r) { yes(r, exists(S(0, "")) == 2 || make_dir(S(0, ""))); }

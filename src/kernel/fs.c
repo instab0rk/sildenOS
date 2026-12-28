@@ -26,7 +26,7 @@ void abs_path(char *out, const char *p) {
     if (!n) strcpy(out, "/");
 }
 EFI_FILE *open_root(EFI_HANDLE h) { EFI_SFS *v = proto(h, (EFI_GUID)G_SFS); EFI_FILE *r; return v && !EFI_ERR(v->OpenVolume(v, &r)) ? r : 0; }
-int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst, int depth); int remove_path(const char *path);
+int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst, int depth); int copy_tree(const char *a, const char *b, int quiet); int remove_path(const char *path);
 char file_locked[2][64];                                        /* the disk of Linux (vmdev.c) and the log (cpu.c) are written without the firmware: nobody may change or delete them meanwhile */
 /* The folder with what sildenOS needs (/system) was called /silden before 1.68. Which name a disk has depends on the version that is started there: the boot manager
  * gives it the one that version knows (name_folder). Until then, on other disks, and for programs that say the old name, both names lead to the one that is there. */
@@ -53,7 +53,18 @@ static EFI_FILE *fopen_in(EFI_FILE *r, const char *path, u64 mode, u64 attr) {
     if (!r || EFI_ERR(r->Open(r, &f, w, mode, attr))) return 0;
     return f;
 }
-static EFI_FILE *fo(const char *p, u64 mode, u64 attr) { char a[512]; abs_path(a, p); return fopen_in(root, a, mode, attr); }
+#ifdef BOOTMGR
+static int drive_path(const char *a, EFI_FILE **r, const char **rest, int *ro) { return 0; }
+static int drive_get(int i, char *name, u64 *size, u64 *free_, int *ex, int *ro) { return 0; }
+static Clock today(void) { Clock c; memset(&c, 0, sizeof c); return c; }
+#else
+#define today now
+int drive_path(const char *a, EFI_FILE **r, const char **rest, int *ro); int drive_get(int i, char *name, u64 *size, u64 *free_, int *ex, int *ro);
+#endif
+/* which disk a whole path is on: ours, or one in /usb (drives.c); *a is then the path there. 0: on none */
+static EFI_FILE *disk_of(const char **a) { EFI_FILE *r; const char *q; if (!drive_path(*a, &r, &q, 0)) return root; *a = q; return r; }
+int path_ro(const char *p) { char a[512]; EFI_FILE *r; const char *q; int ro; abs_path(a, p); return drive_path(a, &r, &q, &ro) ? !r || ro : sys.readonly; }
+static EFI_FILE *fo(const char *p, u64 mode, u64 attr) { char a[512]; const char *q = a; EFI_FILE *r; abs_path(a, p); r = disk_of(&q); return fopen_in(r, q, mode, attr); }
 static int info(EFI_FILE *f, EFI_FILE_INFO *i, u64 cap) { return !EFI_ERR(f->GetInfo(f, &gfi, &cap, i)); }
 
 static char *slurp(EFI_FILE *f, size_t *len) {
@@ -68,9 +79,9 @@ static char *slurp(EFI_FILE *f, size_t *len) {
 EFI_FILE *file_open(const char *path, int write) { return write == 1 ? fo(path, 0x8000000000000003ULL, 0) : fo(path, write ? 3 : 1, 0); }     /* write 2: only if it is there */
 /* also into another folder of the same disk; the new name must be free */
 int file_rename(const char *from, const char *to) {
-    char a[512], b[512]; u64 u[200]; EFI_FILE_INFO *i = (void *)u; EFI_FILE *f; int ok = 0, n, same, k; abs_path(a, from); abs_path(b, to); if (!(f = fo(a, 3, 0))) return 0;
-    k = (int)(strrchr(a, '/') - a); same = k == (int)(strrchr(b, '/') - b) && !strnicmp(a, b, k); if (info(f, i, sizeof u)) { to16(i->Name, same ? b + k + 1 : b, 1); for (n = 0; i->Name[n]; n++); i->Size = 80 + 2 * (n + 1); ok = !EFI_ERR(f->SetInfo(f, &gfi, i->Size, i)); } f->Close(f);
-    if (!ok && !same && copy_between(root, a, root, b, 0)) ok = remove_path(a); return ok;
+    char a[512], b[512]; u64 u[200]; EFI_FILE_INFO *i = (void *)u; EFI_FILE *f; int ok = 0, n, same, k; abs_path(a, from); abs_path(b, to); if (!(f = fo(a, 3, 0))) return 0; { const char *x = a, *y = b; EFI_FILE *ra = disk_of(&x), *rb = disk_of(&y); if (ra != rb) { f->Close(f); return rb && copy_between(ra, x, rb, y, 0) && remove_path(a); } if (!*x || !*y) { f->Close(f); return 0; } to = y; }
+    k = (int)(strrchr(a, '/') - a); same = k == (int)(strrchr(b, '/') - b) && !strnicmp(a, b, k); if (info(f, i, sizeof u)) { to16(i->Name, same ? b + k + 1 : to, 1); for (n = 0; i->Name[n]; n++); i->Size = 80 + 2 * (n + 1); ok = !EFI_ERR(f->SetInfo(f, &gfi, i->Size, i)); } f->Close(f);
+    if (!ok && !same && copy_tree(a, b, 1)) ok = remove_path(a); return ok;
 }
 /* for the boot manager: the folder gets the name that the version about to start knows; 0: the disk did not want to */
 int name_folder(int old) { const char *to = old ? "silden" : "system", *from = old ? "system" : "silden"; if (there(root, to) || !there(root, from)) return 1; own_new = 0; return file_rename(from[1] == 'y' ? "/system" : "/silden", to[1] == 'y' ? "/system" : "/silden"); }
@@ -90,7 +101,8 @@ static int write_in(EFI_FILE *r, const char *path, const void *d, size_t len) {
     f = fopen_in(r, path, 0x8000000000000003ULL, 0);
     return f ? spill(f, d, len) : 0;
 }
-int write_file_raw(const char *path, const void *d, size_t len) { char a[512]; int ok; abs_path(a, path); many++; ok = write_in(root, a, d, len); many--; return ok; }
+static int write_at(const char *a, const void *d, size_t len) { EFI_FILE *r = disk_of(&a); return r && write_in(r, a, d, len); }
+int write_file_raw(const char *path, const void *d, size_t len) { char a[512]; int ok; abs_path(a, path); many++; ok = write_at(a, d, len); many--; return ok; }
 static int over(const char *a, const void *d, size_t len) { EFI_FILE *f = fo(a, 3, 0); u64 n = len; int ok; if (!f) return 0; ok = !EFI_ERR(f->Write(f, &n, (void *)d)) && n == len && !EFI_ERR(f->Flush(f)); if (EFI_ERR(f->Close(f))) ok = 0; return ok; }
 /* a note that changes at every start ("trying", "ok"): empty lines make it always as long */
 int write_note(const char *path, const char *t) { char b[640]; int n = (int)strlen(t), k = (n + 63) & ~63; if (n > 512) return write_file(path, t, n); memset(b, '\n', k); memcpy(b, t, n); return write_file(path, b, k); }
@@ -104,21 +116,21 @@ int write_file(const char *path, const void *d, size_t len) { int ok = write_fil
 static int write_file_(const char *path, const void *d, size_t len) {
     char a[512], t[520]; u64 b[160]; EFI_FILE_INFO *i = (void *)b; EFI_FILE *f; int ok = 0;
     abs_path(a, path); snprintf(t, sizeof t, "%s~", a);
-    if (sys.readonly || exists(a) == 2) return 0; if (len <= 65536) { size_t n; char *o = read_file(a, &n); int same = o && n == len; if (same) same += !memcmp(o, d, len); free(o); if (same == 2 || (same && len <= 4096 && over(a, d, len))) return 1; }      /* nothing new: the disk is left alone. As long as before, and short: right over it, which is one step for the disk; everything else takes a dozen */
-    if (len <= 4096 && !exists(a)) return write_in(root, a, d, len);      /* nothing to lose */
-    if (!write_in(root, t, d, len)) { remove_path(t); return 0; }
+    if (path_ro(a) || exists(a) == 2) return 0; if (len <= 65536) { size_t n; char *o = read_file(a, &n); int same = o && n == len; if (same) same += !memcmp(o, d, len); free(o); if (same == 2 || (same && len <= 4096 && over(a, d, len))) return 1; }      /* nothing new: the disk is left alone. As long as before, and short: right over it, which is one step for the disk; everything else takes a dozen */
+    if (len <= 4096 && !exists(a)) return write_at(a, d, len);      /* nothing to lose */
+    if (!write_at(t, d, len)) { remove_path(t); return 0; }
     if ((f = fo(a, 3, 0))) f->Delete(f);
     if ((f = fo(t, 3, 0))) {
         if (info(f, i, sizeof b)) { to16(i->Name, strrchr(a, '/') + 1, 0); { int n = 0; while (i->Name[n]) n++; i->Size = 80 + 2 * (n + 1); } ok = !EFI_ERR(f->SetInfo(f, &gfi, i->Size, i)); }
         f->Close(f);
     }
-    if (!ok) { ok = write_in(root, a, d, len); remove_path(t); }
+    if (!ok) { ok = write_at(a, d, len); remove_path(t); }
     return ok;
 }
-int exists(const char *path) { u64 b[80]; EFI_FILE_INFO *i = (void *)b; EFI_FILE *f = fo(path, 1, 0); int r = 0; if (f) { r = 1; if (info(f, i, sizeof b) && (i->Attr & 0x10)) r = 2; f->Close(f); } return r; }
+int exists(const char *path) { u64 b[80]; EFI_FILE_INFO *i = (void *)b; EFI_FILE *f; char a[512]; const char *q; abs_path(a, path); if (drive_path(a, &f, &q, 0) == 1) return 2; f = fo(a, 1, 0); int r = 0; if (f) { r = 1; if (info(f, i, sizeof b) && (i->Attr & 0x10)) r = 2; f->Close(f); } return r; }
 int make_dir(const char *path) {
     char a[512], *p; EFI_FILE *f; abs_path(a, path);
-    for (p = a + 1;; p++) if (*p == '/' || !*p) { char c = *p; *p = 0; if (!exists(a)) { f = fopen_in(root, a, 0x8000000000000003ULL, 0x10); if (!f) return 0; f->Close(f); } *p = c; if (!c) break; }
+    for (p = a + 1;; p++) if (*p == '/' || !*p) { char c = *p; *p = 0; if (!exists(a)) { f = fo(a, 0x8000000000000003ULL, 0x10); if (!f) return 0; f->Close(f); } *p = c; if (!c) break; }
     return exists(a) == 2;
 }
 static int by_name(const void *a, const void *b) { const Entry *x = a, *y = b; return x->dir != y->dir ? y->dir - x->dir : stricmp(x->name, y->name); }
@@ -137,11 +149,17 @@ static int list_in(EFI_FILE *d, Entry **out) {
     qsort(e, k, sizeof *e, by_name);
     *out = e; return k;
 }
-int list_dir(const char *path, Entry **out) { EFI_FILE *d; int n; if (exists(path) != 2 || !(d = fo(path, 1, 0))) return -1; n = list_in(d, out); d->Close(d); return n; }
+int list_dir(const char *path, Entry **out) {
+    EFI_FILE *d; int n, i, k = 0, ex, ro; char a[512], name[40]; const char *q; u64 s, f; abs_path(a, path);
+    if (drive_path(a, &d, &q, 0) == 1) { Entry *e = calloc(16, sizeof *e); for (i = 0; k < 16 && (n = drive_get(i, name, &s, &f, &ex, &ro)); i++) if (n > 0) { Clock c = today(); e[k].dir = 1; strcpy(e[k].name, name); e[k].mod = c; k++; } *out = e; return k; }
+    if (exists(a) != 2 || !(d = fo(a, 1, 0))) return -1; n = list_in(d, out); d->Close(d);
+    if (!strcmp(a, "/") && drive_get(0, name, &s, &f, &ex, &ro)) { for (i = 0; i < n && stricmp((*out)[i].name, "usb"); i++); if (i == n) { *out = realloc(*out, (n + 1) * sizeof **out); memset(&(*out)[n], 0, sizeof **out); strcpy((*out)[n].name, "usb"); (*out)[n].dir = 1; (*out)[n++].mod = today(); } }      /* the drives stand in the first folder too */
+    return n;
+}
 int remove_path(const char *path) {
     char a[512], b[700]; Entry *e; int n, i; EFI_FILE *f;
     abs_path(a, path);
-    if (!strcmp(a, "/")) return 0;
+    if (!strcmp(a, "/")) return 0; { const char *q = a; EFI_FILE *r = disk_of(&q); if (!r || !*q) return 0; }      /* nor a whole drive */
     if (exists(a) == 2) { n = list_dir(a, &e); for (i = 0; i < n; i++) { snprintf(b, sizeof b, "%s/%s", a, e[i].name); if (!remove_path(b)) { free(e); return 0; } } if (n >= 0) free(e); }
     f = fo(a, 3, 0);
     return f && f->Delete(f) == 0;
@@ -165,7 +183,7 @@ int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst,
     { size_t len; char *p = slurp(f, &len); if (!p) return 0; many++; ok = write_in(to, dst, p, len); many--; free(p); }
     return ok;
 }
-int copy_tree(const char *a, const char *b, int quiet) { char x[512], y[512]; abs_path(x, a); abs_path(y, b); return copy_between(root, x, root, y, 0); }
+int copy_tree(const char *a, const char *b, int quiet) { char x[512], y[512]; const char *p = x, *q = y; EFI_FILE *from, *to; abs_path(x, a); abs_path(y, b); from = disk_of(&p); to = disk_of(&q); return from && to && *q && copy_between(from, p, to, q, 0); }
 
 void fs_stat(void) {
     u64 b[80], n = sizeof b; EFI_FS_INFO *i = (void *)b;
@@ -211,4 +229,4 @@ void settings_load(void) {
     if (cfg_get(t, "notify", v, 40)) notify_wanted = strcmp(v, "off") != 0;
     free(t);
 }
-int copy_path(const char *a, const char *b) { char x[512], y[512]; int n; abs_path(x, a); abs_path(y, b); n = strlen(x); if (sys.readonly || (!strnicmp(x, y, n) && (!y[n] || y[n] == 47))) return 0; n = copy_between(root, x, root, y, 0); file_written(y); return n; }
+int copy_path(const char *a, const char *b) { char x[512], y[512]; int n; abs_path(x, a); abs_path(y, b); n = strlen(x); if (path_ro(y) || (!strnicmp(x, y, n) && (!y[n] || y[n] == 47))) return 0; n = copy_tree(x, y, 1); file_written(y); return n; }

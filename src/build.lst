@@ -69,6 +69,9 @@ kernel/thermal.c
 kernel/light.c
 kernel/wall.c
 kernel/trash.c
+kernel/exfat.c
+kernel/drives.c
+kernel/zip.c
 kernel/power.c
 kernel/synaptics.c
 kernel/kbd.c

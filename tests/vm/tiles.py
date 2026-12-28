@@ -34,7 +34,7 @@ s = now(); assert s[0] == 1 and names(s) == ['terminal-1'], s; ok('one terminal,
 v.key('f3'); s = now(1); assert names(s) == ['terminal-1', 'EDITOR'] and s[2] == 'EDITOR' and s[1][0][3] + s[1][1][3] == 192, s; v.shot('ti_2'); ok('a program opens beside the terminal')
 s = key('left'); assert s[2] == 'terminal-1', s; v.run('echo typed here', 'typed here'); s = key('right'); assert s[2] == 'EDITOR', s; ok('Start+arrows: the keys go from one to the other')
 s = key('shift', 'left'); assert names(s) == ['EDITOR', 'terminal-1'] and s[2] == 'EDITOR' and s[1][0][1] == 0, s; ok('Start+Shift+arrow takes the window along')
-s = key('ret'); assert s[2] == 'terminal-1' and len(s[1]) == 2, s; s = key('ret'); assert s[2] == 'terminal-2' and len(s[1]) == 3, s; whole(s); ok('Start+Enter: to the terminal, then one more')
+s = key('ret'); assert s[2] == 'terminal-2' and len(s[1]) == 3, s; whole(s); ok('Start+Enter: one more terminal, from the editor')
 v.run('network_tool'); s = now(3); assert s[2] == 'NETWORK_TOOL' and len(s[1]) == 4, s; whole(s); v.shot('ti_4'); ok('four of them')
 s = key('up' if s[1][3][2] > 1 else 'left'); v.shot('ti_4b')
 s = key('f'); v.shot('ti_f'); s = key('f'); assert len(s[1]) == 4, s; ok('Start+F: one alone, and back')

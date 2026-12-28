@@ -72,7 +72,7 @@ static int zoom(int d) {
     return 1;
 }
 void zoom_tick(void) { if (zoomed_at && ticks_ms() - zoomed_at > 1200) { zoomed_at = 0; settings_save(); } }
-/* Start+Enter to the terminal that is here, or one more, Start+Q closes the window that has the keys (Firefox only rests), Start+B Firefox, Start+D to the terminals, Start+arrows to the
+/* Start+Enter one more terminal, Start+Q closes the window that has the keys (Firefox only rests), Start+B Firefox, Start+D to the terminals, Start+arrows to the
  * window beside this one, with Shift they take it along; Start+1 to 9 another workspace, with Shift the window goes there; Start+Ctrl+Shift+arrows the next workspace, or the one before */
 int linux_tab(void); void firefox_open(const char *what); void firefox_rest(void); int program_close(void *owner);
 /* 1 to 9, whatever is above the digit on this keyboard. *shift: Shift is down */
@@ -269,7 +269,7 @@ int complete_line(char *b, int *len, int *pos, int cap) {
     if (best > k || ncand == 1) {                                /* the word is written anew, in quotes when there is a space in it */
         n = sl - w; for (i = 0; i < n; i++) space |= w[i] == ' '; for (i = 0; i < best; i++) space |= cand[0].s[i] == ' ';
         m = snprintf(ins, sizeof ins, "%s%.*s%.*s%s%s%s", quoted || space ? "\"" : "", n, w, best, cand[0].s, ncand == 1 && cand[0].dir ? "/" : "", ncand == 1 && !cand[0].dir && (quoted || space) ? "\"" : "", ncand == 1 && !cand[0].dir ? " " : "");
-        if (ncand == 1 && !cand[0].dir && b[*pos] == ' ') ins[--m] = 0; k = *pos - s;
+        if (m >= (int)sizeof ins) return 0; if (ncand == 1 && !cand[0].dir && b[*pos] == ' ') ins[--m] = 0; k = *pos - s;
         if (m < (int)sizeof ins && *len + m - k < cap - 1) { memmove(b + s + m, b + *pos, *len - *pos + 1); memcpy(b + s, ins, m); *len += m - k; *pos += m - k; }
         return 0;
     }
@@ -281,10 +281,11 @@ int complete_line(char *b, int *len, int *pos, int cap) {
 /* ---- commands ---- */
 static int need(int c, int n, const char *u) { if (c >= n) return 1; printf("usage: %s\n", u); return 0; }
 static int ro(void) { if (sys.readonly) printf(T_BAD "Read-only disc: nothing can be saved here. Use " T_HI "install" T_BAD " or write the ISO to a USB stick." T_TEXT "\n"); return sys.readonly; }
+int path_ro(const char *p); static int ro_at(const char *p) { return sys.readonly && !path_ro(p) ? 0 : ro(); }      /* a USB drive can be written also when our own disk cannot */
 static int fail(const char *p) { printf(T_BAD "%s: failed" T_TEXT "\n", p); return 1; }
 
 static int c_help(int c, char **v) {
-    static const char *grp[] = { "EDIT THE SYSTEM", "edit run fix diff build modules unload", "SNAPSHOTS", "snap rollback update install upgrade sleep lid reboot poweroff", "INTERNET", "net ping dns get", "LOOK", "settings theme res font keymap video clear", "FILES", "ls cd pwd cat cp mv rm mkdir find grep hexdump echo", "SYSTEM", "alias unalias programs plist pkill help sysinfo disks date" , 0 };
+    static const char *grp[] = { "EDIT THE SYSTEM", "edit run fix diff build modules unload", "SNAPSHOTS", "snap rollback update install upgrade sleep lid reboot poweroff", "INTERNET", "net ping dns get", "LOOK", "settings theme res font keymap video clear", "FILES", "ls cd pwd cat cp mv rm mkdir find grep hexdump echo zip unzip jobs drives eject", "SYSTEM", "alias unalias programs plist pkill help sysinfo disks date" , 0 };
     int g, i;
     if (c > 1) { struct Cmd *k = find_cmd(v[1]); if (k) printf(T_HI "%s" T_TEXT "  %s\n", k->name, k->help); else printf("no such command\n"); return 0; }
     for (g = 0; grp[g]; g += 2) {
@@ -308,14 +309,14 @@ static int c_pwd(int c, char **v) { printf("%s\n", sys.cwd); return 0; }
 i64 vault_open(char *b, size_t n);
 static int c_cat(int c, char **v) { char *t; size_t n; i64 k; if (!need(c, 2, "cat <file>")) return 1; if (!(t = read_file(v[1], &n))) return fail(v[1]); if ((k = vault_open(t, n)) < 0) { printf(T_BAD "%s is encrypted, and not by this PC." T_TEXT "\n", v[1]); free(t); return 1; } n = (size_t)k; fwrite(t, 1, n, stdout); if (n && t[n - 1] != '\n') printf("\n"); free(t); return 0; }
 static void target(char *o, const char *src, const char *dst) { const char *b = strrchr(src, '/'); if (exists(dst) == 2) sprintf(o, "%s/%s", dst, b ? b + 1 : src); else strcpy(o, dst); }
-static int c_cp(int c, char **v) { char t[600], a[512], b[512]; int n; if (!need(c, 3, "cp <from> <to>") || ro()) return 1; target(t, v[1], v[2]); abs_path(a, v[1]); abs_path(b, t); n = strlen(a); if (!strnicmp(a, b, n) && (!b[n] || b[n] == '/')) { printf(T_BAD "cannot copy something into itself" T_TEXT "\n"); return 1; } if (!copy_tree(a, b, 0)) return fail(v[1]); touched(b); return 0; }
+static int c_cp(int c, char **v) { char t[600], a[512], b[512]; int n; if (!need(c, 3, "cp <from> <to>") || ro_at(v[2])) return 1; target(t, v[1], v[2]); abs_path(a, v[1]); abs_path(b, t); n = strlen(a); if (!strnicmp(a, b, n) && (!b[n] || b[n] == '/')) { printf(T_BAD "cannot copy something into itself" T_TEXT "\n"); return 1; } if (!copy_tree(a, b, 0)) return fail(v[1]); touched(b); return 0; }
 static int c_mv(int c, char **v) { if (!need(c, 3, "mv <from> <to>")) return 1; if (c_cp(c, v)) return 1; if (!remove_path(v[1])) return fail(v[1]); touched(v[1]); return 0; }
 static int c_rm(int c, char **v) {                                  /* /home and /src have a trash; -f: for good */
-    char a[512], id[40]; int i, good = c > 1 && !strcmp(v[1], "-f"); if (!need(c, 2 + good, "rm [-f] <file or directory> ...   -f: for good, not into the trash") || ro()) return 1;
+    char a[512], id[40]; int i, good = c > 1 && !strcmp(v[1], "-f"); if (!need(c, 2 + good, "rm [-f] <file or directory> ...   -f: for good, not into the trash") || ro_at(v[1 + good])) return 1;
     for (i = 1 + good; i < c; i++) { abs_path(a, v[i]); if (!strcmp(a, "/") || !stricmp(a, "/system") || !stricmp(a, "/system/snap") || !strnicmp(a, "/efi", 4)) { printf(T_BAD "%s is needed to start the machine" T_TEXT "\n", a); continue; } if (!strncmp(a, "/src/live/", 10) || is_builtin(a)) cc_unload(a); if (!good && trash_put(a, id, sizeof id)) continue; if (!remove_path(a)) fail(v[i]); }
     if (!sys.readonly) src_diff(0); return 0;
 }
-static int c_mkdir(int c, char **v) { if (!need(c, 2, "mkdir <dir>") || ro()) return 1; return make_dir(v[1]) ? 0 : fail(v[1]); }
+static int c_mkdir(int c, char **v) { if (!need(c, 2, "mkdir <dir>") || ro_at(v[1])) return 1; return make_dir(v[1]) ? 0 : fail(v[1]); }
 static int c_echo(int c, char **v) { int i; for (i = 1; i < c; i++) printf("%s%s", v[i], i < c - 1 ? " " : ""); printf("\n"); return 0; }
 static void walk(const char *d, const char *pat, int grep) {
     Entry *e; int n = list_dir(d, &e), i; char p[600];
@@ -382,7 +383,7 @@ void shell_init(void) {
         { "cores", "the processor's cores and threads: cores [all | cores | off | test]", c_cores }, { "sleep", "save everything and switch off; starts where you left off", c_sleep }, { "lid", "what closing the lid does: lid sleep | lid nothing", c_lid }, { "battery", "charge, time left and battery health", c_battery }, { "temp", "processor temperature and fan speed", c_temp }, { "power", "how fast the processor may run, and what it uses: power auto | quiet | full", c_power }, { "fan", "fan control: fan auto | max | firmware | test", c_fan }, { "installer", "what a start from a USB stick runs: installer on | off", c_installer },
         { "help", "this list", c_help }, { "sysinfo", "machine details", c_sysinfo }, { "hardware", "what this PC is made of, and what sildenOS can use; for a photo", c_hardware }, { "notify", "the last notifications: notify clear | on | off, or notify <text>", c_notify }, { "screenshot", "a picture of the screen: screenshot [area | <file.png>]", c_screenshot }, { "draw", "draw on the screen, then take a picture of it (Start+Shift+D)", c_draw }, { "disks", "list disks", c_disks }, { "date", "date and time", c_date } };
     int i; for (i = 0; i < (int)(sizeof t / sizeof *t); i++) add_command(t[i].n, t[i].h, t[i].f);
-    { void lang_init(void); lang_init(); } windows_init(); ui_init(); safe_chrome = sys.chrome;
+    { void lang_init(void); lang_init(); } windows_init(); { void drives_init(void), zip_init(void); drives_init(); zip_init(); } ui_init(); safe_chrome = sys.chrome;
     add_tab("TERMINAL", no_draw, 0); add_tab("EDITOR", ed_draw, ed_key); add_tab("SNAPSHOTS", snap_draw, snap_key); add_tab("SYSTEM", system_draw, system_key);
     sys.status_col = C_TEXT;
 }

@@ -1,5 +1,5 @@
 // FILES tab: a file manager with a preview on the right. Your own files belong in /home.
-import "silden" for Screen, Sys, Color, Rect, Text, File, Tabs, Commands, Session, Key
+import "silden" for Screen, Sys, Color, Rect, Text, File, Tabs, Commands, Session, Key, Popup, Jobs, Drives
 
 class Files {
   construct new() {
@@ -19,6 +19,9 @@ class Files {
     _undo = null        // [text, function] that takes back the last thing done here
     _entries = []
     _checked = 0
+    _seen = null        // [which file, what the preview needs of it]: a drive is not asked again and again
+    _jobs = Jobs.count  // work in the background that has ended already
+    _after = null       // what Ctrl+Z does about the one that is going on
     load(null)
   }
 
@@ -28,7 +31,12 @@ class Files {
 
   load(keep) {
     _entries = File.list(_dir)
-    if (_entries == null) _entries = []
+    if (_entries == null) {                          // gone: a drive that was pulled out, or deleted elsewhere
+      while (_dir != "/" && !File.isDir(_dir)) _dir = _dir.count > 1 && _dir.split("/").count > 2 ? _dir.split("/")[0...-1].join("/") : "/"
+      if (_dir == "/") _dir = "/home"
+      _entries = File.list(_dir)
+      if (_entries == null) _entries = []
+    }
     _checked = Sys.ticks
     if (keep != null) {
       for (i in 0..._entries.count) {
@@ -45,6 +53,17 @@ class Files {
     load(null)
   }
 
+  // the folder of a file, with that one chosen
+  show(file) {
+    var parts = file.split("/")
+    if (parts.count > 1) {
+      open(parts.count == 2 ? "/" : parts[0...-1].join("/"))
+      load(parts[-1])
+    } else {
+      load(file)
+    }
+  }
+
   up() {
     if (_dir == "/") return
     var parts = _dir.split("/")
@@ -56,6 +75,35 @@ class Files {
     load(was)
   }
 
+  // the USB drive we are on, or null
+  drive {
+    if (!_dir.startsWith("/usb/")) return null
+    var name = _dir.split("/")[2]
+    for (d in Drives.list) if (Text.lower(d[0]) == Text.lower(name)) return d
+    return null
+  }
+
+  // work in the background has ended: show what it made
+  ended() {
+    _jobs = Jobs.count
+    var l = Jobs.last
+    _message = l[1]
+    var made = l[2]
+    if (l[0] && _after != null && !Jobs.busy) {
+      var back = _after[1]
+      _undo = [_after[0], Fn.new { back.call(made) }]
+    }
+    if (!Jobs.busy) _after = null
+    var parts = made.split("/")
+    load(made != "" && parts[0...-1].join("/") == _dir ? parts[-1] : (selected == null ? null : selected.name))
+  }
+  // a: what Ctrl+Z says and does, with what was made
+  start(ok, a) {
+    _message = ok ? "" : "Too much is waiting already"
+    if (ok) _after = a
+    if (ok) _undo = null
+  }
+
   selected { _entries.count > 0 ? _entries[_sel] : null }
 
   // lines for the list. In a narrow, high window the preview is below it
@@ -64,17 +112,19 @@ class Files {
 
   draw(v) {
     if (_bin != null) return binDraw(v)
+    if (Jobs.count != _jobs) ended()
     if (_mode == null && Sys.ticks - _checked > 2000) load(selected == null ? null : selected.name)   // notice changes made elsewhere
     var listWidth = v.w > 100 ? (v.w / 2).floor : v.w
     var nameWidth = listWidth - 34
     var h = lines(v)
     Screen.clear(v)
-    Screen.text(v.x + 1, v.y, Color.hi, _dir)
+    var d = drive
+    Screen.text(v.x + 1, v.y, Color.hi, _dir + (d == null || d[2] < 0 ? "" : Color.ink(Color.sub) + "   %(Text.size(d[2])) free of %(Text.size(d[1]))" + (d[4] ? ", read-only" : "")))
     if (_clip != null) Screen.text(v.x + listWidth - 32, v.y, Color.gw, (_cutting ? "moving: " : "copying: ") + Text.cut(_clip.split("/")[-1], 22))
     Screen.text(v.x + 1, v.y + 1, Color.sub, "  " + Text.left("NAME", nameWidth) + " " + Text.right("SIZE", 9) + "  CHANGED")
     if (_sel < _top) _top = _sel
     if (_sel >= _top + h) _top = _sel - h + 1
-    if (_entries.count == 0) Screen.text(v.x + 3, v.y + 3, Color.sub, "empty")
+    if (_entries.count == 0) Screen.text(v.x + 3, v.y + 3, Color.sub, _dir == "/usb" ? "No USB drive is plugged in" : "empty")
     Screen.scrollBegin(v.x + 1, v.y + 2, listWidth - 2, h, _top, _entries.count)
     var i = (_top - 1).max(0)
     while (i < _entries.count && i <= _top + h) {
@@ -104,9 +154,9 @@ class Files {
       var question = {"folder": "New folder:", "file": "New text file:", "rename": "New name:"}[_mode]
       Screen.text(v.x + 1, y, Color.hi, question + " " + Color.ink(Color.text) + _input + "_")
     } else {
-      Screen.text(v.x + 1, y, Color.gw, _message)
+      Screen.text(v.x + 1, y, Color.gw, Jobs.busy ? Jobs.line + Color.ink(Color.sub) + "  Esc stops it" : _message)
     }
-    var keys = [["Enter", "open"], ["Backspace", "up"], ["N", "folder"], ["T", "text file"], ["R", "rename"], ["C", "copy"], ["X", "cut"], ["V", "paste"], ["Del", "delete"], ["^Z", "undo"], ["B", "trash"], ["H", "home"]]
+    var keys = [["Enter", "open"], ["Backspace", "up"], ["M", "menu"], ["N", "folder"], ["T", "text file"], ["R", "rename"], ["C", "copy"], ["X", "cut"], ["V", "paste"], ["Del", "delete"], ["^Z", "undo"], ["B", "trash"], ["H", "home"], ["U", "USB"]]
     Screen.text(v.x + 1, y + 1, Color.sub, keys.map {|k| Color.ink(Color.hi) + k[0] + Color.ink(Color.sub) + " " + k[1] }.join(" "))
   }
 
@@ -207,7 +257,9 @@ class Files {
     if (e == null) return
     var p = path(e.name)
     if (e.isDir) {
-      var inside = File.list(p)
+      var id = p + " %(_checked)"
+      if (_seen == null || _seen[0] != id) _seen = [id, File.list(p)]
+      var inside = _seen[1]
       if (inside == null) return
       Screen.text(r.x, r.y, Color.sub, "%(inside.count) items")
       for (i in 0...inside.count.min(r.h - 2)) Screen.text(r.x, r.y + 2 + i, inside[i].isDir ? Color.pc : Color.text, Text.cut(inside[i].name + (inside[i].isDir ? "/" : ""), r.w - 1))
@@ -218,7 +270,11 @@ class Files {
       Screen.text(r.x, r.y, Color.sub, shown == "" ? "opening the picture ..." : "%(shown), %(Text.size(e.size))")
       return
     }
-    var data = e.size < 4194304 ? File.read(p, 6000) : null
+    var id = "%(p) %(e.size) %(e.changed)"
+    var zip = isZip(e)
+    if (_seen == null || _seen[0] != id) _seen = [id, zip ? Jobs.zipList(p, 200) : (e.size < 4194304 ? File.read(p, 6000) : null)]
+    var data = _seen[1]
+    if (zip) return zipDraw(r, data)
     if (data == null) {
       Screen.text(r.x, r.y, Color.sub, "no preview")
       return
@@ -245,7 +301,97 @@ class Files {
     }
   }
 
-  report(ok, what) { _message = ok ? what : (Sys.readonly ? "Read-only disc: install sildenOS first" : what + " failed") }
+  isZip(e) { !e.isDir && Text.lower(e.name).endsWith(".zip") }
+
+  // what is in a zip file
+  zipDraw(r, list) {
+    if (list.startsWith("!")) {
+      Screen.text(r.x, r.y, Color.sub, Text.cut("This zip file cannot be opened: " + list[1..-1], r.w - 1))
+      return
+    }
+    var lines = list.split("\n")
+    var head = lines[0].split("\t")
+    Screen.text(r.x, r.y, Color.sub, Text.cut("%(head[0]) in it, %(Text.size(Num.fromString(head[1]))) unpacked" + (head[2] == "1" ? ", with a password" : ". Enter unpacks it"), r.w - 1))
+    for (i in 1...(lines.count - 1).min(r.h - 1)) {
+      var f = lines[i].split("\t")
+      var dir = f[1].endsWith("/")
+      Screen.text(r.x, r.y + 1 + i, dir ? Color.pc : Color.text, Text.left(f[1], r.w - 11) + Text.right(dir ? "" : Text.size(Num.fromString(f[0])), 9))
+    }
+  }
+
+  readOnly { Jobs.readOnly(_dir) }
+  report(ok, what) { _message = ok ? what : (readOnly ? (_dir.startsWith("/usb") ? "This drive can only be read" : "Read-only disc: install sildenOS first") : what + " failed") }
+
+  // ---- the menu: right mouse button, a finger that rests, or M ----
+  menu(x, y, on) {
+    var e = on ? selected : null
+    var items = []
+    var press = Fn.new {|name| Fn.new { key(Key.new_(name.count == 1 ? name : "", name.count == 1 ? "" : name, false, false, false)) } }
+    if (e != null) {
+      var p = path(e.name)
+      items.add([Text.cut(e.name, 36), null])
+      if (isZip(e)) {
+        items.add(["Unpack into a folder", Fn.new { unpack(true) }])
+        items.add(["Unpack here", Fn.new { unpack(false) }])
+      } else {
+        items.add(["Open", press.call("enter")])
+      }
+      if (!e.isDir && !isZip(e)) items.add(["Open in the editor", Fn.new { Sys.edit(p) }])
+      items.add(null)
+      if (_dir == "/usb") {
+        items.add(["Eject", Fn.new { eject(e.name) }])
+      } else {
+        items.add(["Copy", press.call("c")])
+        items.add(["Cut", press.call("x")])
+      }
+      if (_dir != "/usb" && _dir != "/" && !isZip(e)) items.add(["Pack as a zip file", Fn.new { pack() }])
+      if (_dir != "/usb") {
+        items.add(null)
+        items.add(["Rename ...", press.call("r")])
+        items.add([_dir.startsWith("/home") || _dir.startsWith("/src") ? "Into the trash" : "Delete ...", press.call("delete")])
+      }
+      items.add(null)
+    }
+    if (_dir != "/usb") {
+      if (_clip != null || Sys.hasPicture) items.add(["Paste" + (_clip == null ? " the picture" : ""), Fn.new { paste() }])
+      items.add(["New folder ...", press.call("n")])
+      items.add(["New text file ...", press.call("t")])
+      items.add(null)
+    }
+    if (drive != null) {
+      var name = drive[0]
+      items.add(["Eject " + name, Fn.new { eject(name) }])
+    }
+    if (_dir != "/usb") items.add(["USB drives", press.call("u")])
+    items.add(["Trash", press.call("b")])
+    if (_undo != null) items.add(["Undo: " + _undo[0], Fn.new { undo() }])
+    Popup.show(items, x, y)
+  }
+
+  unpack(folder) {
+    var p = path(selected.name)
+    if (readOnly) return report(false, "")
+    if (folder) {
+      start(Jobs.unzip(p, Jobs.zipFolder(p)), ["unpacking", Fn.new {|made| File.remove(made) }])
+    } else {
+      start(Jobs.unzip(p, _dir), null)
+    }
+  }
+  pack() {
+    var p = path(selected.name)
+    if (readOnly) return report(false, "")
+    start(Jobs.zip(p, p + ".zip"), ["packing", Fn.new {|made| File.remove(made) }])
+  }
+  eject(name) {
+    if (Jobs.busy) {
+      _message = "Files are still being copied. Wait until that is done"
+      return
+    }
+    if (_dir.startsWith("/usb/")) open("/usb")
+    var wrong = Drives.eject(name)
+    _message = wrong == null ? "%(name) can be pulled out" : "%(name): %(wrong)"
+    load(null)
+  }
 
   // the mouse: click a row to select it, double-click to open it; the wheel or two fingers scroll the list
   mouse(k) {
@@ -254,6 +400,12 @@ class Files {
       var h = lines(v)
       _top = (_top + (k.name == "wheelup" ? -Sys.scrollLines : Sys.scrollLines)).min(_entries.count - h).max(0)
       _sel = _sel.max(_top).min(_top + h - 1).min(_entries.count - 1).max(0)
+    } else if (k.name == "rightclick" || k.name == "hold") {
+      var listWidth = v.w > 100 ? (v.w / 2).floor : v.w
+      var row = Sys.mouseY - (v.y + 2)
+      var on = Sys.mouseX >= v.x && Sys.mouseX < v.x + listWidth && row >= 0 && row < lines(v) && _top + row < _entries.count
+      if (on) _sel = _top + row
+      menu(Sys.mouseX + 1, Sys.mouseY, on)
     } else if (k.name == "click" || k.name == "doubleclick") {
       var listWidth = v.w > 100 ? (v.w / 2).floor : v.w
       var i = _top + Sys.mouseY - (v.y + 2)
@@ -316,6 +468,8 @@ class Files {
         Sys.run("web \"%(p)\"")
       } else if (Screen.isPicture(p)) {
         Sys.run("web \"%(p)\"")
+      } else if (isZip(e)) {
+        unpack(true)
       } else if (p.endsWith(".mp3") || p.endsWith(".wav")) {
         _message = Sys.play(p)
       } else {
@@ -327,6 +481,14 @@ class Files {
       undo()
     } else if (k.ctrl && k.char != "c" && k.char != "x") {
       return false
+    } else if (k.name == "escape" && Jobs.busy) {
+      Jobs.stop()
+    } else if (k.char == "u" || k.char == "U") {
+      open("/usb")
+      if (_entries.count == 1) open("/usb/" + _entries[0].name)
+    } else if (k.char == "m" || k.char == "M") {
+      var v = Screen.view
+      menu(v.x + 12, v.y + 3 + _sel - _top, selected != null)
     } else if (k.char == "h" || k.char == "H") {
       open("/home")
     } else if (k.char == "n" || k.char == "N") {
@@ -372,7 +534,7 @@ class Files {
       if (mode == "folder") {
         report(File.makeDir(p), "Folder made")
         _undo = ["new folder", Fn.new { File.list(p) != null && File.list(p).count == 0 && File.remove(p) }]
-      } else if (File.exists(p) != 0) {
+      } else if (File.exists(p) != 0 && (mode != "rename" || Text.lower(_input) != Text.lower(selected.name))) {
         _message = "That name is taken"
       } else if (mode == "file") {
         if (File.write(p, "")) {
@@ -383,8 +545,8 @@ class Files {
         report(false, "New file")
       } else {
         var old = path(selected.name)
-        report(File.copy(old, p) && File.remove(old), "Renamed")
-        _undo = ["rename", Fn.new { File.exists(old) == 0 && File.copy(p, old) && File.remove(p) }]
+        report(File.rename(old, p), "Renamed")
+        _undo = ["rename", Fn.new { File.rename(p, old) }]
       }
       load(_input)
     } else if (k.isChar && !k.ctrl && !"\\:*?\"<>|".contains(k.char) && _input.count < 100) {
@@ -427,10 +589,20 @@ class Files {
     }
     var name = _clip.split("/")[-1]
     var target = path(name)
+    if (readOnly) return report(false, "")
+    // to and from a drive, whole folders and large files: in the background
+    var from = _clip
+    var size = 0
+    for (e in File.list(from.split("/").count > 2 ? from.split("/")[0...-1].join("/") : "/") || []) if (e.name == name) size = e.size
+    if (from.startsWith("/usb/") || target.startsWith("/usb/") || File.isDir(from) || size > 32000000) {
+      if (_cutting && target == from) return
+      start(Jobs.copy(from, target, _cutting), _cutting ? ["move", Fn.new {|made| File.exists(from) == 0 && Jobs.copy(made, from, true) }] : ["copy", Fn.new {|made| File.remove(made) }])
+      if (_cutting) _clip = null
+      return
+    }
     if (File.exists(target) != 0) target = path("copy of " + name)
     var ok = File.copy(_clip, target) && (!_cutting || File.remove(_clip))
     report(ok, _cutting ? "Moved" : "Copied")
-    var from = _clip
     if (ok) _undo = _cutting ? ["move", Fn.new { File.exists(from) == 0 && File.copy(target, from) && File.remove(target) }] : ["copy", Fn.new { File.remove(target) }]
     if (_cutting) _clip = null
     load(target.split("/")[-1])
@@ -441,6 +613,7 @@ var files = Files.new()
 Tabs.add("FILES", files)
 Commands.add("files", "open the file manager, optionally in a folder") {|args|
   if (args.count > 0 && File.isDir(args[0])) files.open(args[0])
+  if (args.count > 0 && File.exists(args[0]) == 1) files.show(args[0])
   Sys.goTab("FILES")
 }
 Session.onSleep { Session.set("files.dir", files.dir) }

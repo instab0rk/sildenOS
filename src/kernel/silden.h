@@ -111,7 +111,7 @@ int   remove_path(const char *path);                         /* also whole direc
 int   make_dir(const char *path);
 int   copy_path(const char *from, const char *to);              /* files or whole directories */
 int   exists(const char *path);                              /* 0 no, 1 file, 2 directory */
-typedef struct { char name[128]; u64 size; int dir; Clock mod; } Entry;
+typedef struct { char name[400]; u64 size; int dir; Clock mod; } Entry;
 int   list_dir(const char *path, Entry **out);               /* count or -1; free(*out) */
 
 /* network: waits for a connection by itself; Ctrl+C interrupts */
