@@ -1,5 +1,9 @@
 # What is new
 
+## 1.60
+- **Bluetooth: an empty answer is no longer believed.** The Yoga 6's firmware says "done" when a device without a number is asked, and hands over only zeros. sildenOS took that for another device and stopped before its new ways; it also chose a wrong packet size from it.
+- `bluetooth report` also shows what the USB controllers have written down themselves: which devices they know, and how the last commands ended.
+
 ## 1.59
 - **Bluetooth: another way to start the chip.** On the Yoga 6 the firmware refused to give a number to a device that had been asked something first. Now the number comes first; if that fails too, the chip is used without one.
 - `bluetooth report` is shorter, and says what each device at an inner USB port is.
