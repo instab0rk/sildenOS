@@ -53,9 +53,9 @@ static char *h_load(Page *p, const char *u, int *n) {
 }
 static void h_nav(Page *p, const char *u, int how) { js_want(W_NAV, how, 0, 0, u); } static void h_view(Page *p, float *o) { o[0] = V.sx / p->zoom; o[1] = V.sy / p->zoom; } static void h_scroll(Page *p, float x, float y) { V.hold = 0; V.glide = 0; if (!V.px || p != V.p) return; go_to((int)(y * p->zoom + .5f)); js_want(W_SCROLL, 0, 0, 0, 0); }
 static char *h_cookie(Page *p, const char *s) { char *o; if (strnicmp(p->url, "http", 4)) return 0; if (s) { cookie_put(p->url, s, 1); return 0; } o = malloc(8192); o[0] = 0; cookie_list(p->url, o, 8192, 1); return o; }
-/* localStorage: a file for each site in /silden/storage */
-static void store_name(Page *p, char *f, int n) { char h[200], *q; host_part(p->url, h, 200); for (q = h; *q; q++) if (!isalnum((u8)*q) && *q != '.' && *q != '-') *q = '_'; snprintf(f, n, "/silden/storage/%s%s", !strnicmp(p->url, "https", 5) ? "" : strnicmp(p->url, "http", 4) ? "file_" : "http_", h); }
-static char *h_store(Page *p, const char *s) { char f[300]; size_t n; if (sys.safemode) return 0; store_name(p, f, sizeof f); if (!s) return read_file(f, &n); if (sys.readonly) return 0; make_dir("/silden/storage"); if (!strcmp(s, "[]")) remove_path(f); else write_file(f, s, strlen(s)); return 0; }
+/* localStorage: a file for each site in /system/storage */
+static void store_name(Page *p, char *f, int n) { char h[200], *q; host_part(p->url, h, 200); for (q = h; *q; q++) if (!isalnum((u8)*q) && *q != '.' && *q != '-') *q = '_'; snprintf(f, n, "/system/storage/%s%s", !strnicmp(p->url, "https", 5) ? "" : strnicmp(p->url, "http", 4) ? "file_" : "http_", h); }
+static char *h_store(Page *p, const char *s) { char f[300]; size_t n; if (sys.safemode) return 0; store_name(p, f, sizeof f); if (!s) return read_file(f, &n); if (sys.readonly) return 0; make_dir("/system/storage"); if (!strcmp(s, "[]")) remove_path(f); else write_file(f, s, strlen(s)); return 0; }
 static void h_focus(Page *p, Node *n) { if (p == V.p) focus(n); } static void h_submit(Page *p, Node *f, Node *by) { js_want(W_SUBMIT, 0, f, by, 0); } static void h_press(Page *p, Node *n) { js_want(W_PRESS, 0, n, 0, 0); }
 static char *h_source(int *n) { static const char *f[] = { "1-tree", "2-elements", "3-window" }; char *o = 0, q[80], *d; size_t l; int k = 0, i; for (i = 0; i < 3; i++) { snprintf(q, sizeof q, "/src/web/dom/%s.js", f[i]); if (!(d = read_file(q, &l))) { free(o); return 0; } o = realloc(o, k + l + 1); memcpy(o + k, d, l); k += (int)l; o[k] = 0; free(d); } *n = k; return o; }
 
@@ -89,7 +89,7 @@ static void js_begin(Page *p) {
     J.p = p; J.close = 0; J.state = 1; J.began = ticks_ms(); J.relaid = p->relaid; J.took = 0; J.synced = J.hot = 0; J.told = 0; J.f = fib_go_big(js_main, p, 4 << 20); if (!J.f) { J.state = 0; J.p = 0; return; } fib_dead(J.f, js_broke);
 }
 int js_switch(int on) {                                              /* on: 1, 0; -1: tells */
-    size_t n; char *t; if (J.on < 0) { t = sys.safemode ? 0 : read_file("/silden/nojs", &n); J.on = !t; free(t); } if (on >= 0 && on != J.on) { J.on = on; if (!sys.readonly) { if (on) remove_path("/silden/nojs"); else write_file("/silden/nojs", "JavaScript is off\n", 18); } } return J.on;
+    size_t n; char *t; if (J.on < 0) { t = sys.safemode ? 0 : read_file("/system/nojs", &n); J.on = !t; free(t); } if (on >= 0 && on != J.on) { J.on = on; if (!sys.readonly) { if (on) remove_path("/system/nojs"); else write_file("/system/nojs", "JavaScript is off\n", 18); } } return J.on;
 }
 /* from page_tick(): fetch what the scripts need, do what they want, show what they changed. 1: draw everything */
 static int js_turn(u64 t) {

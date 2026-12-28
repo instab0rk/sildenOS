@@ -241,14 +241,14 @@ static void topology(void) {
     if (!shift) { cpuid_(0x80000000, c); if (c[0] >= 0x8000001E && c[0] < 0x80010000) { u32 d[4]; cpuid_(0x80000001, d); if (d[2] >> 22 & 1) { cpuid_(0x8000001E, d); if (d[1] >> 8 & 255) shift = 1; } } }
     main_core = main_apic >> shift;
 }
-static void cfg_write(const char *state) { char b[80]; int n = snprintf(b, sizeof b, "start=%s\nthreads=%s\nidle=%s\n", state, off ? "off" : smt ? "all" : "cores", use_hlt ? "hlt" : "mwait"); if (!sys.readonly) write_note("/silden/cores.cfg", b); }
+static void cfg_write(const char *state) { char b[80]; int n = snprintf(b, sizeof b, "start=%s\nthreads=%s\nidle=%s\n", state, off ? "off" : smt ? "all" : "cores", use_hlt ? "hlt" : "mwait"); if (!sys.readonly) write_note("/system/cores.cfg", b); }
 static int start(void) {
     EFI_GUID g = {0x3fdda605,0xa76e,0x4f46,{0xad,0x29,0x12,0xf4,0x53,0x1b,0x3d,0x08}}; MP *mp; u64 all = 0, on = 0, t0; u32 c[4]; int i, j, k; char *cfg, v[16];
     if (started) return nt;
     if (sys.safemode || sys.installer) { strcpy(why, "only the main core is used by the installer and in safe mode"); return 0; }
     started = 1; all_quiet = 0; topology();
     cpuid_(1, c); use_hlt = !(c[2] >> 3 & 1) || c[2] >> 31;                  /* in a virtual machine hlt gives the time back to the host */
-    if ((cfg = read_file("/silden/cores.cfg", 0))) {
+    if ((cfg = read_file("/system/cores.cfg", 0))) {
         if (cfg_get(cfg, "threads", v, 16)) off = !strcmp(v, "off"), smt = strcmp(v, "cores") != 0;
         if (cfg_get(cfg, "idle", v, 16)) use_hlt = !strcmp(v, "hlt") || !(c[2] >> 3 & 1);
         if (cfg_get(cfg, "start", v, 16) && !strcmp(v, "trying")) { off = 1; cfg_write("failed"); free(cfg); strcpy(why, "switched off: the last start stopped while waking the other cores (cores all tries again)"); return 0; }

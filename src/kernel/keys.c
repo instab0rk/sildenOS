@@ -4,7 +4,7 @@
 #include "kernel.h"
 static const struct { const char *name, *keys, *what; int scope; } acts[] = {
     { "search", "Start+Space, Ctrl+Space", "the search window" }, { "terminal", "Start+Enter", "back to the terminals; there: one more" }, { "close", "Start+Q", "closes what is in front" },
-    { "desktop", "Start+D", "back to the terminals" }, { "browser", "Start+B", "Firefox or SildenWeb" }, { "quick", "Start+A", "quick settings" }, { "calendar", "Start+C", "the calendar" },
+    { "desktop", "Start+D", "back to the terminals" }, { "browser", "Start+B", "Firefox or sildenWEB" }, { "quick", "Start+A", "quick settings" }, { "calendar", "Start+C", "the calendar" },
     { "bluetooth", "Start+K", "the Bluetooth window" }, { "power", "Start+P", "lock, sleep, restart, power off" }, { "lock", "Start+L", "locks the PC" },
     { "next workspace", "Start+Shift+Right, Ctrl+PgDn", "the next workspace" }, { "previous workspace", "Start+Shift+Left, Ctrl+PgUp", "the one before" },
     { "left terminal", "Start+Left", "the terminal to the left; elsewhere: the workspace before" }, { "right terminal", "Start+Right", "the terminal to the right; elsewhere: the next workspace" },

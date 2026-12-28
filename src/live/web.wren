@@ -5,7 +5,7 @@ import "silden" for Screen, Sys, Color, Text, File, Web, Page, Tabs, Commands, S
 var START = "about:start"
 var MARKS = "/home/bookmarks.txt"
 var SEARCH = "https://html.duckduckgo.com/html/?q="
-var KEPT = "/silden/session.web"
+var KEPT = "/system/session.web"
 var DEFAULT_MARKS = [
   "DuckDuckGo=https://html.duckduckgo.com/html/", "Wikipedia=https://en.wikipedia.org/wiki/Main_Page",
   "Wikipedia (norsk)=https://no.wikipedia.org/wiki/Portal:Forside", "NRK=https://www.nrk.no/", "yr.no=https://www.yr.no/",
@@ -118,7 +118,7 @@ class Browser {
   draw(v) {
     if (!Page.ready) {
       Screen.clear(v)
-      Screen.text(v.x + 2, v.y + 1, Color.bad, "The letters for web pages are missing (/silden/fonts).")
+      Screen.text(v.x + 2, v.y + 1, Color.bad, "The letters for web pages are missing (/system/fonts).")
       Screen.text(v.x + 2, v.y + 2, Color.sub, "Start the PC from a sildenOS USB stick and type  upgrade  to get them.")
       return
     }
@@ -276,7 +276,7 @@ class Browser {
     return true
   }
 
-  // JavaScript for all pages, on or off (kept in /silden/nojs); the page is loaded again
+  // JavaScript for all pages, on or off (kept in /system/nojs); the page is loaded again
   toggleScripts() {
     Page.scripts = !Page.scripts
     if (Page.url.startsWith("http") || Page.url.startsWith("file")) Page.move(0)

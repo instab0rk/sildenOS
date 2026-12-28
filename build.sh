@@ -29,30 +29,30 @@ $B/tcc-host -w -DBOOTMGR "${FLAGS[@]}" "${INC[@]}" -o $B/bootx64.efi src/boot/lo
   src/lib/lib.c src/vendor/tcc/lib/{libtcc1.c,chkstk.S,alloca.S}
 
 say "assembling the system tree"
-S=$B/stage; rm -rf $S; mkdir -p $S/efi/boot $S/silden/snap/fresh $S/home/documents $S/home/downloads
+S=$B/stage; rm -rf $S; mkdir -p $S/efi/boot $S/system/snap/fresh $S/home/documents $S/home/downloads
 cp $B/bootx64.efi $S/efi/boot/bootx64.efi
-cp $B/kernel.efi $S/silden/snap/fresh/kernel.efi
-mkdir -p $S/silden/firmware && cp assets/firmware/mediatek/* $S/silden/firmware/    # firmware for the Wi-Fi card and its Bluetooth part (MediaTek, redistributable)
-mkdir -p $S/silden/fonts && cp assets/fonts/* $S/silden/fonts/    # letters for web pages (Liberation, DejaVu) and Brotli's word list
-mkdir -p $S/silden/linux && cp linux/{kernel,test.img,README,silden.config,silden.patch,packages.txt,cage.patch,cage.LICENSE} $S/silden/linux/    # a small Linux that runs beside sildenOS (GPL 2, see linux/README)
-if [[ -s linux/system.img ]]; then cp linux/system.img $S/silden/linux/; sha256sum linux/system.img | cut -c1-64 | tr -d "\n" > $S/silden/linux/id; ESP_MB=$((ESP_MB + $(stat -c %s linux/system.img) / 1000000 + 64)); fi    # the programs for Firefox, made by linux/base.sh
-printf 'Starting from this image is the installer: only the screen, disks and keyboard run.\ninstall does not copy this file.\n' > $S/silden/installer
+cp $B/kernel.efi $S/system/snap/fresh/kernel.efi
+mkdir -p $S/system/firmware && cp assets/firmware/mediatek/* $S/system/firmware/    # firmware for the Wi-Fi card and its Bluetooth part (MediaTek, redistributable)
+mkdir -p $S/system/fonts && cp assets/fonts/* $S/system/fonts/    # letters for web pages (Liberation, DejaVu) and Brotli's word list
+mkdir -p $S/system/linux && cp linux/{kernel,test.img,README,silden.config,silden.patch,packages.txt,cage.patch,cage.LICENSE} $S/system/linux/    # a small Linux that runs beside sildenOS (GPL 2, see linux/README)
+if [[ -s linux/system.img ]]; then cp linux/system.img $S/system/linux/; sha256sum linux/system.img | cut -c1-64 | tr -d "\n" > $S/system/linux/id; ESP_MB=$((ESP_MB + $(stat -c %s linux/system.img) / 1000000 + 64)); fi    # the programs for Firefox, made by linux/base.sh
+printf 'Starting from this image is the installer: only the screen, disks and keyboard run.\ninstall does not copy this file.\n' > $S/system/installer
 mkdir -p $S/home/programs && cp -r programs/* $S/home/programs/
-cp -r src $S/src; cp -r src $S/silden/snap/fresh/src
-printf 'default=fresh\ntimeout=3\n' > $S/silden/boot.cfg
+cp -r src $S/src; cp -r src $S/system/snap/fresh/src
+printf 'default=fresh\ntimeout=3\n' > $S/system/boot.cfg
 size=$(stat -c %s $B/kernel.efi)
 crc=$(gzip -1 -c $B/kernel.efi | tail -c8 | od -An -tx4 -N4 | tr -d ' ')
-printf 'parent=\ndate=%s\nnote=%s\nsize=%s\ncrc=%s\nstate=good\ntries=0\n' "$(date '+%F %H:%M')" "built on $(uname -n)" "$size" "$crc" > $S/silden/snap/fresh/meta.txt
+printf 'parent=\ndate=%s\nnote=%s\nsize=%s\ncrc=%s\nstate=good\ntries=0\n' "$(date '+%F %H:%M')" "built on $(uname -n)" "$size" "$crc" > $S/system/snap/fresh/meta.txt
 
 say "making the bootable image (${ESP_MB} MB)"
 E=$B/esp.img; rm -f $E $ISO; truncate -s ${ESP_MB}M $E
 mformat -i $E -F -c 2 -v SILDENOS ::
-mcopy -i $E -s -Q $S/efi $S/silden $S/src $S/home ::/
+mcopy -i $E -s -Q $S/efi $S/system $S/src $S/home ::/
 # USB sticks and disks use the large, writable partition; CDs can only point at an image below 32 MB, so Linux is not on it, and of the sources only what runs from them twice (install takes them from the snapshot)
 I=$B/iso; rm -rf $I; mkdir -p $I/efi; cp README.md CHANGES.md docs/MANUAL.md $I/ 2>/dev/null || true
 truncate -s 31M $I/efi/cd.img; mformat -i $I/efi/cd.img -c 2 -v SILDENOS ::
-mv $S/src/vendor/tcc/include $B/keep; rm -rf $S/silden/linux $S/src/{vendor,web,font,certs}; mkdir -p $S/src/vendor/tcc; mv $B/keep $S/src/vendor/tcc/include
-mcopy -i $I/efi/cd.img -s -Q $S/efi $S/silden $S/src $S/home ::/
+mv $S/src/vendor/tcc/include $B/keep; rm -rf $S/system/linux $S/src/{vendor,web,font,certs}; mkdir -p $S/src/vendor/tcc; mv $B/keep $S/src/vendor/tcc/include
+mcopy -i $I/efi/cd.img -s -Q $S/efi $S/system $S/src $S/home ::/
 xorriso -as mkisofs -quiet -V SILDENOS -J -R -o $ISO \
   -append_partition 2 0xef $E -appended_part_as_gpt \
   -e efi/cd.img -no-emul-boot $I 2>&1 | grep -v '^$' || true

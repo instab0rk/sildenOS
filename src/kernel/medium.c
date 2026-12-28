@@ -3,7 +3,7 @@
  * the small one, the complete one is on the same medium but the firmware does not show it. So it is shown to the firmware here: a
  * "disk" that is a window into the medium, on which the firmware's own FAT driver opens the files. Only reading. */
 #include "kernel.h"
-#define SYSTEM "/silden/linux/system.img"
+#define SYSTEM "/system/linux/system.img"
 static struct { EFI_BLK io; BLK_MEDIA media; EFI_BLK *under; u32 id; u64 first; EFI_HANDLE h; EFI_FILE *root; } W;
 static EFI_STATUS w_read(void *me, u32 id, u64 lba, u64 bytes, void *buf) {
     u32 bs = W.media.BlockSize; if (!bytes) return 0; if (bytes % bs) return 0x8000000000000004ULL; if (lba > W.media.LastBlock || bytes / bs > W.media.LastBlock - lba + 1) return 0x8000000000000002ULL;
@@ -29,7 +29,7 @@ void medium_close(void) { EFI_GUID g = G_BLK; if (W.root) W.root->Close(W.root);
 /* the root of the complete system on the medium we started from, or 0 */
 EFI_FILE *medium_open(void) {
     EFI_GUID gf = G_SFS, gb = G_BLK; EFI_HANDLE *h; u64 n = 0, i; EFI_FILE *r; if (has(root, SYSTEM)) return root; medium_close();
-    if (!EFI_ERR(BS->LocateHandleBuffer(2, &gf, 0, &n, &h))) { for (i = 0; i < n; i++) if ((r = open_root(h[i]))) { if (has(r, "/silden/installer") && has(r, SYSTEM)) { W.root = r; klog("medium: the firmware shows the complete system\n"); break; } r->Close(r); } BS->FreePool(h); if (W.root) return W.root; }
+    if (!EFI_ERR(BS->LocateHandleBuffer(2, &gf, 0, &n, &h))) { for (i = 0; i < n; i++) if ((r = open_root(h[i]))) { if (has(r, "/system/installer") && has(r, SYSTEM)) { W.root = r; klog("medium: the firmware shows the complete system\n"); break; } r->Close(r); } BS->FreePool(h); if (W.root) return W.root; }
     n = 0; if (EFI_ERR(BS->LocateHandleBuffer(2, &gb, 0, &n, &h))) return 0;
     for (i = 0; i < n && !W.root; i++) { EFI_BLK *b = proto(h[i], gb); if (!b || !look(b)) continue; if (EFI_ERR(BS->Install(&W.h, &gb, 0, &W.io))) { W.h = 0; continue; } BS->ConnectController(W.h, 0, 0, 1); if ((r = open_root(W.h))) { if (has(r, SYSTEM)) W.root = r; else r->Close(r); } klog("medium: disc with the complete system at block %d: %s\n", (int)W.first, W.root ? "open" : "the firmware does not open it"); if (!W.root) medium_close(); }
     BS->FreePool(h); return W.root;
@@ -37,9 +37,9 @@ EFI_FILE *medium_open(void) {
 static u64 size_of(EFI_FILE *r, const char *path) { EFI_FILE *keep = root, *f; u64 s = 0; root = r; if ((f = file_open(path, 0))) { if (EFI_ERR(f->SetPosition(f, ~(u64)0)) || EFI_ERR(f->GetPosition(f, &s))) s = 0; f->Close(f); } root = keep; return s; }
 /* Linux from the medium to the disk "to"; both are open roots. Says what became of it. 1: it is there */
 int medium_linux(EFI_FILE *from, EFI_FILE *to) {
-    EFI_FILE *keep = root, *full; int ok = 0, i; static const char *const f[] = { SYSTEM, "/silden/linux/kernel" }; root = from; full = medium_open(); root = keep;
-    if (full) { printf("  copying Linux for Firefox (%d MB) ...\n", (int)(size_of(full, SYSTEM) >> 20)); flush(); ok = copy_between(full, "/silden/linux", to, "/silden/linux", 0); for (i = 0; i < 2; i++) { u64 a = size_of(full, f[i]); if (!a || a != size_of(to, f[i])) ok = 0; } }
-    if (!full) printf(T_BAD "  Linux for Firefox is not on this medium." T_TEXT " Everything else works; the WEB tab is SildenWeb. Write the ISO to a stick\n  with write-usb.sh, start from it and type " T_HI "upgrade" T_TEXT ".\n");
+    EFI_FILE *keep = root, *full; int ok = 0, i; static const char *const f[] = { SYSTEM, "/system/linux/kernel" }; root = from; full = medium_open(); root = keep;
+    if (full) { printf("  copying Linux for Firefox (%d MB) ...\n", (int)(size_of(full, SYSTEM) >> 20)); flush(); ok = copy_between(full, "/system/linux", to, "/system/linux", 0); for (i = 0; i < 2; i++) { u64 a = size_of(full, f[i]); if (!a || a != size_of(to, f[i])) ok = 0; } }
+    if (!full) printf(T_BAD "  Linux for Firefox is not on this medium." T_TEXT " Everything else works; the WEB tab is sildenWEB. Write the ISO to a stick\n  with write-usb.sh, start from it and type " T_HI "upgrade" T_TEXT ".\n");
     else if (!ok) printf(T_BAD "  Linux for Firefox could not be copied: is the disk full, or the stick worn out?" T_TEXT " Everything else works.\n");
     root = from; medium_close(); root = keep; return ok;
 }

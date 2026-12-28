@@ -29,11 +29,11 @@ static void js_end(Page *p); static void js_begin(Page *p); static int js_live(v
 static int fonts_ok = -1; static int webtab = -1;
 
 /* ---------------------------------------------------------------- letters */
-static const char *fdir[] = { "/silden/fonts", 0 };
+static const char *fdir[] = { "/system/fonts", 0 };
 int page_fonts(void) {
     static const char *fam[] = { "Sans", "Serif", "Mono" }, *st[] = { "Regular", "Bold", "Italic", "BoldItalic" }; int i, j; char p[128]; size_t n; u8 *d; if (fonts_ok >= 0) return fonts_ok; fonts_ok = 0;
     for (i = 0; i < 3; i++) for (j = 0; j < 4; j++) { snprintf(p, sizeof p, "%s/Liberation%s-%s.ttf", fdir[0], fam[i], st[j]); if ((d = (u8 *)read_file(p, &n)) && font_load(i, j & 1, j >> 1, d, (int)n) && !i && !j) fonts_ok = 1; }
-    if ((d = (u8 *)read_file("/silden/fonts/DejaVuSans.ttf", &n))) font_load(F_SYMBOLS, 0, 0, d, (int)n); if ((d = (u8 *)read_file("/silden/fonts/brotli.dict", &n)) && n == 123808) brotli_dictionary(d); return fonts_ok;
+    if ((d = (u8 *)read_file("/system/fonts/DejaVuSans.ttf", &n))) font_load(F_SYMBOLS, 0, 0, d, (int)n); if ((d = (u8 *)read_file("/system/fonts/brotli.dict", &n)) && n == 123808) brotli_dictionary(d); return fonts_ok;
 }
 
 /* ---------------------------------------------------------------- the picture of the page */
@@ -143,7 +143,7 @@ static void navigate(const char *url, const char *post, int hist, float at) {
     char u[2100], *h; push_past(); snprintf(u, sizeof u, "%s", url); drop_jobs(); if (V.main) http_drop(V.main), V.main = 0; if (V.np) { web_free(V.np); V.np = 0; } menu_close(); V.want_at = at; V.hist = hist; V.t0 = ticks_ms(); V.asked = V.came = 0; V.bytes = 0; V.todo &= DO_PAINT; V.msg[0] = 0;
     if ((h = strchr(u, '#'))) *h = 0; snprintf(V.going, sizeof V.going, "%s", url); free(V.post); V.post = post ? strdup(post) : 0;
     if (!strncmp(u, "file://", 7)) { size_t n; char *t = read_file(u + 7, &n), *e; int k; if (!t) { say(C_BAD, "Cannot read %s", u + 7); V.going[0] = 0; return; } k = (int)n; if (hist) enter_past(url, 0); e = strrchr(u, '.'); if (e && (!strnicmp(e, ".htm", 4))) t = to_utf8(t, &k, ""), start_page(u, t, k); else if (e && (!stricmp(e, ".png") || !stricmp(e, ".jpg") || !stricmp(e, ".jpeg") || !stricmp(e, ".gif") || !stricmp(e, ".webp") || !stricmp(e, ".svg") || !stricmp(e, ".bmp"))) { char *b = malloc(2400); free(t); k = snprintf(b, 2400, "<title>%s</title><body style='margin:0;background:#111'><img src='%s' style='display:block;margin:auto;max-width:100%%'>", u + 7, u); start_page(u, b, k); } else { char *x = esc_(t, k), *b = malloc(strlen(x) + 200); free(t); k = sprintf(b, "<title>%.100s</title><body style='background:#fff;color:#000'><pre style='white-space:pre-wrap'>%s</pre>", u + 7, x); free(x); start_page(u, b, k); } V.going[0] = 0; return; }
-    if (strnicmp(u, "http://", 7) && strnicmp(u, "https://", 8)) { say(C_BAD, "SildenWeb cannot open %.120s", u); V.going[0] = 0; return; }
+    if (strnicmp(u, "http://", 7) && strnicmp(u, "https://", 8)) { say(C_BAD, "sildenWEB cannot open %.120s", u); V.going[0] = 0; return; }
     if (V.reader && !post) { char *r = malloc(2300); snprintf(r, 2300, READER "%s", u); V.main = http_start(r, 0, "X-Return-Format: html\r\n", 0, H_QUIET | H_NOCOOKIE); free(r); }
     else { char ex[1300] = ""; if (V.p && !strnicmp(V.p->url, "http", 4) && hist) { if (same_site(V.p->url, u)) snprintf(ex, sizeof ex, "Referer: %.1200s\r\n", V.p->url); } V.main = http_start(u, post, ex[0] ? ex : 0, "text/html,application/xhtml+xml,image/webp,image/png,*/*;q=0.8", H_QUIET | (post && V.alone && V.p && !same_site(V.p->url, u) ? H_NOCOOKIE : 0)); }
 }

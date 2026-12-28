@@ -120,7 +120,7 @@ void fan_release(void) { if (cooling && inited) { cooling = 0; guarded(do_cool, 
 
 static int use_acpi, acpi_found, zmax = -1;
 static void start(void) {
-    char *t = read_file("/silden/fan.cfg", 0); inited = 1;
+    char *t = read_file("/system/fan.cfg", 0); inited = 1;
     if (t) { policy = strstr(t, "firmware") ? 0 : strstr(t, "max") ? 2 : 1; free(t); }
     use_acpi = acpi_ready(); cpu_temp();
 }
@@ -207,7 +207,7 @@ int c_fan(int c, char **v) {
         if (!strcmp(v[1], "auto")) policy = 1; else if (!strcmp(v[1], "max")) policy = 2; else if (!strcmp(v[1], "firmware")) policy = 0;
         else { printf("usage: fan [auto | max | firmware | test]\n"); return 1; }
         hot_n = still_n = cool_n = 0; if (policy == 2 || cooling) { cooling = policy != 2; cool(policy == 2); } sample();
-        { char b[24]; int n = snprintf(b, sizeof b, "fan=%s\n", policy == 2 ? "max" : policy ? "auto" : "firmware"); if (!write_file("/silden/fan.cfg", b, n)) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n"); }
+        { char b[24]; int n = snprintf(b, sizeof b, "fan=%s\n", policy == 2 ? "max" : policy ? "auto" : "firmware"); if (!write_file("/system/fan.cfg", b, n)) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n"); }
     }
     if (rpm >= 0) printf(T_SUB "%-12s" T_TEXT "%d turns a minute%s\n", "speed", rpm, rpm ? "" : " (standing still)"); else printf(T_SUB "%-12s" T_TEXT "not known on this laptop\n", "speed");
     if (temp >= 0) printf(T_SUB "%-12s" T_TEXT "%d\xc2\xb0""C\n", "processor", temp);

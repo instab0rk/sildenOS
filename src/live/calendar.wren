@@ -204,7 +204,7 @@ class Reminders {
   static tick() {
     var t = now
     if (__last == null) {
-      var f = File.read("/silden/reminders.last")
+      var f = File.read("/system/reminders.last")
       __last = f == null ? null : Num.fromString(f.trim())
       if (__last == null || __last > t) __last = t - 1
     }
@@ -230,7 +230,7 @@ class Reminders {
         d = d - 1
       }
     }
-    if (!Sys.readonly) File.write("/silden/reminders.last", "%(t)\n")
+    if (!Sys.readonly) File.write("/system/reminders.last", "%(t)\n")
   }
 }
 

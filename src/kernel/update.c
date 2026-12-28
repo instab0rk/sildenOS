@@ -11,9 +11,9 @@
 #include "http.h"
 #include "../vendor/bearssl/inner.h"
 #define FROM "https://github.com/instab0rk/sildenOS/releases"
-#define IMG "/silden/linux/system.img"
-#define ID "/silden/linux/id"
-static const char CFG[] = "/silden/update.cfg";
+#define IMG "/system/linux/system.img"
+#define ID "/system/linux/id"
+static const char CFG[] = "/system/update.cfg";
 extern int *nobreak; long long js_wall_ms(void); int net_online(void); int vm_running(void); void vm_goodbye(void); void vm_halt(void); int ed_modified(void); extern int locked, screen_hold;
 int inflate_any(const u8 *in, size_t n, u8 **out, size_t *outn, size_t limit, char *why, int wn); EFI_FILE *file_open(const char *path, int write);
 typedef struct { char name[100], sum[65]; int size; } Part;
@@ -69,15 +69,15 @@ static void boot_manager(Pack *p) {                                             
 }
 /* Linux: the new image gets its name only when it is complete and right. "ok" is in between, for a power cut at the wrong moment (update_boot) */
 static int linux_get(int done, int all, char *why) {
-    Http r; char u[400], s[65]; int i, ok = 1; EFI_FILE *f; remove_path("/silden/linux/system.new"); make_dir("/silden/linux"); if (!(f = file_open("/silden/linux/system.new", 1))) { strcpy(why, "the disk cannot be written"); return 0; }
+    Http r; char u[400], s[65]; int i, ok = 1; EFI_FILE *f; remove_path("/system/linux/system.new"); make_dir("/system/linux"); if (!(f = file_open("/system/linux/system.new", 1))) { strcpy(why, "the disk cannot be written"); return 0; }
     for (i = 0; i < R.nparts && ok; i++) { snprintf(u, sizeof u, "%s/download/v%s/%s", from, R.version, R.part[i].name); if (!fetch(u, &r, "Fetching Linux for Firefox", done, all, why)) { ok = 0; break; } done += R.part[i].size;
         if (!right(r.data, r.len, &R.part[i])) { snprintf(why, 160, "%s arrived damaged", R.part[i].name); ok = 0; } else { size_t at = 0; while (at < r.len && ok) { u64 k = r.len - at > 1 << 20 ? 1 << 20 : r.len - at, w = k; if (EFI_ERR(f->Write(f, &w, r.data + at)) || w != k) ok = 0, strcpy(why, "the disk is full"); at += k; } } http_free(&r); }
     if (EFI_ERR(f->Flush(f)) && ok) ok = 0, strcpy(why, "the disk is full"); if (EFI_ERR(f->Close(f)) && ok) ok = 0, strcpy(why, "the disk is full");
-    if (ok) { set_status(C_TEXT, "Checking Linux ..."); redraw(); if (!file_sum("/silden/linux/system.new", s) || strcmp(s, R.linux_)) ok = 0, strcpy(why, "Linux could not be read back from the disk"); } if (!ok) remove_path("/silden/linux/system.new"); return ok;
+    if (ok) { set_status(C_TEXT, "Checking Linux ..."); redraw(); if (!file_sum("/system/linux/system.new", s) || strcmp(s, R.linux_)) ok = 0, strcpy(why, "Linux could not be read back from the disk"); } if (!ok) remove_path("/system/linux/system.new"); return ok;
 }
 int vm_running(void);
-static int linux_swap(void) { char b[70]; if (vm_running()) return 0; if (exists("/silden/linux/system.ok") != 1) return 0; if (exists(IMG) == 1 && !remove_path(IMG)) return 0; if (!file_rename("/silden/linux/system.ok", IMG)) return 0; { char *t = read_file("/silden/linux/id.ok", 0); if (t) { snprintf(b, sizeof b, "%s", t); write_file(ID, b, strlen(b)); free(t); remove_path("/silden/linux/id.ok"); } } return 1; }
-void update_boot(void) { if (sys.readonly) return; if (linux_swap()) klog("update: Linux put in its place\n"); if (exists("/silden/linux/system.new") == 1) remove_path("/silden/linux/system.new"); }
+static int linux_swap(void) { char b[70]; if (vm_running()) return 0; if (exists("/system/linux/system.ok") != 1) return 0; if (exists(IMG) == 1 && !remove_path(IMG)) return 0; if (!file_rename("/system/linux/system.ok", IMG)) return 0; { char *t = read_file("/system/linux/id.ok", 0); if (t) { snprintf(b, sizeof b, "%s", t); write_file(ID, b, strlen(b)); free(t); remove_path("/system/linux/id.ok"); } } return 1; }
+void update_boot(void) { if (sys.readonly) return; if (linux_swap()) klog("update: Linux put in its place\n"); if (exists("/system/linux/system.new") == 1) remove_path("/system/linux/system.new"); }
 
 static int install(void) {
     char u[400], why[200] = "", id[70] = "", name[32], note[60], dir[60], *t; Http r; Pack p; Snap *l; u8 *o = 0; size_t on; int i, n, max = 0, linux_ = 0, all = R.pack.size, ok, sm = sys.safemode, had = exists(IMG) == 1; u64 need;
@@ -90,15 +90,15 @@ static int install(void) {
     /* from here on things change */
     printf("  checked. Writing it ...\n"); flush(); if (linux_ && vm_running()) { vm_goodbye(); vm_halt(); } (*nobreak)++; sys.safemode = 0;
     n = snap_list(&l); for (i = 0; i < n; i++) if (!strncmp(l[i].name, "update", 6) && atoi(l[i].name + 6) > max) max = atoi(l[i].name + 6); if (n >= 0) free(l); snprintf(name, sizeof name, "update%d", max + 1); snprintf(note, sizeof note, "version %s", R.version); snprintf(dir, sizeof dir, "/home/before-upgrade");
-    remove_path(dir); ok = exists("/src") != 2 || copy_tree("/src", dir, 1); if (!ok) strcpy(why, "the disk is full"); else { Item *k = find(&p, "kernel.efi"); ok = write_file("/silden/kernel.new", k->d, k->n) && remove_path("/src") && unpack(&p, "src/", "/src/") && snap_create(name, note, "/silden/kernel.new", 0);
-        if (ok) { size_t m; char f[100], *q; snprintf(f, sizeof f, "/silden/snap/%s/kernel.efi", name); q = read_file(f, &m); k = find(&p, "kernel.efi"); ok = q && m == k->n && !memcmp(q, k->d, m); free(q); }
-        if (ok) ok = set_default(name); if (!ok) { strcpy(why, "the disk is full or cannot be written"); remove_path("/src"); copy_tree(dir, "/src", 1); snprintf(u, sizeof u, "/silden/snap/%s", name); remove_path(u); } }
-    remove_path("/silden/kernel.new");
-    if (ok) { unpack(&p, "fonts/", "/silden/fonts/"); unpack(&p, "firmware/", "/silden/firmware/"); unpack(&p, "linux/", "/silden/linux/"); keep_programs(); unpack(&p, "programs/", "/home/programs/"); boot_manager(&p);
-        if (linux_ && write_file("/silden/linux/id.ok", R.linux_, 64) && file_rename("/silden/linux/system.new", "/silden/linux/system.ok") && linux_swap() && !had) remove_path("/silden/browser.cfg"); }
+    remove_path(dir); ok = exists("/src") != 2 || copy_tree("/src", dir, 1); if (!ok) strcpy(why, "the disk is full"); else { Item *k = find(&p, "kernel.efi"); ok = write_file("/system/kernel.new", k->d, k->n) && remove_path("/src") && unpack(&p, "src/", "/src/") && snap_create(name, note, "/system/kernel.new", 0);
+        if (ok) { size_t m; char f[100], *q; snprintf(f, sizeof f, "/system/snap/%s/kernel.efi", name); q = read_file(f, &m); k = find(&p, "kernel.efi"); ok = q && m == k->n && !memcmp(q, k->d, m); free(q); }
+        if (ok) ok = set_default(name); if (!ok) { strcpy(why, "the disk is full or cannot be written"); remove_path("/src"); copy_tree(dir, "/src", 1); snprintf(u, sizeof u, "/system/snap/%s", name); remove_path(u); } }
+    remove_path("/system/kernel.new");
+    if (ok) { unpack(&p, "fonts/", "/system/fonts/"); unpack(&p, "firmware/", "/system/firmware/"); unpack(&p, "linux/", "/system/linux/"); keep_programs(); unpack(&p, "programs/", "/home/programs/"); boot_manager(&p);
+        if (linux_ && write_file("/system/linux/id.ok", R.linux_, 64) && file_rename("/system/linux/system.new", "/system/linux/system.ok") && linux_swap() && !had) remove_path("/system/browser.cfg"); }
     sys.safemode = sm; (*nobreak)--; fs_stat(); if (!ok) goto no; free(o); set_status(C_OK, "Version %s is ready", R.version);
     printf(T_OK "Version %s is ready as snapshot %s." T_TEXT " Your files and settings stay; the old source is in %s.\nType " T_HI "reboot" T_TEXT " to start it. If it does not start, the PC goes back to %s by itself; " T_HI "rollback %s" T_TEXT " does it by hand.\n", R.version, name, dir, sys.snapshot, sys.snapshot); return 0;
-no: free(o); remove_path("/silden/linux/system.new"); set_status(C_TEXT, "Ready"); printf(T_BAD "The update stopped: %s." T_TEXT " Nothing was changed.\n", why); return 1;
+no: free(o); remove_path("/system/linux/system.new"); set_status(C_TEXT, "Ready"); printf(T_BAD "The update stopped: %s." T_TEXT " Nothing was changed.\n", why); return 1;
 }
 int update_notify(void) { static int once; if (!once) once = 1, cfg(); return daily; }
 int c_update(int c, char **v) {

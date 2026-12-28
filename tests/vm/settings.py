@@ -42,6 +42,6 @@ m = len(v.text()); v.key('f1'); time.sleep(.3); v.key('meta_l', 'spc'); time.sle
 v.key('f1'); assert 'usage: settings' in out('settings nonsense'); ok('settings nonsense: says what there is')
 m = len(v.text()); v.run('reboot'); t = time.time()
 while 'LOGIN locked' not in v.text()[m:]: assert time.time() - t < 120, 'no login'; time.sleep(.3)
-time.sleep(1); v.type('secret12\n'); v.wait('READY', 120); time.sleep(5); v.key('f1'); c = out('cat /silden/settings.cfg'); assert f'theme={theme}' in c and f'resolution={res}' in c, c
-c = out('cat /silden/mouse.cfg'); assert 'speed=12' in c and 'scroll=classic' in c and 'scrollspeed=11' in c and 'gestures=off' in c, c; assert 'mode         quiet' in out('power') or 'quiet' in out('cat /silden/power.cfg'); assert 'max' in out('cat /silden/fan.cfg') and 'nothing' in out('cat /silden/lid.cfg'); ok('all of it is still there after a restart')
+time.sleep(1); v.type('secret12\n'); v.wait('READY', 120); time.sleep(5); v.key('f1'); c = out('cat /system/settings.cfg'); assert f'theme={theme}' in c and f'resolution={res}' in c, c
+c = out('cat /system/mouse.cfg'); assert 'speed=12' in c and 'scroll=classic' in c and 'scrollspeed=11' in c and 'gestures=off' in c, c; assert 'mode         quiet' in out('power') or 'quiet' in out('cat /system/power.cfg'); assert 'max' in out('cat /system/fan.cfg') and 'nothing' in out('cat /system/lid.cfg'); ok('all of it is still there after a restart')
 v.quit(); print('ALL PASSED')

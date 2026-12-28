@@ -1,5 +1,9 @@
 # What is new
 
+## 1.68
+- **The folder with what sildenOS needs is called `/system` now**, not `/silden`: drivers' firmware, snapshots, Linux, settings that you do not write yourself. It is renamed when the new version starts, with all that is in it. Go back to an older version, and the boot manager gives the folder the name that one knows. Programs that still say `/silden/...` find their files.
+- The small built-in browser is written **sildenWEB**.
+
 ## 1.67
 - **The picture turns by itself also when the hinge says nothing useful.** Some Yogas always answer "laptop", however they are folded. Then the sensor in the processor decides now, going by how the laptop stood at the start.
 - `monitor turn report` shows what the hinge and the sensor said during the last changes: fold the laptop, unfold it, and type it.
@@ -88,7 +92,7 @@
 - **Installing Firefox no longer freezes the system.** The disk was the reason: every small file that sildenOS wrote made the disk finish everything first, a dozen times over, and all of the PC waited for it. What Linux stores now goes straight to its place on the disk, in larger pieces, and the disk gets a rest in between.
 - **Far less work after the start.** The log of the start was written anew every two seconds in the first three minutes. Now it only adds to its place on the disk, and settings that have not changed are not written at all.
 - **Waiting costs nothing.** While it connects to Wi-Fi or waits for the network, the main core sleeps instead of asking again and again. And Linux gets its memory in small helpings, so nothing stands still while Firefox starts.
-- **FILES shows pictures**: PNG, JPEG, WebP, BMP, GIF and SVG appear as they are, with their size, instead of as numbers. Enter opens them in SildenWeb.
+- **FILES shows pictures**: PNG, JPEG, WebP, BMP, GIF and SVG appear as they are, with their size, instead of as numbers. Enter opens them in sildenWEB.
 - **Nine new themes**: `vaporwave`, `miami`, `neon`, `aurora`, `sixtyfour`, `blueprint`, `noir`, `sakura` and `pocket`; and `synthwave` glows more. F12 goes through them, or `theme vaporwave`. The wallpapers take their colors.
 - **The top bar has a thin line between its parts**, with the same space around each. What a PC does not have leaves no hole.
 - `monitor report` shows what the graphics chip knows about its connectors: which one has something plugged in, and where a picture goes. The first step to monitors at USB-C.

@@ -31,9 +31,9 @@ done
 [[ -f $B/usb.img ]] || cp $B/sildenOS.iso $B/usb.img
 if ((full)); then   # --full: this stick starts everything, not just the installer (for tests of the touchpad, lid ...)
   off=$(sgdisk -i 2 $B/usb.img 2>/dev/null | awk '/First sector/{print $3*512}'); printf 'installer=off\n' > $B/installer.cfg
-  mcopy -o -i "$B/usb.img@@$off" $B/installer.cfg ::/silden/installer.cfg
-  printf 'web=silden\n' > $B/browser.cfg; mcopy -o -i "$B/usb.img@@$off" $B/browser.cfg ::/silden/browser.cfg    # the tests of SildenWeb
-  printf 'lock=0\n' > $B/user.cfg; mcopy -o -i "$B/usb.img@@$off" $B/user.cfg ::/silden/user.cfg    # nobody to log in
+  mcopy -o -i "$B/usb.img@@$off" $B/installer.cfg ::/system/installer.cfg
+  printf 'web=silden\n' > $B/browser.cfg; mcopy -o -i "$B/usb.img@@$off" $B/browser.cfg ::/system/browser.cfg    # the tests of sildenWEB
+  printf 'lock=0\n' > $B/user.cfg; mcopy -o -i "$B/usb.img@@$off" $B/user.cfg ::/system/user.cfg    # nobody to log in
 fi
 
 accel=(-accel tcg -cpu "$cpu"); [[ -w /dev/kvm ]] && accel=(-accel kvm -cpu host)

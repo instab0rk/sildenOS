@@ -3,7 +3,7 @@
  *   in   answers to what we asked for ourselves, and ping. Nobody can open a connection to this machine.
  * A Wren program may also ask devices on the own network, at any port (fw_probe, fw_home). Web pages may not.
  * net.c shows it every packet: fw_out() before one is sent, fw_in() before one is read. The list of open ports is kept in
- * /silden/firewall.cfg; without that file the list below counts. Tested by tests/host/firewall_test.c and tests/vm/firewall.py. */
+ * /system/firewall.cfg; without that file the list below counts. Tested by tests/host/firewall_test.c and tests/vm/firewall.py. */
 #include "net.h"
 #define ICMP 1
 #define TCP 6
@@ -133,11 +133,11 @@ static int cut(const Rule *r) {
     return n;
 }
 void fw_load(void) {                                                          /* a line that cannot be read opens nothing */
-    char *t = read_file("/silden/firewall.cfg", 0), *p, *e; defaults(); if (!t) return; nrule = 0;
+    char *t = read_file("/system/firewall.cfg", 0), *p, *e; defaults(); if (!t) return; nrule = 0;
     for (p = t; p && *p; p = e) {
         char *w[4]; int n = 0; Rule r; if ((e = strchr(p, '\n'))) *e++ = 0;
         while (*p && n < 4) { while (*p && isspace((u8)*p)) *p++ = 0; if (!*p) break; w[n++] = p; while (*p && !isspace((u8)*p)) p++; }
-        if (n && w[0][0] != '#') { if (n < 4 && read_rule(w, n, &r)) add(&r); else klog("firewall: a line in /silden/firewall.cfg was not understood\n"); }
+        if (n && w[0][0] != '#') { if (n < 4 && read_rule(w, n, &r)) add(&r); else klog("firewall: a line in /system/firewall.cfg was not understood\n"); }
     }
     free(t);
 }
@@ -145,7 +145,7 @@ static void save(void) {
     char *b = malloc(NR * 48 + 200); int i, n = sprintf(b, "# What the firewall lets out, one a line; change it with the command: firewall\n");
     for (i = 0; i < nrule; i++) { show(rule + i, b + n, 48); n += strlen(b + n); b[n++] = '\n'; }
     if (sys.readonly) printf(T_GW "Read-only disc: this lasts until you restart." T_TEXT "\n");
-    else if (!write_file("/silden/firewall.cfg", b, n)) printf(T_BAD "Could not save it: this lasts until you restart." T_TEXT "\n");
+    else if (!write_file("/system/firewall.cfg", b, n)) printf(T_BAD "Could not save it: this lasts until you restart." T_TEXT "\n");
     free(b);
 }
 static int usage(void) { printf("usage: firewall                      what is open and what was blocked\n       firewall allow tcp 8080      open a port (also 8000-8100; an address may follow)\n       firewall block tcp 8080      close it again\n       firewall allow | block icmp  ping, both ways\n       firewall reset               back to the standard list\n       firewall off | on            off lasts until the next start\n"); return 1; }

@@ -78,7 +78,7 @@ static void use_theme(int i) {
     scan = themes[i].scan;
     invalidate();
 }
-/* themes come from /src/config/themes.wren; the boot manager reads the copy in /silden/themes.cfg */
+/* themes come from /src/config/themes.wren; the boot manager reads the copy in /system/themes.cfg */
 static int adding;
 void theme_want(const char *n) { strncpy(keep_name, n, 15); strncpy(sys.theme, n, 15); }      /* it may still come: one from /home/config */
 void theme_clear(void) { strcpy(keep_name, sys.theme); nthemes = 0; adding = 1; }
@@ -96,14 +96,14 @@ void themes_done(void) {                                       /* after themes.w
 void themes_keep(void) {
     char b[4096]; int n = 0, i, k;
     for (i = 0; i < nthemes && n < 3900; i++) { n += sprintf(b + n, "%s", themes[i].name); for (k = 0; k < C_COUNT; k++) n += sprintf(b + n, " %06x", themes[i].c[k]); n += sprintf(b + n, " %d\n", themes[i].scan); }
-    { size_t ol; char *o = read_file("/silden/themes.cfg", &ol); if (!o || ol != (size_t)n || memcmp(o, b, n)) write_file("/silden/themes.cfg", b, n); free(o); }
+    { size_t ol; char *o = read_file("/system/themes.cfg", &ol); if (!o || ol != (size_t)n || memcmp(o, b, n)) write_file("/system/themes.cfg", b, n); free(o); }
 }
 int theme_get(const char *n, u32 *c) { int i; for (i = 0; i < nthemes; i++) if (!stricmp(themes[i].name, n)) { memcpy(c, themes[i].c, C_COUNT * sizeof *c); return themes[i].scan; } return -1; }
 int set_theme(const char *n) { int i; for (i = 0; i < nthemes; i++) if (!stricmp(themes[i].name, n)) { use_theme(i); strcpy(keep_name, themes[i].name); return 1; } for (i = 0; *n && i < nthemes; i++) if (!strnicmp(themes[i].name, n, strlen(n))) { use_theme(i); return 1; } return 0; }
 
 /* config/themes.cfg:  name  13 colours as rrggbb  scanline strength */
 void load_themes(void) {
-    char *t = read_file("/silden/themes.cfg", 0), *p, keep[16]; int n = 0;
+    char *t = read_file("/system/themes.cfg", 0), *p, keep[16]; int n = 0;
     if (!t) return;
     strcpy(keep, sys.theme);
     for (p = t; *p && n < 40; ) {
@@ -163,20 +163,20 @@ void set_font(int h) {
 /* Turned on at start. A start that crashes in the middle leaves "trying" behind, and the next start stays safe. */
 static int wc_on;
 void video_init(void) {
-    char *t = read_file("/silden/video.cfg", 0), v[16] = "fast";
+    char *t = read_file("/system/video.cfg", 0), v[16] = "fast";
     if (t) { cfg_get(t, "video", v, 16); free(t); }
-    if (!strcmp(v, "trying")) { write_note("/silden/video.cfg", "video=safe\n"); klog("video: last start failed while switching, staying safe\n"); }
+    if (!strcmp(v, "trying")) { write_note("/system/video.cfg", "video=safe\n"); klog("video: last start failed while switching, staying safe\n"); }
     if (strcmp(v, "fast") || sys.safemode) { video_direct = 0; return; }
-    if (!sys.readonly) write_note("/silden/video.cfg", "video=trying\n");
+    if (!sys.readonly) write_note("/system/video.cfg", "video=trying\n");
     wc_on = video_wc(); invalidate(); flush();
-    if (!sys.readonly) write_note("/silden/video.cfg", "video=fast\n");
+    if (!sys.readonly) write_note("/system/video.cfg", "video=fast\n");
 }
 void scroll_stats(void); void slide_stats(void);
 int c_video(int c, char **v) {
     int i; u64 us[3];
     if (c > 1) {
         if (strcmp(v[1], "fast") && strcmp(v[1], "safe")) { printf("usage: video [fast | safe]\n"); return 1; }
-        if (!write_file("/silden/video.cfg", v[1][0] == 'f' ? "video=fast\n" : "video=safe\n", 11)) { printf(T_BAD "cannot save (read-only disc)" T_TEXT "\n"); return 1; }
+        if (!write_file("/system/video.cfg", v[1][0] == 'f' ? "video=fast\n" : "video=safe\n", 11)) { printf(T_BAD "cannot save (read-only disc)" T_TEXT "\n"); return 1; }
         if (v[1][0] == 's') video_direct = 0; else video_direct = 1;
         printf("Saved. %s\n", v[1][0] == 'f' && !wc_on ? "Restart to make screen memory write-combining." : "");
         return 0;
@@ -272,7 +272,7 @@ int monitor_set(int s) {
  * wanted: what it was, though there may be no monitor yet */
 static int wanted = -1;
 void monitor_load(void) {
-    char *t = read_file("/silden/turned.cfg", 0), *p; int i; screen_turned = t && !strncmp(t, "on", 2); free(t); t = read_file("/silden/monitor.cfg", 0); if (!t) return;
+    char *t = read_file("/system/turned.cfg", 0), *p; int i; screen_turned = t && !strncmp(t, "on", 2); free(t); t = read_file("/system/monitor.cfg", 0); if (!t) return;
     i = monitor_main; for (p = t; *p; ) { char *e = p; int k; while (*e && *e != ' ' && *e != '\n') e++; if (*e) *e++ = 0; for (k = 0; k < 4; k++) { if (p == t && !strcmp(p, shows[k])) wanted = k; if (!strcmp(p, sides[k])) monitor_side = k; } if (p != t && !strcmp(p, "monitor")) monitor_main = 1; if (*p >= '0' && *p <= '9') { char *q; far_w = strtoul(p, &q, 10); far_h = *q == 'x' ? strtoul(q + 1, 0, 10) : 0; } p = e; }
     free(t); if (wanted >= 0 && ndisp > 1 && (wanted != monitor_show || (wanted == 3 && (monitor_main != i || far_w)))) monitor_set(wanted);
 }
@@ -284,9 +284,9 @@ void monitor_from(int n) { monitor_show = n & 3; monitor_main = n >> 2 & 1; }
 static void screen_name(Disp *d, char *o) { int i, k; strcpy(o, d->in ? "the laptop's own" : "no name"); if (d->e) for (i = 54; i < 126; i += 18) { u8 *t = d->e->Edid + i; if (!t[0] && !t[1] && t[3] == 0xFC) { for (k = 0; k < 13 && t[5 + k] >= 32 && t[5 + k] < 127; k++) o[k] = t[5 + k]; o[k] = 0; } } }
 const char *monitor_get(void) { return ndisp > 1 ? shows[monitor_show] : 0; }
 /* on -1: the other way round */
-void screen_turn(int on) { screen_turned = on < 0 ? !screen_turned : on; if (!sys.readonly) write_file("/silden/turned.cfg", screen_turned ? "on" : "off", screen_turned ? 2 : 3); invalidate(); redraw(); }
+void screen_turn(int on) { screen_turned = on < 0 ? !screen_turned : on; if (!sys.readonly) write_file("/system/turned.cfg", screen_turned ? "on" : "off", screen_turned ? 2 : 3); invalidate(); redraw(); }
 /* 0: there is only one. s -1: the next choice */
-void monitor_save(void) { char b[80]; int n = sprintf(b, "%s %s %s", shows[monitor_show], sides[monitor_side], monitor_main ? "monitor" : "laptop"); if (far_w) n += sprintf(b + n, " %dx%d", far_w, far_h); wanted = monitor_show; if (!sys.readonly) write_file("/silden/monitor.cfg", b, n); }
+void monitor_save(void) { char b[80]; int n = sprintf(b, "%s %s %s", shows[monitor_show], sides[monitor_side], monitor_main ? "monitor" : "laptop"); if (far_w) n += sprintf(b + n, " %dx%d", far_w, far_h); wanted = monitor_show; if (!sys.readonly) write_file("/system/monitor.cfg", b, n); }
 int monitor_use(int s) { static const int next[] = { 3, 0, 1, 2 }; if (ndisp < 2) return 0; if (s < 0) s = next[monitor_show]; if (!monitor_set(s)) return -1; monitor_save(); return 1; }
 /* side: 0 to 3, -1 as it is; the_main likewise. The screens go on as they are when only the side changes */
 void monitor_place(int side, int the_main) { int again = the_main >= 0 && the_main != monitor_main; if (side >= 0) monitor_side = side; if (again) monitor_main = the_main; if (again && monitor_show == 3) monitor_set(3); else redraw(); monitor_save(); }

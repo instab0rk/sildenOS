@@ -59,8 +59,8 @@ static void sleep_ms(int ms) { if (tpl != 4) { printf("  FAIL  slept at TPL %d\n
 
 /* ---- what the kernel gives the driver ---- */
 static char cfg[64]; static int has_cfg;
-static char *read_file(const char *p, size_t *n) { char *c; if (!has_cfg || strcmp(p, "/silden/touchpad.cfg")) return 0; c = strdup(cfg); if (n) *n = strlen(c); return c; }
-static int write_file(const char *p, const void *d, size_t n) { if (strcmp(p, "/silden/touchpad.cfg")) return 1; memcpy(cfg, d, n); cfg[n] = 0; has_cfg = 1; return 1; } static int write_note(const char *p, const char *t) { return write_file(p, t, strlen(t)); }
+static char *read_file(const char *p, size_t *n) { char *c; if (!has_cfg || strcmp(p, "/system/touchpad.cfg")) return 0; c = strdup(cfg); if (n) *n = strlen(c); return c; }
+static int write_file(const char *p, const void *d, size_t n) { if (strcmp(p, "/system/touchpad.cfg")) return 1; memcpy(cfg, d, n); cfg[n] = 0; has_cfg = 1; return 1; } static int write_note(const char *p, const char *t) { return write_file(p, t, strlen(t)); }
 static char klogbuf[32768]; static int nklog;
 static void klog(const char *f, ...) { va_list ap; int at = nklog; va_start(ap, f); nklog += vsnprintf(klogbuf + nklog, sizeof klogbuf - nklog, f, ap); va_end(ap); if (getenv("V")) fputs(klogbuf + at, stdout); }
 #include <setjmp.h>
@@ -158,7 +158,7 @@ int main(int argc, char **argv) {
             for (i = 0; i + 4 < (int)sizeof ptp_and_mouse && !cut; i++) if (!memcmp(ptp_and_mouse + i, "\x05\x01\x09\x02", 4)) cut = i;
             memcpy(only, ptp_and_mouse, cut); hid_setup(0, 0xFEDC3000, 9, 0x15, 1, only, cut);
         }
-        if (!strcmp(sc, "crash")) write_file("/silden/touchpad.cfg", "touchpad=trying\n", 16);
+        if (!strcmp(sc, "crash")) write_file("/system/touchpad.cfg", "touchpad=trying\n", 16);
     } else if (!strncmp(sc, "fingers", 7)) {
         want_gestures = 1; make_five();
         if (!strcmp(sc, "fingers-only")) { static u8 only[sizeof ptp_and_mouse]; int i, c = 0, m = 0; for (i = 0; i + 4 < (int)sizeof ptp_and_mouse; i++) { if (!c && !memcmp(ptp_and_mouse + i, "\x05\x01\x09\x02", 4)) c = i; if (c && !m && !memcmp(ptp_and_mouse + i, "\x05\x0d\x09\x0e", 4)) m = i; }
@@ -178,7 +178,7 @@ int main(int argc, char **argv) {
         if (!strcmp(sc, "yoga-elsewhere")) { id[0] = id[1] = 0x77; hid_setup(0, 0xFEDC2000, 9, 0x2c, 1, five, five_len); hids[0].desc[10] = 64; }
         if (!strcmp(sc, "yoga-line")) hids[0].pin = 33;                 /* the touchpad pulls another line than ACPI says */
         for (i = 0; i < 2; i++) { fw[i].base = i ? 0xFEDC3000 : 0xFEDC2000; fw[i].addr = hids[i].addr; fw[i].m = (FwM){ fw_freq, fw_reset, fw_start, 0 }; memcpy(regs[i], fw_regs[i], sizeof regs[i]); }
-        nfw = !strcmp(sc, "yoga-old") ? 0 : 2; if (!strcmp(sc, "yoga-hidden") || !strcmp(sc, "yoga-quiet")) fw[0].base = fw[1].base = 0; if (!strcmp(sc, "yoga-quiet")) fw_quiet = 1; if (!strcmp(sc, "yoga-insist")) insist = 1; if (!strcmp(sc, "yoga-mad")) insist = 2; if (!strcmp(sc, "yoga-obeys")) obeys = 1; if (!strcmp(sc, "yoga-untouched")) write_file("/silden/touchpad.cfg", "touchpad=untouched\n", 19);
+        nfw = !strcmp(sc, "yoga-old") ? 0 : 2; if (!strcmp(sc, "yoga-hidden") || !strcmp(sc, "yoga-quiet")) fw[0].base = fw[1].base = 0; if (!strcmp(sc, "yoga-quiet")) fw_quiet = 1; if (!strcmp(sc, "yoga-insist")) insist = 1; if (!strcmp(sc, "yoga-mad")) insist = 2; if (!strcmp(sc, "yoga-obeys")) obeys = 1; if (!strcmp(sc, "yoga-untouched")) write_file("/system/touchpad.cfg", "touchpad=untouched\n", 19);
         if (!strcmp(sc, "yoga-rough")) idle_ff = 1;
         if (!strcmp(sc, "yoga-wrong")) { fw[0].base = 0xFEDC3000; fw[1].base = 0xFEDC2000; }      /* what stands in memory beside the firmware's tables names the wrong bus, as on the real Yoga */
         if (!strcmp(sc, "yoga-none")) hids[0].present = hids[1].present = 0; if (!strcmp(sc, "yoga-pad")) hids[1].present = 0;
@@ -217,8 +217,8 @@ int main(int argc, char **argv) {
         Fg f[1] = { { 7, 1000, 1000, 1, 1 } }; int i, none = !strcmp(sc, "yoga-none"), pad = !strcmp(sc, "yoga-pad");
         if (!strcmp(sc, "yoga-untouched")) {
             CHECK(state == 1 && strstr(cfg, "untouched again"), "switched off by the button once before a touch: on all the same (%s)", cfg); state = 0; touchpad_start(); CHECK(state == 3 && strstr(cfg, "off after") && strstr(sys.status, "mouse touchpad on"), "twice in a row: left to the firmware, and said so (%s)", cfg);
-            state = 0; touchpad_start(); CHECK(state == 3, "also the next time"); write_file("/silden/touchpad.cfg", "touchpad=off after a hang, 1.0.\n", 32); state = 0; ndev = 0; touchpad_start(); CHECK(state == 1, "but the next version tries again"); touchpad_bye(); CHECK(!strstr(cfg, "untouched") && strstr(cfg, "on"), "switched off properly without a touch: no harm");
-            touchpad_set(0); state = 0; touchpad_start(); CHECK(state == 3 && strstr(cfg, "off by you"), "switched off by the user: stays off"); touchpad_set(1); CHECK(state == 1, "mouse touchpad on: on"); touchpad_bye(); write_file("/silden/touchpad.cfg", "touchpad=off\n", 13); state = 0; ndev = 0; touchpad_start(); CHECK(state == 1, "what 1.9.1 switched off by itself comes on again"); return fails ? 1 : 0; }
+            state = 0; touchpad_start(); CHECK(state == 3, "also the next time"); write_file("/system/touchpad.cfg", "touchpad=off after a hang, 1.0.\n", 32); state = 0; ndev = 0; touchpad_start(); CHECK(state == 1, "but the next version tries again"); touchpad_bye(); CHECK(!strstr(cfg, "untouched") && strstr(cfg, "on"), "switched off properly without a touch: no harm");
+            touchpad_set(0); state = 0; touchpad_start(); CHECK(state == 3 && strstr(cfg, "off by you"), "switched off by the user: stays off"); touchpad_set(1); CHECK(state == 1, "mouse touchpad on: on"); touchpad_bye(); write_file("/system/touchpad.cfg", "touchpad=off\n", 13); state = 0; ndev = 0; touchpad_start(); CHECK(state == 1, "what 1.9.1 switched off by itself comes on again"); return fails ? 1 : 0; }
         if (!strcmp(sc, "yoga-mad")) { CHECK(state == 1 && gstate == 1, "both work at first"); touchpad_poll(); fingers(f, 1, 0); fw_tick(); touchpad_poll(); i = fw[0].served; fingers(f, 1, 0); sleep_ms(20); touchpad_poll();
             CHECK(state == 2 && gstate == 1 && fw[0].served > i && hids[0].mode == 0 && !froze, "firmware that does not stop asking gets the touchpad back as a mouse, and nothing freezes (%s)", touchpad_status()); CHECK(has("goes back to it"), "the log says so"); return fails ? 1 : 0; }
         if (!none) CHECK(strstr(cfg, "untouched") != 0, "not proven before the first touch (%s)", cfg);

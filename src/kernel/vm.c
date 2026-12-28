@@ -328,7 +328,7 @@ static void vm_stop(void) {                                                   /*
 }
 
 /* ---- "linux" in the terminal ---- */
-static int gpl(void) { printf(T_SUB "Linux 6.12 is free software (GPL 2). /silden/linux/README says how this kernel was built and where its source is." T_TEXT "\n"); return 0; }
+static int gpl(void) { printf(T_SUB "Linux 6.12 is free software (GPL 2). /system/linux/README says how this kernel was built and where its source is." T_TEXT "\n"); return 0; }
 static void report(void) {
     int i, k; u64 up = M.ended - M.start; static const char *nm[] = { "interrupts", "cpuid", "registers", "ports", "pauses", "memory", "windows" };
     printf(T_SUB "%d cores, %d of at most %d MB used, %d ms." T_TEXT "\n", M.n, (int)M.given * 2, (int)((M.low + M.high) >> 20), (int)up); for (i = 0; i < M.n; i++) { Vcpu *v = &M.v[i]; printf(T_SUB "core %-2d thread %-3u asleep %3d%%  came back %u times:", i, v->phys, up ? (int)(v->halted / M.tsc_khz * 100 / up) : 0, (u32)v->exits); for (k = 0; k < 7; k++) if (v->count[k]) printf(" %s %u", nm[k], (u32)v->count[k]); if (v->nodd) { printf("; unknown registers"); for (k = 0; k < v->nodd; k++) printf(" %x", v->msr_odd[k]); } printf("; at %llx" T_TEXT "\n", (unsigned long long)VQ(0x578)); }
@@ -347,10 +347,10 @@ int vm_task(int job) { int i; if (M.on) for (i = 0; i < M.n; i++) if (M.v[i].tas
 int vm_load(u64 *ms) { int i, n = 0; u64 one; *ms = 0; if (M.on) for (i = 0; i < M.n; i++) n += task_load(M.v[i].task, &one) * 10, *ms += one; return n; }
 int linux_memory(void) { return M.on ? (int)M.given * 2 : 0; }
 int linux_begin(int w, int h, const char *extra, char *why, int n) {
-    u64 mb = sys.mem_total >> 20; ended_[0] = 0; if (M.on) return 1; mb = mb > 4096 ? mb - 2048 : mb / 2; if (mb < 256) mb = 256; if (exists("/silden/linux/system.img") != 1) { snprintf(why, n, "/silden/linux/system.img is not on this disk: start from the USB stick and type upgrade"); return 0; }
-    { char *t = read_file("/silden/linux/linux.cfg", 0), v[40], cmd[600]; int cores = 0, r; if (t) { if (cfg_get(t, "mb", v, 40)) mb = atoi(v); if (cfg_get(t, "cores", v, 40)) cores = atoi(v); }
+    u64 mb = sys.mem_total >> 20; ended_[0] = 0; if (M.on) return 1; mb = mb > 4096 ? mb - 2048 : mb / 2; if (mb < 256) mb = 256; if (exists("/system/linux/system.img") != 1) { snprintf(why, n, "/system/linux/system.img is not on this disk: start from the USB stick and type upgrade"); return 0; }
+    { char *t = read_file("/system/linux/linux.cfg", 0), v[40], cmd[600]; int cores = 0, r; if (t) { if (cfg_get(t, "mb", v, 40)) mb = atoi(v); if (cfg_get(t, "cores", v, 40)) cores = atoi(v); }
       snprintf(cmd, sizeof cmd, "quiet root=/dev/vda ro rootfstype=squashfs init=/silden/init keymap=%s %s", sys.keymap, extra); if (!cores) { cores = smp_threads() * 2 / 3; if (cores < 1) cores = 1; } if (t) { char *a = strstr(t, "append="); if (a) { int l = 0; a += 7; while (a[l] && a[l] != 13 && a[l] != 10) l++; snprintf(cmd + strlen(cmd), sizeof cmd - strlen(cmd), " %.*s", l > 300 ? 300 : l, a); } } free(t);
-      r = vm_start("/silden/linux/kernel", 0, mb, cores, cmd, "/silden/linux/system.img", sys.readonly ? 0 : "/silden/linux/data.img", w, h, why, n); return r; }
+      r = vm_start("/system/linux/kernel", 0, mb, cores, cmd, "/system/linux/system.img", sys.readonly ? 0 : "/system/linux/data.img", w, h, why, n); return r; }
 }
 /* did it end by itself? Then everything back. The last lines it wrote go to the log */
 void linux_watch(void) {
@@ -366,7 +366,7 @@ int c_linux(int c, char **v) {
     for (i = 1; i < c; i++) if (!strcmp(v[i], "all")) verbose = 1; else if (!strncmp(v[i], "cores=", 6)) cores = atoi(v[i] + 6); else if (!strncmp(v[i], "mb=", 3)) mb = atoi(v[i] + 3); else if (strcmp(v[i], "test")) { printf("usage: linux start | stop | status | about\n       linux test [all] [cores=n] [mb=n]   a small Linux that measures and ends. all: everything that it writes\n"); return 1; }
     if (c < 2) { printf("%s\n" T_SUB "linux test starts a small Linux and says how well it runs; linux about" T_TEXT "\n", vm_able(why, sizeof why) ? T_OK "This PC can run Linux beside sildenOS." T_TEXT : why); return 0; }
     if (mb < 128) mb = 128; printf("Getting ready ...\n"); redraw(); vm_halt(); ++*nobreak;
-    if (!vm_start("/silden/linux/kernel", "/silden/linux/test.img", mb, cores, verbose ? "earlyprintk=serial,ttyS0,115200" : "quiet", 0, 0, 0, 0, why, sizeof why)) {
+    if (!vm_start("/system/linux/kernel", "/system/linux/test.img", mb, cores, verbose ? "earlyprintk=serial,ttyS0,115200" : "quiet", 0, 0, 0, 0, why, sizeof why)) {
         printf(T_BAD "Linux cannot run: %s" T_TEXT "\n", why); if (strstr(why, "setup")) printf("Switch the PC off. Switch it on and press F2 again and again (Lenovo: also Fn+F2) until the setup comes. Look for\n" T_HI "AMD V(TM) Technology" T_TEXT ", " T_HI "SVM Mode" T_TEXT " or " T_HI "Virtualization" T_TEXT " (Configuration, or Advanced), set it to " T_HI "Enabled" T_TEXT ", and press F10 to save.\n"); --*nobreak; return 1; }
     M.quiet = 1; b = malloc(4100); t = ticks_ms();
     while (!M.stop || M.tail != M.head) {

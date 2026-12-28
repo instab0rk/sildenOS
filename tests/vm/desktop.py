@@ -19,8 +19,8 @@ def frames(n):                                                     # how many ti
     return c
 assert (n := frames('de_1')) == 1, n; ok('one terminal fills the desktop')
 v.run('cd /home', '$ '); assert '$ ' in new(); assert (n := frames('de_2')) == 2, n; assert where() == '/home'; v.run('cd /src/kernel', '$ '); v.type('echo half'); ok('Start+Enter: a second one beside it, in the same folder')
-new(); assert (n := frames('de_3')) == 3, n; v.run('cd /silden', '$ '); v.run('ls /src', '$ '); new(); assert (n := frames('de_4')) == 4, n; v.run('cd /', '$ '); v.run('theme', '$ '); v.shot('de_4'); ok('three and four')
-v.key('meta_l', 'up'); assert where() == '/silden'; v.key('meta_l', 'left'); v.key('meta_l', 'down'); m = len(v.text()); v.type(' a line\n'); v.wait('half a line'); time.sleep(.3)
+new(); assert (n := frames('de_3')) == 3, n; v.run('cd /system', '$ '); v.run('ls /src', '$ '); new(); assert (n := frames('de_4')) == 4, n; v.run('cd /', '$ '); v.run('theme', '$ '); v.shot('de_4'); ok('three and four')
+v.key('meta_l', 'up'); assert where() == '/system'; v.key('meta_l', 'left'); v.key('meta_l', 'down'); m = len(v.text()); v.type(' a line\n'); v.wait('half a line'); time.sleep(.3)
 assert where() == '/src/kernel'
 ok('Start+arrows go from one to the next; a half-typed line is still there'); 
 v.key('meta_l', 'up'); assert where() == '/home'; ok('every terminal keeps its folder')
@@ -34,5 +34,5 @@ for _ in range(9): new()
 assert (n := frames('de_9')) in (6, 9), n; ok(f'at most {n} on this screen, then it says so')
 for _ in range(12): v.key('meta_l', 'q'); time.sleep(.15)
 assert (n := frames('de_0')) == 1, n; v.run('echo still here', 'still here'); v.wait('$ '); ok('Start+Q closes them; the last one stays')
-v.run('cd /home', '$ '); new(); v.run('cd /silden', '$ '); v.run('echo before sleep 2', '$ '); v.type('sleep\n'); v.p.wait(60); v = VM('usb', '--full', '--kbd', 'ps2'); v.wait('READY', 120); time.sleep(2); assert (n := frames('de_s')) == 2, n; assert where() == '/silden'; v.key('meta_l', 'left'); assert where() == '/home'; ok('after sleep they are all back, each in its folder')
+v.run('cd /home', '$ '); new(); v.run('cd /system', '$ '); v.run('echo before sleep 2', '$ '); v.type('sleep\n'); v.p.wait(60); v = VM('usb', '--full', '--kbd', 'ps2'); v.wait('READY', 120); time.sleep(2); assert (n := frames('de_s')) == 2, n; assert where() == '/system'; v.key('meta_l', 'left'); assert where() == '/home'; ok('after sleep they are all back, each in its folder')
 v.quit(); print('ALL PASSED')

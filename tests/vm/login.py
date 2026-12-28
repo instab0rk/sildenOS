@@ -4,7 +4,7 @@ import re
 from vm import *
 def ok(s): print('  ok  ', s, flush=True)
 clean = lambda s: re.sub('\x01.', '', s)
-def cfg(): o = [l for l in subprocess.run(['sgdisk', '-p', str(B/'disk.img')], capture_output=True, text=True).stdout.split('\n') if ' EF00 ' in l][0].split(); return subprocess.run(['mtype', '-i', f"{B/'disk.img'}@@{int(o[1])*512}", '::/silden/user.cfg'], capture_output=True, text=True).stdout
+def cfg(): o = [l for l in subprocess.run(['sgdisk', '-p', str(B/'disk.img')], capture_output=True, text=True).stdout.split('\n') if ' EF00 ' in l][0].split(); return subprocess.run(['mtype', '-i', f"{B/'disk.img'}@@{int(o[1])*512}", '::/system/user.cfg'], capture_output=True, text=True).stdout
 def start(): v = VM('disk'); v.skip = False; return v
 subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL)
 v = VM('usb'); v.wait('READY fresh', 120); v.wait('$ '); v.run('keymap no', '$ '); v.run('install', 'cancel): '); nr = re.search(r'^  (\d+)\s+NVMe', v.text(), re.M).group(1); v.type(nr+'\n'); v.wait('ERASE'); time.sleep(.5); v.type(f'ERASE {nr}\n'); v.wait('reboot', 120); assert True; time.sleep(1); v.quit()

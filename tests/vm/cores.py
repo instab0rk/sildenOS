@@ -11,7 +11,7 @@ def out(cmd, w='$ ', t=60): m = len(v.text()); v.run(cmd, w, t); time.sleep(.5);
 def prog(name, lines):
     for i, l in enumerate(lines): v.run(f"echo '{l}' {'>>' if i else '>'} /home/{name}", '$ ')
 if 'mwait' in sys.argv:
-    v.run("echo 'idle=mwait' > /silden/cores.cfg", '$ '); v.run('cores all', 'shows what')
+    v.run("echo 'idle=mwait' > /system/cores.cfg", '$ '); v.run('cores all', 'shows what')
     assert 'idle with mwait' in v.text(); ok('waiting with monitor and mwait')
 t = out('cores', 'shows what'); assert '4 of 4 threads, on 2 cores (hyperthreading)' in t, t; ok('4 threads on 2 cores, hyperthreading recognised')
 v.shot('cores')

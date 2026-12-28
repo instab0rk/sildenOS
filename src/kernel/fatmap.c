@@ -22,8 +22,9 @@ static u32 look(u32 c, const char *name, int len, u8 *buf, u64 *size) {
 }
 void fat_unmap(int m) { free(map[m].r); memset(&map[m], 0, sizeof map[m]); }
 /* 1: from now on fat_read(m, ...) can read it */
+const char *own_path(const char *p, char *b, int n);
 int fat_map(int m, const char *path) {
-    EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED); u8 *b = 0, *dir = 0; Map *d = &map[m]; u32 c, k = 0, last = 0; u64 size = 0; int ok = 0, max = 256; Run *r = 0; fat_unmap(m);
+    EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED); u8 *b = 0, *dir = 0; Map *d = &map[m]; u32 c, k = 0, last = 0; u64 size = 0; int ok = 0, max = 256; Run *r = 0; char other[600]; fat_unmap(m); path = own_path(path, other, sizeof other);
     if (!li || !(bk = proto(li->Device, (EFI_GUID)G_BLK)) || !bk->Media || !bk->Media->Present) return 0; bs = bk->Media->BlockSize; if (bs != 512 && bs != 4096) return 0; if (!(b = page_alloc(4096)) || (!fb && !(fb = page_alloc(FB)))) goto out; fb_at = 0;
     if (!get(0, b, bs) || b[510] != 0x55 || b[511] != 0xAA || *(u16 *)(b + 11) != bs || *(u16 *)(b + 17) || *(u16 *)(b + 22) || !b[13] || !*(u32 *)(b + 36)) goto out;
     spc = b[13]; fat0 = *(u16 *)(b + 14); data0 = fat0 + b[16] * *(u32 *)(b + 36); if (*(u32 *)(b + 32) <= data0 || spc * bs > 65536) goto out; nclus = (*(u32 *)(b + 32) - data0) / spc; c = *(u32 *)(b + 44); if (!(dir = page_alloc(65536))) goto out;

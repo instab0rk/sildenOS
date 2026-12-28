@@ -66,7 +66,7 @@ static int learned;      /* what the sensor said at the start, taken for the usu
 static int wish(void) {
     int d = down(); if (!hinge_moved && learned) return d ? d != usual : -1; if (mode == 1) return 0; if (d) return d != usual; if (chip == 1 && (xyz[0] | xyz[1] | xyz[2])) return -1; return mode == 4 ? 1 : mode == 3 ? 0 : -1;
 }
-void fold_load(void) { char *t = read_file("/silden/fold.cfg", 0); if (t) fold_auto = strncmp(t, "off", 3) != 0; free(t); }
+void fold_load(void) { char *t = read_file("/system/fold.cfg", 0); if (t) fold_auto = strncmp(t, "off", 3) != 0; free(t); }
 static int last = -1;
 /* the last changes, for 'monitor turn report': folded, nobody can type */
 static struct { int at, hinge, x, y, z, up; } was[30]; static int nwas;
@@ -108,7 +108,7 @@ void fold_tick(void) {
     last = w; if (w == screen_turned) return; klog("turning: %s (hinge %d, sensor %d)\n", w ? "upside down" : "the usual way up", mode, down()); screen_turn(w); if (!told++) set_status(C_TEXT, "The picture turned with the laptop. In SETTINGS, Screens, this can be switched off");
 }
 int fold_known(void) { return hinge_state == 1 || chip == 1; }
-void fold_set(int on) { fold_auto = on; last = -1; if (!sys.readonly) write_file("/silden/fold.cfg", on ? "on" : "off", on ? 2 : 3); }
+void fold_set(int on) { fold_auto = on; last = -1; if (!sys.readonly) write_file("/system/fold.cfg", on ? "on" : "off", on ? 2 : 3); }
 void fold_line(char *o, int n) {
     static const char *const m[] = { "says nothing yet", "laptop", "tablet", "lies on its keyboard", "tent" }; int k = snprintf(o, n, "hinge: %s", hinge_state == 1 ? m[mode] : hinge_why);
     k += snprintf(o + k, n - k, "; sensor: %s", chip_why); if (chip == 1 && k < n) snprintf(o + k, n - k, ", %d %d %d, answer %08x%s", xyz[0], xyz[1], xyz[2], R(0x10680), fold_auto ? "" : "; turning by itself is off");
