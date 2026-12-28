@@ -1,7 +1,7 @@
 /* How the laptop is folded, so that its picture turns by itself: upside down when it stands like a tent, and back again. Two parts of the laptop know something about it:
  *   the sensor of the processor (AMD Sensor Fusion Hub, PCI 1022:15e4): where down is, from a small chip behind the screen. Written after Linux' amd-sfh-hid
  *   the hinge: Lenovo's firmware says 1 laptop, 2 tablet, 3 lying on its keyboard, 4 tent (ACPI "WMI" method 09B0EE6E-..., as Linux' lenovo-ymc asks it)
- * As an ordinary laptop the picture is always the usual way up. Folded further, the sensor decides; without one, the tent is upside down and lying on the keyboard is not.
+ * As an ordinary laptop the picture is always the usual way up. Folded further, the sensor decides; it also does when the hinge never says anything but laptop. Without one, the tent is upside down and lying on the keyboard is not.
  * Test: tests/vm/fold.py, with a pretended hinge and a pretended sensor chip */
 #include "kernel.h"
 #include <lai/core.h>
@@ -16,7 +16,7 @@ typedef struct { void *a[9]; EFI_STATUS (*Map)(void *, int op, void *host, u64 *
 int fold_auto = 1; static char hinge_why[100] = "not looked yet", chip_why[100] = "not looked yet";
 
 /* ---- the hinge. Asked on the thread for ACPI (acpi.c), about once a second ---- */
-static lai_nsnode_t *hinge; static char method[8]; static volatile int mode; static int hinge_state, asked_bad;      /* hinge_state: 0 not looked, 1 there, 2 none */
+static lai_nsnode_t *hinge; static char method[8]; static volatile int mode; static int hinge_state, asked_bad, hinge_moved; static volatile int hinge_raw = -2;      /* hinge_state: 0 not looked, 1 there, 2 none */
 static int hinge_find(void *a) {
     static const u8 guid[16] = { 0x6E,0xEE,0xB0,0x09, 0xFD,0xC3, 0x43,0x42, 0x8D,0xA1, 0x79,0x11,0xFF,0x80,0xBB,0x8C };
     struct lai_ns_iterator it = LAI_NS_ITERATOR_INITIALIZER; lai_nsnode_t *n, *w;
@@ -37,7 +37,7 @@ static int hinge_ask(void *a) {
 int fold_due(void) { static u64 next; u64 t = ticks_ms(); if (hinge_state == 2 || (!fold_auto && hinge_state) || t < 7000 || t < next) return 0; next = t + 900; return 1; }
 void fold_read(void) {                                        /* on the thread for ACPI */
     int m; if (!hinge_state) { hinge_state = guarded(hinge_find, 0, "the hinge") == 1 ? 1 : 2; lai_deadline = 0; strcpy(hinge_why, hinge ? "there" : "this PC does not say it"); if (!hinge) return; }
-    if (hinge_state != 1) return; m = guarded(hinge_ask, 0, "the hinge"); lai_deadline = 0;
+    if (hinge_state != 1) return; m = guarded(hinge_ask, 0, "the hinge"); lai_deadline = 0; hinge_raw = m; if (m > 1 && m <= 4) hinge_moved = 1;
     if (m < 0) { if (m == -1000 || ++asked_bad >= 5) hinge_state = 2, mode = 0, strcpy(hinge_why, "its ACPI code did not answer"); } else asked_bad = 0, mode = m <= 4 ? m : 0;
 }
 
@@ -62,15 +62,48 @@ void fold_bye(void) { if (chip != 1 || thread_id()) return; chip = 2; R(0x10500)
 /* ---- what to do about it ---- */
 static int usual = -1;                                        /* the sign of y with the picture the usual way up. -1 as others have it; the laptop on a table shows whether that is true here */
 static int down(void) { double x, y, z, m; if (chip != 1) return 0; x = xyz[0]; y = xyz[1]; z = xyz[2]; m = sqrt(x * x + y * y + z * z); if (m < 1) return 0; y /= m; return y > .45 ? 1 : y < -.45 ? -1 : 0; }      /* 0: lies flat, or stands on its side */
+static int learned;      /* what the sensor said at the start, taken for the usual way up: for a hinge that says nothing, or never anything else than laptop */
 static int wish(void) {
-    int d = down(); if (mode == 1) return 0; if (d) return d != usual; if (chip == 1 && (xyz[0] | xyz[1] | xyz[2])) return -1; return mode == 4 ? 1 : mode == 3 ? 0 : -1;
+    int d = down(); if (!hinge_moved && learned) return d ? d != usual : -1; if (mode == 1) return 0; if (d) return d != usual; if (chip == 1 && (xyz[0] | xyz[1] | xyz[2])) return -1; return mode == 4 ? 1 : mode == 3 ? 0 : -1;
 }
 void fold_load(void) { char *t = read_file("/silden/fold.cfg", 0); if (t) fold_auto = strncmp(t, "off", 3) != 0; free(t); }
 static int last = -1;
+/* the last changes, for 'monitor turn report': folded, nobody can type */
+static struct { int at, hinge, x, y, z, up; } was[30]; static int nwas;
+static void note_fold(u64 t) {
+    static u64 at; int x = 0, y = 0, z = 0, i = (nwas + 29) % 30, far; if (t < at) return; at = t + 400; if (chip == 1) x = xyz[0], y = xyz[1], z = xyz[2];
+    far = (abs(x) + abs(y) + abs(z)) / 5; if (nwas && was[i].hinge == hinge_raw && was[i].up == screen_turned && abs(x - was[i].x) <= far && abs(y - was[i].y) <= far && abs(z - was[i].z) <= far) return;
+    i = nwas++ % 30; was[i].at = (int)(t / 1000); was[i].hinge = hinge_raw; was[i].x = x; was[i].y = y; was[i].z = z; was[i].up = screen_turned;
+}
+static int wmi_list(void *a) {      /* what Lenovo's firmware offers, by the first number of each name: a method for the hinge may have another one here */
+    struct lai_ns_iterator it = LAI_NS_ITERATOR_INITIALIZER; lai_nsnode_t *n, *w; int k = 0;
+    while ((n = lai_ns_iterate(&it)) && k < 90) {
+        if (lai_ns_get_node_type(n) != LAI_NODETYPE_DEVICE) continue; if (lai_resolve_path(n, "VPCR") || lai_resolve_path(n, "VPCW")) printf("[%.4s has VPCR %d VPCW %d] ", n->name, lai_resolve_path(n, "VPCR") != 0, lai_resolve_path(n, "VPCW") != 0); if (!(w = lai_resolve_path(n, "_WDG"))) continue;
+        { LAI_CLEANUP_STATE lai_state_t s; lai_variable_t v = LAI_VAR_INITIALIZER; lai_init_state(&s); lai_deadline = laihost_timer() + 500 * 10000;
+        if (!lai_eval(&v, w, &s) && v.type == LAI_BUFFER) { u8 *p = lai_exec_buffer_access(&v); int i, z = (int)lai_exec_buffer_size(&v); for (i = 0; i + 20 <= z && k < 90; i += 20, k++) printf("%08x:%02x%02x/%x ", *(u32 *)(p + i), p[i + 16], p[i + 17], p[i + 19]); }
+        lai_deadline = 0; lai_var_finalize(&v); }
+    }
+    printf("\n"); return 1;
+}
+void fold_line(char *o, int n);
+void fold_report(void) {
+    char b[400]; int bus, d, f, i; fold_line(b, sizeof b); printf("%s\n%s, method %s, answers %d; moved %d, usual %d, learned %d, picture %s, by itself %s\n", b, hinge ? "hinge found" : "no hinge", method[0] ? method : "-", hinge_raw, hinge_moved, usual, learned, screen_turned ? "turned" : "usual", fold_auto ? "on" : "off");
+    for (bus = 0; bus < 32; bus++) for (d = 0; d < 32; d++) for (f = 0; f < 8; f++) {
+        u32 id = laihost_pci_readd(0, bus, d, f, 0), cap, w; if (id == 0xffffffff || !id) { if (!f) break; continue; }
+        if (id == FOLD_CHIP || id == 0x164A1022 || laihost_pci_readd(0, bus, d, f, 8) >> 16 == 0x1180) {
+            printf("%x:%x.%x %04x:%04x command %04x, place %08x %08x", bus, d, f, id & 0xffff, id >> 16, laihost_pci_readd(0, bus, d, f, 4) & 0xffff, laihost_pci_readd(0, bus, d, f, 0x18), laihost_pci_readd(0, bus, d, f, 0x1C));
+            for (cap = laihost_pci_readd(0, bus, d, f, 0x34) & 0xFC, i = 0; cap && i < 20; cap = w >> 8 & 0xFC, i++) if (((w = laihost_pci_readd(0, bus, d, f, cap)) & 255) == 1) printf(", power D%u", laihost_pci_readd(0, bus, d, f, cap + 4) & 3); printf("\n"); }
+        if (!f && !(laihost_pci_readd(0, bus, d, 0, 0x0C) >> 16 & 0x80)) break; }
+    if (reg) { printf("chip"); for (i = 0; i < 6; i++) printf(" %08x", R(0x10500 + i * 4)); printf(" |"); for (i = 0; i < 6; i++) printf(" %08x", R(0x10680 + i * 4)); if (mem) { printf("\nnumbers"); for (i = 0; i < 8; i++) printf(" %08x", ((volatile u32 *)mem)[i]); printf(" at %llx", (unsigned long long)seen_at); } printf("\n"); }
+    { int acpi_ready(void); if (acpi_ready()) { printf("firmware "); guarded(wmi_list, 0, "the list of names"); lai_deadline = 0; } }
+    printf("second  hinge       x       y       z  picture\n"); for (i = nwas > 30 ? nwas - 30 : 0; i < nwas; i++) printf("%6d %6d %7d %7d %7d  %s\n", was[i % 30].at, was[i % 30].hinge, was[i % 30].x, was[i % 30].y, was[i % 30].z, was[i % 30].up ? "turned" : "usual");
+}
 void fold_tick(void) {
     static int seen = -1, sign, told; static u64 since, sign_at, at; u64 t = ticks_ms(); int w; if (sys.safemode || sys.installer || !fold_auto || t < 7000 || t - at < 100) return; at = t;
     if (!chip) { chip = guarded(chip_start, 0, "the sensor for turning") == 1 ? 1 : 2; if (chip == 2 && mem) chip_why[0] = 0; klog("turning: sensor %s\n", chip_why); return; }
-    if (mode == 1) { int d = down(); if (d != sign) sign = d, sign_at = t; else if (d && d != usual && t - sign_at > 2000) usual = d, klog("turning: the sensor counts the other way round here\n"); }
+    note_fold(t);
+    if (!hinge_moved && !learned) { int d = down(); if (d != sign) sign = d, sign_at = t; else if (d && t - sign_at > 1500) learned = 1, usual = d, klog("turning: this way up is the usual one, says the sensor (%d)\n", d); }
+    else if (hinge_moved && mode == 1) { int d = down(); if (d != sign) sign = d, sign_at = t; else if (d && d != usual && t - sign_at > 2000) usual = d, klog("turning: the sensor counts the other way round here\n"); }
     w = wish(); if (w != seen) { seen = w; since = t; return; } if (w < 0 || w == last || t - since < 600 || screen_hold) return;      /* only a change counts: Start+T holds until the laptop is folded again */
     last = w; if (w == screen_turned) return; klog("turning: %s (hinge %d, sensor %d)\n", w ? "upside down" : "the usual way up", mode, down()); screen_turn(w); if (!told++) set_status(C_TEXT, "The picture turned with the laptop. In SETTINGS, Screens, this can be switched off");
 }

@@ -1,5 +1,11 @@
 # What is new
 
+## 1.67
+- **The picture turns by itself also when the hinge says nothing useful.** Some Yogas always answer "laptop", however they are folded. Then the sensor in the processor decides now, going by how the laptop stood at the start.
+- `monitor turn report` shows what the hinge and the sensor said during the last changes: fold the laptop, unfold it, and type it.
+- **A monitor at USB-C that stayed dark** although `monitor find` lit the line to it: the firmware's program for the transmitter took the picture off the line again, and sildenOS puts it back now. `monitor find` also asks the monitor whether a picture arrives, and says so.
+- **Ctrl no longer hangs in Firefox.** A key that was let go while a window of sildenOS was in front, or while Linux had much to do, stayed down in there; the same for zooming with two fingers.
+
 ## 1.66
 - **Write programs in Python, JavaScript, Lua, C or Wren.** They run in sildenOS itself, not in the Linux for Firefox. `run file.py` starts one, Ctrl+R in the editor too; an error says where it is, and `fix` goes there.
 - **`python`, `javascript` and `lua`** take one line after the other.

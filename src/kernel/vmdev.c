@@ -222,7 +222,7 @@ static void input_cfg(int i) {
     d->cfg[2] = n;
 }
 extern u64 last_key_at; void vm_inputs(u32 *o) { o[0] = evh[0]; o[1] = evt[0]; o[2] = evh[1]; o[3] = evt[1]; }
-void vm_input(int k, int type, int code, int value) { last_key_at = ticks_ms(); /* using Firefox is using the PC: it does not lock */ if (!running || evh[k] - evt[k] >= NEV) return; ev[k][evh[k] % NEV].type = type; ev[k][evh[k] % NEV].code = code; ev[k][evh[k] % NEV].value = value; evh[k]++; }
+void vm_input(int k, int type, int code, int value) { last_key_at = ticks_ms(); /* using Firefox is using the PC: it does not lock */ if (!running || evh[k] - evt[k] >= (type == 1 || !type ? NEV : NEV / 2)) return;  /* when Linux is behind, movements are left out, but not that a key was let go */ ev[k][evh[k] % NEV].type = type; ev[k][evh[k] % NEV].code = code; ev[k][evh[k] % NEV].value = value; evh[k]++; }
 static void input_go(int i) { int k = i - KEYS, n, head; Seg s[4]; while (evt[k] != evh[k] && (n = take(&dev[i].q[0], s, 4, &head)) >= 0) { done(i, 0, head, gather(s, n, 1, &ev[k][evt[k] % NEV], 0, 8)); evt[k]++; } while ((n = take(&dev[i].q[1], s, 4, &head)) >= 0) done(i, 1, head, 0); }
 
 /* ---- the screen ----

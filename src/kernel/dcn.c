@@ -70,10 +70,13 @@ static void plane(u64 at) {
     s(mpcc + 5, pipe_); s(mpcc, pipe_); s(mpcc + 1, 15); s(mpcc + 2, pipe_); s(mpcc + 3, (g(D(0x1274)) & ~3u) | 1); s(mpcc + 4, 0); copy(mpcc + 6, D(0x1277), 0x1277, 0x127C); s(D(0x13AE + pipe_ * 0x41), 0); copy(D(0x1386 + pipe_ * 4), D(0x1386), 0x1386, 0x1388); s(D(0x1385 + pipe_ * 4), pipe_);
     s(hubp + 14, (v & 0x0300E300u) | (u32)pipe_ << 4 | 1u << 31); up(hubp + 14, 1u << 31, 0);
 }
+int dcn_seen;                                                          /* the other end says that it gets a picture */
 static int time_of(u8 *e) {                                            /* the monitor's own resolution when the line and the engine carry it without effort, else Full HD at 60 */
     static const u8 fhd[18] = { 0x02, 0x3A, 0x80, 0x18, 0x71, 0x38, 0x2D, 0x40, 0x58, 0x2C, 0x45, 0, 0, 0, 0, 0, 0, 0x1E }; u8 *t = e + 54; int k, W, w; k = (t[0] | t[1] << 8) * 10; w = t[2] | (t[4] & 0xF0) << 4; W = w + (t[3] | (t[4] & 15) << 8); if (k < 25000 || k > 170000 || w > 1920 || (t[17] & 0x98) != 0x18) { t = (u8 *)fhd; k = 148500; w = 1920; W = 2200; }
     t_.khz = k; t_.w = w; t_.W = W; t_.h = t[5] | (t[7] & 0xF0) << 4; t_.H = t_.h + (t[6] | (t[7] & 15) << 8); t_.hf = t[8] | (t[11] & 0xC0) << 2; t_.hs = t[9] | (t[11] & 0x30) << 4; t_.vf = t[10] >> 4 | (t[11] & 12) << 2; t_.vs = (t[10] & 15) | (t[11] & 3) << 4; t_.hneg = !(t[17] & 2); t_.vneg = !(t[17] & 4); if (t_.vf < 2) t_.vf = 2; return t_.H > t_.h + t_.vf + t_.vs && W > w + t_.hf + t_.hs;
 }
+/* the part that makes the stream -> the part that sends it. After the line is set up: the firmware's program for the transmitter takes this away again */
+static void join(void) { up(dig + 0x47, 0x70077F00, (u32)con << 28 | 0x100u << tx); }
 static void stream(void) {                                             /* what the line says about the picture, and off it goes (enc1_stream_encoder_dp_set_stream_attribute, enc2_stream_encoder_dp_unblank) */
     u32 m = (u32)(0x8000ULL * t_.khz / ((u32)rate * 27000));
     up(dp + 4, 1, 0); till(dp + 4, 1 << 16, 0, 50000); up(dp + 8, 256, 0); s(dp + 9, 0x8000); s(dp + 10, m); up(dp + 8, 0xD00, 256); up(dig, 1024, 1024); udelay(1); up(dig, 1024, 0); up(dp + 5, 1, 1); udelay(10); up(dp + 5, 1, 0); udelay(100); up(dp + 4, 1, 1);
@@ -96,14 +99,14 @@ int dcn_light(volatile u32 *r, u32 nregs, u8 *bios, u32 nb, int c, u64 at, u8 *e
     rate = 10; if (cap[1] < 10 || t_.khz * 24ULL > (u64)rate * 27000 * 8 * lanes) rate = cap[1]; if (t_.khz * 24ULL > (u64)rate * 27000 * 8 * lanes) { tell("the line is too slow for %d x %d\n", t_.w, t_.h); goto end; }
     tell("connector %d, transmitter %d, engine %d, phy %08x: %d x %d, %d kHz\n", c, tx, pipe_, f1, t_.w, t_.h, t_.khz);
     lit_ = 1; if (!transmitter(7, 0)) goto end; timing();
-    up(dig + 0x47, 0x70077F00, (u32)con << 28 | 0x100u << tx); up(dig, 0x177, (u32)pipe_ | (u32)pipe_ << 4 | 0x100);
+    join(); up(dig, 0x177, (u32)pipe_ | (u32)pipe_ << 4 | 0x100);
     up(dp + 1, 0x7000007, 0x1000000); s(dp + 2, 0x20u << 24); up(dp + 6, 0xC0, 0); s(dp + 0x44, (u32)t_.W << 16 | (u32)t_.H); s(dp + 0x45, (u32)(t_.W - t_.w - t_.hf) << 16 | (u32)(t_.H - t_.h - t_.vf)); s(dp + 0x46, (u32)t_.hs << 16 | (u32)t_.hneg << 31 | (u32)t_.vs | (u32)t_.vneg << 15); s(dp + 0x47, (u32)t_.w << 16 | (u32)t_.h); up(dp + 0x28, 1, 0); s(dp + 0x4A, 0);
     for (i = 0; i < 2 && !ok; i++) {
         if (i) { if (rate >= cap[1]) break; transmitter(0, 0); rate = cap[1]; udelay(10000); }
         if (obj == 0x13) { up(phy, 1 << 18, 0); udelay(40); } up(phy, 1 << 19, 1 << 19); s(dp + 3, lanes - 1); up(dp + 22, 16, 16); if (!transmitter(1, 0)) goto end; if (g(C(0xA0)) & 1) up(C(0xA0 + tx), 1, 1);
         b = 1; dock_put(0x600, &b, 1); udelay(1000); ok = train(cap); pattern(-1); }
-    if (ok) { plane(at); stream(); udelay(40000); up(otg + 0x18, 0x10100, 0); up(odm, 0x1000, 0x1000); up(odm, 0x1000, 0); up(hubp + 14, 1u << 31, 1u << 31); up(hubp + 14, 1u << 31, 0); }
-    f1 = g(otg + 0x22); udelay(100000); f2 = g(otg + 0x22); b = 0; dock_get(0x205, &b, 1); { u8 st[3]; memset(st, 0, 3); dock_get(0x202, st, 3); tell("%u pictures in 0.1 s, line %02x %02x %02x, monitor %02x, ", f2 - f1, st[0], st[1], st[2], b); }
+    if (ok) { plane(at); join(); stream(); udelay(40000); up(otg + 0x18, 0x10100, 0); up(odm, 0x1000, 0x1000); up(odm, 0x1000, 0); up(hubp + 14, 1u << 31, 1u << 31); up(hubp + 14, 1u << 31, 0); }
+    f1 = g(otg + 0x22); udelay(100000); f2 = g(otg + 0x22); b = 0; for (i = 0; i < 20; i++) { if (dock_get(0x205, &b, 1) == 1 && b & 1) break; udelay(50000); } dcn_seen = ok && b & 1 && g(dp + 4) & 1 << 16; { u8 st[3]; memset(st, 0, 3); dock_get(0x202, st, 3); tell("%u pictures in 0.1 s, line %02x %02x %02x, monitor %02x, ", f2 - f1, st[0], st[1], st[2], b); }
     tell("be %08x %08x %08x fe %08x fifo %08x dp %08x %08x %08x phy %08x clk %x %x otg %08x odm %08x hubp %08x mpc %x\n", g(dig + 0x47), g(dig + 0x48), g(dig + 0x79), g(dig), g(dig + 6), g(dp), g(dp + 4), g(dp + 5), g(phy), g(C(0xA0)), g(C(0xA0 + tx)), g(otg + 0x17), g(odm), g(hubp + 14), g(mpcc + 14));
 end: if (lit_ && !ok) dark_(); dock_let(); *w = t_.w; *h = t_.h; return ok;
 }
