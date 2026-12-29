@@ -10,7 +10,7 @@
 #define PG 4096ULL
 EFI_FILE *file_open(const char *path, int write); void pause_(void);
 #define UP(x) (((x) + PG - 1) & ~(PG - 1))
-enum { HELPERS = 6 };
+enum { HELPERS = 8 };
 static Th *th[NTH]; static int nth, ntid, trace_; Th *cur; static int gone;      /* gone: the thread whose turn it is has ended */
 Job job[NJOB];
 #define T (job[cur->job])
@@ -18,12 +18,13 @@ Job job[NJOB];
 int xchg_(volatile int *p, int v); int thread_id(void); void smp_ipi(int id, u32 cmd); u64 rdtsc_(void);
 
 /* ---- the lock, the queue, and the helpers ---- */
-extern volatile u32 lx_work; static volatile int lock_, nhelp, napping[65], closing; static volatile int nnap; static Th *qhead, *qtail; static int nq; static u32 evgen, seen_gen, seen_ext; volatile u32 lx_ext; static u64 next_dead;
-void lx_lock(void) { int main_ = !thread_id(); while (xchg_(&lock_, 1)) while (lock_) { if (main_) smp_serve(); pause_(); } }      /* the main core goes on serving: whoever has the lock may be waiting for it */ void lx_unlock(void) { lock_ = 0; }
-static u32 any_at, net_at; void lx_poke(u32 *what) { evgen++; if (what) *what = evgen; else any_at = evgen; }
+extern volatile u32 lx_work; static volatile int lock_, nhelp, napping[65], closing; static volatile int nnap; static Th *qhead, *qtail, *qfast; static int nq; static u32 evgen, seen_gen, seen_ext; volatile u32 lx_ext; static u64 next_dead;
+u64 tsc_ms(void); static u64 k_wait, k_held, k_at, k_long, k_ns[512], k_top[512], k_chore, k_fault, k_sk; static u64 k_late[2], k_from; static u32 k_n, k_hit; static int k_sys, k_longsys; u64 lx_mainwait, lx_mainlong;      /* for the report: who had the lock, for how long */
+void lx_lock(void) { int main_ = !thread_id(); u64 a = rdtsc_(), b; int hit = 0; while (xchg_(&lock_, 1)) { hit = 1; while (lock_) { if (main_) smp_serve(); pause_(); } } b = rdtsc_(); if (hit) k_hit++, k_wait += b - a; k_n++; k_at = b; k_sys = -1; }      /* the main core goes on serving: whoever has the lock may be waiting for it */ void lx_unlock(void) { u64 n = rdtsc_() - k_at; k_held += n; if (n > k_long) k_long = n, k_longsys = k_sys; lock_ = 0; }
+static u32 any_at, net_at; static int yield_; void lx_poke(u32 *what) { evgen++; if (what) *what = evgen; else any_at = evgen; }
 static void wake_one(void) { int i; if (nnap) for (i = 1; i < 65; i++) if (napping[i] == 1) { napping[i] = 2; nnap--; smp_ipi(i, 0x40F1); return; } }
-static void ready_(Th *t) { if (t->inq || t->on || t->state == 3) return; t->inq = 1; t->qn = 0; if (qtail) qtail->qn = t; else qhead = t; qtail = t; nq++; wake_one(); }
-static void unqueue(Th *t) { Th **p, *b = 0; if (!t->inq) return; for (p = &qhead; *p && *p != t; p = &(*p)->qn) b = *p; if (*p) { *p = t->qn; if (qtail == t) qtail = b; nq--; } t->inq = 0; }
+static void ready_(Th *t) { if (t->inq || t->on || t->state == 3) return; t->rdy = rdtsc_(); t->inq = 1; t->qn = 0; if (t->fast) { t->qn = qfast ? qfast->qn : qhead; if (qfast) qfast->qn = t; else qhead = t; qfast = t; if (!t->qn) qtail = t; } else if (qtail) qtail->qn = t; else qhead = t; if (!t->fast) qtail = t; nq++; wake_one(); }      /* fast: it needed little time before it went to sleep, sound for example. Such ones go first */
+static void unqueue(Th *t) { Th **p, *b = 0; if (!t->inq) return; for (p = &qhead; *p && *p != t; p = &(*p)->qn) b = *p; if (*p) { *p = t->qn; if (qfast == t) qfast = b; if (qtail == t) qtail = b; nq--; } t->inq = 0; }
 void lx_wake(void) { int i; lx_ext++; for (i = 1; i < 65; i++) if (napping[i] == 1) { smp_ipi(i, 0x40F1); break; } }
 
 u64 now_ns(void) { return lx_ns(); }
@@ -308,7 +309,7 @@ static i64 sys_(int nr, u64 a, u64 b, u64 c, u64 d, u64 e, u64 g) {
     case 131: { u64 s[3]; if (b) { s[0] = cur->alt; s[1] = cur->altn ? 0 : 2; s[2] = cur->altn; if (!PUT(b, s)) return -EFAULT; } if (a) { if (!GET(s, a)) return -EFAULT; if (s[1] & 2) cur->alt = cur->altn = 0; else { if (s[2] < 2048) return -ENOMEM; cur->alt = s[0]; cur->altn = s[2]; } } return 0; }
     case 16: return lx_ioctl((int)a, (u32)b, c); case 21: c = b; b = a; a = (u64)-100; case 269: case 439: PATH((int)a, b, 0); if ((r = lx_find(&l, p, 1))) return r; if (c & 2 && strcmp(l.path, "/system/linux/data.img") && (l.where == L_IMG || (l.where == L_HOME && strncmp(l.path, "/home", 5)))) return -EROFS; if (c & 1 && l.type == 2 && !(l.mode & 0111)) return -EACCES; return 0;
     case 22: return lx_pair(a, 0); case 293: return lx_pair(a, (int)b);
-    case 24: return 0; case 26: case 28: case 149: case 150: case 151: case 152: case 325: if (nr == 28 && (c == 4 || c == 9)) { Mm *m = cur->m; u64 x, z = a + UP(b); if (a & (PG - 1)) return -EINVAL; if (b > UTOP || z > UTOP || z < a) return -ENOMEM; mm_quiet(m); for (x = a; x < z; x += PG) { u64 *t = mm_pte(m, x, 0); Vma *v; if (!t) { x |= 0x1FF000; continue; } if (!(*t & 1)) continue; if ((v = mm_at(m, x)) && v->flags & 1) continue; pg_free(*t & 0x000FFFFFFFFFF000ULL); *t = 0; } } return 0;
+    case 24: yield_ = 1; return 0; case 26: case 28: case 149: case 150: case 151: case 152: case 325: if (nr == 28 && (c == 4 || c == 9)) { Mm *m = cur->m; u64 x, z = a + UP(b); if (a & (PG - 1)) return -EINVAL; if (b > UTOP || z > UTOP || z < a) return -ENOMEM; mm_quiet(m); for (x = a; x < z; x += PG) { u64 *t = mm_pte(m, x, 0); Vma *v; if (!t) { x |= 0x1FF000; continue; } if (!(*t & 1)) continue; if ((v = mm_at(m, x)) && v->flags & 1) continue; pg_free(*t & 0x000FFFFFFFFFF000ULL); *t = 0; } } return 0;
     case 27: { u64 i; u8 one; if (a & (PG - 1)) return -EINVAL; for (i = 0; i < UP(b) / PG; i++) { u64 *t; if (!mm_at(cur->m, a + i * PG)) return -ENOMEM; t = mm_pte(cur->m, a + i * PG, 0); one = t && *t & 1; if (!PUT(c + i, one)) return -EFAULT; } return 0; }
     case 32: FD(a); f->refs++; return fd_put(f, 0, 0); case 33: return lx_dup((int)a, (int)b, 0); case 292: if (a == b) return -EINVAL; return lx_dup((int)a, (int)b, c & 0x80000 ? 1 : 0);
     case 35: if ((r = deadline(a, 1, 0))) return r; return late() || !cur->until ? 0 : BLOCK; case 230: if ((r = deadline(c, !(b & 1), a == 0))) return r; if (cur->first && b & 1 && a != 0) cur->until = cur->until > 1000000000 ? cur->until - 1000000000 : 1; return late() ? 0 : BLOCK;
@@ -387,7 +388,7 @@ static void chores(void) {
         if (q->sig) { int s = q->sig; q->sig = 0; if (s == 99) { q->code = 137; job_kill(j); q->first = 0; } else for (i = 0, s = s; i < nth; i++) if (th[i] && th[i]->job == j) { cur = th[i]; sig_group(q->fgpg, s); break; } } if (q->winch) { q->winch = 0; sig_group(q->fgpg, 28); }
         if (evgen == seen_gen && lx_ext == seen_ext) continue; if (q->first) { t = th_of(q->first); if (!t || (t->state == 3 && t->exiting == 2)) { if (t) q->code = t->code & 127 ? 128 + (t->code & 127) : t->code >> 8; q->first = 0; job_kill(j); } }      /* its first program has ended: what it has left behind ends too */
         if (!q->first && !job_threads(j)) { for (i = 0; i < nth; i++) if (th[i] && th[i]->job == j) th_free(th[i]); q->state = J_DONE; lx_work++; lx_poke(0); } }
-    if (lx_ext != seen_ext) evgen++, net_at = evgen; sk_chores(n, &nx); snd_chores(n, &nx); if (nx && (!next_dead || nx < next_dead)) next_dead = nx;
+    if (lx_ext != seen_ext) evgen++, net_at = evgen; { u64 a = rdtsc_(); sk_chores(n, &nx); k_sk += rdtsc_() - a; } snd_chores(n, &nx); if (nx && (!next_dead || nx < next_dead)) next_dead = nx;
     if (evgen != seen_gen || lx_ext != seen_ext || (next_dead && n >= next_dead)) { int all = evgen != seen_gen || lx_ext != seen_ext; seen_gen = evgen; seen_ext = lx_ext; next_dead = nx;
 #define DUE(x) if (!next_dead || (x) < next_dead) next_dead = (x)
         for (i = 0; i < nth; i++) { if (!(t = th[i])) continue; if (t->waketime) { if (n >= t->waketime) t->waketime = 0, sig_process(t->pid, 14); else DUE(t->waketime); } if (t->state == 3) { if (t->tid == t->pid && t->exiting == 2 && t->pid != job[t->job].first) { Th *p = th_of(t->ppid); if (!p || p->state == 3 || (p->sg && p->sg->h[17] == 1)) th_free(t); } continue; }
@@ -396,24 +397,25 @@ static void chores(void) {
     }
     if (job[0].state == J_RUNS) { int w = 1; for (i = 0; i < nth; i++) if (th[i] && !th[i]->job && th[i]->state != 3 && (th[i]->state == 1 || th[i]->inq || th[i]->on)) { w = 0; break; } job[0].want = w; }
 }
+static int call_(Th *t) { yield_ = 0; int nr = (int)(t->sys >= 0 ? t->sys : (i64)t->c.rax) & 511, r; u64 a = rdtsc_(); k_sys = nr; r = call(t); a = rdtsc_() - a; k_ns[nr] += a; if (a > k_top[nr]) k_top[nr] = a; return r; }
 static u64 in_ns, turn_ns, nap_ns; static u32 ngo, nfault, ncall[512], nturn;      /* for the report */
 /* t gets its turn: until it waits, ends, or has had 10 ms */
 static void turn(Th *t, int me) {
-    u64 t0, z; cur = t; gone = 0; t->on = me; if (t->die) { t->die = 0; th_gone(t, t->diecode); goto end; }
-    if (t->sys >= 0) { if (t->pend & ~t->mask && sig_deliver(t, 0)) goto end; if (t->sys >= 0 && !call(t)) goto end; } if (gone || t->state != 1 || sig_deliver(t, 0) || gone) goto end;
+    u64 t0, z; cur = t; gone = 0; t->on = me; z = rdtsc_() - t->rdy; if (z > k_late[t->fast]) k_late[t->fast] = z; if (t->die) { t->die = 0; th_gone(t, t->diecode); goto end; }
+    if (t->sys >= 0) { if (t->pend & ~t->mask && sig_deliver(t, 0)) goto end; if (t->sys >= 0 && !call_(t)) goto end; } if (gone || t->state != 1 || sig_deliver(t, 0) || gone) goto end;
     for (t0 = now_ns();;) {
         { u64 a = now_ns(); box_go(&t->c, t->fpu, t->fs, t->gs, t->m, 5000); in_ns += now_ns() - a; ngo++; if (t->c.why == 256) ncall[t->c.rax < 512 ? t->c.rax : 511]++; else if (t->c.why == 14) nfault++; } cur = t; gone = 0; if (t->die) { t->die = 0; th_gone(t, t->diecode); goto end; }
-        if (t->c.why == 256) { t->sys = -1; if (!call(t)) break; } else if (t->c.why < 32 && t->c.why != 2) fault(t); if (gone || t->state != 1) break;
+        if (t->c.why == 256) { t->sys = -1; if (!call_(t)) break; if (yield_ && nq) break; }      /* it lets others go first: it waits for one of them */ else if (t->c.why < 32 && t->c.why != 2) { u64 f = rdtsc_(); k_sys = 511; fault(t); k_fault += rdtsc_() - f; } if (gone || t->state != 1) break;
         if ((t->pend & ~t->mask || t->haswas) && (sig_deliver(t, 0) || gone)) break; if ((z = now_ns() - t0) > (nq ? 4000000 : 10000000)) break; { static u32 told; if (evgen != seen_gen && evgen != told && nnap) told = evgen, wake_one(); }
     }
-    if (!gone) t->ns += now_ns() - t0; turn_ns += now_ns() - t0; nturn++;
+    if (!gone) { u64 d = now_ns() - t0; t->ns += d; t->run += d; if (t->state == 2) t->fast = t->run < 1000000, t->run = 0; else t->fast = 0; } turn_ns += now_ns() - t0; nturn++;
 end: if (!gone) { t->on = 0; if (t->state == 1 || (t->state == 2 && (t->die || t->pend & ~t->mask))) ready_(t); } gone = 0;      /* a signal may have come just before it went to sleep */
 }
 static int helper(void *x) {
-    int me = thread_id(), nap = 100, first = x == 0, i; u64 idle = 0; lx_lock(); if (first) { char why[200]; why[0] = 0; ntid = 100; nth = 0; qhead = qtail = 0; nq = 0; next_dead = 0; evgen = 1; seen_gen = 0; memset(th, 0, sizeof th); if (!lxfs_start(why, sizeof why)) { for (i = 0; i < NJOB; i++) if (job[i].state == J_ASKED) strcpy(job[i].why, why), job[i].state = J_DONE; closing = 1; nhelp--; lx_unlock(); return -1; } sk_start(); }
+    int me = thread_id(), nap = 100, first = x == 0, i; u64 idle = 0; lx_lock(); if (first) { char why[200]; why[0] = 0; ntid = 100; nth = 0; qhead = qtail = qfast = 0; nq = 0; next_dead = 0; evgen = 1; seen_gen = 0; memset(th, 0, sizeof th); if (!lxfs_start(why, sizeof why)) { for (i = 0; i < NJOB; i++) if (job[i].state == J_ASKED) strcpy(job[i].why, why), job[i].state = J_DONE; closing = 1; nhelp--; lx_unlock(); return -1; } sk_start(); }
     if (!box_on()) { if (first) for (i = 0; i < NJOB; i++) if (job[i].state == J_ASKED) strcpy(job[i].why, "the processor thread could not be prepared"), job[i].state = J_DONE; if (first) closing = 1, sk_end(), lxfs_end(); nhelp--; lx_unlock(); return -1; }
     for (;;) {
-        Th *t; chores(); if ((t = qhead)) { qhead = t->qn; if (!qhead) qtail = 0; nq--; t->inq = 0; idle = 0; nap = 100; if (qhead) { if (nnap) wake_one(); else if (nhelp < HELPERS && nq > 0) { int smp_free(void); if (smp_free() > 1) { nhelp++; if (spawn(helper, (void *)1) < 0) nhelp--; } } } turn(t, me); continue; }
+        Th *t; { u64 a = rdtsc_(); k_sys = 510; chores(); k_chore += rdtsc_() - a; } if ((t = qhead)) { qhead = t->qn; if (qfast == t) qfast = 0; if (!qhead) qtail = 0; nq--; t->inq = 0; idle = 0; nap = 100; if (qhead) { if (nnap) wake_one(); else if (nhelp < HELPERS && nq > 0) { int smp_free(void); if (smp_free() > 1) { nhelp++; if (spawn(helper, (void *)1) < 0) nhelp--; } } } turn(t, me); continue; }
         { u64 n = now_ns(); int k; if (!idle) idle = n; if (first) { int left = 0; for (i = 0; i < NJOB; i++) left |= job[i].state == J_ASKED || job[i].state == J_RUNS; if (!left) { if (nhelp > 1) { closing = 2; } else { xchg_(&closing, 1); for (i = 0; i < NJOB; i++) left |= job[i].state == J_ASKED; if (!left) break; xchg_(&closing, 0); } } else if (closing == 2) closing = 0; } else if (closing || n - idle > 3000000000ULL) break;
             if (nap < 4000 && n - idle > 300000) nap = nap * 2 > 4000 ? 4000 : nap * 2; k = nap; if (next_dead) k = next_dead <= n ? 1 : (next_dead - n) / 1000 < (u64)k ? (int)((next_dead - n) / 1000) + 1 : k; if (!first && k == nap && k == 4000) k = 50000; if (next_dead && next_dead > n && (next_dead - n) / 1000 < (u64)k) k = (int)((next_dead - n) / 1000) + 1; napping[me] = 1; nnap++; lx_unlock(); { u64 a = now_ns(); box_nap(k); nap_ns += now_ns() - a; } lx_lock(); if (napping[me] == 1) nnap--; napping[me] = 0; }
     }
@@ -423,7 +425,7 @@ static int helper(void *x) {
 static int world = -1;
 static void world_look(void) { if (world >= 0 && task_done(world)) { int i, r = task_join(world); world = -1; if (r == -1000) { lock_ = 0; klog("programs: the part that runs them has crashed\n"); for (i = 0; i < NJOB; i++) if (job[i].state == J_RUNS || job[i].state == J_ASKED) job[i].code = -1000, job[i].state = J_DONE; } } }
 int job_start(int j) { u64 t = ticks_ms(); world_look(); xchg_(&job[j].state, J_ASKED); if (world >= 0) { while (closing == 1 && !task_done(world)) { smp_serve(); pause_(); } world_look(); if (world >= 0) { lx_wake(); return 1; } if (job[j].state != J_ASKED) return 0; } while (nhelp > 0 && ticks_ms() - t < 1000) { smp_serve(); pause_(); } closing = 0; nnap = 0; memset((void *)napping, 0, sizeof napping); nhelp = 1; if ((world = spawn(helper, 0)) < 0) { nhelp = 0; job[j].state = J_FREE; return 0; } return 1; }
-void lx_idle(void) { world_look(); if (world < 0) pg_trim(); }              /* main, often */
+void lx_idle(void) { lx_disk(0); world_look(); if (world < 0) pg_trim(); }              /* main, often */
 int job_over(int j) { world_look(); return job[j].state == J_DONE || job[j].state == J_FREE; }
 int lx_line(int j, char *o, int cap) { Job *q = &job[j]; u32 r = q->or_; int n = 0; while (r != q->ow) { u8 c = q->out[r++ % OUT]; if (c == '\n' || n == cap - 1) { o[n] = 0; q->or_ = r; return 1; } if (c >= 32) o[n++] = (char)c; } return 0; }
 
@@ -458,12 +460,23 @@ int lx_run(const char *path, int argc, char **argv) {
         int quiet; u32 n = T0.ow - T0.or_; if (n) { u32 o = T0.or_ % OUT; if (n > OUT - o) n = OUT - o; if (n > 4096) n = 4096; shown(T0.out + o, n); T0.or_ += n; if (n == 4096) smp_serve(); } if (T0.ow == T0.or_ && job_over(0)) break; { u64 e = ticks_us() + 500; while (ticks_us() < e && T0.ow == T0.or_ && T0.state != J_DONE && !T0.want) { smp_serve(); pause_(); } } quiet = T0.want && T0.ow == T0.or_;      /* it waits for something: so can we */
         if (T0.want || ticks_ms() - last > 20) { if (quiet) term_cursor(1), redraw(); k = getkey(quiet ? 20 : 0); last = ticks_ms(); term_cursor(0); brk_flag = 0; if (sys.tick && !k.ch && !k.key) sys.tick(); if (T0.cols != sys.view.w && sys.view.w > 10) T0.cols = sys.view.w, T0.rows = sys.view.h, T0.winch = 1, lx_wake(); if (!k.ch && !k.key) continue; if (k.ctrl && k.ch == 'c') { if (++cc >= 5) { T0.sig = 99; lx_wake(); continue; } } else cc = 0; if (handle_global_key(k) || sys.tab) continue; if (k.key == K_WHEELUP || k.key == K_WHEELDOWN) { term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); continue; } if (k.key >= K_CLICK) continue; key(k); lx_wake(); }
     }
-    i = T0.code; *nobreak = was; term_cursor(0); if (i == -1000) printf(T_BAD "The part that runs programs for Linux has crashed." T_TEXT "\n"); con_write(T_TEXT, 2); if (T0.why[0]) printf(T_BAD "%s cannot be run" T_TEXT ": %s\n", argv[0], T0.why); klog("programs: %s ended with %d after %d ms, %d times the disk was asked\n", T0.path, T0.code, (int)(ticks_ms() - t), lx_ntalk); lx_ntalk = 0; free(T0.path); T0.state = J_FREE; busy = 0; return T0.why[0] ? 126 : i == -1000 ? -1000 : T0.code;
+    i = T0.code; lx_disk(1); *nobreak = was; term_cursor(0); if (i == -1000) printf(T_BAD "The part that runs programs for Linux has crashed." T_TEXT "\n"); con_write(T_TEXT, 2); if (T0.why[0]) printf(T_BAD "%s cannot be run" T_TEXT ": %s\n", argv[0], T0.why); klog("programs: %s ended with %d after %d ms, %d times the disk was asked\n", T0.path, T0.code, (int)(ticks_ms() - t), lx_ntalk); lx_ntalk = 0; free(T0.path); T0.state = J_FREE; busy = 0; return T0.why[0] ? 126 : i == -1000 ? -1000 : T0.code;
 }
 /* lx <command>: one of the image's own commands, or its shell */
 int c_lx(int c, char **v) { char p[300]; static char *sh[] = { "bash", 0 }; if (c > 1 && !strcmp(v[1], "-t")) { trace_ = 1; c--; v++; } else trace_ = 0; if (exists("/system/linux/system.img") != 1) { printf("The programs come with Firefox: type " T_HI "firefox install" T_TEXT ".\n"); return 1; } if (c < 2) return lx_run("/bin/bash", 1, sh); if (strchr(v[1], '/')) abs_path(p, v[1]); else snprintf(p, sizeof p, "/usr/bin/%s", v[1]); { Loc l; if (!strchr(v[1], 0x2F) && lx_find(&l, p, 1)) { char s[300]; snprintf(s, sizeof s, "/usr/sbin/%s", v[1]); if (!lx_find(&l, s, 1)) strcpy(p, s); } } return lx_run(p, c - 1, v + 1); }
 u32 lx_gen(void) { return evgen + lx_ext; }
 /* main, for lists of what runs */
 int lx_load(u64 *ms) { static u64 at, was; static int pct; u64 n = ticks_ms(), sum = 0; int i; lx_lock(); for (i = 0; i < nth; i++) if (th[i] && th[i]->job == 1) sum += th[i]->ns; lx_unlock(); *ms = sum / 1000000; if (sum < was) was = sum; if (n - at >= 1000) { if (at) pct = (int)((sum - was) / 1000 / (n - at)); at = n; was = sum; } return pct; }      /* in thousandths of one thread */
-void lx_report(int show) { static char o[6000]; int i, n = 0; lx_lock(); for (i = 0; i < nth && n < 5900; i++) if (th[i] && th[i]->state != 3) n += snprintf(o + n, sizeof o - n, "%d %d %.15s %s call %d, %d ms\n", th[i]->pid, th[i]->tid, th[i]->name, th[i]->on ? "runs" : th[i]->inq ? "queued" : th[i]->key ? "futex" : "waits", th[i]->sys, (int)(th[i]->ns / 1000000)); lx_unlock(); { char t[120]; snprintf(t, sizeof t, "firefox: %d helpers, %d open connections, %llu MB\n", nhelp, lxnet_open(), pg_used() >> 8); klog("%s", t); { char c[400]; int j, k = 0; u32 most[512]; memcpy(most, ncall, sizeof most); c[0] = 0; for (j = 0; j < 14; j++) { int b = 0; for (i = 1; i < 512; i++) if (most[i] > most[b]) b = i; k += snprintf(c + k, sizeof c - k, " %d:%u", b, most[b]); most[b] = 0; } klog("firefox: %u turns %d ms, %u crossings with %d ms inside, naps %d ms, %u page faults, the disk %d times; calls%s\n", nturn, (int)(turn_ns / 1000000), ngo, (int)(in_ns / 1000000), (int)(nap_ns / 1000000), nfault, (int)lx_ntalk, c); } if (show) printf("%s%s", o, t); } }
+/* what programs did since somebody looked last: for "browser report", short enough for a photo. More goes to the log */
+void lx_report(int show) {
+    extern u64 lx_mainlong; u64 m = tsc_ms(), now = rdtsc_(), all = (now - k_from) / m + 1; char o[900], c[400], d[500]; int i, j, n = 0, k, busy = 0; u32 most[512]; u64 tot[512]; lx_lock();
+    for (i = 0; i < nth; i++) if (th[i] && th[i]->state != 3) busy += (int)((th[i]->ns - th[i]->ns0) / 10000 / all);
+    n = snprintf(o, sizeof o, "Programs, in the last %d s: %d%% of one processor thread, %d helpers, %llu MB, %d connections. Busiest:", (int)(all / 1000), busy, nhelp, pg_used() >> 8, lxnet_open());
+    for (j = 0; j < 7; j++) { Th *b = 0; for (i = 0; i < nth; i++) if (th[i] && th[i]->state != 3 && th[i]->ns > th[i]->ns0 && (!b || th[i]->ns - th[i]->ns0 > b->ns - b->ns0)) b = th[i]; if (!b) break; n += snprintf(o + n, sizeof o - n, "%s %.15s %d%%", j ? "," : "", b->name, (int)((b->ns - b->ns0) / 10000 / all)); b->ns0 = b->ns; } for (i = 0; i < nth; i++) if (th[i]) th[i]->ns0 = th[i]->ns;
+    n += snprintf(o + n, sizeof o - n, "\nLongest wait for a turn %d us, of those that need little %d us; the lock was closed %d%% of the time, at most %d us (%d); the main core made them wait %d ms, at most %d us; %d KB on the way to the disk\n", (int)(k_late[0] * 1000 / m), (int)(k_late[1] * 1000 / m), (int)(k_held / m * 100 / all), (int)(k_long * 1000 / m), k_longsys, (int)(lx_mainwait / m), (int)(lx_mainlong * 1000 / m), lx_queued());
+    memcpy(most, ncall, sizeof most); memcpy(tot, k_ns, sizeof tot); for (j = k = 0; j < 14; j++) { int b = 0; for (i = 1; i < 512; i++) if (most[i] > most[b]) b = i; k += snprintf(c + k, sizeof c - k, " %d:%u", b, most[b]); most[b] = 0; } for (j = k = 0; j < 14; j++) { int b = 0; for (i = 1; i < 512; i++) if (tot[i] > tot[b]) b = i; k += snprintf(d + k, sizeof d - k, " %d:%d/%d", b, (int)(tot[b] / m), (int)(k_top[b] * 1000 / m)); tot[b] = 0; }
+    i = nhelp; lx_unlock(); klog("%s", o); klog("firefox: %u turns %d ms, %u crossings with %d ms inside, naps %d ms, %u page faults, the disk %d times; calls%s\n", nturn, (int)(turn_ns / 1000000), ngo, (int)(in_ns / 1000000), (int)(nap_ns / 1000000), nfault, (int)lx_ntalk, c);
+    klog("firefox: the lock was taken %u times, %u times it was not free, waited %d ms, held %d ms; looking around %d ms, windows %d ms, page faults %d ms; calls (ms/longest us)%s\n", k_n, k_hit, (int)(k_wait / m), (int)(k_held / m), (int)((k_chore - k_sk) / m), (int)(k_sk / m), (int)(k_fault / m), d);
+    lx_lock(); memset(k_ns, 0, sizeof k_ns); memset(k_top, 0, sizeof k_top); memset(ncall, 0, sizeof ncall); k_wait = k_held = k_long = k_chore = k_fault = k_sk = k_late[0] = k_late[1] = lx_mainwait = lx_mainlong = turn_ns = in_ns = nap_ns = 0; k_n = k_hit = nturn = ngo = nfault = 0; lx_ntalk = 0; k_from = rdtsc_(); lx_unlock(); if (show) printf("%s", o);
+}
 u32 lx_net_at(void) { return net_at; }

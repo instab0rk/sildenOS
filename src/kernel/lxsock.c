@@ -98,6 +98,13 @@ int wlx_give(void *o, const void *d, int n) {      /* into a pipe or a socket */
     File *f = o; const u8 *b = d; int k = 0; if (f->kind == F_NODE) { n = (int)node_write(f->node, f->pos, d, n); if (n > 0) f->pos += n; return n > 0 ? n : -1; } if (f->kind != F_PIPE || f->sub & 1) return -1; if (!f->p->readers) return -1; while (k < n && f->p->n < f->p->cap) f->p->b[(f->p->r + f->p->n++) % f->p->cap] = b[k++]; if (k) f->p->moved++, lx_poke(&f->p->at); return k; }
 void *wlx_pipe(void **their) { File *a = file_new(F_PIPE), *b = file_new(F_PIPE); Pipe *p = calloc(1, sizeof *p); if (!a || !b || !p || !(p->b = malloc(65536))) return 0; p->cap = 65536; p->readers = p->writers = 1; a->p = b->p = p; a->sub = 1; b->flags = 1; *their = b; return a; }
 int wlx_take(void *o, void *d, int n) { File *f = o; u8 *b = d; int k = 0; while (k < n && f->p->n) b[k++] = f->p->b[f->p->r], f->p->r = (f->p->r + 1) % f->p->cap, f->p->n--; if (k) { f->p->moved++; lx_poke(&f->p->at); return k; } return f->p->writers ? -2 : -1; }
+/* a picture has megabytes: which pages it is in is looked up with the lock, and copied without it, so that the other threads go on. The pages stay readable even if the program takes them away */
+void wlx_free(int on) { static Th *was; if (on) was = cur, lx_unlock(); else lx_lock(), cur = was; }
+int wlx_copy(void *o, u64 at, u32 stride, void *to, u32 to_stride, u32 n, int rows) {
+    static u64 *pp; static u64 cap; File *f = o; u64 a = at >> 12, e, i, z; int y, big = (u64)n * rows > 65536; if (rows < 1 || !n) return 1; z = at + (u64)stride * (rows - 1) + n; if (f->kind != F_NODE || z > f->node->size) return 0; e = (z + 4095) >> 12;
+    if (e - a > cap) { u64 *q = realloc(pp, (e - a) * 8); if (!q) return 0; pp = q; cap = e - a; } for (i = a; i < e; i++) if (!(pp[i - a] = node_page(f->node, i, 0))) return 0;
+    if (big) wlx_free(1); for (y = 0; y < rows; y++) { u64 s = at + (u64)y * stride; u32 done = 0; u8 *d = (u8 *)to + (u64)y * to_stride; while (done < n) { u32 k = 4096 - ((s + done) & 4095); if (k > n - done) k = n - done; memcpy(d + done, (u8 *)pp[((s + done) >> 12) - a] + ((s + done) & 4095), k); done += k; } } if (big) wlx_free(0); return 1;
+}
 u32 wlx_ms(void) { return (u32)(now_ns() / 1000000) + 1000; }      /* the clock that programs see as CLOCK_MONOTONIC (lx.c) */
 void wlx_log(const char *f, ...) { char t[200]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); klog("%s", t); }
 
@@ -157,7 +164,9 @@ static void size_(int w, int h) { u32 *o = wl_pic, *k = malloc((size_t)wl_w * wl
 void sk_start(void) { char km[300]; wl_up = 0; if (lx_sock("/run/user/1000/wayland-0", &wl_no)) wl_no = 0; if (!wl_no || !fox_w) return; kbd_keymap(km, sizeof km); wl_start(fox_w, fox_h, 60000, km); wl_up = 1; show(); fox_er = fox_ew; }
 void sk_end(void) { int i; for (i = 0; i < 32; i++) if (wls[i].c) { wl_gone(wls[i].c); wls[i].c = 0; chan_put(wls[i].in, 1); chan_put(wls[i].out, 0); } fox_pic = 0; fox_windows = 0; if (wl_up) wl_stop(); wl_up = 0; for (i = 0; i < NNET; i++) if (nets[i]) nets[i]->want = W_CLOSE; named = 0; }
 static void event(FoxEv *v) { switch (v->what) { case FE_KEY: wl_key(v->a, v->b); break; case FE_MOVE: wl_motion(v->a, v->b); break; case FE_BUTTON: wl_button(v->a, v->b); break; case FE_WHEEL: wl_wheel(0, v->a, v->b); break; case FE_FINGER: wl_finger(v->a, v->b, v->c, v->d); break; case FE_FOCUS: wl_focus(v->a); break; case FE_LEAVE: wl_leave(); break; case FE_SIZE: size_(v->a, v->b); break; case FE_CLOSE: wl_close_top(); break; case FE_CLIP: if (fox_in.n) wl_copy(fox_in.mime, fox_in.d, fox_in.n), free(fox_in.d), fox_in.d = 0, fox_in.n = 0; break; } }
-void sk_chores(u64 now, u64 *next) {
+static void sk_chores_(u64 now, u64 *next);
+void sk_chores(u64 now, u64 *next) { static int in; if (in) { u64 t = now + 1000000; if (!*next || t < *next) *next = t; return; } in = 1; sk_chores_(now, next); in = 0; }      /* the lock may be open in there for a while, but only one helper does it at a time */
+static void sk_chores_(u64 now, u64 *next) {
     static u32 seen; extern u32 lx_gen(void); int y0, y1, any = 0; if (!wl_no) return; if (!wl_up) { if (fox_w) { char km[300]; kbd_keymap(km, sizeof km); wl_start(fox_w, fox_h, 60000, km); wl_up = 1; show(); fox_er = fox_ew; } else return; }
     while (fox_er != fox_ew) { event(&fox_ev[fox_er % FOXEV]); fox_er++; any = 1; } if (lx_gen() != seen || any) { wl_pump(); seen = lx_gen(); }
     if (now >= beat) { u64 per = (u64)(fox_every > 0 ? fox_every : 16667) * 1000; beat = now - beat < per ? beat + per : now + per; if (wl_tick()) wl_pump(), seen = lx_gen(); } if (fox_windows != wl_windows()) fox_windows = wl_windows(), lx_work++; if (fox_windows && (!*next || beat < *next)) *next = beat;
@@ -169,18 +178,18 @@ Tcp *tcp_begin(u32 ip, int port); int tcp_state(Tcp *t), tcp_push(Tcp *t, const 
 /* an answer of the name server to one of ours (net.c) */
 int lxnet_udp(int port, const u8 *p, int len) { int i; for (i = 0; i < NNET; i++) { Net_ *n = nets[i]; if (n && n->udp && n->want == W_OPEN && n->lport == port) { u16 h = (u16)len; u8 b[1502]; if (len > 1500 || NRX - (n->rw - n->rr) < (u32)len + 2) return 1; memcpy(b, &h, 2); memcpy(b + 2, p, len); ring_in(n->rx, NRX, &n->rw, n->rr, b, len + 2); lx_wake(); return 1; } } return 0; }
 int lxnet_open(void) { int i, n = 0; for (i = 0; i < NNET; i++) n += nets[i] != 0; return n; }
-u64 lxnet_in, lxnet_out;
+u64 lxnet_in, lxnet_out; static u64 moved_at; int lxnet_busy(void) { return moved_at && ticks_ms() - moved_at < 300; }      /* pages are coming: the main core looks after the network every millisecond */
 void lxnet_pump(void) {
     static u8 b[16384]; static int in; int i, k, woke = 0; if (in) return; in = 1;
     for (i = 0; i < NNET; i++) {
         Net_ *n = nets[i]; int st; if (!n) continue; if (n->want == W_CLOSE) { if (n->t && tcp_state(n->t) == 2 && (n->tw != n->tr || !tcp_idle(n->t)) && ticks_ms() - (n->at ? n->at : (n->at = ticks_ms())) < 5000) ; else { if (n->t) tcp_close(n->t); nets[i] = 0; free(n->rx); free(n->tx); free(n); continue; } }
-        if (n->udp) { while (n->tw != n->tr) { u16 h; ring_out(n->tx, NTX, n->tw, &n->tr, (u8 *)&h, 2); ring_out(n->tx, NTX, n->tw, &n->tr, b, h); udp_ask(n->lport, b, h); } continue; }
-        if (!n->t) { char why[100]; if (n->st != N_NEW) continue; if (net.state != 2 || !fw_ask(6, n->ip, n->port, why, sizeof why) || !(n->t = tcp_begin(n->ip, n->port))) { n->err = net.state != 2 ? ENETUNREACH : EACCES; n->st = N_ERR; woke = 1; continue; } n->st = N_GOES; n->at = 0; }
+        if (n->udp) { while (n->tw != n->tr) { moved_at = ticks_ms(); u16 h; ring_out(n->tx, NTX, n->tw, &n->tr, (u8 *)&h, 2); ring_out(n->tx, NTX, n->tw, &n->tr, b, h); udp_ask(n->lport, b, h); } continue; }
+        if (!n->t) { char why[100]; moved_at = ticks_ms(); if (n->st != N_NEW) continue; if (net.state != 2 || !fw_ask(6, n->ip, n->port, why, sizeof why) || !(n->t = tcp_begin(n->ip, n->port))) { n->err = net.state != 2 ? ENETUNREACH : EACCES; n->st = N_ERR; woke = 1; continue; } n->st = N_GOES; n->at = 0; }
         st = tcp_state(n->t); if (n->st == N_GOES && st != 1) { n->st = st == 2 ? N_ON : N_ERR; if (st != 2) n->err = st < 0 ? ECONNREFUSED : ETIMEDOUT; woke = 1; }
         if (n->st == N_ON || n->want == W_CLOSE) {
             while (n->tw != n->tr && (k = tcp_room(n->t)) > 0) { u32 r = n->tr; if (k > (int)sizeof b) k = sizeof b; k = (int)ring_out(n->tx, NTX, n->tw, &r, b, k); if (tcp_push(n->t, b, k) != k) break; n->tr = r; lxnet_out += k; woke = 1; } if (n->shut == 1 && n->tw == n->tr) n->shut = 2, tcp_fin(n->t);
             while ((k = NRX - (int)(n->rw - n->rr)) > 0 && (k = tcp_pull(n->t, b, k < (int)sizeof b ? k : (int)sizeof b)) > 0) ring_in(n->rx, NRX, &n->rw, n->rr, b, k), lxnet_in += k, woke = 1;
             if (!n->eof && tcp_ended(n->t)) n->eof = 1, woke = 1; if (n->st == N_ON && st != 2 && tcp_ended(n->t)) { if (st < 0) n->err = ECONNRESET; n->st = N_GONE; woke = 1; } }
     }
-    if (woke) lx_wake(); in = 0;
+    if (woke) moved_at = ticks_ms(), lx_wake(); in = 0;
 }

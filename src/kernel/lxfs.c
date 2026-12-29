@@ -17,7 +17,7 @@ static int hidden(const char *p) { int v = cur ? job[cur->job].view : 0; return 
 static int in_host(const char *p) { return (under(p, "/home") && !hidden(p)) || under(p, "/programs"); } static int in_home(const char *p) { return under(p, "/home") && !hidden(p) && !(cur && job[cur->job].view && under(p, "/home/programs")); }      /* where it may write. Firefox changes no programs */
 
 /* ---- what only the main core can do ---- */
-typedef struct { int op; const char *a, *b; void *p; u64 at, n; int type; u64 size, all; i64 mtime; Entry *e; int ne; } Talk; enum { O_STAT = 1, O_READ, O_WRITE, O_LIST, O_MKDIR, O_REMOVE, O_RENAME, O_IMG, O_MOUNT, O_END, O_FREE, O_WRITABLE, O_RND, O_PATCH };
+typedef struct { int op; const char *a, *b; void *p; u64 at, n; int type; u64 size, all; i64 mtime; Entry *e; int ne; } Talk; enum { O_STAT = 1, O_READ, O_WRITE, O_LIST, O_MKDIR, O_REMOVE, O_RENAME, O_IMG, O_MOUNT, O_END, O_FREE, O_WRITABLE, O_RND, O_PATCH, O_PUT, O_ALL };
 static EFI_FILE *img; static int mapped_, changed; int fat_map(int m, const char *path); void fat_unmap(int m); u64 fat_size(int m); int fat_read(int m, u64 p, void *to, u64 n); enum { MAP = 4 };
 static const char IMG[] = "/system/linux/system.img"; static EFI_FILE *held; static char held_path[512];
 /* The disk that Firefox had in its virtual machine (data_rw in vmdev.c): a table says where in the file each megabyte of it is, 0: never written, zeros */
@@ -27,7 +27,7 @@ static int old_read(u8 *o, u64 at, u64 n) {
     while (n) { u64 i = at / OPIECE, k = OPIECE - at % OPIECE, g; if (k > n) k = n; if (i >= OPIECES || table[i] > OPIECES) return 0; if (!table[i]) memset(o, 0, k); else { g = k; if (EFI_ERR(held->SetPosition(held, sizeof table + (u64)(table[i] - 1) * OPIECE + at % OPIECE)) || EFI_ERR(held->Read(held, &g, o))) return 0; if (g < k) memset(o + g, 0, k - g); } o += k; at += k; n -= k; } return 1;
 }
 static i64 secs(EFI_TIME *t) { int y = t->Year, m = t->Month ? t->Month : 1; if (y < 1980) return 0; y -= m <= 2; { i64 era = y / 400; int yoe = (int)(y - era * 400), doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + (t->Day ? t->Day : 1) - 1; i64 days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468; return days * 86400 + t->Hour * 3600 + t->Minute * 60 + t->Second; } }
-static i64 secs_c(Clock *c) { EFI_TIME t; memset(&t, 0, sizeof t); t.Year = c->year; t.Month = c->month; t.Day = c->day; t.Hour = c->hour; t.Minute = c->min; return secs(&t); }
+static i64 secs_c(Clock *c) { EFI_TIME t; memset(&t, 0, sizeof t); t.Year = c->year; t.Month = c->month; t.Day = c->day; t.Hour = c->hour; t.Minute = c->min; t.Second = c->sec; return secs(&t); }
 static int img_fw(u64 at, void *b, u64 n) { u8 *o = b; while (n) { u64 l = n > 1 << 20 ? 1 << 20 : n; if (EFI_ERR(img->SetPosition(img, at)) || EFI_ERR(img->Read(img, &l, o)) || !l) return 0; at += l; o += l; n -= l; } return 1; }
 static int img_get(u64 at, void *b, u64 n) {                                 /* straight from the disk, in whole blocks, or through the firmware */
     static u8 *t; u64 s = at & ~(PG - 1), e = (at + n + PG - 1) & ~(PG - 1); if (mapped_ && e <= fat_size(MAP)) { if (!t && !(t = page_alloc(256 << 10))) return 0; if (e - s <= 256 << 10 && fat_read(MAP, s, t, e - s)) { memcpy(b, t + (at - s), n); return 1; } } return img && img_fw(at, b, n);
@@ -36,24 +36,50 @@ static void let_go(void) { if (held) held->Close(held); held = 0; held_path[0] =
 /* only what has changed goes to the disk. On STDfs all of it becomes true in one step, in the order in which it was written, a few seconds later at most: so there is no need to wait for the drive here,
  * and still nobody ever finds half of something. Firefox asks for that hundreds of times */
 extern EFI_FILE *home_root; extern int stdfs_hold;
+/* the file ends at `from`, and something comes behind `to`: on FAT whatever was on the disk before would be in between, so zeros are written there. STDfs gives zeros by itself */
+static int zeros_to(EFI_FILE *f, u64 from, u64 to) { static u8 *z; u64 l; if (home_root || from >= to) return 1; if (!z && (z = page_alloc(65536))) memset(z, 0, 65536); if (!z || EFI_ERR(f->SetPosition(f, from))) return 0; while (from < to) { l = to - from > 65536 ? 65536 : to - from; if (EFI_ERR(f->Write(f, &l, z)) || !l) return 0; from += l; } return 1; }
 static int patch_file(Node *n, Talk *t_) {                                   /* at most 1 MB at once, so that the main core gets to its other work; t_->n: go on there */
     EFI_FILE *f; u64 i, k, all = (n->size + PG - 1) / PG, b[160], z = sizeof b; EFI_FILE_INFO *in = (void *)b; EFI_GUID g = G_FINFO; int ok = 1, sent = 0; let_go(); if (!(f = file_open(n->path, 1))) return 0; stdfs_hold++;
     if (EFI_ERR(f->GetInfo(f, &g, &z, in))) ok = 0; else if (in->FileSize > n->size) { in->FileSize = n->size; if (EFI_ERR(f->SetInfo(f, &g, in->Size, in))) ok = 0; }
     t_->n = 0; for (i = t_->at; ok && i < all; i = k + 1) { static u8 *t; u64 m, l; if (!t && !(t = page_alloc(1 << 20))) { ok = 0; break; }
 #define HAS(x) ((x) < n->npg && n->pg[x] && (n->mapped || ((x) / 8 < n->ndb && n->db[(x) / 8] >> ((x) & 7) & 1)))
-        for (k = i; k < all && k - i < 256 && HAS(k); k++) memcpy(t + (k - i) * PG, (void *)n->pg[k], PG); if (k == i) continue; m = (k - i) * PG; if (i * PG + m > n->size) m = n->size - i * PG; l = m; if (EFI_ERR(f->SetPosition(f, i * PG)) || EFI_ERR(f->Write(f, &l, t)) || l != m) ok = 0; if (k < all && (sent += k - i) >= 256) { t_->n = k; break; } k--; }
-    if (ok && !t_->n) { z = sizeof b; if (EFI_ERR(f->GetInfo(f, &g, &z, in))) ok = 0; else if (in->FileSize != n->size) { u8 o = 0; z = 1; if (in->FileSize > n->size || EFI_ERR(f->SetPosition(f, n->size - 1)) || EFI_ERR(f->Write(f, &z, &o))) ok = 0; } }      /* longer, with nothing in it yet */
+        for (k = i; k < all && k - i < 256 && HAS(k); k++) memcpy(t + (k - i) * PG, (void *)n->pg[k], PG); if (k == i) continue; m = (k - i) * PG; if (i * PG + m > n->size) m = n->size - i * PG; l = m; if (i * PG > in->FileSize && !zeros_to(f, in->FileSize, i * PG)) ok = 0; if (i * PG + m > in->FileSize) in->FileSize = i * PG + m; if (!ok || EFI_ERR(f->SetPosition(f, i * PG)) || EFI_ERR(f->Write(f, &l, t)) || l != m) ok = 0; if (k < all && (sent += k - i) >= 256) { t_->n = k; break; } k--; }
+    if (ok && !t_->n) { z = sizeof b; if (EFI_ERR(f->GetInfo(f, &g, &z, in))) ok = 0; else if (in->FileSize != n->size) { u8 o = 0; z = 1; if (in->FileSize > n->size || !zeros_to(f, in->FileSize, n->size - 1) || EFI_ERR(f->SetPosition(f, n->size - 1)) || EFI_ERR(f->Write(f, &z, &o))) ok = 0; } }      /* longer, with nothing in it yet */
     f->Close(f); stdfs_hold--; return ok;
 }
 static int do_talk_(void *x);
-static int do_talk(void *x) { u64 t = ticks_ms(); int r = do_talk_(x); if ((t = ticks_ms() - t) > 1000) klog("programs: the disk took %d ms for %d, %s\n", (int)t, ((Talk *)x)->op, ((Talk *)x)->a ? ((Talk *)x)->a : ""); return r; }
+/* ---- changes on their way to the disk. While somebody waits for the main core, which has the disks, he has the lock, and all programs stand still: also the one that plays sound. So what Firefox
+ * changes in its folder and in the downloads goes into this queue, and the main core does it when it has time, in the same order. Before it answers a question (talk), the queue has to be empty,
+ * so nobody ever sees an old state ---- */
+typedef struct Dq { struct Dq *next; int op; char *a, *b; u8 *d; u64 at, n, size; } Dq; static Dq *volatile dq_first, *dq_last; static volatile int dq_lock, dq_bad; static volatile u64 dq_bytes; int xchg_(volatile int *p, int v); void pause_(void);
+static EFI_FILE *put_f; static char put_path[512]; static void put_done(void) { if (put_f) put_f->Close(put_f); put_f = 0; put_path[0] = 0; }
+static int put_file(Dq *q) {                                                 /* some bytes of a file (n = 0: only its length). The file stays open for the next piece */
+    u64 b[160], z = sizeof b, l = q->n; EFI_FILE_INFO *in = (void *)b; EFI_GUID g = G_FINFO; int ok = 1; let_go(); if (!put_f || strcmp(put_path, q->a)) { put_done(); if (!(put_f = file_open(q->a, 1))) return 0; snprintf(put_path, sizeof put_path, "%s", q->a); } stdfs_hold++;
+    if (EFI_ERR(put_f->GetInfo(put_f, &g, &z, in))) ok = 0; else if (in->FileSize > q->size) { in->FileSize = q->size; if (EFI_ERR(put_f->SetInfo(put_f, &g, in->Size, in))) ok = 0; }
+    if (ok && q->n) { if ((q->at > in->FileSize && !zeros_to(put_f, in->FileSize, q->at)) || EFI_ERR(put_f->SetPosition(put_f, q->at)) || EFI_ERR(put_f->Write(put_f, &l, q->d)) || l != q->n) ok = 0; } else if (ok && in->FileSize < q->size) { u8 o = 0; z = 1; if (!zeros_to(put_f, in->FileSize, q->size - 1) || EFI_ERR(put_f->SetPosition(put_f, q->size - 1)) || EFI_ERR(put_f->Write(put_f, &z, &o))) ok = 0; }
+    stdfs_hold--; return ok;
+}
+static int dq_busy; static void dq_one(void) {
+    Dq *q; int ok; Talk t; while (xchg_(&dq_lock, 1)) pause_(); if ((q = dq_first)) { dq_first = q->next; if (!dq_first) dq_last = 0; dq_bytes -= q->n + 200; } dq_lock = 0; if (!q) return; dq_busy++; { u64 t0 = ticks_ms();
+    if (q->op == O_PUT) ok = put_file(q), lx_ntalk++; else { put_done(); memset(&t, 0, sizeof t); t.op = q->op; t.a = q->a; t.b = q->b; t.p = q->d ? (void *)q->d : ""; t.n = q->n; ok = do_talk_(&t); } if (!ok) klog("programs: %s could not be %s\n", q->a, q->op == O_REMOVE ? "removed" : q->op == O_RENAME ? "renamed" : "written"), dq_bad = q->op != O_REMOVE;
+    if ((t0 = ticks_ms() - t0) > 300) klog("programs: the disk took %d ms for %d, %s, %d bytes at %d of %d\n", (int)t0, q->op, q->a, (int)q->n, (int)q->at, (int)q->size); }
+    free(q->a); free(q->b); free(q->d); free(q); dq_busy--;
+}
+void lx_disk(int all) { u64 t = ticks_ms(); if (dq_busy) return; while (dq_first && (all || ticks_ms() - t < 3)) dq_one(); if (!dq_first) put_done(); }      /* main, often: at most some milliseconds of it, or all */
+static void dq_put(int op, const char *a, const char *b, u8 *d, u64 at, u64 n, u64 size) { Dq *q = calloc(1, sizeof *q); if (!q) { free(d); dq_bad = 1; return; } q->op = op; q->a = strdup(a); q->b = b ? strdup(b) : 0; q->d = d; q->at = at; q->n = n; q->size = size; while (xchg_(&dq_lock, 1)) pause_(); if (dq_last) dq_last->next = q; else dq_first = q; dq_last = q; dq_bytes += n + 200; dq_lock = 0; }
+int lx_queued(void) { return (int)(dq_bytes >> 10); }
+static int own(const char *p) { return under(p, "/home/.firefox"); } static int queued_(const char *p) { return own(p) || under(p, "/home/downloads"); }
+/* does a question about p have to wait for the queue? Only if something in there is about the same file, a folder above it, or something below it */
+static int near_(const char *p, const char *q) { size_t n, m; if (!p || !q) return 0; n = strlen(p); m = strlen(q); if (n > m) n = m; return !strnicmp(p, q, n) && ((!p[n] && !q[n]) || p[n] == '/' || q[n] == '/'); }
+static int dq_about(const char *a) { Dq *q; int r = 0; while (xchg_(&dq_lock, 1)) pause_(); for (q = dq_first; q && !r; q = q->next) r = near_(a, q->a) || near_(a, q->b); dq_lock = 0; return r; }
+static int do_talk(void *x) { Talk *k = x; if (dq_first && (k->op == O_ALL || k->op == O_END || dq_about(k->a) || dq_about(k->b))) lx_disk(1); { u64 t = ticks_ms(); int r = do_talk_(x); if ((t = ticks_ms() - t) > 1000) klog("programs: the disk took %d ms for %d, %s\n", (int)t, ((Talk *)x)->op, ((Talk *)x)->a ? ((Talk *)x)->a : ""); return r; } }
 static int do_talk_(void *x) {
     Talk *t = x; u64 b[160], n = sizeof b; EFI_FILE_INFO *i = (void *)b; EFI_FILE *f; EFI_GUID g = G_FINFO; lx_ntalk++;
     switch (t->op) {
     case O_STAT: if (!(f = file_open(t->a, 0))) return 0; if (EFI_ERR(f->GetInfo(f, &g, &n, i))) { f->Close(f); return 0; } t->type = i->Attr & 0x10 ? 1 : 2; t->size = i->FileSize; t->mtime = secs(&i->Modify) + clock_skew(); f->Close(f); return 1;
     case O_READ: if (!held || strcmp(held_path, t->a)) { let_go(); if (!(held = file_open(t->a, 0))) return 0; snprintf(held_path, sizeof held_path, "%s", t->a); } if (!strcmp(t->a, OLD)) return old_read(t->p, t->at, t->n); { u8 *o = t->p; u64 at = t->at, left = t->n, l; if (EFI_ERR(held->SetPosition(held, at))) return 0; while (left) { l = left; if (EFI_ERR(held->Read(held, &l, o))) return 0; if (!l) break; o += l; left -= l; } return 1; }
     case O_WRITE: let_go(); return write_file(t->a, t->p, t->n);
-    case O_LIST: t->ne = list_dir(t->a, &t->e); return t->ne >= 0;
+    case O_LIST: t->mtime = clock_skew(); t->ne = list_dir(t->a, &t->e); return t->ne >= 0;
     case O_MKDIR: return make_dir(t->a);
     case O_REMOVE: let_go(); return remove_path(t->a);
     case O_RENAME: let_go(); if (exists(t->b) == 1 && !remove_path(t->b)) return 0; return file_rename(t->a, t->b);
@@ -62,28 +88,52 @@ static int do_talk_(void *x) {
         size_ = i->FileSize; time_ = secs(&i->Modify); changed = 1; mapped_ = fat_map(MAP, IMG); if (mapped_ && (p = page_alloc(16384))) { u64 e = fat_size(MAP) & ~(PG - 1); mapped_ = e > 8192 && img_fw(0, p, 4096) && fat_read(MAP, 0, p + 4096, 4096) && !memcmp(p, p + 4096, 4096) && img_fw(e - 4096, p, 4096) && fat_read(MAP, e - 4096, p + 4096, 4096) && !memcmp(p, p + 4096, 4096); page_free(p, 16384); } klog("programs: the image is read %s\n", mapped_ ? "directly" : "through the firmware"); return 1; }
     case O_END: let_go(); if (img) img->Close(img); img = 0; return 1;
     case O_PATCH: return patch_file(t->p, t);
-    case O_RND: random_bytes(t->p, (int)t->n); return 1;
+    case O_ALL: return 1; case O_RND: random_bytes(t->p, (int)t->n); return 1;
     case O_WRITABLE: return !path_ro(t->a);
     } return 0;
 }
 static int talk(int op, const char *a, const char *b, void *p, u64 at, u64 n, Talk *o) { Talk t; int r; memset(&t, 0, sizeof t); t.op = op; t.a = a; t.b = b; t.p = p; t.at = at; t.n = n; r = on_main(do_talk, &t); if (o) *o = t; return r; }
+/* what is in Firefox's own folder, as far as somebody has asked: nobody else changes anything there while it runs */
+typedef struct St { struct St *next; int type, known; u64 size; i64 mtime; char path[1]; } St; static St *st_[1024]; static int can_own = -1;
+static i64 now_s(void) { return lx_wall0 / 1000 + lx_ns() / 1000000000; }
+static St **st_at(const char *p) { u32 h = 5381; const char *q; St **s; for (q = p; *q; q++) h = h * 33 ^ (u8)(*q >= 'A' && *q <= 'Z' ? *q + 32 : *q); for (s = &st_[h & 1023]; *s && stricmp((*s)->path, p); s = &(*s)->next); return s; }
+static void st_set(const char *p, int type, u64 size, i64 mtime) { St **s, *n; if (!own(p)) return; s = st_at(p); if (!(n = *s)) { if (!(n = calloc(1, sizeof *n + strlen(p)))) return; strcpy(n->path, p); *s = n; } n->type = type; n->size = size; n->mtime = mtime; if (type != 1) n->known = 0; }
+static void st_drop(void) { int i; St *s; for (i = 0; i < 1024; i++) while ((s = st_[i])) st_[i] = s->next, free(s); can_own = -1; }
+/* known: everything in that folder is here, so what is not here is not there. Firefox often asks for names that are new */
+static void st_known(const char *d) { St *s = *st_at(d); if (!s) st_set(d, 0, 0, 0), s = *st_at(d); if (s) s->known = 1; }
+static void st_list(const char *d) { Talk t; int i; if (!talk(O_LIST, d, 0, 0, 0, 0, &t)) { st_set(d, 0, 0, 0); st_known(d); return; } st_set(d, 1, 0, now_s()); for (i = 0; i < t.ne; i++) { char q[1300]; snprintf(q, sizeof q, "%s/%s", d, t.e[i].name); if (!*st_at(q)) st_set(q, t.e[i].dir ? 1 : 2, t.e[i].size, secs_c(&t.e[i].mod) + t.mtime); } free(t.e); st_known(d); }
+static int stat_(const char *p, Talk *t) {
+    St *s; char d[1024], *e; if (!own(p)) return talk(O_STAT, p, 0, 0, 0, 0, t); if (!(s = *st_at(p))) { snprintf(d, sizeof d, "%s", p); e = strrchr(d, '/'); *e = 0;
+        if (own(d)) { if (!(s = *st_at(d)) || !s->known) st_list(d); s = *st_at(p); memset(t, 0, sizeof *t); if (!s) return 0; } else { int r = talk(O_STAT, p, 0, 0, 0, 0, t); st_set(p, r ? t->type : 0, t->size, t->mtime); return r; } }
+    memset(t, 0, sizeof *t); t->type = s->type; t->size = s->size; t->mtime = s->mtime; return s->type != 0;
+}
+static int writable(const char *p) { if (!own(p)) return talk(O_WRITABLE, p, 0, 0, 0, 0, 0); if (can_own < 0) can_own = talk(O_WRITABLE, p, 0, 0, 0, 0, 0); return can_own; }
+/* these change something: at once, or in the queue */
+static int change(int op, const char *a, const char *b) {
+    int r = 1; if (queued_(a) && (!b || queued_(b))) dq_put(op, a, b, 0, 0, 0, 0); else r = talk(op, a, b, op == O_WRITE ? "" : 0, 0, 0, 0); if (!r) return 0;
+    if (op == O_WRITE) st_set(a, 2, 0, now_s()); else if (op == O_MKDIR) st_set(a, 1, 0, now_s()), own(a) ? st_known(a) : (void)0; else if (op == O_REMOVE) st_set(a, 0, 0, 0); else if (op == O_RENAME) { St *s = own(a) && own(b) ? *st_at(a) : 0; if (s && s->type == 2) { u64 z = s->size; i64 m = s->mtime; st_set(b, 2, z, m); st_set(a, 0, 0, 0); } else { int c = can_own; st_drop(); can_own = c; } } return 1;
+}
 u64 lx_from(void) { return tsc_at; } u64 lx_ns(void) { u64 d = rdtsc_() - tsc_at, f = tsc_ms(); return d / f * 1000000 + d % f * 1000000 / f; }
 static int from_img(u64 at, void *b, u64 n) { return talk(O_IMG, 0, 0, b, at, n, 0); }
 /* what sildenOS wants from Firefox (linux/system/etc/firefox), made for the Linux of vm.c: here the downloads are in another place, and pages are kept in memory instead of on the disk */
-static MemEnt *mem_add(const char *path, int type); Node *mem_node(void);
+static MemEnt *mem_add(const char *path, int type); Node *mem_node(void); static u64 nkept, kept_bytes;
 static void policies(void) {
     static const char P[] = "/etc/firefox/policies/policies.json", D[] = "/home/silden/sildenOS/downloads"; char *t, *a; SqNode s, x; int i; static const char *const way[] = { "etc", "firefox", "policies", "policies.json", 0 }; MemEnt *m; if (!sq_root(&s)) return; for (i = 0; way[i]; i++) { if (!sq_find(&s, way[i], (int)strlen(way[i]), &x)) return; s = x; }
     if (s.size > 60000 || !(t = calloc(1, s.size + 100))) return; if (sq_read(&s, 0, t, s.size) < 0) { free(t); return; } if ((a = strstr(t, D))) memmove(a + 15, a + sizeof D - 1, strlen(a + sizeof D - 1) + 1), memcpy(a, "/home/downloads", 15); if ((a = strstr(t, "\"browser.cache.disk.capacity\": { \"Value\": 262144"))) { static const char N[] = "\"browser.cache.disk.enable\"  : { \"Value\": false "; memcpy(a, N, sizeof N - 1); }
     lx_mkdir("/etc/firefox/policies"); if ((m = mem_add(P, 2)) && (m->node = mem_node())) m->node->no = m->no, m->node->mode = 0644, node_write(m->node, 0, t, strlen(t)); free(t);
 }
-int lxfs_start(char *why, int n) { int r = talk(O_MOUNT, 0, 0, 0, 0, 0, 0), i; sq_raw = from_img; numbers = 1000000; if (changed) sq_drop(), changed = 0; if (r && !sq_mount()) { snprintf(why, n, "%s is damaged", IMG); return 0; } for (i = 0; memroot[i]; i++) lx_mkdir(memroot[i]); lx_mkdir("/run/user"); lx_mkdir("/run/user/1000"); policies(); return 1; }
+int lxfs_start(char *why, int n) { st_drop(); nkept = kept_bytes = 0; dq_bad = 0; int r = talk(O_MOUNT, 0, 0, 0, 0, 0, 0), i; sq_raw = from_img; numbers = 1000000; if (changed) sq_drop(), changed = 0; if (r && !sq_mount()) { snprintf(why, n, "%s is damaged", IMG); return 0; } for (i = 0; memroot[i]; i++) lx_mkdir(memroot[i]); lx_mkdir("/run/user"); lx_mkdir("/run/user/1000"); policies(); return 1; }
 void lxfs_end(void) { MemEnt *m; Node *n; while ((m = mem)) { mem = m->next; if (m->node) node_put(m->node); free(m->path); free(m->link); free(m); } while ((n = nodes)) { u64 i; nodes = n->next; if (n->dirty && n->kind == N_HOME && !n->gone) lx_sync(n); for (i = 0; i < n->npg; i++) if (n->pg[i]) pg_free(n->pg[i]); free(n->pg); free(n->db); free(n->path); free(n); } talk(O_END, 0, 0, 0, 0, 0, 0); }      /* the lists of the image stay, for the next program */
 
 /* ---- contents ---- */
 static Node *node_new(int kind, u64 size) { Node *n = calloc(1, sizeof *n); if (!n) return 0; n->kind = kind; n->refs = 1; n->size = size; n->no = ++numbers; n->mtime = lx_wall0 / 1000 + lx_ns() / 1000000000; n->next = nodes; nodes = n; return n; }
 Node *mem_node(void) { return node_new(N_MEM, 0); }
 static void node_drop(Node *n) { Node **p; u64 i; for (p = &nodes; *p && *p != n; p = &(*p)->next); if (*p) *p = n->next; for (i = 0; i < n->npg; i++) if (n->pg[i]) pg_free(n->pg[i]); free(n->pg); free(n->db); free(n->path); free(n); }
-void node_put(Node *n) { if (!n || --n->refs > 0 || n->kind == N_IMG) return; if (n->kind == N_HOME && n->dirty && !n->gone) { n->refs = 1; lx_sync(n); n->refs = 0; } node_drop(n); }
+/* files that Firefox has closed stay in memory for a while: it often opens them again */
+enum { KEEP = 400, KEEP_MB = 64 }; static u64 keeps;
+static void unkeep(Node *n) { if (n->kept) n->kept = 0, nkept--, kept_bytes -= n->size; }
+static int keep(Node *n) { if (n->kind != N_HOME || n->gone || !n->path || !own(n->path) || n->size > 1 << 20) return 0; n->mapped = 0; n->kept = ++keeps; nkept++; kept_bytes += n->size; while (nkept > KEEP || kept_bytes > (u64)KEEP_MB << 20) { Node *o = 0, *q; for (q = nodes; q; q = q->next) if (q->kept && (!o || q->kept < o->kept)) o = q; if (!o) break; unkeep(o); if (o == n) return 0; node_drop(o); } return 1; }
+void node_put(Node *n) { if (!n || --n->refs > 0 || n->kind == N_IMG) return; if (n->kind == N_HOME && n->dirty && !n->gone) { n->refs = 1; lx_sync(n); n->refs = 0; } if (!keep(n)) node_drop(n); }
 static int room(Node *n, u64 i) { u64 k; u64 *p; if (i < n->npg) return 1; k = i + 16 + i / 4; if (k > 1 << 26 || !(p = realloc(n->pg, k * 8))) return 0; memset(p + n->npg, 0, (k - n->npg) * 8); n->pg = p; n->npg = k; return 1; }
 /* page i of it, with what belongs there. 0: no memory, or the disk did not answer. Behind the end: only zeros */
 u64 node_page(Node *n, u64 i, int make) {
@@ -96,8 +146,16 @@ u64 node_page(Node *n, u64 i, int make) {
 i64 node_read(Node *n, u64 at, void *b, u64 len) { u8 *o = b; u64 done = 0; if (at >= n->size) return 0; if (len > n->size - at) len = n->size - at; while (done < len) { u64 k = PG - ((at + done) & (PG - 1)), p; if (k > len - done) k = len - done; if (!(p = node_page(n, (at + done) / PG, 0))) return done ? (i64)done : -5; memcpy(o + done, (u8 *)p + ((at + done) & (PG - 1)), k); done += k; } return (i64)done; }
 i64 node_write(Node *n, u64 at, const void *b, u64 len) { const u8 *o = b; u64 done = 0; if (at > 1ULL << 38 || at + len > 1ULL << 38) return -27; while (done < len) { u64 k = PG - ((at + done) & (PG - 1)), p; if (k > len - done) k = len - done; if (!(p = node_page(n, (at + done) / PG, 1))) break; memcpy((u8 *)p + ((at + done) & (PG - 1)), o + done, k); done += k; } if (at + done > n->size) n->size = at + done; n->dirty = 1; node_touch(n, at, done); n->mtime = lx_wall0 / 1000 + lx_ns() / 1000000000; return done ? (i64)done : len ? -28 : 0; }
 i64 lx_size(Node *n, u64 size) { u64 i; if (n->kind == N_IMG) return -30; if (size > 1ULL << 38) return -27; if (size < n->size) { u64 p; if (size & (PG - 1) && (p = node_page(n, size / PG, 1))) memset((u8 *)p + (size & (PG - 1)), 0, PG - (size & (PG - 1))), node_touch(n, size, 1); for (i = (size + PG - 1) / PG; i < n->npg; i++) if (n->pg[i]) pg_free(n->pg[i]), n->pg[i] = 0; if (n->kind == N_HOME && n->sq.size > size) n->sq.size = size; } n->size = size; n->dirty = 1; return 0; }
+#define HAS_(x) ((x) < n->npg && n->pg[x] && (n->mapped || ((x) / 8 < n->ndb && n->db[(x) / 8] >> ((x) & 7) & 1)))
+static i64 sync_later(Node *n) {
+    u64 i, k, all = (n->size + PG - 1) / PG; u8 *t; if (dq_bytes > 32 << 20) talk(O_ALL, 0, 0, 0, 0, 0, 0);
+    if (!home_root && n->size <= 256 << 10) { if (!(t = malloc(n->size + 1))) return -12; if (node_read(n, 0, t, n->size) != (i64)n->size) { free(t); return -5; } dq_put(O_WRITE, n->path, 0, t, 0, n->size, 0); }
+    else { for (i = 0; i < all; i = k) { u64 m, j; if (!HAS_(i)) { k = i + (!n->mapped && !(i & 7) && (i / 8 >= n->ndb || !n->db[i / 8]) ? 8 : 1); continue; } for (k = i; k < all && k - i < 64 && HAS_(k); k++); m = (k - i) * PG; if (!(t = malloc(m))) return -12; for (j = i; j < k; j++) memcpy(t + (j - i) * PG, (void *)n->pg[j], PG); if (i * PG + m > n->size) m = n->size - i * PG; dq_put(O_PUT, n->path, 0, t, i * PG, m, n->size); if (dq_bytes > 48 << 20) talk(O_ALL, 0, 0, 0, 0, 0, 0); }
+        dq_put(O_PUT, n->path, 0, 0, 0, 0, n->size); }
+    if (!n->mapped) n->dirty = 0; if (n->db) memset(n->db, 0, n->ndb); n->nd = 0; n->sq.size = n->size; st_set(n->path, 2, n->size, n->mtime); if (dq_bad) { dq_bad = 0; return -5; } return 0;
+}
 i64 lx_sync(Node *n) { if (n->path && !strcmp(n->path, OLD)) { n->dirty = 0; return 0; }      /* the old disk is mended in memory, for as long as somebody has it open. The file stays as it is */
-    u8 *t; int ok; if (n->kind != N_HOME || !n->dirty || n->gone) return 0; if (n->path && ((home_root && !strncmp(n->path, "/home/", 6)) || n->size > 256 << 10)) { Talk go; go.n = 0; do ok = talk(O_PATCH, n->path, 0, n, go.n, 0, &go); while (ok && go.n); if (!ok) { klog("programs: %s could not be written\n", n->path); return -5; } if (!n->mapped) n->dirty = 0; if (n->db) memset(n->db, 0, n->ndb); n->nd = 0; n->sq.size = n->size; return 0; } if (!(t = malloc(n->size + 1))) return -12; if (node_read(n, 0, t, n->size) != (i64)n->size) { free(t); return -5; } ok = talk(O_WRITE, n->path, 0, t, 0, n->size, 0); free(t); if (!ok) { klog("programs: %s could not be written\n", n->path); return -5; } n->dirty = 0; if (n->db) memset(n->db, 0, n->ndb); n->nd = 0; n->sq.size = n->size; return 0; }
+    u8 *t; int ok; if (n->kind != N_HOME || !n->dirty || n->gone) return 0; if (n->path && queued_(n->path)) return sync_later(n); if (n->path && ((home_root && !strncmp(n->path, "/home/", 6)) || n->size > 256 << 10)) { Talk go; go.n = 0; do ok = talk(O_PATCH, n->path, 0, n, go.n, 0, &go); while (ok && go.n); if (!ok) { klog("programs: %s could not be written\n", n->path); return -5; } if (!n->mapped) n->dirty = 0; if (n->db) memset(n->db, 0, n->ndb); n->nd = 0; n->sq.size = n->size; return 0; } if (!(t = malloc(n->size + 1))) return -12; if (node_read(n, 0, t, n->size) != (i64)n->size) { free(t); return -5; } ok = talk(O_WRITE, n->path, 0, t, 0, n->size, 0); free(t); if (!ok) { klog("programs: %s could not be written\n", n->path); return -5; } n->dirty = 0; if (n->db) memset(n->db, 0, n->ndb); n->nd = 0; n->sq.size = n->size; return 0; }
 void lx_random(void *b, u64 n) { random_bytes(b, (int)n); }
 void node_touch(Node *n, u64 at, u64 len) { u64 i = at / PG, e = (at + len + PG - 1) / PG; if (n->kind != N_HOME) return; if ((e + 7) / 8 > n->ndb) { u64 k = (e + 7) / 8 + 64 + e / 32; u8 *p = realloc(n->db, k); if (!p) { n->mapped = 1; return; } memset(p + n->ndb, 0, k - n->ndb); n->db = p; n->ndb = k; } for (; i < e; i++) if (!(n->db[i / 8] >> (i & 7) & 1)) n->db[i / 8] |= 1 << (i & 7), n->nd++; if (n->nd >= 256) lx_sync(n); }      /* not more than 1 MB of each file waits for the disk */
 u64 lx_free(u64 *all) { *all = 64ULL << 30; return 32ULL << 30; }
@@ -118,7 +176,8 @@ static void look_at(Loc *l, const SqNode *dir, const char *name, int len) {
     else if (under(p, "/dev")) { l->where = L_DEV; if (!strcmp(p, "/dev")) l->type = 1, l->no = 3; else if ((i = dev_of(p)) >= 0) l->type = devs[i].kind == -2 ? 1 : devs[i].kind < 3 && devs[i].kind != F_TTY ? 3 : devs[i].kind == F_SOUND ? 6 : 5, l->no = 10 + i; l->mode = l->type >= 5 ? 0666 : 0755; }
     else if (under(p, "/proc")) { l->where = L_PROC; l->type = procfs_type(p); l->no = 5000 + crc32(0, p, strlen(p)); l->mode = l->type == 2 ? 0444 : 0555; }
     else if (hidden(p)) l->where = L_HOME;
-    else if (in_host(p)) { l->where = L_HOME; if (talk(O_STAT, p, 0, 0, 0, 0, &t)) { Node *n = open_home(p); l->type = t.type; l->size = n ? n->size : t.size; l->mtime = n && n->dirty ? n->mtime : t.mtime ? t.mtime : 1; l->no = 1ULL << 32 | crc32(0, p, strlen(p)); l->mode = 0755; } }
+    else if (!strcmp(p, "/home")) l->where = L_HOME, l->type = 1, l->no = 2, l->mode = 0755;      /* it is on the way to every file of Firefox: nobody has to ask the disk */
+    else if (in_host(p)) { l->where = L_HOME; if (stat_(p, &t)) { Node *n = open_home(p); l->type = t.type; l->size = n ? n->size : t.size; l->mtime = n && n->dirty ? n->mtime : t.mtime ? t.mtime : 1; l->no = 1ULL << 32 | crc32(0, p, strlen(p)); l->mode = 0755; } }
     else { l->where = L_IMG; if (!dir) { if (sq_root(&l->sq)) l->type = 1; } else if (sq_find(dir, name, len, &l->sq)) l->type = l->sq.type; if (l->type) l->mode = l->sq.mode & 07777, l->size = l->type == 1 ? 4096 : l->sq.size, l->mtime = l->sq.mtime, l->no = l->sq.no; else if (!strcmp(p, "/")) l->type = 1, l->no = 1, l->mode = 0755; }
 }
 int lx_link(const Loc *l, char *o, int cap) { MemEnt *m; int i; if (l->type != 3) return -22; if (l->where == L_IMG) { SqNode s = l->sq; return sq_link(&s, o, cap); } if (l->where == L_MEM) { if (!(m = mem_at(l->path)) || !m->link) return -22; return snprintf(o, cap, "%s", m->link); } if (l->where == L_PROC) return procfs_link(l->path, o, cap); i = dev_of(l->path); if (i < 0) return -22; return devs[i].kind < 0 ? snprintf(o, cap, "/proc/self/fd") : snprintf(o, cap, "/proc/self/fd/%d", devs[i].kind); }
@@ -144,13 +203,13 @@ again:
 File *file_new(int kind) { File *f = calloc(1, sizeof *f); if (f) f->refs = 1, f->kind = kind; return f; }
 i64 lx_open(const char *path, int flags, int mode, File **out) {
     Loc l; int r = lx_find(&l, path, flags & 0x20000 ? 0 : 1), w = flags & 3, d; File *f; Node *n = 0; *out = 0;      /* 0x20000: O_NOFOLLOW */
-    if (r == -2 && l.up && flags & 0x40) { MemEnt *m; if (l.where == L_HOME && in_home(l.path)) { if (!talk(O_WRITABLE, l.path, 0, 0, 0, 0, 0) || !talk(O_WRITE, l.path, 0, "", 0, 0, 0)) return -30; } else if (l.where == L_MEM) { if (!(m = mem_add(l.path, 2)) || !(m->node = mem_node())) return -28; m->node->mode = mode & 0777; m->node->no = m->no; } else return -30; r = lx_find(&l, l.path, 0); } else if (!r && (flags & 0xC0) == 0xC0) return -17;
+    if (r == -2 && l.up && flags & 0x40) { MemEnt *m; if (l.where == L_HOME && in_home(l.path)) { if (!writable(l.path) || !change(O_WRITE, l.path, 0)) return -30; } else if (l.where == L_MEM) { if (!(m = mem_add(l.path, 2)) || !(m->node = mem_node())) return -28; m->node->mode = mode & 0777; m->node->no = m->no; } else return -30; r = lx_find(&l, l.path, 0); } else if (!r && (flags & 0xC0) == 0xC0) return -17;
     if (r) return r; if (l.type == 3) return flags & 0x200000 ? ((f = file_new(F_DIR)) ? (f->path = strdup(l.path), f->flags = flags, *out = f, 0) : -12) : -40; if (l.type == 1) { if (w || flags & 0x40) return -21; if (!(f = file_new(F_DIR))) return -12; f->path = strdup(l.path); f->flags = flags; *out = f; return 0; } if (flags & 0x10000) return -20;
     if (l.where == L_DEV) { d = dev_of(l.path); if (d < 0) return -2; if (!(f = file_new(devs[d].kind))) return -12; f->path = strdup(l.path); f->flags = flags; *out = f; return 0; }
     if (l.where == L_PROC) { if (w) return -13; if (!(f = file_new(F_TEXT))) return -12; f->path = strdup(l.path); f->flags = flags; f->text = procfs_text(l.path, &f->ntext); if (!f->text) { free(f->path); free(f); return -2; } *out = f; return 0; }
     if (l.type != 2) return -6; if (w && (l.where == L_IMG || (l.where == L_HOME && !in_home(l.path) && strcmp(l.path, OLD)))) return -30;
     if (l.where == L_MEM) n = l.node, n->refs++;
-    else if (l.where == L_HOME) { if ((n = open_home(l.path))) n->refs++; else { if (!(n = node_new(N_HOME, l.size))) return -12; n->path = strdup(l.path); n->sq.size = l.size; n->mtime = l.mtime; n->mode = 0755; n->no = l.no; } }
+    else if (l.where == L_HOME) { if ((n = open_home(l.path))) unkeep(n), n->refs++; else { if (!(n = node_new(N_HOME, l.size))) return -12; n->path = strdup(l.path); n->sq.size = l.size; n->mtime = l.mtime; n->mode = 0755; n->no = l.no; } }
     else { for (n = nodes; n && !(n->kind == N_IMG && n->no == l.sq.no); n = n->next); if (n) n->refs++; else { if (!(n = node_new(N_IMG, l.sq.size))) return -12; n->sq = l.sq; n->no = l.sq.no; n->mtime = l.sq.mtime; n->mode = l.sq.mode & 07777; } }
     if (!(f = file_new(F_NODE))) { node_put(n); return -12; } if (flags & 0x200 && w) lx_size(n, 0); f->node = n; f->path = strdup(l.path); f->flags = flags; *out = f; return 0;
 }
@@ -167,20 +226,21 @@ int lx_list(File *f) {
     Loc l; int r, i; MemEnt *m; if (f->sub) return 0; f->sub = 1; if ((r = lx_find(&l, f->path, 1))) return r; ent_add(f, ".", 1, l.no); ent_add(f, "..", 1, l.no); { size_t n = strlen(l.path); for (m = mem; m; m = m->next) if ((n == 1 ? m->path[1] : !strncmp(m->path, l.path, n) && m->path[n] == '/') && !strchr(m->path + n + (n > 1), '/')) ent_add(f, m->path + n + (n > 1), m->type, m->no); }
     if (l.where == L_IMG && l.sq.type == 1) { u32 at = 0, no; char nm[260]; int ty; while (sq_list(&l.sq, &at, nm, &ty, &no)) ent_add(f, nm, ty, no); }
     if (!strcmp(l.path, "/")) { ent_add(f, "home", 1, 2); ent_add(f, "programs", 1, 4); ent_add(f, "dev", 1, 3); ent_add(f, "proc", 1, 5); }
-    if (l.where == L_HOME) { Talk t; if (talk(O_LIST, l.path, 0, 0, 0, 0, &t)) { for (i = 0; i < t.ne; i++) { char q[1300]; snprintf(q, sizeof q, "%s/%s", l.path, t.e[i].name); if (hidden(q)) continue; ent_add(f, t.e[i].name, t.e[i].dir ? 1 : 2, 1ULL << 32 | (u32)i + 7); } free(t.e); } }
+    if (l.where == L_HOME && own(l.path)) { Talk t; size_t n = strlen(l.path); St *e; stat_(l.path, &t); if (!(e = *st_at(l.path)) || !e->known) st_list(l.path); for (i = 0; i < 1024; i++) for (e = st_[i]; e; e = e->next) if (e->type && !strnicmp(e->path, l.path, n) && e->path[n] == '/' && !strchr(e->path + n + 1, '/')) ent_add(f, e->path + n + 1, e->type, 1ULL << 32 | crc32(0, e->path, strlen(e->path))); }
+    else if (l.where == L_HOME) { Talk t; if (talk(O_LIST, l.path, 0, 0, 0, 0, &t)) { for (i = 0; i < t.ne; i++) { char q[1300]; snprintf(q, sizeof q, "%s/%s", l.path, t.e[i].name); if (hidden(q)) continue; ent_add(f, t.e[i].name, t.e[i].dir ? 1 : 2, 1ULL << 32 | (u32)i + 7); } free(t.e); } }
     if (l.where == L_DEV) for (i = 0; i < NDEV; i++) ent_add(f, devs[i].n, devs[i].kind == -2 ? 1 : devs[i].kind < 3 ? 3 : 5, 10 + i); if (l.where == L_PROC) { Ent *e = 0; int n = procfs_list(l.path, &e); for (i = 0; i < n; i++) ent_add(f, e[i].name, e[i].type, e[i].no); free(e); } return 0;
 }
-i64 lx_mkdir(const char *p) { Loc l; int r = lx_find(&l, p, 0); if (!r) return -17; if (r != -2 || !l.up) { MemEnt *m; if (!strncmp(p, "/var/", 5) && !mem_at(p) && in_mem(p)) { m = mem_add(p, 1); return m ? 0 : -12; } return r; } if (l.where == L_MEM) return mem_add(l.path, 1) ? 0 : -12; if (l.where == L_HOME && in_home(l.path)) return talk(O_WRITABLE, l.path, 0, 0, 0, 0, 0) && talk(O_MKDIR, l.path, 0, 0, 0, 0, 0) ? 0 : -30; return -30; }
+i64 lx_mkdir(const char *p) { Loc l; int r = lx_find(&l, p, 0); if (!r) return -17; if (r != -2 || !l.up) { MemEnt *m; if (!strncmp(p, "/var/", 5) && !mem_at(p) && in_mem(p)) { m = mem_add(p, 1); return m ? 0 : -12; } return r; } if (l.where == L_MEM) return mem_add(l.path, 1) ? 0 : -12; if (l.where == L_HOME && in_home(l.path)) return writable(l.path) && change(O_MKDIR, l.path, 0) ? 0 : -30; return -30; }
 i64 lx_symlink(const char *to, const char *p) { Loc l; MemEnt *m; int r = lx_find(&l, p, 0); if (!r) return -17; if (r != -2 || !l.up) return r; if (l.where != L_MEM) return -1; if (!(m = mem_add(l.path, 3)) || !(m->link = strdup(to))) return -12; return 0; }
 i64 lx_unlink(const char *p, int dir) {
     Loc l; int r = lx_find(&l, p, 0); MemEnt **q, *m; Node *n; if (r) return r; if (dir && l.type != 1) return -20; if (!dir && l.type == 1) return -21;
     if (l.where == L_MEM) { size_t k = strlen(l.path); int i; for (i = 0; memroot[i]; i++) if (!strcmp(l.path, memroot[i])) return -16; if (dir) for (m = mem; m; m = m->next) if (!strncmp(m->path, l.path, k) && m->path[k] == '/') return -39; for (q = &mem; (m = *q); q = &m->next) if (!strcmp(m->path, l.path)) { *q = m->next; if (m->node) node_put(m->node); free(m->path); free(m->link); free(m); return 0; } return -2; }
-    if (l.where != L_HOME || !in_home(l.path) || !strcmp(l.path, "/home")) return -30; if (dir) { Talk t; if (talk(O_LIST, l.path, 0, 0, 0, 0, &t)) { free(t.e); if (t.ne) return -39; } } if ((n = open_home(l.path))) { u64 i; for (i = 0; i < (n->size + PG - 1) / PG; i++) node_page(n, i, 0); n->gone = 1; }      /* who has it open keeps it */
-    return talk(O_WRITABLE, l.path, 0, 0, 0, 0, 0) && talk(O_REMOVE, l.path, 0, 0, 0, 0, 0) ? 0 : -30;
+    if (l.where != L_HOME || !in_home(l.path) || !strcmp(l.path, "/home")) return -30; if (dir && own(l.path)) { File f; int k; memset(&f, 0, sizeof f); f.path = l.path; lx_list(&f); k = f.nent; free(f.ent); if (k > 2) return -39; } else if (dir) { Talk t; if (talk(O_LIST, l.path, 0, 0, 0, 0, &t)) { free(t.e); if (t.ne) return -39; } } if ((n = open_home(l.path)) && n->kept) unkeep(n), node_drop(n); else if (n) { u64 i; for (i = 0; i < (n->size + PG - 1) / PG; i++) node_page(n, i, 0); n->gone = 1; }      /* who has it open keeps it */
+    return writable(l.path) && change(O_REMOVE, l.path, 0) ? 0 : -30;
 }
 i64 lx_rename(const char *a, const char *b, int no) {
     Loc x, y; int r = lx_find(&x, a, 0), r2; Node *n, *o; MemEnt *m; if (r) return r; r2 = lx_find(&y, b, 0); if (r2 && (r2 != -2 || !y.up)) return r2; if (!r2 && no) return -17; if (!strcmp(x.path, y.path)) return 0; if (x.where != y.where) return -18; if (!r2) { if (x.type != 1 && y.type == 1) return -21; if (x.type == 1 && y.type != 1) return -20; }
     if (x.where == L_MEM) { size_t k = strlen(x.path); if (!strncmp(y.path, x.path, k) && y.path[k] == '/') return -22; if (!r2 && (r = (int)lx_unlink(y.path, y.type == 1))) return r; for (m = mem; m; m = m->next) if (!strncmp(m->path, x.path, k) && (!m->path[k] || m->path[k] == '/')) { char t[2048]; snprintf(t, sizeof t, "%s%s", y.path, m->path + k); free(m->path); m->path = strdup(t); } return 0; }
-    if (x.where != L_HOME || !in_home(x.path) || !in_home(y.path) || !talk(O_WRITABLE, y.path, 0, 0, 0, 0, 0)) return -30; if ((n = open_home(x.path)) && n->dirty) lx_sync(n); if ((o = open_home(y.path))) { u64 i; for (i = 0; i < (o->size + PG - 1) / PG; i++) node_page(o, i, 0); o->gone = 1; }
-    if (!r2 && y.type == 1 && (r = (int)lx_unlink(y.path, 1))) return r; if (!talk(O_RENAME, x.path, y.path, 0, 0, 0, 0)) return -5; if (n) free(n->path), n->path = strdup(y.path); return 0;
+    if (x.where != L_HOME || !in_home(x.path) || !in_home(y.path) || !writable(y.path)) return -30; if ((n = open_home(x.path)) && n->dirty) lx_sync(n); if ((o = open_home(y.path)) && o->kept) unkeep(o), node_drop(o); else if (o) { u64 i; for (i = 0; i < (o->size + PG - 1) / PG; i++) node_page(o, i, 0); o->gone = 1; }
+    if (!r2 && y.type == 1 && (r = (int)lx_unlink(y.path, 1))) return r; if (x.type == 1) for (o = nodes; o; ) { Node *z = o->next; if (o->kept) unkeep(o), node_drop(o); o = z; } if (!change(O_RENAME, x.path, y.path)) return -5; if (n) free(n->path), n->path = strdup(y.path); return 0;
 }

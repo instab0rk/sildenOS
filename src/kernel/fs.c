@@ -146,7 +146,7 @@ static int list_in(EFI_FILE *d, Entry **out) {
         if (k == cap) e = realloc(e, (cap *= 2) * sizeof *e);
         memset(&e[k], 0, sizeof *e);
         from16(e[k].name, i->Name, sizeof e[k].name); e[k].size = i->FileSize; e[k].dir = (i->Attr & 0x10) != 0;
-        e[k].mod.year = i->Modify.Year; e[k].mod.month = i->Modify.Month; e[k].mod.day = i->Modify.Day; e[k].mod.hour = i->Modify.Hour; e[k].mod.min = i->Modify.Minute;
+        e[k].mod.year = i->Modify.Year; e[k].mod.month = i->Modify.Month; e[k].mod.day = i->Modify.Day; e[k].mod.hour = i->Modify.Hour; e[k].mod.min = i->Modify.Minute; e[k].mod.sec = i->Modify.Second;
         k++;
     }
     qsort(e, k, sizeof *e, by_name);

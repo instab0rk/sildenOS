@@ -52,9 +52,9 @@ static void tree(Surf *s, int x, int y, Box c) { int i; for (i = 0; i < s->nsub;
 static void menus(Surf *s, Box c) { int i, x, y; for (i = 0; i < s->nsub; i++) { if (s->sub[i]->ismenu) { if (!s->sub[i]->mapped) continue; where_(s->sub[i], &x, &y); tree(s->sub[i], x, y, c); } menus(s->sub[i], c); } }
 static int covers(Surf *s, Box c) { int i, x, y; where_(s, &x, &y); if (s->px && s->opaque && c.x >= x && c.y >= y && c.x + c.w <= x + s->w && c.y + c.h <= y + s->h) return 1; for (i = 0; i < s->nsub; i++) if (!s->sub[i]->ismenu && covers(s->sub[i], c)) return 1; return 0; }
 static void compose(Box c) {
-    int i, k, x, y; if (!wl_pic || !cut(&c, 0, 0, wl_w, wl_h)) return; for (i = ntop - 1; i >= 0 && !(top[i]->mapped && covers(top[i], c)); i--);
+    int i, k, x, y; if (!wl_pic || !cut(&c, 0, 0, wl_w, wl_h)) return; { int big = c.w * c.h > 16384; if (big) wlx_free(1); for (i = ntop - 1; i >= 0 && !(top[i]->mapped && covers(top[i], c)); i--);
     if (i < 0) { for (k = c.y; k < c.y + c.h; k++) memset(wl_pic + (size_t)k * wl_w + c.x, 0, c.w * 4); i = 0; } for (; i < ntop; i++) if (top[i]->mapped) { where_(top[i], &x, &y); tree(top[i], x, y, c); menus(top[i], c); }
-    if (drag.on && drag.icon) tree(drag.icon, px_ + drag.icon->x, py_ + drag.icon->y, c); dirty(c.y, c.y + c.h); wl_pictures++;
+    if (drag.on && drag.icon) tree(drag.icon, px_ + drag.icon->x, py_ + drag.icon->y, c); if (big) wlx_free(0); } dirty(c.y, c.y + c.h); wl_pictures++;
 }
 static void around(Surf *s, Box *b) { int i, x, y; where_(s, &x, &y); if (s->px) join(b, x, y, s->w, s->h); for (i = 0; i < s->nsub; i++) around(s->sub[i], b); }
 static void redo(Surf *s) { Box b; memset(&b, 0, sizeof b); around(s, &b); compose(b); }
@@ -129,9 +129,9 @@ static void commit(Surf *s) {
     if (s->newbuf) {
         s->newbuf = 0; if (!s->pend) { if (s->px) { Box b; memset(&b, 0, sizeof b); if (shown(s)) around(s, &b); free(s->px); s->px = 0; s->w = s->h = 0; if (s->ismenu) { s->mapped = 0; forget(s); refocus(); } else if (s->role && was) unmap(s); if (b.w > 0) compose(b); } }
         else {
-            Obj *b = s->pend; Pool *p = b->u.buf.pool; int k = s->pscale > 0 && s->pscale < 5 ? s->pscale : 1, w = b->u.buf.w, h = b->u.buf.h, y; Box d; (void)k;
+            Obj *b = s->pend; Pool *p = b->u.buf.pool; int k = s->pscale > 0 && s->pscale < 5 ? s->pscale : 1, w = b->u.buf.w, h = b->u.buf.h; Box d; (void)k;
             if (w != s->w || h != s->h || !s->px) { if (s->px && shown(s)) around(s, &old); free(s->px); s->px = malloc((size_t)w * h * 4); if (!s->px) { s->w = s->h = 0; c->dead = 1; return; } s->w = w; s->h = h; full = 1; } argb = b->u.buf.fmt == 0; d = s->dmg; if (full) d.x = d.y = 0, d.w = w, d.h = h;
-            if (cut(&d, 0, 0, w, h)) for (y = d.y; y < d.y + d.h; y++) if (!wlx_read(p->o, (u64)b->u.buf.off + (u64)y * b->u.buf.stride + d.x * 4, s->px + (size_t)y * w + d.x, d.w * 4)) break;
+            if (cut(&d, 0, 0, w, h)) wlx_copy(p->o, (u64)b->u.buf.off + (u64)d.y * b->u.buf.stride + d.x * 4, b->u.buf.stride, s->px + (size_t)d.y * w + d.x, w * 4, d.w * 4, d.h);
             s->opaque = solid(s, argb); ev(c, b->id, 0, ""); s->pend = 0; if (!full) { int x, z; where_(s, &x, &z); now = d; now.x += x; now.y += z; s->dmg.w = 0; if (shown(s)) compose(now); goto rest; }
         }
     }

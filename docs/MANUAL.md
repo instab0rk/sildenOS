@@ -218,7 +218,7 @@ code runs directly on the processor, and what it asks Linux for is answered by s
 - **The network** is there: programs can connect to others (TCP) and look up names. Nobody can connect to them from outside. What they do goes through sildenOS' own network and firewall.
 - **Not yet**: windows of programs other than Firefox, and full-screen programs in the terminal such as `top`.
 - **How it is made**: `box.c` (the space, and the way in and out of it), `lx.c` (processes, signals and the calls), `lxfs.c` (files), `lxsock.c` (sockets), `vdso.c` (the clock, which programs read without
-  asking), `sqfs.c` and `zstd.c` (the image). Up to six processor threads run what is ready to run, and sleep when nothing is. `tests/vm/lx.py` and `tests/vm/lxhard.py` test it.
+  asking), `sqfs.c` and `zstd.c` (the image). Up to eight processor threads run what is ready to run, those that need little first, and sleep when nothing is. What Firefox changes in its folder goes through a queue (`lxfs.c`) that the main core empties when it has time, so that nobody waits for the disk. `tests/vm/lx.py` and `tests/vm/lxhard.py` test it.
 
 ## All cores, with hyperthreading
 
@@ -501,7 +501,7 @@ no Linux underneath and no virtual machine. sildenOS answers what it asks an ope
   there. `/system/linux/linux.cfg` may hold `mb=4000`, `cores=6` and `append=scale=2` (larger pages). `src/kernel/vm.c` (processors, memory), `vmdev.c` (disks, network, screen, keys),
   `share.c` (shared folder, clipboard), and `linux/`: the kernel, `base.sh` for the image with the programs, `system/` with the start program and the installer. See `linux/README`.
 - `linux test` measures how well that Linux runs on this PC, `linux status` says what it uses. Tests: `tests/vm/foxdirect.py` (Firefox), `tests/vm/ffvideo.py` (a video with sound, fingers),
-  `tests/vm/foxmove.py` (moving), `tests/vm/foxhang.py` (other programs beside it), `tests/host/wl_fuzz.c` (nonsense for its windows), and for the virtual machine `tests/vm/linux.py`, `tests/vm/firefox.py`, and after that one `tests/vm/share.py` (files, clipboard), `tests/vm/sharepic.py` (pictures on the clipboard) and `tests/vm/files.py` (the shared folder compared with a normal one).
+  `tests/vm/foxmove.py` (moving), `tests/vm/foxhang.py` (other programs beside it), `tests/vm/foxspeed.py` (how long pictures and a video take, and where the time goes), `tests/vm/lxqueue.py` (its files on the way to the disk), `tests/host/wl_fuzz.c` (nonsense for its windows), and for the virtual machine `tests/vm/linux.py`, `tests/vm/firefox.py`, and after that one `tests/vm/share.py` (files, clipboard), `tests/vm/sharepic.py` (pictures on the clipboard) and `tests/vm/files.py` (the shared folder compared with a normal one).
 
 ## Wi-Fi
 
