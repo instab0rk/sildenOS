@@ -3,7 +3,7 @@
  * MediaTek's chips (MT7921, MT7922) come without a program of their own; loading it: Linux, drivers/bluetooth/btmtk.c (ISC licence). Test, with a chip made of Python: tests/vm/bluetooth.py */
 #include "kernel.h"
 #include "fiber.h"
-int xhci_find(int (*is)(int speed, const u8 *dev), char *say, int n, int *busy), xhci_ctl(int type, int req, int val, int idx, void *d, int len, int ms), xhci_out(const u8 *d, int n, int ms), xhci_pipes(const int *addr, const int *max, int every), xhci_hear(int i, void (*fn)(const u8 *, int n, int bad)); void xhci_close(void);
+int xhci_find(int who, int (*is)(int speed, const u8 *dev), char *say, int n, int *busy), xhci_ctl(int who, int type, int req, int val, int idx, void *d, int len, int ms), xhci_out(int who, const u8 *d, int n, int ms), xhci_pipes(int who, const int *addr, const int *max, int every), xhci_hear(int who, int i, void (*fn)(const u8 *, int n, int bad)); void xhci_close(int who);
 typedef struct { u8 Type, Req; u16 Value, Index, Len; } Req; typedef EFI_STATUS (*Heard)(void *data, u64 len, void *ctx, u32 status);
 typedef struct Hc { EFI_STATUS (*Can)(struct Hc *, u8 *speed, u8 *ports, u8 *wide); void *Reset, *GetState, *SetState;
     EFI_STATUS (*Control)(struct Hc *, u8 addr, u8 speed, u64 max, Req *, int dir, void *data, u64 *len, u64 ms, void *tt, u32 *res);
@@ -32,20 +32,20 @@ static int known(Hc *h) {
     u8 d[32]; int a, sp, miss = 0; static const u8 order[] = { 0, 2, 1 }; for (a = 1; a < 128 && miss < 40; a++) { u64 t = ticks_ms(); for (sp = 0; sp < 3; sp++) { memset(d, 0, 32); if (ctl_(h, a, order[sp], sp == 2 ? 8 : 64, 0x80, 6, 0x100, 0, d, 18, 100) == 18 && d[1] == 1) break; if (ticks_ms() - t > 250) return 0; } if (sp == 3) { miss++; continue; } miss = 0; if ((d[4] == 0xE0 || d[4] == 0xEF || d[4] == 0 || d[4] == 0xFF) && looks(h, a, order[sp], max_of(order[sp], d[7]), d)) return 1; } return 0;
 }
 /* The same calls, for our own driver (xhci.c) in place of the firmware's */
-static EFI_STATUS own_ctl(Hc *h, u8 a, u8 sp, u64 mx, Req *r, int dir, void *d, u64 *len, u64 ms, void *t, u32 *res) { int k = xhci_ctl(r->Type, r->Req, r->Value, r->Index, d, r->Len, (int)ms); if (k < 0) return 0x8000000000000007ULL; *len = k; return 0; }
-static EFI_STATUS own_bulk(Hc *h, u8 a, u8 ep, u8 sp, u64 mx, u8 nb, void **d, u64 *len, u8 *tog_, u64 ms, void *t, u32 *res) { return xhci_out(d[0], (int)*len, (int)ms) ? 0 : 0x8000000000000007ULL; }
+static EFI_STATUS own_ctl(Hc *h, u8 a, u8 sp, u64 mx, Req *r, int dir, void *d, u64 *len, u64 ms, void *t, u32 *res) { int k = xhci_ctl(0, r->Type, r->Req, r->Value, r->Index, d, r->Len, (int)ms); if (k < 0) return 0x8000000000000007ULL; *len = k; return 0; }
+static EFI_STATUS own_bulk(Hc *h, u8 a, u8 ep, u8 sp, u64 mx, u8 nb, void **d, u64 *len, u8 *tog_, u64 ms, void *t, u32 *res) { return xhci_out(0, d[0], (int)*len, (int)ms) ? 0 : 0x8000000000000007ULL; }
 static EFI_STATUS heard(void *data, u64 len, void *ctx, u32 status);
 static void own_ev(const u8 *p, int n, int bad) { heard((void *)p, n, 0, bad); } static void own_in(const u8 *p, int n, int bad) { heard((void *)p, n, (void *)1, bad); }
-static EFI_STATUS own_async(Hc *h, u8 a, u8 ep, u8 sp, u64 mx, u8 on, u8 *tog_, u64 every, u64 len, void *t, Heard fn, void *ctx) { int i = ep == (u8)in; return xhci_hear(i, !on ? 0 : i ? own_in : own_ev) ? 0 : 0x8000000000000007ULL; }
+static EFI_STATUS own_async(Hc *h, u8 a, u8 ep, u8 sp, u64 mx, u8 on, u8 *tog_, u64 every, u64 len, void *t, Heard fn, void *ctx) { int i = ep == (u8)in; return xhci_hear(0, i, !on ? 0 : i ? own_in : own_ev) ? 0 : 0x8000000000000007ULL; }
 static Hc own;
-static int is_bt(int sp, const u8 *d) { int a[3], m[3]; own.Control = own_ctl; own.Bulk = own_bulk; own.Async = own_async; if (!looks(&own, 0, sp == 3 ? 2 : sp == 2 ? 1 : 0, d[7], d)) return 0; hc = 0; a[0] = ev; a[1] = in; a[2] = out; m[0] = evmax; m[1] = inmax; m[2] = outmax; if (!xhci_pipes(a, m, every_) || xhci_ctl(0, 9, own_n, 0, 0, 0, 500) < 0) return 0; hc = &own; return 1; }
+static int is_bt(int sp, const u8 *d) { int a[3], m[3]; own.Control = own_ctl; own.Bulk = own_bulk; own.Async = own_async; if (!looks(&own, 0, sp == 3 ? 2 : sp == 2 ? 1 : 0, d[7], d)) return 0; hc = 0; a[0] = ev; a[1] = in; a[2] = out; m[0] = evmax; m[1] = inmax; m[2] = outmax; if (!xhci_pipes(0, a, m, every_) || xhci_ctl(0, 0, 9, own_n, 0, 0, 0, 500) < 0) return 0; hc = &own; return 1; }
 /* finds the chip. say: what was seen on the way, for a photo; *busy: controllers that were left alone because something is plugged in there */
 int btusb_open(char *say, int n, int *busy) {
     EFI_GUID g = G_HC; EFI_HANDLE *h = 0; u64 m = 0, i; int r = 0; *busy = 0; if (hc) return 1; strcpy(say, "the firmware knows the chip"); if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &m, &h))) m = 0;
 #ifndef BT_OWN
     for (i = 0; i < m && !r; i++) { Hc *c = proto(h[i], g); if (c) r = known(c); }
 #endif
-    if (h) BS->FreePool(h); if (!r) r = xhci_find(is_bt, say, n, busy); stumbled = 0; memset(tog, 0, sizeof tog);
+    if (h) BS->FreePool(h); if (!r) r = xhci_find(0, is_bt, say, n, busy); stumbled = 0; memset(tog, 0, sizeof tog);
     if (r) klog("bluetooth: %04x:%04x, revision %x, number %d, pipes %02x/%d %02x/%d %02x/%d\n", vid, pid, rel, addr, ev, evmax, in, inmax, out, outmax); return r;
 }
 void btusb_name(char *o, int n) { if (!hc) o[0] = 0; else snprintf(o, n, "%04x:%04x%s", vid, pid, bt_chip == 0x7961 ? ", MediaTek MT7921" : bt_chip == 0x7922 ? ", MediaTek MT7922" : bt_chip == 0x7902 ? ", MediaTek MT7902" : bt_chip ? ", MediaTek" : ""); }
@@ -57,7 +57,7 @@ int btusb_listen(int on) {
 }
 int btusb_command(const u8 *p, int n) { if (ctl(0x20, 0, 0, 0, (void *)p, n) >= 0) return 1; stumbled += 3; return 0; }
 int btusb_data(const u8 *p, int n) { void *b[10]; u64 l = n; u32 res = 0; memset(b, 0, sizeof b); b[0] = (void *)p; return !EFI_ERR(hc->Bulk(hc, (u8)addr, (u8)out, (u8)speed, outmax, 1, b, &l, &tog[2], 200, tt, &res)); }
-void btusb_close(void) { if (hc) btusb_listen(0); hc = 0; xhci_close(); }
+void btusb_close(void) { if (hc) btusb_listen(0); hc = 0; xhci_close(0); }
 
 /* ---- MediaTek ---- */
 static int reg(u32 r, u32 *v) { u8 b[4]; if (ctl(0xC0, 0x63, r >> 16, r & 0xffff, b, 4) < 4) return 0; *v = b[0] | b[1] << 8 | b[2] << 16 | (u32)b[3] << 24; return 1; }

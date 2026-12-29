@@ -454,6 +454,13 @@ draws a page into a picture, to compare with another browser.
 - **What it protects against**: somebody who sits down at your PC. The disk is **not encrypted**: with a USB stick, or the disk in another PC, the
   files can be read. A password for the firmware's setup and boot menu (F2) makes that harder. Snapshots from before 1.14 do not know of the
   password and start without it; `snap delete <name>` removes them.
+- **With a finger**: `fingerprint add Thumb` (or SETTINGS, User and lock) asks for the password and then for the finger, 12 times, each time a little differently. From then on
+  it opens the lock screen. After a start the password comes first, and after five unknown fingers only the password works. `fingerprint` lists the fingers, `fingerprint test`
+  shows the mark of every touch (680 opens the lock), `fingerprint remove 1 | all` forgets them, `fingerprint report` says whether the reader answers. Known so far: EgisTec EH576 (USB 1c7a:0576), as in the Yoga 6.
+  - **How sure it is**: less than a password. The reader sees 5 x 4 mm of skin and leaves the comparing to sildenOS. On a Yoga 6 the right finger was known at the first touch 7 times of 10, and 13 touches of wrong
+    fingers stayed far below. With fingers made by a computer no stranger of 2400 came in, but 5 of 2400 touches of a finger whose ridges run exactly the same way did. Whoever needs more leaves it off.
+  - `/system/fingers` is sealed with the key in the firmware's memory; neither `cat` nor programs in Wren get to see it. `user remove` deletes it.
+  - Made of: `src/kernel/fingerprint.c` (the reader, the fingers, the lock), `fpmatch.c` (is it the same skin?), `xhci.c`. Tests: `tests/vm/fingerprint.py`, with a reader written in Python, and `tests/host/fpmatch_test.py`.
 - `/system/user.cfg` has the name and a hash (PBKDF2, HMAC-SHA256, as many rounds as take a quarter of a second), never the password.
 
 ## When something goes wrong at the start
