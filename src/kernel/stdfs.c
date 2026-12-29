@@ -91,7 +91,8 @@ static void forget_(Stv *v, Node *n) { unhook(v, n); v->nnode--; v->ndirty -= n-
 static int sane(Stv *v, const u8 *p, u64 at, u32 gen, int level) {
     const Top *t = (const Top *)p; int i; if (t->magic != MAGIC || t->tag != v->tag || t->at != at || (u32)t->gen != gen || t->level != level) return 0;
     if (level) { const Ptr *q = (const Ptr *)(p + 32); if (!t->n || t->n > PTRS) return 0; for (i = 0; i < t->n; i++) if (q[i].at < v->first || q[i].at >= v->blocks - HEADS || (i > 1 && cmp_(q[i - 1].k, q[i].k) >= 0)) return 0; return 1; }
-    { const Slot *s = (const Slot *)(p + 32); if (t->low > B || 32 + t->n * 24 > t->low) return 0; for (i = 0; i < t->n; i++) if (s[i].off < t->low || s[i].off + s[i].len > B || s[i].len > LEAF || (i && cmp_(s[i - 1].k, s[i].k) >= 0)) return 0; } return 1;
+    { const Slot *s = (const Slot *)(p + 32); if (t->low > B || 32 + t->n * 24 > t->low) return 0; for (i = 0; i < t->n; i++) if (s[i].off < t->low || s[i].off + s[i].len > B || s[i].len > LEAF || (i && cmp_(s[i - 1].k, s[i].k) >= 0)) return 0;
+      { u8 had[B / 8]; int j; memset(had, 0, sizeof had); for (i = 0; i < t->n; i++) for (j = 0; j < s[i].len; ) { int b = s[i].off + j; if (!(b & 7) && s[i].len - j >= 8) { if (had[b >> 3]) return 0; had[b >> 3] = 255; j += 8; } else { if (bit(had, b)) return 0; had[b >> 3] |= 1 << (b & 7); j++; } } } } return 1;      /* no two values share a byte */
 }
 static Node *load(Stv *v, u64 at, u32 crc, u32 gen, int level) {
     Node *n = cached(v, at); int k; if (n) { n->used = ++v->clock; return T(n)->level == level ? n : 0; } if (level < 0 || level >= DEEP) return 0;
@@ -287,8 +288,17 @@ static int walk(Stv *v, u64 from, u64 up, const u16 *p, u64 *id, u64 *in, u16 *l
     *id = c; return hit;
 }
 static void real_name(Stv *v, u64 dir, u16 *name) { int l, o; Dent d; const u8 *q = look(v, key_(dir, K_NAME, hash_(v, name)), &l); if (q && (o = dfind(q, l, name, &d)) >= 0) name16(q + o + 12, d.len, name); }      /* as it was given, not as it was asked for */
-static EFI_STATUS s_setinfo(void *t, EFI_GUID *g, u64 n, void *p) {      /* another name, or another folder */
-    static const EFI_GUID a = G_FINFO; Hd *h = t; Stv *v = h->v; EFI_FILE_INFO *i = p; u64 to, in; u16 nm[260]; int r, k; (void)n; if (v->over || memcmp(g, &a, 16)) return E_(3); if (!h->wr || h->i->id == ROOT || h->i->gone || v->bad || v->ro) return E_(8); step_(v);
+/* shorter than it was. What is behind the end in the last block becomes zeros: the file may grow again */
+static int shorten(Stv *v, Ino *i, u64 size) {
+    static u8 *one; u64 had; if (!one && !(one = page_alloc(B))) return 0; if (!drain(v, i)) return 0; i->rn = 0; had = i->had; if (size >= had) return 1; if (4 + spare(v) > v->nfree && v->waiting && !commit_(v)) return 0; if (4 + spare(v) > v->nfree) return 0; memset(one, 0, B);
+    if (size && size <= INL && !fetch(v, i, 0, size, one)) return 0;
+    if (had <= INL) { if (!del_(v, key_(i->id, K_DATA, 0))) return 0; } else if (size <= INL) { if (!punch(v, i->id, 0, blocks_(had))) return 0; }
+    else { if (size % B) { if (!read_(v, i->id, size / B, 1, one)) return 0; memset(one + size % B, 0, B - size % B); if (!write_(v, i->id, size / B, 1, one, blocks_(had))) return 0; } if (blocks_(had) > blocks_(size) && !punch(v, i->id, blocks_(size), blocks_(had) - blocks_(size))) return 0; }
+    if (size && size <= INL && !put_(v, key_(i->id, K_DATA, 0), one, (int)size)) return 0; i->had = i->size = size; stamp(i->d.changed); return note(v, i);
+}
+static EFI_STATUS s_setinfo(void *t, EFI_GUID *g, u64 n, void *p) {      /* another length, another name, or another folder */
+    static const EFI_GUID a = G_FINFO; Hd *h = t; Stv *v = h->v; EFI_FILE_INFO *i = p; u64 to, in; u16 nm[260]; int r, k; (void)n; if (v->over || memcmp(g, &a, 16)) return E_(3); if (!h->wr || h->i->id == ROOT || h->i->gone || v->bad || v->ro) return E_(8); step_(v); if (!h->i->d.dir && i->FileSize < h->i->size && !shorten(v, h->i, i->FileSize)) return E_(v->bad ? 7 : 11);
+    if (!h->i->d.dir && i->FileSize > h->i->size) { u64 was = h->pos, one = 1; u8 z = 0; EFI_STATUS e; h->pos = i->FileSize - 1; e = s_write(h, &one, &z); h->pos = was; if (EFI_ERR(e)) return e; }      /* longer: zeros, which need no room until they are written */
     nm[0] = 0; r = walk(v, h->up, h->up, i->Name, &to, &in, nm); if (!r || !nm[0]) return E_(14); if (r == 2 && to != h->i->id) return E_(15); for (k = 0; nm[k] && nm[k] == h->name[k]; k++); if (in == h->up && nm[k] == h->name[k]) return 0; if (h->i->d.dir && within(v, in, h->i->id)) return E_(2);
     if (!drain(v, h->i)) return E_(11); if (!name_out(v, h->up, h->name) || !name_in(v, in, nm, h->i->id, h->i->d.dir)) { broken(v, "a file could not be renamed"); return E_(7); } h->i->d.up = in; if (!note(v, h->i)) return E_(7); if (h->up != in) touch_(v, h->up); touch_(v, in); h->up = in; memcpy(h->name, nm, sizeof nm); return sync_(v) ? 0 : E_(7);
 }

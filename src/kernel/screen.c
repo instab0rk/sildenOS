@@ -925,7 +925,7 @@ int zoom_on(void) { return zp != 0; }
 /* ---- from one workspace to another: the old picture leaves at one side while the new one comes in at the other. The first and the last line stay.
  * It is over after SLIDE ms however slow the PC is: then it only shows fewer pictures in between. The memory is kept, asking for it takes longer than the drawing */
 enum { SLIDE = 200 };
-static u32 *sl[3]; static int slw, slh, sl_off, sl_dir, sl_n; static u32 sl_us, sl_most; int firefox_tab(void), vm_running(void), vm_frozen(void); void vm_freeze(int on);
+static u32 *sl[3]; static int slw, slh, sl_off, sl_dir, sl_n; static u32 sl_us, sl_most; int firefox_tab(void), web_running(void), web_frozen(void); void web_freeze(int on);
 static void sl_row(void *a, int y) { cells((u32 *)a + (u64)y * sys.fh * slw, slw, scr + y * sys.cols, 0, sys.cols, y, y * sys.fh); }
 static void sl_copy(u32 *d, const u32 *s, int n) { copy8(d, s, n >> 1); if (n & 1) d[n - 1] = s[n - 1]; }
 static void sl_mix(void *a, int row) {
@@ -946,10 +946,10 @@ int slide_from(void) {
 }
 /* and now the new one. dir > 0: it comes from the right. Linux is held for that moment: it would take processor and memory from the pictures */
 void slide_to(int dir) {
-    u64 t0, t, f; int hold, last = 0, y; if (!slw || slw != sys.cols * sys.fw || slh != sys.rows * sys.fh) return; sl_draw(sl[2]); hold = vm_running() && !vm_frozen(); if (hold) vm_freeze(1); sl_dir = dir; sl_n = 0; sl_most = 0; t0 = f = rdtsc_();
+    u64 t0, t, f; int hold, last = 0, y; if (!slw || slw != sys.cols * sys.fw || slh != sys.rows * sys.fh) return; sl_draw(sl[2]); hold = web_running() && !web_frozen(); if (hold) web_freeze(1); sl_dir = dir; sl_n = 0; sl_most = 0; t0 = f = rdtsc_();
     while (!last) { int r; u32 us; t = (rdtsc_() - t0) * 1000 / tsc_ms(); last = t >= SLIDE * 1000; r = last ? 0 : 4096 - (int)(t * 4096 / (SLIDE * 1000)); sl_off = slw - (int)((i64)slw * r / 4096 * r / 4096);      /* fast at first, then slower; the last one is exactly the new picture */
         parallel(sl_mix, 0, sys.rows - 2); blt(sl[0], 2, ox, oy + sys.fh, slw, (sys.rows - 2) * sys.fh); sl_n++; us = (u32)((rdtsc_() - f) * 1000 / tsc_ms()); f = rdtsc_(); if (us > sl_most) sl_most = us; }
-    sl_us = (u32)((rdtsc_() - t0) * 1000 / tsc_ms()); if (hold) vm_freeze(0);
+    sl_us = (u32)((rdtsc_() - t0) * 1000 / tsc_ms()); if (hold) web_freeze(0);
     /* it is on the screen already: only the first and the last line are still to be drawn, and the arrow */
     if (pane) { invalidate(); return; } for (y = 1; y < sys.rows - 1; y++) memcpy(shown + y * sys.cols, scr + y * sys.cols, sys.cols * sizeof(Cell)); arrow_dirty();
 }

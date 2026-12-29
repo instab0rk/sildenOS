@@ -1,5 +1,12 @@
 # What is new
 
+## 1.82
+- **Firefox runs in sildenOS itself, without Linux and without a virtual PC.** It is the genuine one from Mozilla, started like any other program: nothing has to start before it, closing and opening it again is quick, and it uses only the memory that it needs itself. It works on Intel processors too, and virtualization no longer has to be switched on in the firmware.
+- **Your Firefox moves by itself.** Open it once after the update: bookmarks, passwords, sign-ins and settings come along, which takes about a minute the first time. The old copy stays until you type `browser tidy`. If something does not work, `browser how vm` brings the old way back.
+- **Programs made for Linux can use the network**, use several processor threads at once, and ask the time without waiting. `lx curl` works, for example.
+- **A file on STDfs can become shorter or longer without being written anew.** Some programs need that, and failed or left wrong contents before. Also mended: a damaged index made on purpose could have made sildenOS read outside its memory.
+- The part that shows the windows of Linux programs went through millions of nonsensical messages. One mistake, with which a faulty program could have stopped sildenOS, was found and mended.
+
 ## 1.81
 - **Programs made for Linux run in sildenOS itself, without Linux.** `run /home/program` starts one, with no virtual PC and nothing to wait for. The program runs directly on the processor, in a space of its own: it sees its own memory, `/home`, and the folders that Linux programs expect, and nothing else of the PC. This is the first part, for programs in the terminal. Windows, sound and the network come next, and then Firefox without its Linux.
 - **`lx` opens a Linux shell**, and `lx <command>` runs one command, such as `lx sort`, `lx sed` or `lx sha256sum`. These come with Firefox's Linux (`firefox install`) and work on Intel processors too.

@@ -8,6 +8,8 @@
 void outb_(int port, int v); int inb_(int port);
 void key_break(void);
 int kbd_layout_no(void);
+/* the same for programs of lx.c, in the words of xkbcommon */
+void kbd_keymap(char *o, int n) { snprintf(o, n, "xkb_keymap { xkb_keycodes { include \"evdev+aliases(qwerty)\" }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { include \"pc+%s+inet(evdev)\" }; };", kbd_layout_no() ? "no" : "us"); }
 
 /* scan code set 1: Norwegian (normal, Shift, AltGr) and US (normal, Shift). 0 = no character */
 static const struct { u8 sc; u16 n, s, a, un, us; } tab[] = {

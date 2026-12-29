@@ -79,10 +79,11 @@ static void heap_hold(int on) {
 static void heap_drop(void) { if (hlock && howner == thread_id()) { howner = -1; hlock = 0; } }
 
 /* ---- requests to the main core ---- */
+volatile u32 lx_work;                                                        /* counts what the main core should look at soon (fox.c sleeps until it changes) */
 int on_main(int (*fn)(void *), void *arg) {
     Thr *t = me(); int r;
     if (!t) return fn(arg);
-    t->nokill++; t->rfn = fn; t->rarg = arg; t->req = R_CALL; xadd_(&nreq, 1);
+    t->nokill++; t->rfn = fn; t->rarg = arg; t->req = R_CALL; xadd_(&nreq, 1); xadd_((int *)&lx_work, 1);
     while (t->req != R_READY) pause_();
     r = t->rret; t->req = R_NONE; t->nokill--; kill_point(t);
     return r;
@@ -123,13 +124,15 @@ int smp_write(const char *s, size_t n) {                                     /* 
 }
 
 /* ---- giving out work ---- */
-static void nmi(Thr *t) {
+static void ipi(Thr *t, u32 cmd) {
     u64 b = rdmsr_(0x1B), tpl = 0; int m = !me();
     if (m) tpl = BS->RaiseTPL(31);
-    if (b >> 10 & 1) wrmsr_(0x830, (u64)t->apic << 32 | 0x4400);
-    else { volatile u32 *l = (volatile u32 *)(b & 0xFFFFFF000ULL); while (l[0x300 / 4] >> 12 & 1) pause_(); l[0x310 / 4] = t->apic << 24; l[0x300 / 4] = 0x4400; }
+    if (b >> 10 & 1) wrmsr_(0x830, (u64)t->apic << 32 | cmd);
+    else { volatile u32 *l = (volatile u32 *)(b & 0xFFFFFF000ULL); while (l[0x300 / 4] >> 12 & 1) pause_(); l[0x310 / 4] = t->apic << 24; l[0x300 / 4] = cmd; }
     if (m) BS->RestoreTPL(tpl);
 }
+static void nmi(Thr *t) { ipi(t, 0x4400); }
+void smp_ipi(int id, u32 cmd) { if (id > 0 && id <= nt) ipi(&thr[id - 1], cmd); }      /* a signal to helper id (thread_id) that runs programs, box.c */
 static int working(u32 core) { int i; for (i = 0; i < nt; i++) if (thr[i].core == core && thr[i].job) return 1; return 0; }
 static Thr *free_thread(int whole) {                                         /* whole: only cores on which nothing runs */
     int i, s, best = 9; Thr *b = 0;
@@ -300,7 +303,7 @@ static void kill_tasks(int par, u64 lo, u64 hi) {                            /* 
 }
 void smp_forget(u64 base, u64 size) { kill_tasks(0, base, base + size); }    /* live code is about to be removed */
 void smp_stop(void) {                                                       /* before a restart, or to change the settings */
-    vm_halt();
+    web_halt();
     int i, n; u64 t0; if (!nt) { started = 0; return; }
     kill_tasks(0, 0, ~(u64)0); lock(&qlock); for (i = 0; i < nt; i++) thr[i].leave = 1; unlock(&qlock);
     for (t0 = ticks_ms(); ticks_ms() - t0 < 200; pause_()) { for (i = n = 0; i < nt; i++) if (thr[i].state == READY) { n++; if (use_hlt) nmi(&thr[i]); } if (!n) break; BS->Stall(100); }
@@ -360,6 +363,7 @@ void task_stop(int id) {
 int cores(void) { return (me() ? nt : start()) + 1; }
 int smp_ready(void) { return start() > 0; }
 int smp_threads(void) { int i, n = 0; start(); for (i = 0; i < nt; i++) n += thr[i].state == READY && !thr[i].job; return n; }      /* helpers that have nothing to do; starts them */
+int smp_free(void) { int i, n = 0; for (i = 0; i < nt; i++) n += thr[i].state == READY && !thr[i].job; return n; }      /* the same, for a helper that asks */
 int smp_active(void) { int i; if (nreq) return 1; for (i = 0; i < nt; i++) if (thr[i].job) return 1; return 0; }
 
 /* ---- how busy ---- */
