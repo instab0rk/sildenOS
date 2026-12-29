@@ -7,6 +7,7 @@
 #define CFG "/system/user.cfg"
 void random_bytes(void *p, int n); void hotspot_clear(void); void scroll_off(void); int linux_on(void); int wren_tick(void); extern int *nobreak, brk_flag, screen_hold, kbd_caps; extern u64 last_key_at;
 char user_name[40] = "root"; int locked;                                       /* locked: the form is on the screen */
+void fp_password(void), fp_forget(void); int fp_lock_can(void);               /* fingerprint.c */
 static struct { u8 salt[16], hash[32]; int iter, have; } U; static int after = 10, asked;   /* minutes until it locks by itself, 0: never */
 
 static void derive(const char *pw, const u8 *salt, int iter, u8 *out) {
@@ -26,7 +27,7 @@ void user_load(void) {
 }
 
 /* ---- the form ---- */
-enum { ENTER_, CREATE, CHANGE, REMOVE, NAME };
+enum { ENTER_, CREATE, CHANGE, REMOVE, NAME, CONFIRM };
 static struct { const char *label; char s[130]; int secret; } F[3]; static int nf, cur, kind; static char msg[120]; static u64 wait_until; static int wrong;
 static void field(const char *l, int secret) { F[nf].label = l; F[nf].secret = secret; memset(F[nf].s, 0, sizeof F[nf].s); nf++; }
 static int mid(int y, int c, const char *s) { int n = 0; const char *p = s; while (*p) if ((*p++ & 0xC0) != 0x80) n++; text((sys.cols - n) / 2, y, c, C_BACK, "%s", s); return n; }
@@ -35,7 +36,7 @@ static const char *const big[] = { "███ ", " █  ", "███ ", "██
     "█ █ ", " █  ", "███ ", "███ ", "███ ", "███ ", "███ ", "  █ ", "███ ", "███ ", "  ",   "█ █ ", " █  ", "█   ", "  █ ", "  █ ", "  █ ", "█ █ ", "  █ ", "█ █ ", "  █ ", "█ ",   "███ ", "███ ", "███ ", "███ ", "  █ ", "███ ", "███ ", "  █ ", "███ ", "███ ", "  " };
 void clock_big(int y) { Clock c = now(); int i, k, d[5]; d[0] = c.hour / 10; d[1] = c.hour % 10; d[2] = 10; d[3] = c.min / 10; d[4] = c.min % 10; for (i = 0; i < 5; i++) { int px = (sys.cols - 17) / 2; for (k = 0; k < 5; k++) text(px, y + i, C_HI, C_BACK, "%s", big[i * 11 + d[k]]), px += d[k] == 10 ? 2 : 4; } }
 void lock_draw(void) {
-    int w = 46, x = (sys.cols - w) / 2, y = sys.rows / 2 - 3, i, k; Clock c = now(); char t[120]; static const char *const head[] = { "", "WELCOME TO sildenOS", "NEW PASSWORD", "REMOVE THE PASSWORD", "NEW NAME" };
+    int w = 46, x = (sys.cols - w) / 2, y = sys.rows / 2 - 3, i, k; Clock c = now(); char t[120]; static const char *const head[] = { "", "WELCOME TO sildenOS", "NEW PASSWORD", "REMOVE THE PASSWORD", "NEW NAME", "IS IT YOU?" };
     void side_lock(void); side_lock(); hotspot_clear(); scroll_off(); fill(rect(0, 0, sys.cols, sys.rows), ' ', C_TEXT, C_BACK);
     if (kind == ENTER_) {
         if (y > 9) { clock_big(y - 9);
@@ -49,7 +50,7 @@ void lock_draw(void) {
     }
     y += nf * 4; if (ticks_ms() < wait_until) { snprintf(t, sizeof t, "Wrong password. Next try in %d s", (int)((wait_until - ticks_ms()) / 1000) + 1); mid(y, C_BAD, t); } else if (msg[0]) mid(y, C_BAD, msg);
     if (kbd_caps) mid(y + 1, C_GW, "Caps Lock is on");
-    snprintf(t, sizeof t, "Keyboard: %s    %s", sys.keymap, kind == ENTER_ ? "Enter: go on" : nf > 1 ? "Tab: next field    Enter: go on    Esc: not now" : "Enter: go on    Esc: back"); mid(sys.rows - 2, C_SUB, t);
+    snprintf(t, sizeof t, "Keyboard: %s    %s", sys.keymap, kind == ENTER_ ? fp_lock_can() ? "Enter: go on, or lay a finger on the reader" : "Enter: go on" : nf > 1 ? "Tab: next field    Enter: go on    Esc: not now" : "Enter: go on    Esc: back"); mid(sys.rows - 2, C_SUB, t);
     { int f, m, p = battery(&f, &m); if (p >= 0) { snprintf(t, sizeof t, "BAT %d%%%s", p, f & 1 ? " charging" : ""); text(sys.cols - (int)strlen(t) - 2, 0, p <= 15 && !(f & 1) ? C_BAD : C_SUB, C_BACK, "%s", t); } }
     flush();
 }
@@ -62,20 +63,20 @@ static int check(int i) {                                                      /
 }
 static int done_(void) {                                                       /* Enter: 1 when the form is finished */
     msg[0] = 0;
-    if (kind == ENTER_) return check(0);
+    if (kind == ENTER_ || kind == CONFIRM) { if (!check(0)) return 0; fp_password(); return 1; }
     if (cur < nf - 1) { if (kind == CREATE && !cur && !name_ok(F[0].s)) return 0; cur++; return 0; }
     if (kind == NAME) { if (!name_ok(F[0].s)) return 0; strcpy(user_name, F[0].s); return 1; }
-    if (kind == REMOVE) { if (!check(0)) return 0; U.have = 0; memset(U.hash, 0, 32); strcpy(user_name, "root"); return 1; }
-    if (kind == CREATE) { if (!name_ok(F[0].s)) { cur = 0; return 0; } if (!pw_ok(1)) return 0; strcpy(user_name, F[0].s); set_password(F[1].s); return 1; }
+    if (kind == REMOVE) { if (!check(0)) return 0; U.have = 0; memset(U.hash, 0, 32); strcpy(user_name, "root"); fp_forget(); return 1; }
+    if (kind == CREATE) { if (!name_ok(F[0].s)) { cur = 0; return 0; } if (!pw_ok(1)) return 0; strcpy(user_name, F[0].s); set_password(F[1].s); fp_password(); return 1; }
     if (!pw_ok(1)) return 0; if (!check(0)) return 0; set_password(F[1].s); return 1;
 }
-int testlink_unlock(void);                                                     /* testlink.c */
+int testlink_unlock(void); int fp_unlock(const char **say), fp_lock_can(void); void fp_lock(int on);                                                     /* testlink.c */
 static int form(int k) {
     int r = 0, l; if (locked) return 0; kind = k; nf = cur = 0; msg[0] = 0; if (k != ENTER_) wrong = 0;
-    if (k == CREATE || k == NAME) field("User name", 0); if (k == CHANGE) field("Password now", 1); if (k == ENTER_ || k == REMOVE) field("Password", 1); if (k == CREATE || k == CHANGE) field(k == CREATE ? "Password" : "New password", 1), field("The password once more", 1);
-    locked = 1; (*nobreak)++; klog(k == ENTER_ ? "LOGIN locked\n" : "LOGIN form %d\n", k); popup_close(); set_status(C_TEXT, "Ready");
+    if (k == CREATE || k == NAME) field("User name", 0); if (k == CHANGE) field("Password now", 1); if (k == ENTER_ || k == REMOVE || k == CONFIRM) field("Password", 1); if (k == CREATE || k == CHANGE) field(k == CREATE ? "Password" : "New password", 1), field("The password once more", 1);
+    locked = 1; (*nobreak)++; klog(k == ENTER_ ? "LOGIN locked\n" : "LOGIN form %d\n", k); popup_close(); set_status(C_TEXT, "Ready"); if (k == ENTER_) fp_lock(1);
     for (;;) {
-        Key e; char *s = F[cur].s; lock_draw(); e = getkey(wren_tick()); brk_flag = 0; if (k == ENTER_ && testlink_unlock()) { r = 1; break; } if (!e.ch && !e.key) continue;
+        Key e; char *s = F[cur].s; lock_draw(); e = getkey(wren_tick()); brk_flag = 0; if (k == ENTER_ && testlink_unlock()) { r = 1; break; } if (k == ENTER_) { const char *t; if (fp_unlock(&t)) { r = 1; break; } if (*t) say(t); } if (!e.ch && !e.key) continue;
         if (e.key >= K_F1 && e.key < K_F1 + nf) { cur = e.key - K_F1; continue; } if (e.key == K_ESC) { if (k != ENTER_) break; s[0] = 0; msg[0] = 0; continue; }
         if (e.key == K_DOWN || (e.ch == 9 && !e.shift)) { cur = (cur + 1) % nf; continue; } if (e.key == K_UP || e.ch == 9) { cur = (cur + nf - 1) % nf; continue; }
         if (e.key || e.alt || e.logo) continue; l = (int)strlen(s);
@@ -83,7 +84,7 @@ static int form(int k) {
         if (e.ch == 8) { while (l && (s[--l] & 0xC0) == 0x80); s[l] = 0; continue; }
         if (e.ch >= 32 && l < 120) { int c = e.ch; msg[0] = 0; if (c < 0x80) s[l++] = c; else if (c < 0x800) s[l++] = 0xC0 | c >> 6, s[l++] = 0x80 | (c & 63); else s[l++] = 0xE0 | c >> 12, s[l++] = 0x80 | (c >> 6 & 63), s[l++] = 0x80 | (c & 63); s[l] = 0; }
     }
-    memset(F, 0, sizeof F); (*nobreak)--; locked = 0; last_key_at = ticks_ms(); klog("LOGIN %s\n", r ? "ok" : "left"); if (r && k != ENTER_ && !save()) set_status(C_BAD, "This disk is read-only: the user is gone after a restart"); invalidate(); if (!screen_hold) redraw(); return r;
+    if (k == ENTER_) fp_lock(0); memset(F, 0, sizeof F); (*nobreak)--; locked = 0; last_key_at = ticks_ms(); klog("LOGIN %s\n", r ? "ok" : "left"); if (r && k != ENTER_ && k != CONFIRM && !save()) set_status(C_BAD, "This disk is read-only: the user is gone after a restart"); invalidate(); if (!screen_hold) redraw(); return r;
 }
 /* once at the start, while Linux gets ready behind it */
 void user_boot(void) {
@@ -94,6 +95,7 @@ void user_boot(void) {
 static int want; void lock_soon(void) { want = 1; }
 /* from getkey(): time to lock? */
 void lock_tick(void) { if (locked || !asked || !U.have || screen_hold) { want = 0; return; } if (want || (after > 0 && ticks_ms() - last_key_at > (u64)after * 60000)) { want = 0; form(ENTER_); } }
+int user_confirm(void) { return form(CONFIRM); }                              /* the password once more, before something that opens the PC is added */
 int user_have(int *minutes) { *minutes = after; return U.have; }
 int c_lock(int c, char **v) {
     if (c > 2 && !strcmp(v[1], "after")) { after = atoi(v[2]); if (after < 0) after = 0; save(); }

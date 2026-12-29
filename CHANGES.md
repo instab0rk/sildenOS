@@ -1,5 +1,9 @@
 # What is new
 
+## 1.88
+- **The fingerprint reader of the Yoga 6 opens the lock screen.** `fingerprint add` (or SETTINGS, User and lock) keeps a finger, up to five of them, `fingerprint test` shows how well they are known. After a start the password still comes first, and after five unknown fingers only the password works. What is kept is sealed with the PC's own key and never leaves it. The reader sees only 5 x 4 mm of skin, so now and then your finger needs a second touch.
+- **Wi-Fi no longer gets lost when the PC is idle.** An access point forgets who says nothing for some minutes, and sildenOS did not notice. Now it gives a sign of life every 20 seconds and connects again when the router does not answer. After a lost connection it tries every minute at the latest; before, the pauses grew to ten minutes.
+
 ## 1.87
 - **The time in Firefox is right from the start.** It could be an hour or more ahead, because many PCs keep the local time in their clock, and sildenOS took it for UTC. Now it compares with what web servers say over encrypted connections, and remembers it.
 - **Pulling out a USB stick while something is written to it no longer freezes sildenOS for half a minute.** The PC's firmware kept asking the missing drive again and again; now the port is asked first. It takes five seconds at most. A stick in a hub is not covered yet.

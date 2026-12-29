@@ -125,6 +125,7 @@ class Settings {
       Item.new(8, "lock-after", "Lock by itself", "lock after \%", "off|1|2|5|10|15|30|60", "never|after 1 minute|after 2 minutes|after 5 minutes|after 10 minutes|after 15 minutes|after 30 minutes|after an hour", "When nobody uses the PC"),
       Item.new(8, "lock-now", "Lock now", "lock", null, null, "Enter locks the PC. Also Start+L"),
       Item.new(8, "password", "Password", "user password", null, null, "Enter opens the form"),
+      Item.new(8, "fingerprint", "Fingerprint", "!fingerprint add", null, null, "Enter adds a finger. It opens the lock screen; after a start the password comes first. fingerprint test | remove"),
       Item.new(8, "name", "User name", "user name", null, null, "Enter opens the form")
     ]
     return __all

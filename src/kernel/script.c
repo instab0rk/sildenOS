@@ -146,7 +146,7 @@ static void f_read(WrenVM *vm) {
 }
 static void f_write(WrenVM *vm) { int n; const char *d = wrenGetSlotType(vm, 2) == WREN_TYPE_STRING ? wrenGetSlotBytes(vm, 2, &n) : (n = 0, ""); ret_bool(vm, write_file(STR(1), d, n)); }
 int vault_write(const char *path, const void *d, size_t n); i64 vault_open(char *b, size_t n); int vault_name(const char *name, char *o);
-static void f_rsealed(WrenVM *vm) { size_t n; char *t = read_file(STR(1), &n); i64 k = t ? vault_open(t, n) : -1; if (k < 0) wrenSetSlotNull(vm, 0); else wrenSetSlotBytes(vm, 0, t, (size_t)k); free(t); }
+static void f_rsealed(WrenVM *vm) { size_t n; char *t = read_file(STR(1), &n); i64 k = t ? vault_open(t, n) : -1; if (k > 8 && !memcmp(t, "FINGER1", 8)) k = -1; if (k < 0) wrenSetSlotNull(vm, 0); else wrenSetSlotBytes(vm, 0, t, (size_t)k); free(t); }
 static void f_wsealed(WrenVM *vm) { int n; const char *d = wrenGetSlotType(vm, 2) == WREN_TYPE_STRING ? wrenGetSlotBytes(vm, 2, &n) : (n = 0, ""); ret_bool(vm, vault_write(STR(1), d, n)); }
 static void f_nsealed(WrenVM *vm) { char o[20]; if (vault_name(STR(1), o)) ret_str(vm, o); else wrenSetSlotNull(vm, 0); }
 static void f_remove(WrenVM *vm) { ret_bool(vm, remove_path(STR(1))); }

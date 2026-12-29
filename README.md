@@ -35,7 +35,7 @@ The goal is an OS without a part that you cannot change. Do whatever you want wi
 ## What is in it
 
 - **A desktop from the keyboard**: every window is a tile, nine workspaces, a calendar, and one search for programs, files, settings, commands, sums and the web.
-- **Drivers of its own**: Wi-Fi, Bluetooth, sound, touchpad, touchscreen, external screens. A firewall that is always on.
+- **Drivers of its own**: Wi-Fi, Bluetooth, fingerprint reader, sound, touchpad, touchscreen, external screens. A firewall that is always on.
 - **Tested from afar**: `testlink on` lets another PC on your network type, look at the screen and install builds on a test machine. Off by default, encrypted, and only with a code.
 - **USB drives and zip files**, FAT32 and exFAT.
 - **Firefox**, the genuine one, as a program among the others: no Linux underneath and no virtual PC to start. With sound, and shut in a space of its own.
@@ -48,7 +48,7 @@ Any 64-bit PC with UEFI may start it. These are the ones it is made for:
 
 | | How far |
 |---|---|
-| **Lenovo Yoga 6 13ABR8** (Ryzen 5 7530U) | Where it is made: Wi-Fi, Bluetooth, touch, sound, folding, screens over USB-C |
+| **Lenovo Yoga 6 13ABR8** (Ryzen 5 7530U) | Where it is made: Wi-Fi, Bluetooth, fingerprint reader, touch, sound, folding, screens over USB-C |
 | **Lenovo ThinkPad T14 Gen 1** (AMD) | Starts and mostly works: touchpad, TrackPoint, fan. No driver for its Wi-Fi card: use a cable or a phone over USB |
 
 | Motherboard | How far |

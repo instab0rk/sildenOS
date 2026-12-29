@@ -792,6 +792,7 @@ static int w_recv(Nic *nic, u8 *f, int cap) {
     n = rxq_len[rxq_t] < cap ? rxq_len[rxq_t] : cap; memcpy(f, rxq[rxq_t], n); rxq_t = (rxq_t + 1) & (NRXQ - 1);
     return n;
 }
+void wifi_gone(const char *why) { if (W.state == 3 && !W.lost) W.lost = 1, snprintf(W.lost_why, sizeof W.lost_why, "%s", why); }      /* net.c found out */
 static int w_alive(Nic *nic) { return W.up && W.state == 3; }
 static int w_link(Nic *nic) { return W.state == 3; }
 
@@ -1029,7 +1030,7 @@ Nic *wifi_nic(void) {
 enum { J_START = 1, J_AGAIN, J_LOOK }; static int job, fails;
 static void work(void *a) {
     if (job == J_START) { int ok = start(0) && join_saved(0); if (!ok) fails = 1; next_try = ticks_ms() + (ok ? 20000 : 2000); }      /* the first time is often just too early */
-    else if (job == J_AGAIN) { if (join_saved(1)) backoff = 30000; else { if (fails++ > 1 && (backoff *= 2) > 600000) backoff = 600000; } next_try = ticks_ms() + backoff; }
+    else if (job == J_AGAIN) { if (join_saved(1)) backoff = 30000; else { if (fails++ > 1 && (backoff *= 2) > 60000) backoff = 60000; } next_try = ticks_ms() + backoff; }
     else do_scan(3000, 0, 0);
     job = 0;
 }
@@ -1067,7 +1068,7 @@ void wifi_tick(void) {
         printf(T_GW "Wi-Fi: connection lost (%s)." T_TEXT "\n", W.lost_why);
         leave_bss("connection lost"); W.lost = 0; next_try = t + 3000; backoff = 15000;
     }
-    if (W.state == 0 && S.have && S.auto_on && t > next_try) begin(J_AGAIN);      /* try again: 30 s, then doubling up to 10 min */
+    if (W.state == 0 && S.have && S.auto_on && t > next_try) begin(J_AGAIN);      /* try again: 30 s, later every minute */
 }
 
 int wifi_begun(void) { return tried || started || ticks_ms() > 5000; }      /* the card is being started, or will not be */

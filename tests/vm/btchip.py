@@ -35,13 +35,15 @@ class Chip:
             s.c, _ = s.srv.accept(); s.w64 = 0; s.q = {0x81: queue.Queue(), 0x82: queue.Queue()}; s.listen = set(); s.pend = {}; s.rest = b''
             try: s.talk()
             except (EOFError, OSError): pass
+    def usb(s):                                                       # its speed, the kinds of its ends and how much they take at once (0 to 15 out, 16 to 31 in), its class
+        ty = [255] * 32; mx = [0] * 32; ty[0] = ty[16] = 0; ty[17] = 3; ty[2] = ty[18] = 2; mx[0] = mx[16] = 64; mx[17] = 16; mx[2] = mx[18] = 64; return 1, ty, mx, (0xE0, 1, 1)
     def talk(s):
         caps = 1 << 1 | 1 << 4 | 1 << 5 | 1 << 6                               # device version, packet sizes, 64 bits ids, 32 bits lengths
         s.out(0, 0, b'paper chip'.ljust(64, b'\0') + struct.pack('<I', caps))
         t, l, i = struct.unpack('<III', s.rd(12)); theirs = struct.unpack('<I', s.rd(l)[64:68])[0]; s.w64 = theirs >> 5 & 1
-        ty = [255] * 32; iv = [0] * 32; inf = [0] * 32; mx = [0] * 32; ty[0] = ty[16] = 0; ty[17] = 3; iv[17] = 1; ty[2] = ty[18] = 2; mx[0] = mx[16] = 64; mx[17] = 16; mx[2] = mx[18] = 64
-        s.out(4, 0, struct.pack('<I32B32B32B32B', 1, *([0] * 32), *([0xE0] + [0] * 31), *([1] + [0] * 31), *([1] + [0] * 31)))
-        s.out(5, 0, bytes(ty) + bytes(iv) + bytes(inf) + struct.pack('<32H', *mx)); s.out(1, 0, struct.pack('<BBBBHHH', 1, 0xE0, 1, 1, s.vid, s.pid, 0x100))
+        fast, ty, mx, cl = s.usb(); iv = [0] * 32; inf = [0] * 32; iv[17] = 1
+        s.out(4, 0, struct.pack('<I32B32B32B32B', 1, *([0] * 32), *([cl[0]] + [0] * 31), *([cl[1]] + [0] * 31), *([cl[2]] + [0] * 31)))
+        s.out(5, 0, bytes(ty) + bytes(iv) + bytes(inf) + struct.pack('<32H', *mx)); s.out(1, 0, struct.pack('<BBBBHHH', fast, *cl, s.vid, s.pid, 0x100))
         while True:
             t, l = struct.unpack('<II', s.rd(8)); i = struct.unpack('<Q' if s.w64 else '<I', s.rd(8 if s.w64 else 4))[0]; b = s.rd(l)
             if t == 3: s.conf = 0; s.pend = {}

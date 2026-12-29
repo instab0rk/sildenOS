@@ -212,6 +212,14 @@ static void nic_better(u64 t) {
     strcpy(passed, name); klog("NET %s: %s, Wi-Fi takes over\n", name, t - link_at < 3000 ? "no address" : "no cable"); net.nic = w; nic_take();
 }
 int testlink_busy(void);
+/* A sign of life over Wi-Fi. An access point forgets who says nothing for some minutes, and need not tell: it goes on answering when asked whether it is there. So the router is asked for its address
+ * every 20 seconds, and if it always answered and does not any more, the connection is made anew. */
+void wifi_gone(const char *why);
+static void alive_(u64 t) {
+    static u64 at, seen, put; static u32 who; static int miss, once; u64 heard = 0; int i; if (net.state != 2 || !net.gw || strncmp(net.nic->name, "Wi-Fi", 5)) { who = 0; return; }
+    if (who != net.gw || t - seen > 5000) who = net.gw, miss = once = 0, put = 0, at = t + 5000; seen = t; if (t < at) return; for (i = 0; i < NARP; i++) if (arp[i].ip == net.gw) heard = arp[i].t;
+    if (put && heard >= put) miss = 0, once = 1; else if (put) miss++; at = t + (miss ? 2000 : 20000); if (miss > 5 && once) { miss = once = 0; put = 0; at = t + 20000; wifi_gone("the router does not answer any more"); return; } put = t; arp_ask(net.gw);
+}
 /* called whenever the system waits for a key: finds adapters, gets an address, notices unplugging */
 void net_tick(void) {
     u64 t = ticks_ms(); static u64 lastp;
@@ -224,7 +232,7 @@ void net_tick(void) {
         next_scan = ticks_ms() + 3000; return;
     }
     if (!nic_ok()) { memset(arp, 0, sizeof arp); next_scan = t + 1000; return; }
-    nic_better(t);
+    nic_better(t); alive_(t);
     if (net.state == 1 && t >= next_dhcp) { dhcp_send(1); tries++; next_dhcp = t + (tries < 3 ? 1000 : tries < 8 ? 3000 : 10000); }
     if (net.state == 2 && t + 60000 > lease_end && t >= next_dhcp) { offer_srv = 0; dhcp_send(3); next_dhcp = t + 15000; if (t > lease_end) net.state = 1, net.ip = 0; }
     if (t - lastp >= 10 || lxnet_busy() || testlink_busy()) { net_poll(); lastp = ticks_ms(); }
