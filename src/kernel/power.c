@@ -26,6 +26,9 @@ int power_target(int mode, int battery_) { return mode == FULL ? 85 : (mode == Q
 #ifdef POWER_LIVE                                                               /* tests/vm/power.py: a pretend Ryzen that gets warm */
 #include "../../tests/vm/power_live.h"
 #endif
+#ifndef FILM_LIVE
+#define FILM_LIVE 0
+#endif
 static int past[8], pasti; static int kind, mode = AUTO, inited, limit = 100, lowest, sweet, nominal, highest, pmax, unit, have_e, have_f, soft = -1, ncap; static u64 next_, e_at, f_a, f_m; static u32 e_was; static int mw = -1, mhz = -1, blocked;
 static volatile u64 word, word0; static volatile u32 gen, mine;                              /* what every thread writes into its registers, and the number of this change */
 int live_on(void);                                                              /* audio.c: Firefox plays something */
@@ -40,12 +43,20 @@ void power_here(u32 *seen) {
     else if (kind == PSTATES) { u64 h = rdmsr_(M_HWCR), n = w >> 8 & 1 ? h | 1 << 25 : h & ~(u64)(1 << 25); if (n != h) wrmsr_(M_HWCR, n); wrmsr_(M_PCTL, w & 7); }
     *seen = g;
 }
+u32 power_gen(void) { return gen; }
 static int here_(void *a) { power_here((u32 *)&mine); return 1; }
+/* Moving pictures: each one is a few milliseconds of work with a pause after it. A processor that chooses by itself sees mostly pauses and slows down, and then the picture comes too late
+ * although there is hardly anything to do. So while Firefox plays or draws all the time there is a lowest speed too, never above the limit. Between two pictures the cores sleep as before */
+static int film; static u64 film_to; u32 web_frames(void);
+static void film_look(u64 t, int raw) { static u32 was; u32 n = web_frames(), d = n - was; was = n; if (live_on() || FILM_LIVE || (d >= 8 && d < 1000)) film_to = t + 3000; film = t < film_to && mode != QUIET && raw < 85; }
+int power_film(void) { return film; }
+/* how fast this core really was while it worked, for "browser report": lx.c asks under its lock */
+u64 power_a, power_m; void power_count(void) { static u64 a_[65], m_[65]; int i = thread_id(); u64 a, m; if (!have_f) return; a = rdmsr_(M_APERF); m = rdmsr_(M_MPERF); if (m_[i] && m > m_[i] && a > a_[i]) power_a += a - a_[i], power_m += m - m_[i]; a_[i] = a; m_[i] = m; }
 static int perf_of(int l) { return l >= 0 ? sweet + (highest - sweet) * l / 100 : sweet + (sweet - lowest) * l / 30; }
 static void tell(int on_battery, int raw) {
-    u64 w, w0; int p, keep = mode == QUIET ? (sweet + nominal) / 2 : nominal; if (kind == CPPC) w = (u64)perf_of(limit) | (u64)lowest << 8 | (u64)(mode == FULL ? 0x30 : mode == QUIET || on_battery ? 0xD0 : 0x90) << 24;
+    u64 w, w0; int p, keep = mode == QUIET ? (sweet + nominal) / 2 : nominal, lo = film ? nominal * (on_battery ? 5 : 6) / 4 : lowest; if (kind == CPPC) p = perf_of(limit), w = (u64)p | (u64)(lo < p ? lo : p) << 8 | (u64)(mode == FULL || film ? 0x30 : mode == QUIET || on_battery ? 0xD0 : 0x90) << 24;
     else w = limit > 66 ? 0 : (u64)(limit > 35 ? 0 : limit > 10 ? (pmax > 1 ? 1 : pmax) : pmax) | 1 << 8;                      /* boost, no boost, P1, the lowest */
-    w0 = w; if (raw < 92) { if (kind == CPPC) { p = perf_of(limit); w0 = (u64)(p > keep ? p : keep) | (u64)lowest << 8 | (u64)(mode == QUIET ? 0x80 : 0x30) << 24; } else if (w & 7) w0 = 1 << 8; }
+    w0 = w; if (raw < 92) { if (kind == CPPC) { p = perf_of(limit); if (p < keep) p = keep; w0 = (u64)p | (u64)(lo < p ? lo : p) << 8 | (u64)(mode == QUIET ? 0x80 : 0x30) << 24; } else if (w & 7) w0 = 1 << 8; }
     if (w == word && w0 == word0 && gen) return; word = w; word0 = w0; gen++; if (guarded(here_, 0, "the processor's speed") == -1000) { kind = NONE; klog("power: the processor does not take it\n"); }
 }
 static int find_(void *a) {
@@ -74,7 +85,7 @@ void power_tick(void) {
     if (have_e) { u32 e = (u32)rdmsr_(M_PKG); u64 n = rdtsc_(); if (e_at) { u64 us = (n - e_at) * 1000 / tsc_ms(); int x = us ? (int)((((u64)(u32)(e - e_was) * 1000000000ULL) >> unit) / us) : 0; mw = mw < 0 ? x : (mw * 3 + x) / 4; } e_at = n; e_was = e; }
     if (have_f) { u64 a = rdmsr_(M_APERF), m = rdmsr_(M_MPERF); if (f_m && m > f_m && a > f_a) mhz = (int)((a - f_a) * (tsc_ms() / 1000) / (m - f_m)); f_a = a; f_m = m; }
     if (proven_at && t > proven_at) { proven_at = 0; cfg_save("ok"); } if (raw < 0) return; if (soft < 0) for (b = 0; b < 8; b++) past[b] = raw * 8; soft = soft < 0 ? raw * 8 : soft + (raw * 8 - soft) / 4; b = past[pasti]; past[pasti] = soft; pasti = (pasti + 1) & 7; if (!kind) return;
-    raw = raw < 0 ? 0 : raw; { int rise = (soft - b) / 8; b = battery(&fl, 0) >= 0 && !(fl & 2); limit = power_step(limit, top_of(), soft / 8, rise, raw, target(b)); } if (limit < 0 && raw < 88 && mode == AUTO && live_on()) limit = 0;      /* a film: not below the speed at which work costs least, unless it is really hot */ if (raw >= 95) ncap++; tell(b, raw);
+    raw = raw < 0 ? 0 : raw; film_look(t, raw); { int rise = (soft - b) / 8; b = battery(&fl, 0) >= 0 && !(fl & 2); limit = power_step(limit, top_of(), soft / 8, rise, raw, target(b)); } if (limit < 0 && raw < 88 && mode == AUTO && live_on()) limit = 0;      /* a film: not below the speed at which work costs least, unless it is really hot */ if (raw >= 95) ncap++; tell(b, raw);
 }
 int power_watts10(void) { return mw < 0 ? -1 : (mw + 50) / 100; }
 int power_mhz(void) { return mhz; }

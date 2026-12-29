@@ -16,7 +16,7 @@ def start(): v = VM('usb', '--full', '--mem', '3000', '--smp', '8,cores=4,thread
 def say(line, t=60): m = len(v.text()); v.run(line, '$ ', t); time.sleep(.4); return re.sub('\x01.', '', v.text()[m:])
 def load(x): say(f'run /home/load.c {x}')
 def limit(): t = say('power'); return float(re.search(r'limit +([\d.]+) GHz', t)[1]), int(re.search(r'processor +(\d+)', t)[1]), t
-v = start(); say("echo 'int main(int c, char **v){ *(volatile unsigned char *)0x60010 = atoi(v[1]); *(volatile unsigned char *)0x60011 = c > 2; return 0; }' > /home/load.c"); load(0)
+v = start(); say("echo 'int main(int c, char **v){ *(volatile unsigned char *)0x60010 = atoi(v[1]); *(volatile unsigned char *)0x60011 = c > 2; *(volatile unsigned char *)0x60012 = c > 3; return 0; }' > /home/load.c"); load(0)
 t = v.text(); assert 'power: auto, CPPC, levels 16 46 81 166' in t, t[-2000:]; t = say('log may'); n = {int(x) for x in re.findall(r'live: thread (\d+) may do', t)}; assert n == set(range(8)), n; ok('all 8 processor threads got the limit, also those with nothing to do')
 time.sleep(15); a, t0, t = limit(); print('      ', ' | '.join(l.strip() for l in t.split('\n')[1:6])); assert 'auto: quick, but cool' in t and ' W, the whole processor' in t; v.shot('power1'); load(100); lo = 9; hi = 0
 for i in range(24): time.sleep(5); g, c, t = limit(); lo = min(lo, g); hi = max(hi, c)
@@ -29,5 +29,10 @@ t = say('power full'); assert 'full: as fast' in t and float(re.search(r'limit +
 say('power auto'); load('100 tell'); m = len(v.text()); v.run('linux test', '$ ', 200); time.sleep(1); t = v.text()[m:]; w = {}
 for i, x in re.findall(r'live: thread (\d+) may do (\d+)', t): w.setdefault(int(i), []).append(int(x))
 print('       changes by thread while Linux ran:', {i: len(x) for i, x in sorted(w.items())}); assert sum(len(x) > 2 for i, x in w.items() if i) >= 3, w; load(0); print('      ', 'Linux ran:', 'yes' if 'Linux' in t else t[-300:]); w = [l for l in t.split('\n') if 'crash' in l.lower() or 'EXCEPTION' in l]; assert not w, w; ok('the threads that run Linux follow every change while they work')
+# a program made for Linux in sildenOS itself: its thread works on without a pause, and has to follow too. With a film there is a lowest speed as well, but not when it is too hot
+load('0 tell film'); time.sleep(4); load('100 tell film'); m = len(v.text()); v.run("lx sh -c 'i=0; while [ $i -lt 1500000 ]; do i=$((i+1)); done; echo counted'", 'counted\n', 300); time.sleep(1); t = v.text()[m:]; w = {}
+for i, x, y in re.findall(r'live: thread (\d+) may do (\d+), at least (\d+)', t): w.setdefault(int(i), []).append((int(x), int(y)))
+print('       changes while a Linux program ran:', {i: x[:6] for i, x in sorted(w.items())}); assert sum(len(x) > 2 for i, x in w.items() if i) >= 1, t[-1500:]; assert all(y <= x for l in w.values() for x, y in l) and any(y >= 100 for i, l in w.items() if i for x, y in l), w; ok('a Linux program follows every change while it works, and a film has a lowest speed')
+load('250 tell film'); time.sleep(60); g, c, t = limit(); print(f'       film, much too hot: {c} degrees, {g} GHz'); t = say('log may'); load(0); time.sleep(20)
 t = say('cat /system/power.cfg'); assert 'power=auto' in t and 'state=ok' in t, t; say('echo power=auto > /system/power.cfg'); say('echo state=trying >> /system/power.cfg'); v.quit(); v = start(); t = say('power'); assert 'left alone: the PC stopped' in t, t; ok('stopped while it was tried for the first time: left alone at the next start'); t = say('power auto'); assert 'GHz at the moment' in t, t; ok('and power auto tries again'); v.quit()
 print('ALL PASSED')

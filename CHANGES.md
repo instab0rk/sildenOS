@@ -1,5 +1,10 @@
 # What is new
 
+## 1.84
+- **The processor no longer dozes off during a video.** Each picture is a short piece of work with a pause after it, so the processor saw mostly pauses, slowed down, and pictures came late although there was hardly anything to do. While Firefox plays or keeps drawing there is now a lowest speed too. It ends a few seconds after the video, and heat still comes first.
+- **Firefox's processor threads follow every change of speed.** Since 1.82 they kept the speed they had when Firefox was opened, also when the PC got warm.
+- **`browser report` says how evenly the pictures come**, how long Firefox needs for one, how long it takes to the screen, and how fast its cores really work.
+
 ## 1.83
 - **Firefox no longer stands still while files are saved.** Pages and pictures make Firefox save hundreds of small things, and all of it, sound and video included, waited for each one. These now go to the disk on the side, in the same order, and nobody waits. In the emulator a video that ran at less than half speed now runs at full speed, and pictures load faster.
 - **Pages are answered faster**: the network is looked after the moment there is something to do, not every hundredth of a second.
