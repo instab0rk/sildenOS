@@ -226,6 +226,7 @@ class Sys {
   foreign static battery_
   static battery { battery_ == null ? null : Battery.new_(battery_) }   // null on a PC without a battery
   foreign static bluetooth                           // 0 not in use, 1 on, 2 a device is connected; -1 not in this start
+  foreign static testLink                            // 0 off, 1 another PC may use this one (testlink on), 2 it does so now
   foreign static volume                              // 0 to 100, -1 when it is muted; null without sound
   foreign static song                                // [name, second, seconds in all, paused]; null when nothing plays
   foreign static play(path)                          // an mp3 or wav file; gives a text that says how it went

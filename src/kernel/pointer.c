@@ -69,6 +69,8 @@ static int natural;
 void touchpad_input(int dx, int dy, int wheel, int b) { tp_seen = ticks_ms(); move(1, dx * 16, dy * 16, natural ? -wheel : wheel, b); }   /* a touchpad that pretends to be a mouse */
 /* The firmware may have a driver for the same touchpad; then every touch arrives twice, the second time perhaps as a
  * position, which throws the pointer about. After a few reports at the same moment the firmware's copy is ignored. */
+static void mouse_at(int x, int y, int b);
+void pointer_link(int x, int y, int b, int wheel) { int w = sys.cols * sys.fw, h = sys.rows * sys.fh; if (x >= w) x = w - 1; if (y >= h) y = h - 1; mouse_at((x * 65536 + w - 1) / w, (y * 65536 + h - 1) / h, b); if (wheel) move(2, 0, 0, wheel, b); if (moved) ((EFI_STATUS (*)(EFI_EVENT))BS->SignalEvent)(moved); }      /* testlink.c: in pixels */
 static int twin(void) {
     if (same_pad >= 4) return 1;
     if (!tp_seen || ticks_ms() - tp_seen > 60) return 0;

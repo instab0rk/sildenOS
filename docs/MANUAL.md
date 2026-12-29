@@ -329,9 +329,10 @@ Always on, and everything is closed except this short list (`src/kernel/firewall
 | out | UDP 67, answers only within 12 seconds of asking | getting an address (DHCP) |
 | both | ICMP (at most 20 pings a second are answered; redirects are ignored) | `ping` |
 | in | answers on connections we opened | |
+| in | TCP 4747 from your own network, only while `testlink` is on | another PC that tests this one |
 | out | Wren programs only (`Net`): devices on your own network, any port; name and time servers | NETWORK_TOOL |
 
-Nobody can open a connection to sildenOS: attempts get no answer at all. IPv6 is not supported and is ignored. Packets
+Nobody can open a connection to sildenOS, except while `testlink` is on: attempts get no answer at all. IPv6 is not supported and is ignored. Packets
 with a false sender, odd TCP flags or an unasked address are dropped, and nobody else can pose as the router just by
 saying so (ARP answers count only when we asked). A program's `Net.get` reaches a closed port only on your own network, at an
 address written in numbers, and only for that one connection. Web pages can never do this.
@@ -342,6 +343,37 @@ brings the standard list back. The list is kept in `/system/firewall.cfg` throug
 `firewall off` lasts until the next start; the status panel then shows OFF in red. Programs: `Sys.firewall` (Wren),
 `fw_status()` (C). It guards against the network, not against programs you run yourself: those have the whole machine.
 Tests: `tests/host/firewall_test.sh` (the rules) and `tests/vm/firewall.py` (scans and tricks from a neighbour machine).
+
+### The test link
+
+For a PC that is only there to try sildenOS on. Another computer on the same network can use it from afar: type, point, take pictures of the
+screen, read the log, copy files, install a build and restart. Off until you ask for it.
+
+| Command | |
+|---|---|
+| `testlink on` | switches it on and shows the address and a code of 20 characters. It stays on after a restart |
+| `testlink on login` | the same, and the link may also open the PC when it is locked, for tests that restart it |
+| `testlink` | is it on? The address and the code |
+| `testlink new` | another code; the old one is worth nothing any more |
+| `testlink off` | ends it and forgets the code |
+
+TEST LINK stands in the top bar all the time, brighter while somebody uses it, and a message says who connects.
+
+**Whoever has the code can do everything on this PC**, so keep it off where you have anything private, and off when you do not need it. What guards it:
+only addresses of your own network are heard; without the right code nothing is answered; the code itself never crosses the network; every connection has
+new keys (X25519, then ChaCha20-Poly1305); on the disk the code is sealed with the PC's own key. While the PC is locked, the link can only type, point
+and see the screen, like anybody in front of it.
+
+On the other computer (Linux, or Ubuntu inside Windows; needs `python3-cryptography`):
+
+```
+tools/testlink.py pair 192.168.1.20 ABCDE-FGHJK-LMNPQ-RSTUV
+tools/testlink.py run "browser report"
+tools/testlink.py shot screen.png
+tools/release.py --pack my.pack && tools/testlink.py update my.pack
+```
+
+`tools/testlink.py` alone lists the rest. The same by hand: `update file my.pack` installs such a build. How it works: `src/kernel/testlink.c`; the test is `tests/vm/testlink.py`.
 
 **HTTPS** uses TLS 1.3 (`src/kernel/tls13.c`, built from BearSSL's parts) and falls back to TLS 1.2 by itself for
 sites that only speak that. Certificates are checked against the Mozilla roots (`src/certs/roots.der`, refresh with

@@ -36,6 +36,7 @@ The goal is an OS without a part that you cannot change. Do whatever you want wi
 
 - **A desktop from the keyboard**: every window is a tile, nine workspaces, a calendar, and one search for programs, files, settings, commands, sums and the web.
 - **Drivers of its own**: Wi-Fi, Bluetooth, sound, touchpad, touchscreen, external screens. A firewall that is always on.
+- **Tested from afar**: `testlink on` lets another PC on your network type, look at the screen and install builds on a test machine. Off by default, encrypted, and only with a code.
 - **USB drives and zip files**, FAT32 and exFAT.
 - **Firefox**, the genuine one, as a program among the others: no Linux underneath and no virtual PC to start. With sound, and shut in a space of its own.
 - **Programs made for Linux**, run the same way, so far in the terminal: `lx` opens a shell.

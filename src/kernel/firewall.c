@@ -33,6 +33,8 @@ static int P16(const u8 *p) { return p[0] << 8 | p[1]; }
 static struct { u32 ip; u16 port, ours; u64 until; } home[32]; static int nhome;       /* connections of programs to devices at home; until 0: still open */
 static int is_home(u32 ip, int port, int ours) { int i; for (i = 0; i < 32; i++) if (home[i].ip == ip && ip && home[i].port == port && home[i].ours == ours && (!home[i].until || ticks_ms() < home[i].until)) return 1; return 0; }
 
+/* "testlink" (testlink.c): its port, and only for the own network */
+extern int listening; static int linked(u32 ip, int ours) { return listening && ours == listening && net.state == 2 && ip != net.ip && !((ip ^ net.ip) & net.mask); }
 /* may this be sent? p: the TCP, UDP or ICMP part */
 int fw_out(int proto, u32 dst, const u8 *p, int len) {
     int port;
@@ -42,7 +44,7 @@ int fw_out(int proto, u32 dst, const u8 *p, int len) {
     if ((proto != TCP && proto != UDP) || len < 8) return shut(0, proto, dst, 0, "unknown kind of packet");
     port = P16(p + 2);
     if (proto == UDP && port == 53 && dst == net.dns) return 1;
-    return is_open(proto, dst, port) || (proto == TCP && is_home(dst, port, P16(p))) ? 1 : shut(0, proto, dst, port, "the port is closed");
+    return is_open(proto, dst, port) || (proto == TCP && (is_home(dst, port, P16(p)) || linked(dst, P16(p)))) ? 1 : shut(0, proto, dst, port, "the port is closed");
 }
 /* the same question before anything is sent, with the answer in words */
 int fw_ask(int proto, u32 ip, int port, char *why, int n) {
@@ -75,6 +77,7 @@ int fw_in(int proto, u32 src, const u8 *p, int len) {
     if (proto == UDP) return src == net.dns && sp == 53 ? 1 : shut(1, UDP, src, dp, "nobody asked for it");
     { int f = p[13] & 63;
       if (!f || (f & 3) == 3 || (f & 6) == 6) return shut(1, TCP, src, dp, "impossible packet (a scan?)");
+      if (linked(src, dp)) return 1;
       if ((f & 18) == 2) return shut(1, TCP, src, dp, "tried to connect to us"); }
     return is_open(TCP, src, sp) || is_home(src, sp, dp) ? 1 : shut(1, TCP, src, dp, "the port is closed");
 }

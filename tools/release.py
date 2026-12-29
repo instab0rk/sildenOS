@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Makes the files of a release, for GitHub and for "update" inside sildenOS (src/kernel/update.c). Run it after build.sh.
    tools/release.py <folder>            the ISO, update.txt, the pack, Linux in parts, SHA256SUMS
+   tools/release.py --pack <file>       only the pack, for "update file" and tools/testlink.py
    tools/release.py linux-id            a number for what the Linux image is made of (linux/base.sh and what it puts in)
 The version comes from src/kernel/kernel.h, what is new from the first part of CHANGES.md."""
 import datetime, gzip, hashlib, pathlib, re, shutil, struct, sys
@@ -10,8 +11,10 @@ def linux_id():
     for f in [ROOT/'linux/base.sh', ROOT/'linux/cage', *sorted(p for p in (ROOT/'linux/system').rglob('*') if p.is_file())]: h.update(str(f.relative_to(ROOT)).encode() + b'\0' + f.read_bytes() + b'\0')
     return h.hexdigest()[:16]
 if sys.argv[1:] == ['linux-id']: print(linux_id()); sys.exit()
-if len(sys.argv) != 2: sys.exit(__doc__)
-out = pathlib.Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True); assert not any(out.iterdir()), f'{out} is not empty'
+only = len(sys.argv) == 3 and sys.argv[1] == '--pack'
+if len(sys.argv) != 2 and not only: sys.exit(__doc__)
+if only: out = pathlib.Path(sys.argv[2])
+else: out = pathlib.Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True); assert not any(out.iterdir()), f'{out} is not empty'
 V = re.search(r'OS_VERSION "([^"]+)"', (ROOT/'src/kernel/kernel.h').read_text())[1]; assert V in (ROOT/'src/boot/loader.c').read_text(), 'src/boot/loader.c has another version'
 changes = (ROOT/'CHANGES.md').read_text(); m = re.search(r'^## (\S+)[^\n]*\n(.*?)(?=^## |\Z)', changes, re.M | re.S); assert m and m[1] == V, f'CHANGES.md does not begin with ## {V}'
 notes = [' '.join(x.split()) for x in re.findall(r'^- (.*?)(?=^- |\Z)', m[2], re.M | re.S)]; assert notes and len(notes) <= 12
@@ -22,6 +25,7 @@ for n in ('kernel', 'test.img', 'README', 'silden.config', 'silden.patch', 'pack
 b = bytearray(b'SILDENPACK1\n')
 for n, p in files.items(): d = p.read_bytes(); e = n.encode(); assert len(e) < 300 and len(n.encode()) == len(n), n; b += struct.pack('<II', len(e), len(d)) + e + d
 b += struct.pack('<II', 0, 0); pack = gzip.compress(bytes(b), 9, mtime=0); assert len(pack) < 60 << 20
+if only: out.write_bytes(pack); print(f'{V}: {out} {len(pack) / 1e6:.1f} MB'); sys.exit()
 names = []; sha = lambda d: hashlib.sha256(d).hexdigest()
 def add(n, d): (out/n).write_bytes(d); names.append(n); return f'{n} {len(d)} {sha(d)}'
 t = [f'version={V}', f'date={datetime.date.today()}', 'pack=' + add(f'sildenOS-{V}.pack', pack)]

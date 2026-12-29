@@ -41,6 +41,8 @@ class UI {
     }
     var tooth = Sys.bluetooth                            // 0 not in use, 1 on, 2 something is connected
     if (tooth >= 0) part(1, [Color.line, Color.text, Color.hi][tooth], "ᛒ", "bluetooth")
+    var test = Sys.testLink                              // another PC may use this one (testlink.c): 1 on, 2 it does so now
+    if (test > 0) part(9, test == 2 ? Color.hi : Color.gw, "TEST LINK", "network")
     var link = Sys.link
     var name = Text.cut(link[1], cols < 110 ? 14 : 30)
     var bars = link[2] >= 0                              // Wi-Fi: how strong the signal is
