@@ -232,7 +232,7 @@ void *code_alloc(size_t n) {
     if ((ma = locate((EFI_GUID)G_MEMATTR))) ma->Clear(ma, a, p * 4096, 0x4000 | 0x20000);
     return (void *)a;
 }
-u64 mem_used(void) { return pages_used * 4096 - vm_spare(); }
+u64 mem_used(void) { u64 pg_spare(void); return pages_used * 4096 - vm_spare() - pg_spare(); }
 static u64 total_memory(void) {
     u64 n = 0, key, ds, t = 0, i; u32 v; u8 *m;
     BS->GetMemoryMap(&n, 0, &key, &ds, &v); n += 4096; m = malloc(n);

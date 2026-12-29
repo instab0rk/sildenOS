@@ -114,6 +114,12 @@ void smp_serve(void) {
         r = guarded(do_req, t, "a background task"); if (r == -1000 && t->job) t->job->kill = 1;
         t->rret = r; t->req = R_READY; }
 }
+/* the same, for the loop that waits for keys: a program that starts asks for one file after another, and each question used to wait for a whole round of the loop (network, touchpad, picture).
+ * So after an answer it stays for the next question: 0.1 ms, and 6 ms altogether */
+void smp_serve_more(void) {
+    u64 ms = tsc_ms(), t0 = rdtsc_(), last; if (!nreq) return;
+    do { smp_serve(); last = rdtsc_(); while (!nreq && rdtsc_() - last < ms / 10) pause_(); } while (nreq && rdtsc_() - t0 < 6 * ms);
+}
 /* text printed by a helper is collected, and written by the main core */
 static int do_out(void *a) { Thr *t = a; con_write(t->out, t->nout); return 0; }
 static void out_flush(Thr *t) { if (t->nout) { on_main(do_out, t); t->nout = 0; } }

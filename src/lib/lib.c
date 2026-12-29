@@ -273,7 +273,7 @@ int vsnprintf(char *b, size_t n, const char *f, va_list ap) {
 int snprintf(char *b, size_t n, const char *f, ...) { va_list ap; int r; va_start(ap, f); r = vsnprintf(b, n, f, ap); va_end(ap); return r; }
 int sprintf(char *b, const char *f, ...) { va_list ap; int r; va_start(ap, f); r = vsnprintf(b, 1 << 20, f, ap); va_end(ap); return r; }
 
-/* ---- heap: power-of-two free lists on top of page_alloc(); big blocks go straight to pages ---- */
+/* ---- heap: power-of-two free lists on top of page_alloc(); big blocks are pages of their own ---- */
 void *page_alloc(size_t bytes);              /* provided by the boot manager / kernel */
 void page_free(void *p, size_t bytes);
 typedef struct Hdr { u64 size; struct Hdr *next; } Hdr;    /* 16 bytes keeps alignment */
@@ -282,11 +282,17 @@ static u8 *chunk; static size_t chunk_left;
 u64 heap_used;
 #define BIGMIN (1 << 17)
 void (*heap_guard)(int on);                   /* kernel/smp.c: one processor thread at a time */
+/* Big blocks that were given back wait here for the next who needs one. The firmware of some PCs needs milliseconds, even half a second, to take memory back, and reading a file means one such
+ * block each time: Firefox reads a thousand while it starts */
+static Hdr *big[48]; static int nbig; static size_t big_sum; enum { BIGSUM = 48 << 20, BIGONE = 8 << 20 };
+static void big_out(int i) { Hdr *h = big[i]; big_sum -= h->size; memmove(big + i, big + i + 1, (--nbig - i) * sizeof *big); page_free(h, h->size); }
 static void *get(size_t n) {
     Hdr *h; int b = 5; size_t need = n + sizeof(Hdr);
     if (need > BIGMIN) {
-        need = (need + 4095) & ~(size_t)4095;
-        if (!(h = page_alloc(need))) return 0;
+        size_t step = 4096; int i, at = -1; while (step * 16 <= need && step < 1 << 20) step *= 2; need = (need + step - 1) & ~(step - 1);      /* in steps of a sixteenth to an eighth, so that others fit into it later */
+        for (i = 0; i < nbig; i++) if (big[i]->size >= need && big[i]->size <= need + need / 2 && (at < 0 || big[i]->size < big[at]->size)) at = i;
+        if (at >= 0) { h = big[at]; need = h->size; big_sum -= need; memmove(big + at, big + at + 1, (--nbig - at) * sizeof *big); }
+        else while (!(h = page_alloc(need))) { if (!nbig) return 0; big_out(0); }
         h->size = need; heap_used += need;
         return h + 1;
     }
@@ -304,7 +310,12 @@ static void give_back(void *p) {
     Hdr *h = (Hdr *)p - 1; int b = 5;
     if (!p) return;
     heap_used -= h->size;
-    if (h->size > BIGMIN) { page_free(h, h->size); return; }
+    if (h->size > BIGMIN) {
+#ifndef BOOTMGR
+        if (h->size <= BIGONE) { while (nbig == 48 || (nbig && big_sum + h->size > BIGSUM)) big_out(0); big[nbig++] = h; big_sum += h->size; return; }
+#endif
+        page_free(h, h->size); return;
+    }
     while (((u64)1 << b) < h->size) b++;
     h->next = bins[b]; bins[b] = h;
 }

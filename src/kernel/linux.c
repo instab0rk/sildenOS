@@ -71,9 +71,12 @@ int linux_pointer(int x, int y, int moved, int b, int notches, int smooth, int t
     if (!moved && b < 0 && !notches && !smooth) return 0; if (b > 0 && !linux_tab() && tiles_touch(x / sys.fw, y / sys.fh)) redraw(); place(x, y); if (b >= 0) press(b); if (notches) web_input(1, 2, 8, notches), web_input(1, 2, 11, notches * 120); if (smooth) wheel(smooth); web_input(1, 0, 0, 0); return 1;
 }
 /* ---- starting ---- */
-static u64 begun;
+static u64 begun; extern u64 lx_diskt; extern volatile u64 lx_joined, lx_diskn; static struct { char what[16]; int ms; } stage[12]; static int nstage, st_cpu, st_disk, st_mb, st_all, st_mem, st_memn; extern u64 lx_memt; extern u32 lx_memn;
+/* how long each step of the start took, for "browser report" */
+static void step(const char *what) { if (nstage < 12) snprintf(stage[nstage].what, 16, "%s", what), stage[nstage++].ms = (int)(ticks_ms() - begun); }
+int linux_launch(char *o, int n) { int i, k, was = 0; if (!st_all) return 0; k = snprintf(o, n, "The start took %d.%d s:", st_all / 1000, st_all / 100 % 10); for (i = 0; i < nstage; i++) k += snprintf(o + k, n - k, "%s %s %d ms", i ? "," : "", stage[i].what, stage[i].ms - was), was = stage[i].ms; return k + snprintf(o + k, n - k, ". The programs worked %d ms, the disk %d ms for %d MB, the firmware %d ms for memory, asked %d times\n", st_cpu, st_disk, st_mb, st_mem, st_memn); }
 static void begin(int install) {
-    begun = ticks_ms();
+    begun = ticks_ms(); nstage = st_all = 0; lx_diskt = lx_diskn = lx_joined = lx_memt = lx_memn = 0;
     share_folder(!strcmp(shares, "off") ? "" : !strcmp(shares, "downloads") ? "/home/downloads" : "/home"); clip_linux = clip_count - 1;
     char w[300], x[600]; Rect v = sys.view; note[0] = 0; if (web_running()) return; if (linux_tab()) tiles_sync(), v = sys.view; seen_it = 0; percent = 0; installing = install; strcpy(doing, install ? "starting" : "");
     if (install && sys.readonly) { strcpy(note, "This disk is read-only, so there is no place to keep Firefox. Install sildenOS on a disk first (install)."); return; }
@@ -115,6 +118,7 @@ void linux_said(const char *s) {
     else if (!strcmp(s, "missing")) { version[0] = 0; if (!sys.readonly) remove_path(HAVE); }
     else if (!strncmp(s, "progress ", 9)) { char *e; installing = 1; percent = (int)strtoul(s + 9, &e, 10); while (*e == ' ') e++; snprintf(doing, sizeof doing, "%s", e); }
     else if (!strncmp(s, "report ", 7)) { if (!strcmp(s + 7, "end")) reporting = 0; else if (reporting) printf(T_TEXT "%s\n", s + 7); }
+    else if (!strncmp(s, "at ", 3)) step(s + 3);
     else if (!strncmp(s, "failed ", 7)) snprintf(note, sizeof note, "%s", s + 7);
     if (there_() && !seen_it) redraw();
 }
@@ -159,7 +163,7 @@ void linux_tick(void) {
     { static u64 next; static int taps; if (!run || !seen_it) taps = 0, next = 0; else if (here && taps < 4 && ticks_ms() > next) { next = ticks_ms() + 1500; taps++; if (!down[42]) key(42, 1), key(42, 0); } }      /* a tap on Shift: until then the window manager may not have given the keyboard to the window */
     if (!run || !seen_it) seen_at = 0; else if (!seen_at) seen_at = ticks_ms(); else if (seen_at > 1 && ticks_ms() - seen_at > 40000) { char t[400]; vmdev_state(t, sizeof t); klog("firefox: %u pictures after 40 s;%s\n", web_frames(), *t ? t : " nothing waits"); web_say("report\n"); seen_at = 1; }      /* into the log, for the case that it stops */
     { int power_hot(int film), live_on(void); web_every(seen_it && !shown ? 45000 : power_hot(live_on()) ? 33333 : 16667); }      /* nobody looks, or it is hot: fewer pictures. Firefox never draws more than are shown */
-    if (run && web_news(&y0, &y1)) { key_seen(); if (!seen_it && visible()) { seen_it = 1; pic_at = ticks_ms(); disk_report("until the first picture"); klog("firefox: a picture %d ms after the start\n", (int)(ticks_ms() - begun)); if (web_direct()) web_say("report\n"); if (address[0]) { char m[420]; snprintf(m, sizeof m, "open %s\n", address); web_say(m); address[0] = 0; } if (shown) redraw(); } else if (shown) canvas_dirty(y0, y1), flush(); web_painted(shown && seen_it); }
+    if (run && web_news(&y0, &y1)) { key_seen(); if (!seen_it && visible()) { seen_it = 1; pic_at = ticks_ms(); if (web_direct()) { u64 c; if (lx_joined > begun && nstage < 11) strcpy(stage[nstage].what, "window"), stage[nstage++].ms = (int)(lx_joined - begun); step("first picture"); st_all = (int)(pic_at - begun); lx_load(&c); st_cpu = (int)c; st_disk = (int)(lx_diskt / tsc_ms()); st_mb = (int)(lx_diskn >> 20); st_mem = (int)(lx_memt / tsc_ms()); st_memn = lx_memn; } disk_report("until the first picture"); klog("firefox: a picture %d ms after the start\n", (int)(ticks_ms() - begun)); if (web_direct()) web_say("report\n"); if (address[0]) { char m[420]; snprintf(m, sizeof m, "open %s\n", address); web_say(m); address[0] = 0; } if (shown) redraw(); } else if (shown) canvas_dirty(y0, y1), flush(); web_painted(shown && seen_it); }
 }
 /* ---- which browser ---- */
 size_t strcspn_(const char *s, const char *of);

@@ -65,14 +65,18 @@ static int dq_busy; static void dq_one(void) {
     if ((t0 = ticks_ms() - t0) > 300) klog("programs: the disk took %d ms for %d, %s, %d bytes at %d of %d\n", (int)t0, q->op, q->a, (int)q->n, (int)q->at, (int)q->size); }
     free(q->a); free(q->b); free(q->d); free(q); dq_busy--;
 }
-void lx_disk(int all) { u64 t = ticks_ms(); if (dq_busy) return; while (dq_first && (all || ticks_ms() - t < 3)) dq_one(); if (!dq_first) put_done(); }      /* main, often: at most some milliseconds of it, or all */
+static void dq_down(u64 left) { if (dq_busy) return; while (dq_first && dq_bytes > left) dq_one(); if (!dq_first) put_done(); }      /* until only so much is left */
+void lx_disk(int all) { u64 t = ticks_ms(); if (all) { dq_down(0); return; } if (dq_busy) return; while (dq_first && ticks_ms() - t < 3) dq_one(); if (!dq_first) put_done(); }      /* main, often: at most some milliseconds of it, or all */
 static void dq_put(int op, const char *a, const char *b, u8 *d, u64 at, u64 n, u64 size) { Dq *q = calloc(1, sizeof *q); if (!q) { free(d); dq_bad = 1; return; } q->op = op; q->a = strdup(a); q->b = b ? strdup(b) : 0; q->d = d; q->at = at; q->n = n; q->size = size; while (xchg_(&dq_lock, 1)) pause_(); if (dq_last) dq_last->next = q; else dq_first = q; dq_last = q; dq_bytes += n + 200; dq_lock = 0; }
 int lx_queued(void) { return (int)(dq_bytes >> 10); }
 static int own(const char *p) { return under(p, "/home/.firefox"); } static int queued_(const char *p) { return own(p) || under(p, "/home/downloads"); }
 /* does a question about p have to wait for the queue? Only if something in there is about the same file, a folder above it, or something below it */
 static int near_(const char *p, const char *q) { size_t n, m; if (!p || !q) return 0; n = strlen(p); m = strlen(q); if (n > m) n = m; return !strnicmp(p, q, n) && ((!p[n] && !q[n]) || p[n] == '/' || q[n] == '/'); }
 static int dq_about(const char *a) { Dq *q; int r = 0; while (xchg_(&dq_lock, 1)) pause_(); for (q = dq_first; q && !r; q = q->next) r = near_(a, q->a) || near_(a, q->b); dq_lock = 0; return r; }
-static int do_talk(void *x) { Talk *k = x; if (dq_first && (k->op == O_ALL || k->op == O_END || dq_about(k->a) || dq_about(k->b))) lx_disk(1); { u64 t = ticks_ms(); int r = do_talk_(x); if ((t = ticks_ms() - t) > 1000) klog("programs: the disk took %d ms for %d, %s\n", (int)t, ((Talk *)x)->op, ((Talk *)x)->a ? ((Talk *)x)->a : ""); return r; } }
+u64 lx_diskt; volatile u64 lx_diskn;      /* how long the disk was asked, and for how much, since Firefox was started */
+static int do_talk(void *x) { Talk *k = x; u64 a = rdtsc_(), t = ticks_ms(); int kb = (int)(dq_bytes >> 10); if (k->op == O_ALL || k->op == O_END) dq_down(k->op == O_ALL ? k->n : 0); else while (dq_first && !dq_busy && (dq_about(k->a) || dq_about(k->b))) dq_one();      /* what waits for this file goes first, in its order; what comes after it can wait on */
+    if (put_f && !dq_busy && (near_(k->a, put_path) || near_(k->b, put_path))) put_done();      /* still open from the piece before: a second look at it could see the old file */
+    { int r = do_talk_(x); lx_diskt += rdtsc_() - a; if (k->op == O_READ || k->op == O_IMG) lx_diskn += k->n; if ((t = ticks_ms() - t) > 1000) klog("programs: the disk took %d ms for %d, %s, with %d KB on the way to it\n", (int)t, k->op, k->a ? k->a : "", kb); return r; } }
 static int do_talk_(void *x) {
     Talk *t = x; u64 b[160], n = sizeof b; EFI_FILE_INFO *i = (void *)b; EFI_FILE *f; EFI_GUID g = G_FINFO; lx_ntalk++;
     switch (t->op) {
@@ -138,8 +142,8 @@ static int room(Node *n, u64 i) { u64 k; u64 *p; if (i < n->npg) return 1; k = i
 /* page i of it, with what belongs there. 0: no memory, or the disk did not answer. Behind the end: only zeros */
 u64 node_page(Node *n, u64 i, int make) {
     u64 p, at = i * PG, k; if (i < n->npg && n->pg[i]) return n->pg[i]; if (!room(n, i)) return 0;
-    if (n->kind == N_HOME && at < n->sq.size) {                              /* sq.size: how long it is on the disk. 256 KB at once */
-        u64 a = i & ~63ULL, m = 64, j; u8 *t; if ((a + m) * PG > n->sq.size) m = (n->sq.size + PG - 1) / PG - a; if (!room(n, a + m)) return 0; if (!(t = malloc(m * PG))) return 0; memset(t, 0, m * PG); k = n->sq.size - a * PG; if (k > m * PG) k = m * PG; if (!talk(O_READ, n->path, 0, t, a * PG, k, 0)) { free(t); return 0; }
+    if (n->kind == N_HOME && at < n->sq.size) {                              /* sq.size: how long it is on the disk. 256 KB at once, 1 MB of the large ones: Firefox' own */
+        u64 m = n->sq.size > 8 << 20 ? 256 : 64, a = i & ~(m - 1), j; u8 *t; if ((a + m) * PG > n->sq.size) m = (n->sq.size + PG - 1) / PG - a; if (!room(n, a + m)) return 0; if (!(t = malloc(m * PG))) return 0; memset(t, 0, m * PG); k = n->sq.size - a * PG; if (k > m * PG) k = m * PG; if (!talk(O_READ, n->path, 0, t, a * PG, k, 0)) { free(t); return 0; }
         for (j = 0; j < m; j++) if (!n->pg[a + j]) { if (!(p = pg_new(0))) break; memcpy((void *)p, t + j * PG, PG); n->pg[a + j] = p; } free(t); return n->pg[i]; }
     if (!(p = pg_new(1))) return 0; if (n->kind == N_IMG && at < n->sq.size && sq_read(&n->sq, at, (void *)p, PG) < 0) { pg_free(p); return 0; } n->pg[i] = p; return p;
 }
@@ -148,9 +152,9 @@ i64 node_write(Node *n, u64 at, const void *b, u64 len) { const u8 *o = b; u64 d
 i64 lx_size(Node *n, u64 size) { u64 i; if (n->kind == N_IMG) return -30; if (size > 1ULL << 38) return -27; if (size < n->size) { u64 p; if (size & (PG - 1) && (p = node_page(n, size / PG, 1))) memset((u8 *)p + (size & (PG - 1)), 0, PG - (size & (PG - 1))), node_touch(n, size, 1); for (i = (size + PG - 1) / PG; i < n->npg; i++) if (n->pg[i]) pg_free(n->pg[i]), n->pg[i] = 0; if (n->kind == N_HOME && n->sq.size > size) n->sq.size = size; } n->size = size; n->dirty = 1; return 0; }
 #define HAS_(x) ((x) < n->npg && n->pg[x] && (n->mapped || ((x) / 8 < n->ndb && n->db[(x) / 8] >> ((x) & 7) & 1)))
 static i64 sync_later(Node *n) {
-    u64 i, k, all = (n->size + PG - 1) / PG; u8 *t; if (dq_bytes > 32 << 20) talk(O_ALL, 0, 0, 0, 0, 0, 0);
+    u64 i, k, all = (n->size + PG - 1) / PG; u8 *t; if (dq_bytes > 32 << 20) talk(O_ALL, 0, 0, 0, 0, 31 << 20, 0);      /* everybody waits meanwhile: so only as much as has to be. A FAT disk needs seconds for all of it */
     if (!home_root && n->size <= 256 << 10) { if (!(t = malloc(n->size + 1))) return -12; if (node_read(n, 0, t, n->size) != (i64)n->size) { free(t); return -5; } dq_put(O_WRITE, n->path, 0, t, 0, n->size, 0); }
-    else { for (i = 0; i < all; i = k) { u64 m, j; if (!HAS_(i)) { k = i + (!n->mapped && !(i & 7) && (i / 8 >= n->ndb || !n->db[i / 8]) ? 8 : 1); continue; } for (k = i; k < all && k - i < 64 && HAS_(k); k++); m = (k - i) * PG; if (!(t = malloc(m))) return -12; for (j = i; j < k; j++) memcpy(t + (j - i) * PG, (void *)n->pg[j], PG); if (i * PG + m > n->size) m = n->size - i * PG; dq_put(O_PUT, n->path, 0, t, i * PG, m, n->size); if (dq_bytes > 48 << 20) talk(O_ALL, 0, 0, 0, 0, 0, 0); }
+    else { for (i = 0; i < all; i = k) { u64 m, j; if (!HAS_(i)) { k = i + (!n->mapped && !(i & 7) && (i / 8 >= n->ndb || !n->db[i / 8]) ? 8 : 1); continue; } for (k = i; k < all && k - i < 64 && HAS_(k); k++); m = (k - i) * PG; if (!(t = malloc(m))) return -12; for (j = i; j < k; j++) memcpy(t + (j - i) * PG, (void *)n->pg[j], PG); if (i * PG + m > n->size) m = n->size - i * PG; dq_put(O_PUT, n->path, 0, t, i * PG, m, n->size); if (dq_bytes > 48 << 20) talk(O_ALL, 0, 0, 0, 0, 47 << 20, 0); }
         dq_put(O_PUT, n->path, 0, 0, 0, 0, n->size); }
     if (!n->mapped) n->dirty = 0; if (n->db) memset(n->db, 0, n->ndb); n->nd = 0; n->sq.size = n->size; st_set(n->path, 2, n->size, n->mtime); if (dq_bad) { dq_bad = 0; return -5; } return 0;
 }

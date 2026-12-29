@@ -1,5 +1,13 @@
 # What is new
 
+## 1.85
+- **Videos in Firefox no longer drop pictures.** This is the real reason for the choppy videos, and what 1.84 said about it was at best a small part. Programs were told one time and woken by another: a wait until a certain moment took a whole second longer than asked. Firefox plans every picture of a video that way, woke up far too late, and threw the pictures away although the processor had nothing to do.
+- **Firefox starts faster.** For every file it read, sildenOS took memory from the PC's firmware and gave it back, almost 4000 times during one start, and the firmware of some PCs is slow at that. Now it is asked a few times for a large piece. What is packed in the system image unpacks twice as fast, and on PCs with 8 GB or more it stays ready for the next start.
+- **The second start is no longer busier than the first.** After a program for Linux had ended, everything that the next one waited for looked as if it had just happened, or a timer was forgotten and the program stood still.
+- **Everything that needs a larger piece of memory for a moment is quicker**, not only Firefox: pictures, web pages, copying files.
+- **Reading a file no longer waits for everything that is still to be written**, only for what concerns that file.
+- **`browser report` shows how long the last start took**, step by step, and how much of it was the disk and the firmware.
+
 ## 1.84
 - **The processor no longer dozes off during a video.** Each picture is a short piece of work with a pause after it, so the processor saw mostly pauses, slowed down, and pictures came late although there was hardly anything to do. While Firefox plays or keeps drawing there is now a lowest speed too. It ends a few seconds after the video, and heat still comes first.
 - **Firefox's processor threads follow every change of speed.** Since 1.82 they kept the speed they had when Firefox was opened, also when the PC got warm.

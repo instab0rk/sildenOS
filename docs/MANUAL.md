@@ -430,7 +430,7 @@ draws a page into a picture, to compare with another browser.
 - `log` shows what has happened since the start, with seconds, also what Linux said; `log last` the start before this one. It is saved every two
   seconds while the PC starts and every fifteen later, so after a freeze it tells how far it came. When a start did not end with a proper restart or switching off, the next one says so, and `log crash` shows its last lines (test: `tests/vm/crash.py`). `log last LINUX` shows only lines with that word.
 - With `browser boot on`: when the PC stops while Firefox starts with it, the next start leaves Firefox out. F5 opens it; `browser boot off` leaves it out always.
-- `browser report` shows what Firefox and its Linux are doing at the moment, for when the WEB tab hangs, how evenly the pictures came when you last looked at it, what kept sildenOS waiting in the last minute, gaps in the sound, and heat and speed; it is also written to the log 40 seconds
+- `browser report` shows what Firefox and its Linux are doing at the moment, for when the WEB tab hangs, how long its start took and with what, how evenly the pictures came when you last looked at it, what kept sildenOS waiting in the last minute, gaps in the sound, and heat and speed; it is also written to the log 40 seconds
   after Firefox has appeared.
 - Any key at the splash screen goes to the desktop without waiting. `S` at the very first screen is safe mode.
 - `mouse` says where the last click went, and how much of the pointer's messages Linux has taken.
@@ -501,7 +501,7 @@ no Linux underneath and no virtual machine. sildenOS answers what it asks an ope
   there. `/system/linux/linux.cfg` may hold `mb=4000`, `cores=6` and `append=scale=2` (larger pages). `src/kernel/vm.c` (processors, memory), `vmdev.c` (disks, network, screen, keys),
   `share.c` (shared folder, clipboard), and `linux/`: the kernel, `base.sh` for the image with the programs, `system/` with the start program and the installer. See `linux/README`.
 - `linux test` measures how well that Linux runs on this PC, `linux status` says what it uses. Tests: `tests/vm/foxdirect.py` (Firefox), `tests/vm/ffvideo.py` (a video with sound, fingers),
-  `tests/vm/foxmove.py` (moving), `tests/vm/foxhang.py` (other programs beside it), `tests/vm/foxspeed.py` (how long pictures and a video take, and where the time goes), `tests/vm/lxqueue.py` (its files on the way to the disk), `tests/vm/filmbare.py` (how evenly pictures arrive from a program that hardly computes), `tests/host/wl_fuzz.c` (nonsense for its windows), and for the virtual machine `tests/vm/linux.py`, `tests/vm/firefox.py`, and after that one `tests/vm/share.py` (files, clipboard), `tests/vm/sharepic.py` (pictures on the clipboard) and `tests/vm/files.py` (the shared folder compared with a normal one).
+  `tests/vm/foxmove.py` (moving), `tests/vm/foxhang.py` (other programs beside it), `tests/vm/foxspeed.py` (how long pictures and a video take, and where the time goes), `tests/vm/lxqueue.py` (its files on the way to the disk), `tests/vm/foxstart.py` (how long Firefox takes to start, step by step), `tests/vm/filmbare.py` (how evenly pictures arrive from a program that hardly computes), `tests/host/wl_fuzz.c` (nonsense for its windows), and for the virtual machine `tests/vm/linux.py`, `tests/vm/firefox.py`, and after that one `tests/vm/share.py` (files, clipboard), `tests/vm/sharepic.py` (pictures on the clipboard) and `tests/vm/files.py` (the shared folder compared with a normal one).
 
 ## Wi-Fi
 
