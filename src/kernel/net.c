@@ -162,7 +162,7 @@ static void tcp_in(u32 src, const u8 *p, int n) {
     if ((fl & 1) && !t->fin_in && (i32)(seq + (n - h) - t->rcv) == 0) { t->rcv++; t->fin_in = 1; t->need_ack = 1; }
 }
 
-int lxnet_udp(int port, const u8 *p, int len), lxnet_open(void); void lxnet_pump(void);      /* lxsock.c */
+int lxnet_udp(int port, const u8 *p, int len), lxnet_open(void), lxnet_busy(void); void lxnet_pump(void);      /* lxsock.c */
 
 /* ---- receive ---- */
 static void rx_frame(u8 *f, int n) {
@@ -216,7 +216,7 @@ void net_tick(void) {
     nic_better(t);
     if (net.state == 1 && t >= next_dhcp) { dhcp_send(1); tries++; next_dhcp = t + (tries < 3 ? 1000 : tries < 8 ? 3000 : 10000); }
     if (net.state == 2 && t + 60000 > lease_end && t >= next_dhcp) { offer_srv = 0; dhcp_send(3); next_dhcp = t + 15000; if (t > lease_end) net.state = 1, net.ip = 0; }
-    if (t - lastp >= 10) { net_poll(); lastp = ticks_ms(); }
+    if (t - lastp >= 10 || lxnet_busy()) { net_poll(); lastp = ticks_ms(); }
 }
 int net_wait(int (*done)(void *), void *a, int ms) { u64 e = ticks_ms() + ms; if (!fib_on()) net_poll(); for (;;) { if (done(a)) return 1; if (ticks_ms() >= e || !net.nic || fib_cancelled()) return 0; net_idle(200); } }
 int net_up(int ms) {

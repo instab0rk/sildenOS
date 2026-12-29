@@ -1,5 +1,12 @@
 # What is new
 
+## 1.83
+- **Firefox no longer stands still while files are saved.** Pages and pictures make Firefox save hundreds of small things, and all of it, sound and video included, waited for each one. These now go to the disk on the side, in the same order, and nobody waits. In the emulator a video that ran at less than half speed now runs at full speed, and pictures load faster.
+- **Pages are answered faster**: the network is looked after the moment there is something to do, not every hundredth of a second.
+- **Sound goes first.** What needs the processor only for a moment, such as sound, no longer stands in line behind heavy work. Up to 8 processor threads work for Firefox instead of 6.
+- **`browser report` fits in one photo** and says what Firefox waited for since you looked last.
+- Mended: when a program made for Linux lengthened a file on a FAT disk, the new part could hold old data from the disk instead of zeros.
+
 ## 1.82
 - **Firefox runs in sildenOS itself, without Linux and without a virtual PC.** It is the genuine one from Mozilla, started like any other program: nothing has to start before it, closing and opening it again is quick, and it uses only the memory that it needs itself. It works on Intel processors too, and virtualization no longer has to be switched on in the firmware.
 - **Your Firefox moves by itself.** Open it once after the update: bookmarks, passwords, sign-ins and settings come along, which takes about a minute the first time. The old copy stays until you type `browser tidy`. If something does not work, `browser how vm` brings the old way back.

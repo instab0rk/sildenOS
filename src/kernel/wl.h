@@ -11,7 +11,7 @@ int wl_tick(void); int wl_news(int *y0, int *y1); int wl_windows(void); void wl_
 void wl_copy(const char *mime, const void *d, unsigned n);                  /* something was copied outside */
 extern unsigned *wl_pic; extern int wl_w, wl_h; extern unsigned wl_pictures;
 /* what it needs. An object is an open file: memory with pictures in it, or an end of a pipe */
-int wlx_read(void *o, unsigned long long at, void *to, unsigned n); void wlx_put(void *o); void *wlx_text(const char *s, int n);
+int wlx_read(void *o, unsigned long long at, void *to, unsigned n); void wlx_put(void *o); int wlx_copy(void *o, unsigned long long at, unsigned stride, void *to, unsigned to_stride, unsigned n, int rows); void wlx_free(int on);      /* copy: a part of a picture. free(1): what follows is wl.c's own business, others may go on meanwhile; free(0): no longer */ void *wlx_text(const char *s, int n);
 int wlx_give(void *o, const void *d, int n);                                /* into a pipe: how much went in, 0 later, -1 nobody listens */
 void *wlx_pipe(void **their); int wlx_take(void *o, void *d, int n);        /* out of ours: -1 for the end, -2 later */
 void wlx_copied(const char *mime, const void *d, unsigned n);               /* a program has copied something */

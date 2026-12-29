@@ -17,6 +17,7 @@
 #define FD(o) ((int)(long)(o) - 1)
 #define OBJ(fd) ((void *)(long)((fd) + 1))
 int wlx_read(void *o, u64 at, void *to, unsigned n) { return pread(FD(o), to, n, at) == (ssize_t)n; } void wlx_put(void *o) { close(FD(o)); }
+void wlx_free(int on) { (void)on; } int wlx_copy(void *o, u64 at, unsigned stride, void *to, unsigned ts, unsigned n, int rows) { int y; for (y = 0; y < rows; y++) if (!wlx_read(o, at + (u64)y * stride, (char *)to + (u64)y * ts, n)) return 0; return 1; }
 void *wlx_text(const char *s, int n) { int f = memfd_create("k", 0); if (write(f, s, n) != n) return 0; return OBJ(f); }
 int wlx_give(void *o, const void *d, int n) { int r; fcntl(FD(o), F_SETFL, O_NONBLOCK); r = write(FD(o), d, n); return r >= 0 ? r : errno == EAGAIN ? 0 : -1; }
 void *wlx_pipe(void **their) { int p[2]; if (pipe(p)) return 0; fcntl(p[0], F_SETFL, O_NONBLOCK); *their = OBJ(p[1]); return OBJ(p[0]); }

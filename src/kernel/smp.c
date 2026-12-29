@@ -84,7 +84,7 @@ int on_main(int (*fn)(void *), void *arg) {
     Thr *t = me(); int r;
     if (!t) return fn(arg);
     t->nokill++; t->rfn = fn; t->rarg = arg; t->req = R_CALL; xadd_(&nreq, 1); xadd_((int *)&lx_work, 1);
-    while (t->req != R_READY) pause_();
+    { extern u64 lx_mainwait, lx_mainlong; u64 a = rdtsc_(); while (t->req != R_READY) pause_(); a = rdtsc_() - a; lx_mainwait += a; if (a > lx_mainlong) lx_mainlong = a; }
     r = t->rret; t->req = R_NONE; t->nokill--; kill_point(t);
     return r;
 }

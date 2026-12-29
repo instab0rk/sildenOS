@@ -5,7 +5,7 @@
 #include "../../src/kernel/wl.c"
 #include <time.h>
 static u64 rng = 88172645463325252ULL; static u32 rnd(u32 n) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return n ? (u32)(rng >> 11) % n : 0; }
-static long files; static int fmem; int wlx_read(void *o, u64 at, void *to, unsigned n) { if (at + n > 1 << 20 || !rnd(50)) return 0; memset(to, (int)at, n); return 1; } static void *file(void) { files++; return malloc(1); } void wlx_put(void *o) { files--; free(o); }
+static long files; static int fmem; int wlx_read(void *o, u64 at, void *to, unsigned n) { if (at + n > 1 << 20 || !rnd(50)) return 0; memset(to, (int)at, n); return 1; } static void *file(void) { files++; return malloc(1); } void wlx_put(void *o) { files--; free(o); } void wlx_free(int on) {} int wlx_copy(void *o, u64 at, unsigned st, void *to, unsigned ts, unsigned n, int rows) { int y; for (y = 0; y < rows; y++) if (!wlx_read(o, at + (u64)y * st, (char *)to + (u64)y * ts, n)) return 0; return 1; }
 void *wlx_text(const char *s, int n) { return file(); } int wlx_give(void *o, const void *d, int n) { int k = rnd(4); *(volatile u8 *)d; return k == 0 ? -1 : k == 1 ? 0 : 1 + rnd(n); } void *wlx_pipe(void **their) { *their = file(); return file(); }
 int wlx_take(void *o, void *d, int n) { int k = rnd(5); if (k > 1) return -k / 2; k = 1 + rnd(n); memset(d, 65, k); return k; } static long copies; void wlx_copied(const char *m, const void *d, unsigned n) { copies += n + strlen(m); }
 static u32 ms_; unsigned wlx_ms(void) { return ms_ += rnd(3); } static long told; void wlx_log(const char *f, ...) { told++; }
