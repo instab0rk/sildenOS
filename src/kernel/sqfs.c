@@ -8,7 +8,7 @@
 i64 zstd_unpack(const u8 *p, i64 n, u8 *out, i64 cap); int (*sq_raw)(u64 at, void *b, u64 n);
 typedef struct { u8 *d; u32 n, *at; int blocks; u64 disk; } Meta;            /* a table: unpacked, and where on the disk each of its pieces of 8 KB began */
 static Meta mi, md; static u64 *frag_; static u32 nfrag, bsize; static u64 total, root_; static int mounted;
-enum { KEEP = 96 }; static struct { u8 *d; u64 at; u32 n, used; } kept[KEEP]; static u32 clock_; static u8 *packed;
+enum { KEEP = 1024, HASH = 4096 }; static struct { u8 *d; u64 at; u32 n, used; } kept[KEEP]; static u16 slot_[HASH]; static int nkeep;      /* pieces that are unpacked already: 128 MB, less in a small PC. Firefox needs 850 of them to start, and finds them here the next time */ static u32 clock_; static u8 *packed;
 
 static i64 piece(u64 at, u8 *o, u64 *next) {                                 /* one piece of a table: a length, then at most 8 KB */
     u8 h[2], t[8192]; int n, raw; i64 r; if (at + 2 > total || !sq_raw(at, h, 2)) return -1; n = h[0] | (h[1] & 127) << 8; raw = h[1] >> 7; *next = at + 2 + n; if (!n || n > 8192 || *next > total || !sq_raw(at + 2, t, n)) return -1;
@@ -54,10 +54,12 @@ int sq_find(const SqNode *dir, const char *name, int len, SqNode *o) {
     while (b + 12 <= e) { u32 k = G32(md.d + b) + 1, start = G32(md.d + b + 4); b += 12; if (k > 256) return 0; while (k--) { u8 *p = md.d + b; int n; if (b + 8 > e) return 0; n = G16(p + 6) + 1; if (b + 8 + n > e) return 0; if (n == len && !memcmp(p + 8, name, n)) return node_at((u64)start << 16 | G16(p), o); b += 8 + n; } } return 0;
 }
 int sq_link(const SqNode *n, char *o, int cap) { int k = (int)n->size; if (n->type != 3 || k >= cap) return 0; memcpy(o, mi.d + n->list, k); o[k] = 0; return k; }
+u64 sq_t; u32 sq_n;                                                        /* how much of the time went into unpacking */
 static u8 *block_at(u64 at, u32 word, u32 *n) {                              /* a piece of the files' contents, unpacked */
-    int i, b = 0; u32 k = word & 0xFFFFFF; i64 r; for (i = 0; i < KEEP; i++) { if (kept[i].d && kept[i].n && kept[i].at == at) { kept[i].used = ++clock_; *n = kept[i].n; return kept[i].d; } if (kept[i].used < kept[b].used) b = i; }
-    if (!k || k > bsize || at + k > total) return 0; if (!kept[b].d && !(kept[b].d = malloc(bsize))) return 0; kept[b].n = 0; if (word >> 24 & 1) { if (!sq_raw(at, kept[b].d, k)) return 0; r = k; } else { if (!sq_raw(at, packed, k) || (r = zstd_unpack(packed, k, kept[b].d, bsize)) < 1) return 0; }
-    kept[b].at = at; kept[b].n = *n = (u32)r; kept[b].used = ++clock_; return kept[b].d;
+    int i, b = 0; u32 k = word & 0xFFFFFF; u64 t; i64 r; u32 h = (u32)((at ^ at >> 12) * 2654435761u >> 20) % HASH; i = slot_[h]; if (i < KEEP && kept[i].d && kept[i].n && kept[i].at == at) { kept[i].used = ++clock_; *n = kept[i].n; return kept[i].d; }      /* slot_: the last one with this number; two of the same take turns, seldom */
+    if (!nkeep) nkeep = sys.mem_total >= 7ULL << 30 ? KEEP : sys.mem_total >= 3ULL << 30 ? 384 : 96; for (i = 0; i < nkeep; i++) { if (kept[i].d && kept[i].n && kept[i].at == at) { slot_[h] = (u16)i; kept[i].used = ++clock_; *n = kept[i].n; return kept[i].d; } if (kept[i].used < kept[b].used) b = i; }
+    if (!k || k > bsize || at + k > total) return 0; if (!kept[b].d && !(kept[b].d = malloc(bsize))) return 0; kept[b].n = 0; if (word >> 24 & 1) { if (!sq_raw(at, kept[b].d, k)) return 0; r = k; } else { if (!sq_raw(at, packed, k) || (t = rdtsc_(), r = zstd_unpack(packed, k, kept[b].d, bsize), sq_t += rdtsc_() - t, sq_n++, r) < 1) return 0; }
+    slot_[h] = (u16)b; kept[b].at = at; kept[b].n = *n = (u32)r; kept[b].used = ++clock_; return kept[b].d;
 }
 i64 sq_read(const SqNode *f, u64 at, void *to, u64 len) {
     u8 *o = to, *d; u64 done = 0, whole, pos = 0, disk = f->start; u32 *w = (u32 *)(mi.d + f->list), n; if (f->type != 2) return -1; if (at >= f->size) return 0; if (len > f->size - at) len = f->size - at; whole = f->size / bsize + (f->frag == ~0u && f->size % bsize != 0);

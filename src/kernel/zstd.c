@@ -14,10 +14,11 @@ static u32 z24(const u8 *p) { return p[0] | p[1] << 8 | (u32)p[2] << 16; }
 static int hibit(u32 x) { int n = -1; while (x) x >>= 1, n++; return n; }
 
 /* bits read from the end of a piece towards its beginning. "at" may go below 0: then zeros come */
-typedef struct { const u8 *p; i64 at; } Back;
-static int back_open(Back *b, const u8 *p, i64 n) { if (n < 1 || !p[n - 1]) return 0; b->p = p; b->at = n * 8 - 8 + hibit(p[n - 1]); return 1; }
+typedef struct { const u8 *p; i64 at, far; } Back;                            /* far: up to this bit 8 bytes can be read at once */
+static int back_open(Back *b, const u8 *p, i64 n) { if (n < 1 || !p[n - 1]) return 0; b->p = p; b->at = n * 8 - 8 + hibit(p[n - 1]); b->far = (n - 8) * 8 + 7; return 1; }
+#define LOOK(b, a) (*(const u64 *)((b).p + ((a) >> 3)) >> ((a) & 7))          /* from bit a on, at least 57 bits. Only for 0 <= a <= far. This compiler makes no fast code out of small functions */
 static u64 back_look(Back *b, int n) {                                       /* the next n bits (at most 56), without taking them */
-    i64 a = b->at - n; u64 x = 0; int i, sh; if (!n) return 0; if (a < 0) { if (b->at <= 0) return 0; sh = (int)-a; n = (int)b->at; a = 0; } else sh = 0;
+    i64 a = b->at - n; u64 x = 0; int i, sh; if (!n) return 0; if (a >= 0 && a <= b->far) return LOOK(*b, a) & (((u64)1 << n) - 1); if (a < 0) { if (b->at <= 0) return 0; sh = (int)-a; n = (int)b->at; a = 0; } else sh = 0;
     { const u8 *q = b->p + (a >> 3); int k = (int)(a & 7), m = (k + n + 7) >> 3; for (i = m - 1; i >= 0; i--) x = x << 8 | (i < 8 ? q[i] : 0); x >>= k; } return (x & (((u64)1 << n) - 1)) << sh;
 }
 static u64 back_get(Back *b, int n) { u64 x = back_look(b, n); b->at -= n; return x; }
@@ -55,7 +56,10 @@ static int huf_read(Zs *z, const u8 *p, i64 n) {
 }
 static int huf_stream(Zs *z, const u8 *p, i64 n, u8 *o, i64 k) {
     Back b; int m = z->hufbits; u32 mask = (1u << m) - 1; if (!back_open(&b, p, n)) return 0;
-    while (k >= 4 && b.at >= 56) { u64 x = back_look(&b, 56); int left = 56, i; for (i = 0; i < 4; i++) { Huf h = z->huf[x >> (left - m) & mask]; *o++ = h.sym; left -= h.bits; } b.at -= 56 - left; k -= 4; }
+    { const Huf *t = z->huf, *h; i64 at = b.at, a; u64 x; int s = 56 - m;
+    while (k >= 4 && (a = at - 56) >= 0 && a <= b.far) {
+        x = LOOK(b, a); h = t + (x >> s & mask); o[0] = h->sym; x <<= h->bits; at -= h->bits; h = t + (x >> s & mask); o[1] = h->sym; x <<= h->bits; at -= h->bits;
+        h = t + (x >> s & mask); o[2] = h->sym; x <<= h->bits; at -= h->bits; h = t + (x >> s & mask); o[3] = h->sym; at -= h->bits; o += 4; k -= 4; } b.at = at; }
     while (k--) { Huf h = z->huf[back_look(&b, m)]; *o++ = h.sym; b.at -= h.bits; } return b.at == 0;
 }
 static const u8 *literals(Zs *z, const u8 *p, i64 n, const u8 **lit, i64 *nl) {      /* the letters that are not repeats; returns what is behind them */
@@ -87,11 +91,15 @@ static i64 block(Zs *z, const u8 *p, i64 n, u8 *out, i64 at, i64 cap) {      /* 
         a = (u32)back_get(&b, z->lla); o = (u32)back_get(&b, z->ofa); c = (u32)back_get(&b, z->mla);
         while (ns--) {
             Fse *L = &z->ll[a], *O = &z->of[o], *C = &z->ml[c]; u64 d; i64 ln, mn, i; const u8 *s; u8 *w;
-            d = (1ull << O->sym) + back_get(&b, O->sym); mn = ml_base[C->sym] + back_get(&b, ml_more[C->sym]); ln = ll_base[L->sym] + back_get(&b, ll_more[L->sym]);
+            int ob = O->sym, mb = ml_more[C->sym], lb = ll_more[L->sym]; i64 a0 = b.at - ob - mb - lb;
+            if (ob + mb + lb <= 56 && a0 >= 0 && a0 <= b.far) { u64 x = LOOK(b, a0); b.at = a0; ln = ll_base[L->sym] + (x & (((u64)1 << lb) - 1)); x >>= lb; mn = ml_base[C->sym] + (x & (((u64)1 << mb) - 1)); x >>= mb; d = ((u64)1 << ob) + (x & (((u64)1 << ob) - 1)); }
+            else { d = (1ull << O->sym) + back_get(&b, O->sym); mn = ml_base[C->sym] + back_get(&b, ml_more[C->sym]); ln = ll_base[L->sym] + back_get(&b, ll_more[L->sym]); }
             if (d > 3) { d -= 3; z->rep[2] = z->rep[1]; z->rep[1] = z->rep[0]; z->rep[0] = (u32)d; }
             else { int k = (int)d - 1 + (ln == 0); if (k == 3) d = z->rep[0] - 1; else d = z->rep[k]; if (k) { if (k > 1) z->rep[2] = z->rep[1]; z->rep[1] = z->rep[0]; z->rep[0] = (u32)d; } }
-            if (ns) { a = L->base + (u32)back_get(&b, L->bits); c = C->base + (u32)back_get(&b, C->bits); o = O->base + (u32)back_get(&b, O->bits); }
-            if (b.at < 0 || ln > nl || ln + mn > cap - at) return -1; memcpy(out + at, l, ln); l += ln; nl -= ln; at += ln; if (!d || d > (u64)at) return -1;
+            a0 = b.at - L->bits - C->bits - O->bits;
+            if (ns && a0 >= 0 && a0 <= b.far) { u64 x = LOOK(b, a0); b.at = a0; o = O->base + (u32)(x & ((1u << O->bits) - 1)); x >>= O->bits; c = C->base + (u32)(x & ((1u << C->bits) - 1)); x >>= C->bits; a = L->base + (u32)(x & ((1u << L->bits) - 1)); }
+            else if (ns) { a = L->base + (u32)back_get(&b, L->bits); c = C->base + (u32)back_get(&b, C->bits); o = O->base + (u32)back_get(&b, O->bits); }
+            if (b.at < 0 || ln > nl || ln + mn > cap - at) return -1; if (l >= z->lit && l < z->lit + sizeof z->lit && at + ln + 8 <= cap) for (i = 0; i < ln; i += 8) *(u64 *)(out + at + i) = *(const u64 *)(l + i); else memcpy(out + at, l, ln); l += ln; nl -= ln; at += ln; if (!d || d > (u64)at) return -1;
             s = out + at - d; w = out + at; if (d >= 8) { for (i = 0; i + 8 <= mn; i += 8) *(u64 *)(w + i) = *(u64 *)(s + i); for (; i < mn; i++) w[i] = s[i]; } else for (i = 0; i < mn; i++) w[i] = s[i]; at += mn;
         }
         if (b.at) return -1;

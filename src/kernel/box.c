@@ -52,24 +52,33 @@ int box_able(char *why, int n) {
     u32 c[4]; cpuid2(0x80000001, 0, c); if (!(c[3] >> 20 & 1) || !(c[3] >> 11 & 1)) { snprintf(why, n, "this processor is too old"); return 0; }
     if (cr4_() >> 12 & 1) { snprintf(why, n, "the firmware uses page tables with five levels"); return 0; } if (smp_threads() < 1) { snprintf(why, n, "no other processor thread is free (cores all)"); return 0; } return 1;
 }
-/* ---- pages. In pieces of 2 MB from the firmware; for every page a number says how many use it ---- */
+/* ---- pages. For every page a number says how many use it. They come in units of 2 MB, and those in blocks of 64 MB from the firmware ---- */
 #define UNIT 0x200000ULL
 static u16 **refs_of; static u64 nunits_max, *unit_; static int nunit, unitcap; static u64 free_, used_;      /* free pages hold the address of the next free one */
-/* units nobody uses now. Giving 2 MB back takes some firmware half a second, so they are kept for the next program, and the main core gives back what is too much of them, one now and then */
-static u64 *spare_; static int nspare, sparecap; enum { KEEP_UNITS = 64 };
-void pg_trim(void) { static u64 next; u64 t = ticks_ms(); if (nspare <= KEEP_UNITS || t < next) return; page_free((void *)spare_[--nspare], UNIT); next = ticks_ms(); next += (next - t) * 20 + 10; }      /* main, while no program runs */
+/* Until 1.84 the firmware was asked for every 2 MB, and to take back the crooked ends each time: three calls for each unit, hundreds of units while Firefox starts, and some firmware needs up to half
+ * a second for one. Now it is one call for 64 MB, whose ends stay unused. Units nobody uses are kept for the next program; the main core gives back what is too much, one block now and then */
+static u64 *spare_; static int nspare, sparecap; enum { BLOCK_UNITS = 32, KEEP_BLOCKS = 12 }; static struct { u8 *p; u64 n; } blk[4096]; static int nblk; u64 lx_memt; u32 lx_memn;
+u64 pg_spare(void) { return nspare * UNIT; }
+static int spare_put(u64 a) { if (nspare == sparecap) { u64 *n = realloc(spare_, (sparecap + 256) * 8); if (!n) return 0; spare_ = n; sparecap += 256; } spare_[nspare++] = a; return 1; }
+void pg_trim(void) {                                                         /* main, while no program runs: all units are spare then */
+    static u64 next; u64 t = ticks_ms(), a, e; int i, k; if (nblk <= KEEP_BLOCKS && (u64)nblk * 8 * BLOCK_UNITS * UNIT <= sys.mem_total || t < next || !nblk) return; nblk--; a = (u64)blk[nblk].p; e = a + blk[nblk].n; for (i = k = 0; i < nspare; i++) if (spare_[i] < a || spare_[i] >= e) spare_[k++] = spare_[i]; nspare = k;
+    page_free(blk[nblk].p, blk[nblk].n); next = ticks_ms(); next += (next - t) * 20 + 10;
+}
+static int block_new(void) {
+    int k; u64 a, e, t = rdtsc_(); u8 *p = 0; if (nblk == 4096) return 0; for (k = BLOCK_UNITS; k; k /= 4) { lx_memn++; if ((p = page_alloc((k + 1) * UNIT - 4096))) break; } lx_memt += rdtsc_() - t; if (!p) return 0;
+    blk[nblk].p = p; blk[nblk++].n = (k + 1) * UNIT - 4096; a = ((u64)p + UNIT - 1) & ~(UNIT - 1); e = a + k * UNIT; if (e / UNIT > nunits_max) return 0; while (e > a) spare_put(e -= UNIT); return nspare > 0;
+}
 static int unit_new(void) {
-    u8 *p; u64 a, e, i; u16 *r; if (!refs_of) { nunits_max = 1 << 19; if (!(refs_of = calloc(nunits_max, 8))) return 0; }      /* 1 TB */
-    if (nunit == unitcap) { u64 *n = realloc(unit_, (unitcap + 64) * 8); if (!n) return 0; unit_ = n; unitcap += 64; } if (!(r = calloc(512, 2))) return 0; if (nspare) { a = spare_[--nspare]; goto have; } if (!(p = page_alloc(2 * UNIT - 4096))) { free(r); return 0; }
-    a = ((u64)p + UNIT - 1) & ~(UNIT - 1); e = (u64)p + 2 * UNIT - 4096; if (a > (u64)p) page_free(p, a - (u64)p); if (e > a + UNIT) page_free((void *)(a + UNIT), e - a - UNIT);
-    if (a / UNIT >= nunits_max) { page_free((void *)a, UNIT); free(r); return 0; } have: refs_of[a / UNIT] = r; unit_[nunit++] = a; for (i = 0; i < 512; i++) *(u64 *)(a + i * 4096) = free_, free_ = a + i * 4096; return 1;
+    u64 a, i; u16 *r; if (!refs_of) { nunits_max = 1 << 19; if (!(refs_of = calloc(nunits_max, 8))) return 0; }      /* 1 TB */
+    if (nunit == unitcap) { u64 *n = realloc(unit_, (unitcap + 64) * 8); if (!n) return 0; unit_ = n; unitcap += 64; } if (!nspare && !block_new()) return 0; if (!(r = calloc(512, 2))) return 0; a = spare_[--nspare];
+    refs_of[a / UNIT] = r; unit_[nunit++] = a; for (i = 0; i < 512; i++) *(u64 *)(a + i * 4096) = free_, free_ = a + i * 4096; return 1;
 }
 #define REFS(p) refs_of[(p) / UNIT][((p) & (UNIT - 1)) >> 12]
 u64 pg_new(int zero) { u64 p; if (!free_ && !unit_new()) return 0; p = free_; free_ = *(u64 *)p; REFS(p) = 1; used_++; if (zero) memset((void *)p, 0, 4096); return p; }
 void pg_ref(u64 p) { REFS(p)++; } u32 pg_refs(u64 p) { return REFS(p); }
 void pg_free(u64 p) { if (!--REFS(p)) { *(u64 *)p = free_; free_ = p; used_--; } }
 u64 pg_used(void) { return used_; }
-void pg_drop(void) { while (nunit) { u64 a = unit_[--nunit]; free(refs_of[a / UNIT]); refs_of[a / UNIT] = 0; if (nspare == sparecap) { u64 *n = realloc(spare_, (sparecap + 256) * 8); if (!n) { page_free((void *)a, UNIT); continue; } spare_ = n; sparecap += 256; } spare_[nspare++] = a; } free_ = used_ = 0; }
+void pg_drop(void) { while (nunit) { u64 a = unit_[--nunit]; free(refs_of[a / UNIT]); refs_of[a / UNIT] = 0; spare_put(a); } free_ = used_ = 0; }
 
 /* ---- a program's memory: the page tables, and what is meant to be where. A page comes when it is first touched ---- */
 enum { PR = 1, PW = 2, PX = 4 };                                             /* as Linux numbers them */

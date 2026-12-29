@@ -9,7 +9,7 @@ import ffdisk; from ffdisk import disk, put, ok, clean
 FF = pathlib.Path(sys.argv[1]).resolve(); got = []; W = B/'ffvideo.wav'
 if not (B/'v.webm').exists(): subprocess.run('ffmpeg -y -loglevel error -f lavfi -i testsrc2=s=640x360:r=30:d=60 -f lavfi -i sine=500:r=48000:d=60 -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -b:v 500k -c:a libopus'.split() + [str(B/'v.webm')], check=True)
 PAGE = b'''<!doctype html><title>Video</title><body style="background:#04c"><video id=v src=/v.webm width=640></video><script>
-const say=x=>fetch('/say?'+encodeURIComponent(x)); onkeydown=()=>v.play().then(()=>say('plays'),e=>say('no '+e)); setInterval(()=>{const q=v.getVideoPlaybackQuality(); say(`t=${v.currentTime.toFixed(2)} at=${(performance.now()/1000).toFixed(2)} shown=${q.totalVideoFrames-q.droppedVideoFrames} dropped=${q.droppedVideoFrames} scale=${visualViewport.scale.toFixed(3)} dpr=${devicePixelRatio}`)},1000); addEventListener('wheel',e=>say(`wheel ${e.deltaY.toFixed(1)} meta ${e.metaKey} ctrl ${e.ctrlKey}`)); for(const t of ['click','contextmenu'])addEventListener(t,e=>{e.preventDefault();say(`${t} at ${e.clientX},${e.clientY}`)}); say('page')</script>'''
+const say=x=>fetch('/say?'+encodeURIComponent(x)); onkeydown=()=>(v.currentTime=0,v.play()).then(()=>say('plays'),e=>say('no '+e)); setInterval(()=>{const q=v.getVideoPlaybackQuality(); say(`t=${v.currentTime.toFixed(2)} at=${(performance.now()/1000).toFixed(2)} shown=${q.totalVideoFrames-q.droppedVideoFrames} dropped=${q.droppedVideoFrames} scale=${visualViewport.scale.toFixed(3)} dpr=${devicePixelRatio}`)},1000); addEventListener('wheel',e=>say(`wheel ${e.deltaY.toFixed(1)} meta ${e.metaKey} ctrl ${e.ctrlKey}`)); for(const t of ['click','contextmenu'])addEventListener(t,e=>{e.preventDefault();say(`${t} at ${e.clientX},${e.clientY}`)}); say('page')</script>'''
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(s, *a): pass
     def do_GET(s):
@@ -45,7 +45,7 @@ else: v.key('f5'); time.sleep(1); v.key('ret')
 until(lambda: 'page' in got, 250, 'the page'); time.sleep(8); v.full(); time.sleep(4); ok('Firefox has the page')
 def scale(): return float(re.findall(r'scale=([\d.]+)', ' '.join(got))[-1])
 def play(n, tab=True): v.key('f1'); time.sleep(.8); v.run(f'mouse play /home/{n}.txt', '$ '); tab and v.key('f5'); time.sleep(6)
-def arrow(): v.shot('ffvideo_arrow'); a = np.asarray(Image.open(B/'ffvideo_arrow.png').convert('RGB')).astype(int); ys, xs = np.where(abs(a - (255, 106, 26)).sum(2) < 12); assert len(xs), 'no arrow'; return int(xs.min()), int(ys.min())
+def arrow(): v.shot('ffvideo_arrow'); a = np.asarray(Image.open(B/'ffvideo_arrow.png').convert('RGB')).astype(int); a[125:500, :664] = 0; ys, xs = np.where(abs(a - (255, 106, 26)).sum(2) < 12); assert len(xs), 'no arrow'; return int(xs.min()), int(ys.min())      # not in the video: it has that colour too
 def move(dx, dy):
     while dx or dy: a = max(-40, min(40, dx)); b = max(-40, min(40, dy)); v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': 'x', 'value': a}}, {'type': 'rel', 'data': {'axis': 'y', 'value': b}}]); dx -= a; dy -= b; time.sleep(.02)
 def goto(x, y):
