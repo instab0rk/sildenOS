@@ -79,17 +79,20 @@ int web_running(void);
 static int linux_swap(void) { char b[70]; if (web_running()) return 0; if (exists("/system/linux/system.ok") != 1) return 0; if (exists(IMG) == 1 && !remove_path(IMG)) return 0; if (!file_rename("/system/linux/system.ok", IMG)) return 0; { char *t = read_file("/system/linux/id.ok", 0); if (t) { snprintf(b, sizeof b, "%s", t); write_file(ID, b, strlen(b)); free(t); remove_path("/system/linux/id.ok"); } } return 1; }
 void update_boot(void) { if (sys.readonly) return; if (linux_swap()) klog("update: Linux put in its place\n"); if (exists("/system/linux/system.new") == 1) remove_path("/system/linux/system.new"); }
 
-static int install(void) {
+static int install(const char *file) {                                           /* file: a pack that is here already, instead of the newest release */
     char u[400], why[200] = "", id[70] = "", name[32], note[60], dir[60], *t; Http r; Pack p; Snap *l; u8 *o = 0; size_t on; int i, n, max = 0, linux_ = 0, all = R.pack.size, ok, sm = sys.safemode, had = exists(IMG) == 1; u64 need;
+    if (file) { size_t m; Item *k; const char *q; memset(&R, 0, sizeof R); if (!(t = read_file(file, &m))) { printf("%s cannot be read.\n", file); return 1; } ok = inflate_any((u8 *)t, m, &o, &on, 256 << 20, why, 160); free(t); p.d = o; p.n = on; if (!ok || !whole(&p)) { if (!why[0]) strcpy(why, "that is no pack of sildenOS"); goto no; }
+        strcpy(R.version, "?"); if ((k = find(&p, "src/kernel/kernel.h"))) { for (i = 0; i + 14 < k->n && memcmp(k->d + i, "OS_VERSION \"", 12); i++); q = (char *)k->d + i + 12; if (i + 14 < k->n) for (n = 0; n < 20 && i + 12 + n < k->n && q[n] != '"'; n++) R.version[n] = q[n], R.version[n + 1] = 0; } }
     if (R.nparts && strlen(R.linux_) == 64) { if ((t = read_file(ID, 0))) { snprintf(id, 65, "%s", t); free(t); } else if (had) { set_status(C_TEXT, "Looking which Linux is on this disk ..."); redraw(); if (file_sum(IMG, id) && id[0]) write_file(ID, id, 64); } linux_ = strcmp(id, R.linux_) != 0; if (linux_) for (i = 0; i < R.nparts; i++) all += R.part[i].size; }
     fs_stat(); need = ((u64)(all - R.pack.size) + ((u64)40 << 20)); if (sys.disk_free < need) { printf(T_BAD "Not enough room: %d MB are needed, %d MB are free." T_TEXT " Delete an old snapshot first: snap delete <name>\n", (int)(need >> 20), (int)(sys.disk_free >> 20)); return 1; }
-    printf("  fetching version %s, %d MB%s ...\n", R.version, (all + (1 << 19)) >> 20, linux_ ? " with a new Linux for Firefox" : ""); flush();
+    if (file) goto here; printf("  fetching version %s, %d MB%s ...\n", R.version, (all + (1 << 19)) >> 20, linux_ ? " with a new Linux for Firefox" : ""); flush();
     snprintf(u, sizeof u, "%s/download/v%s/%s", from, R.version, R.pack.name); if (!fetch(u, &r, "Fetching sildenOS", 0, all, why)) goto no; if (!right(r.data, r.len, &R.pack)) { http_free(&r); strcpy(why, "it arrived damaged"); goto no; }
     ok = inflate_any((u8 *)r.data, r.len, &o, &on, 256 << 20, why, 160); http_free(&r); p.d = o; p.n = on; if (!ok || !whole(&p)) { if (!why[0]) strcpy(why, "it cannot be unpacked"); goto no; }
     if (linux_ && !linux_get(R.pack.size, all, why)) goto no;
+here:
     /* from here on things change */
     printf("  checked. Writing it ...\n"); flush(); if (linux_ && web_running()) { web_goodbye(); web_halt(); } (*nobreak)++; sys.safemode = 0;
-    n = snap_list(&l); for (i = 0; i < n; i++) if (!strncmp(l[i].name, "update", 6) && atoi(l[i].name + 6) > max) max = atoi(l[i].name + 6); if (n >= 0) free(l); snprintf(name, sizeof name, "update%d", max + 1); snprintf(note, sizeof note, "version %s", R.version); snprintf(dir, sizeof dir, "/home/before-upgrade");
+    n = snap_list(&l); for (i = 0; i < n; i++) if (!strncmp(l[i].name, "update", 6) && atoi(l[i].name + 6) > max) max = atoi(l[i].name + 6); if (n >= 0) free(l); snprintf(name, sizeof name, "update%d", max + 1); snprintf(note, sizeof note, "version %s%s", R.version, file ? ", from a file" : ""); snprintf(dir, sizeof dir, "/home/before-upgrade");
     remove_path(dir); ok = exists("/src") != 2 || copy_tree("/src", dir, 1); if (!ok) strcpy(why, "the disk is full"); else { Item *k = find(&p, "kernel.efi"); ok = write_file("/system/kernel.new", k->d, k->n) && remove_path("/src") && unpack(&p, "src/", "/src/") && snap_create(name, note, "/system/kernel.new", 0);
         if (ok) { size_t m; char f[100], *q; snprintf(f, sizeof f, "/system/snap/%s/kernel.efi", name); q = read_file(f, &m); k = find(&p, "kernel.efi"); ok = q && m == k->n && !memcmp(q, k->d, m); free(q); }
         if (ok) ok = set_default(name); if (!ok) { strcpy(why, "the disk is full or cannot be written"); remove_path("/src"); copy_tree(dir, "/src", 1); snprintf(u, sizeof u, "/system/snap/%s", name); remove_path(u); } }
@@ -102,16 +105,18 @@ no: free(o); remove_path("/system/linux/system.new"); set_status(C_TEXT, "Ready"
 }
 int update_notify(void) { static int once; if (!once) once = 1, cfg(); return daily; }
 int c_update(int c, char **v) {
-    char why[200] = "", *a; int i, look = c > 1 && !strcmp(v[1], "check");
+    char why[200] = "", *a; int i, look = c > 1 && !strcmp(v[1], "check"); char file_[300], *file = 0; if (c == 3 && !strcmp(v[1], "file")) abs_path(file_, v[2]), file = file_;
     if (c > 2 && !strcmp(v[1], "notify")) { cfg(); daily = strcmp(v[2], "off") != 0; cfg_save(); printf(daily ? "sildenOS asks once a day whether there is a new version, and tells you when there is one.\n" : "sildenOS does not look for new versions by itself any more.\n"); return 0; }
-    if (c > 1 && !look) { printf("usage: update          is there a new version? Then it can be installed\n       update check    only look\n       update notify on | off    look once a day\nTo keep your own changes in /src as a snapshot: " T_HI "build [note]" T_TEXT "\n"); return 1; }
+    if (c > 1 && !look && !file) { printf("usage: update          is there a new version? Then it can be installed\n       update check    only look\n       update notify on | off    look once a day\n       update file <pack>        install a version that you have built elsewhere (tools/release.py makes the pack)\nTo keep your own changes in /src as a snapshot: " T_HI "build [note]" T_TEXT "\n"); return 1; }
     if (sys.installer) { printf("This is the USB stick. " T_HI "upgrade" T_TEXT " gives its version to an installed sildenOS; there, update gets newer ones from the internet.\n"); return 1; }
+    if (file) { if (exists(file) != 1) { printf("There is no file %s.\n", file); return 1; } printf("This is version %s. The version in %s takes its place. Only install what you trust: nobody has checked it.\n", OS_VERSION, file); goto ask_; }
     printf("This is version %s. Looking for a newer one ...\n", OS_VERSION); flush(); if (!ask(why, "Looking for a new version")) { set_status(C_TEXT, "Ready"); printf(T_BAD "That did not work: %s." T_TEXT "\n", why); return 1; } set_status(C_TEXT, "Ready");
     if (newer(R.version, OS_VERSION) <= 0) { printf(T_OK "You have the newest version." T_TEXT "%s\n", src_diff(0) ? " (/src has your own changes; " T_HI "build" T_TEXT " keeps them as a snapshot.)" : ""); return 0; }
     printf("\n" T_HI "Version %s" T_TEXT " is out%s%s:\n", R.version, R.date[0] ? ", " : "", R.date); for (i = 0; i < R.nnotes; i++) printf("  - %s\n", R.notes[i]); printf("\n"); if (look) { printf("Type " T_HI "update" T_TEXT " to install it.\n"); return 0; }
+ask_:
     if (sys.readonly) { printf("This is a read-only disc: nothing can be installed here.\n"); return 1; } if (ed_modified()) { printf(T_GW "The editor has unsaved changes: press F3 then Ctrl+S first." T_TEXT "\n"); return 1; }
     if (src_diff(0)) printf(T_GW "Your own changes in /src are not part of the new version." T_TEXT " They are kept in /home/before-upgrade.\n");
-    a = read_line(T_HI "Install it now? (y/n) "); if (*a != 'y' && *a != 'Y') { printf("Nothing was changed.\n"); return 0; } return install();
+    a = read_line(T_HI "Install it now? (y/n) "); if (*a != 'y' && *a != 'Y') { printf("Nothing was changed.\n"); return 0; } return install(file);
 }
 /* once a day, quietly: only says that there is something */
 void update_tick(void) {

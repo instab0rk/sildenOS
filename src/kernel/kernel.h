@@ -4,10 +4,10 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "sildenOS"
-#define OS_VERSION "1.85"
+#define OS_VERSION "1.86"
 
 extern Sys sys;
-void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
+void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_testlink(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
 int is_wren(const char *p); int wren_load(const char *path, const char *src); int wren_run(const char *path, const char *src, int argc, char **argv); void wren_unload(const char *path);
 int wren_modules(char names[][64], int max); int is_wren_module(void *o); int wren_owns_chrome(void *o); int cc_is_c_module(void *o); extern void *cmd_ctx; extern void (*safe_chrome)(void);
 const char *session_get(const char *k); void session_set(const char *k, const char *v); int net_link(char *o, int n, int *percent); void session_load(void); int session_resumed(void); void session_done(void); int go_sleep(const char *why); void session_forget(void *owner); int c_sleep(int, char **);

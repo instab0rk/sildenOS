@@ -64,6 +64,7 @@ static int keep(u32 *p, int x, int y, int w, int h, const char *path) {
     klog("screenshot: %s, %d x %d, %d ms\n", f, w, h, (int)(ticks_ms() - t)); { char o[610]; snprintf(o, sizeof o, "open:%s", f); notify(C_OK, strlen(o) < 420 ? o : "", "Screenshot", "%s, %d x %d. Also on the clipboard: Ctrl+V in Firefox", f, w, h); } return 1;
 }
 static u32 *take(void) { u32 *p; if (screen_hold || !(p = malloc((size_t)sys.cols * sys.fw * sys.rows * sys.fh * 4))) return 0; if (!screen_picture(p)) { free(p); return 0; } return p; }
+u8 *shot_png(size_t *n) { u32 *p = take(); u8 *d; if (!p) return 0; d = png_make(p, sys.cols * sys.fw, sys.cols * sys.fw, sys.rows * sys.fh, n); free(p); return d; }      /* for testlink.c */
 int shot_all(const char *path) { u32 *p = take(); int ok; if (!p) { set_status(C_BAD, "No picture of the screen: not enough memory"); return 0; } ok = keep(p, 0, 0, sys.cols * sys.fw, sys.rows * sys.fh, path); free(p); return ok; }
 
 /* a part: everything gets darker, except what is inside the frame. The rows y0 to y1 are put together again and shown */

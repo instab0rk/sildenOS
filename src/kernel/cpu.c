@@ -247,6 +247,8 @@ static u64 total_memory(void) {
 int xchg_(volatile int *p, int v); void pause_(void); enum { LOGN = 32768 }; static char logs[LOGN]; static u32 logn; static volatile int log_l; static u64 log_at; static u32 log_was;
 static void log_add(const char *s) { static int bol = 1; char t[24]; const char *q; int tries = 0; while (xchg_(&log_l, 1)) { if (++tries > 20000) return; pause_(); } for (; *s; s++) { if (bol) { u64 m = ticks_ms(); sprintf(t, "%4d.%d ", (int)(m / 1000), (int)(m / 100 % 10)); for (q = t; *q; q++) logs[logn++ % LOGN] = *q; } bol = *s == '\n'; logs[logn++ % LOGN] = *s; } log_l = 0; }
 static char *log_text(size_t *n) { u32 e = logn, b = e > LOGN - 1024 ? e - (LOGN - 1024) : 0, i; char *o = malloc(e - b + 1); for (i = b; i < e; i++) o[i - b] = logs[i % LOGN]; o[e - b] = 0; *n = e - b; return o; }
+/* for testlink.c: what came after the place from, up to the place that is returned; start: where it really begins, when a part is gone already */
+u32 log_from(u32 from, char **o, u32 *start) { u32 e = logn, b = e > LOGN - 1024 ? e - (LOGN - 1024) : 0, i; if (from > b && from <= e) b = from; *start = b; if ((*o = malloc(e - b + 1))) for (i = b; i < e; i++) (*o)[i - b] = logs[i % LOGN]; return e; }
 int fat_map(int m, const char *path); int fat_write(int m, u64 p, void *from, u64 n); static const char LOGF[] = "/system/start.log"; extern char file_locked[2][64]; static u8 *logb; static int half; static u32 log_no; u32 fat_sum(int m); static u32 log_sum; static const char CRASHF[] = "/system/crash.log"; static int crashed;
 static u32 log_mark(const char *b) { return !strncmp(b, "start ", 6) ? (u32)strtoul(b + 6, 0, 10) : 0; }
 void log_begin(void) {

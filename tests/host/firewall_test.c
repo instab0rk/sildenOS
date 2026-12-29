@@ -21,6 +21,7 @@ static int quiet(const char *f, ...) { va_list a; int n = strlen(said), k; va_st
 u64 ticks_ms(void) { return now; } void klog(const char *f, ...) {}
 char *read_file(const char *p, size_t *n) { return cfg ? strdup(cfg) : 0; }
 int write_file(const char *p, const void *d, size_t n) { free(cfg); cfg = malloc(n + 1); memcpy(cfg, d, n); cfg[n] = 0; return 1; }
+int listening;
 #include "../../src/kernel/firewall.c"
 #undef printf
 #define IP(a,b,c,d) ((u32)(a) | (b) << 8 | (c) << 16 | (u32)(d) << 24)
@@ -50,6 +51,8 @@ int main(void) {
     T(!fw_in(UDP, bad1, P(67, 68, 0), 300)); T(fw_out(UDP, 0xffffffff, P(68, 67, 0), 300)); T(fw_in(UDP, dns, P(67, 68, 0), 300)); T(!fw_in(UDP, bad1, P(68, 68, 0), 300)); now += 13000; T(!fw_in(UDP, dns, P(67, 68, 0), 300));
     fw_out(UDP, 0xffffffff, P(68, 67, 0), 300); net.state = 1; T(fw_in(UDP, dns, P(67, 68, 0), 300)); T(!fw_in(TCP, web, P(443, 40000, 18), 20)); T(!fw_in(ICMP, web, I(8), 40)); net.state = 2;
     /* a program asks a device at home: that connection and no other */
+    /* "testlink": its port, only while it is on, only for the own network */
+    T(!fw_in(TCP, bad1, P(50000, 4747, 2), 20)); listening = 4747; T(fw_in(TCP, bad1, P(50000, 4747, 2), 20)); T(fw_in(TCP, bad1, P(50000, 4747, 16), 20)); T(fw_out(TCP, bad1, P(4747, 50000, 18), 20)); T(!fw_in(TCP, bad1, P(50000, 4748, 2), 20)); T(!fw_in(TCP, web, P(50000, 4747, 2), 20)); T(!fw_out(TCP, web, P(4747, 50000, 18), 20)); T(!fw_in(TCP, bad1, P(50000, 4747, 3), 20)); T(!fw_in(UDP, bad1, P(50000, 4747, 0), 20)); listening = 0; T(!fw_in(TCP, bad1, P(50000, 4747, 16), 20)); T(!fw_out(TCP, bad1, P(4747, 50000, 16), 20));
     T(!fw_home(web, 5000, 40000)); T(!fw_home(net.ip, 5000, 40000)); T(!fw_out(TCP, bad1, P(40000, 5000, 2), 20)); T(fw_home(bad1, 5000, 40000));
     T(fw_out(TCP, bad1, P(40000, 5000, 2), 20)); T(fw_in(TCP, bad1, P(5000, 40000, 18), 20)); T(!fw_in(TCP, bad1, P(5000, 40000, 2), 20)); T(!fw_in(TCP, bad1, P(5000, 40001, 18), 20)); T(!fw_in(TCP, bad1, P(5001, 40000, 18), 20)); T(!fw_in(TCP, dns, P(5000, 40000, 18), 20));
     T(!fw_out(TCP, bad1, P(40001, 5000, 2), 20)); T(!fw_out(UDP, bad1, P(40000, 5000, 0), 20)); T(!fw_ask(TCP, bad1, 5000, s, 100)); fw_home_end(bad1, 5000, 40000); T(fw_out(TCP, bad1, P(40000, 5000, 17), 20)); now += 6000; T(!fw_out(TCP, bad1, P(40000, 5000, 24), 20)); T(!fw_in(TCP, bad1, P(5000, 40000, 24), 20));

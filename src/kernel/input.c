@@ -43,6 +43,9 @@ static int kbd_get(Key *k) { return 0; } static EFI_EVENT kbd_event(void) { retu
 static int try_key(Key *k) {
     EFI_KEYEX e; int c, r;
     memset(k, 0, sizeof *k); memset(&e, 0, sizeof e);
+#ifndef BOOTMGR
+    { int testlink_key(Key *k); if (testlink_key(k)) { key_own = 0; return 1; } }
+#endif
     if (kbd_get(k)) { key_own = 1; return 1; } key_own = 0;                                  /* the built-in keyboard, read by kbd.c */
     if (ex) { if (EFI_ERR(ex->ReadKeyEx(ex, &e))) return 0; }
     else if (EFI_ERR(ST->ConIn->ReadKey(ST->ConIn, &e.Key))) return 0;
@@ -100,7 +103,7 @@ static void lag_tick(void) {
     klog("lag: %s\n", o); nlag++; lag_t = t; lag_busy = b; load = n = 0; for (i = 0; i < 16; i++) steps[i].then = steps[i].sum;
 }
 void clocks_line(char *o, int n); const char *boot_how(void); int c_lag(int c, char **v) { int i; char t[700]; if (*boot_how()) printf("The splash screen: %s\n", boot_how()); printf("Since the start, and what the main core did (it also draws and answers keys):\n"); for (i = 0; i < nlag; i++) printf("%s\n", lags[i]); if (nlag < 5) printf(T_SUB "%s" T_TEXT "\n", "More comes within two minutes after the start."); steps_line(t, sizeof t); printf("The longest just now: %s\n", t); clocks_line(t, sizeof t); printf("The clocks of the cores: %s\n", t); return 0; }
-void usbhid_tick(void);
+void usbhid_tick(void); void testlink_tick(void); int testlink_busy(void);
 #define STEP(what, x) { u64 t0_ = ticks_us(); x; slow_step(what, t0_); }
 #else
 #define STEP(what, x) { x; }
@@ -120,12 +123,12 @@ Key getkey(int ms) {
         u64 t;
         check_break(); STEP("the network", net_tick());
 #ifndef BOOTMGR
-        STEP("the log", lock_tick(); log_tick(); update_tick(); notify_tick(); audio_tick(); trash_tick(); wall_tick(); { void drives_tick(void); drives_tick(); void home_tick(void); home_tick(); } pic_tick(); win_tick(); { void fold_tick(void); fold_tick(); void monitor_tick(void); monitor_tick(); }); STEP("Linux' disk and network", vm_poll()); STEP("Linux' picture", linux_tick()); STEP("battery and temperature", { void smp_serve_more(void); smp_serve_more(); } thermal_tick()); STEP("USB", usbhid_tick()); STEP("Bluetooth", bt_tick());                            /* lid, battery and temperature: acpi.c */
+        STEP("the log", lock_tick(); log_tick(); update_tick(); notify_tick(); audio_tick(); trash_tick(); wall_tick(); { void drives_tick(void); drives_tick(); void home_tick(void); home_tick(); } pic_tick(); win_tick(); { void fold_tick(void); fold_tick(); void monitor_tick(void); monitor_tick(); }); STEP("Linux' disk and network", vm_poll()); STEP("Linux' picture", linux_tick()); STEP("battery and temperature", { void smp_serve_more(void); smp_serve_more(); } thermal_tick()); STEP("USB", usbhid_tick()); STEP("Bluetooth", bt_tick()); STEP("the test link", testlink_tick());                            /* lid, battery and temperature: acpi.c */
         lag_tick(); { int f = 0; u64 t0 = ticks_us(); due = 1000; if (!sys.safemode) { page_tick(); http_go(); if (http_active() || probe_active()) net_poll(), f = fib_run() + probe_active(); else fib_run(); due = fib_due(); } if (audio_busy() && due > 200) due = 200; loading = f > 0; slow_step("pages and Wi-Fi", t0); }      /* web pages on their way, and their scripts */
 #endif
         if (try_key(&k)) { last_key_at = ticks_ms(); POINTER_TYPED(k); return k; }
 #ifndef BOOTMGR
-        if (!sys.safemode) { if (pointer_poll(&k)) { last_key_at = ticks_ms(); return k; } most = pointer_wait_ms(); if (smp_active() && most > 3) most = 3; if (loading) most = 1; if (due < most || due <= 20) { int d = due > 3 && due <= 20 ? 3 : due < 1 ? 1 : due; if (d < most) most = d; } }
+        if (!sys.safemode) { if (pointer_poll(&k)) { last_key_at = ticks_ms(); return k; } most = pointer_wait_ms(); if (smp_active() && most > 3) most = 3; if (loading || testlink_busy()) most = 1; if (due < most || due <= 20) { int d = due > 3 && due <= 20 ? 3 : due < 1 ? 1 : due; if (d < most) most = d; } }
 #endif
         t = ticks_ms();
         if (ms >= 0 && t >= end) { memset(&k, 0, sizeof k); return k; }

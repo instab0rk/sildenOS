@@ -69,12 +69,13 @@ static int done_(void) {                                                       /
     if (kind == CREATE) { if (!name_ok(F[0].s)) { cur = 0; return 0; } if (!pw_ok(1)) return 0; strcpy(user_name, F[0].s); set_password(F[1].s); return 1; }
     if (!pw_ok(1)) return 0; if (!check(0)) return 0; set_password(F[1].s); return 1;
 }
+int testlink_unlock(void);                                                     /* testlink.c */
 static int form(int k) {
     int r = 0, l; if (locked) return 0; kind = k; nf = cur = 0; msg[0] = 0; if (k != ENTER_) wrong = 0;
     if (k == CREATE || k == NAME) field("User name", 0); if (k == CHANGE) field("Password now", 1); if (k == ENTER_ || k == REMOVE) field("Password", 1); if (k == CREATE || k == CHANGE) field(k == CREATE ? "Password" : "New password", 1), field("The password once more", 1);
     locked = 1; (*nobreak)++; klog(k == ENTER_ ? "LOGIN locked\n" : "LOGIN form %d\n", k); popup_close(); set_status(C_TEXT, "Ready");
     for (;;) {
-        Key e; char *s = F[cur].s; lock_draw(); e = getkey(wren_tick()); brk_flag = 0; if (!e.ch && !e.key) continue;
+        Key e; char *s = F[cur].s; lock_draw(); e = getkey(wren_tick()); brk_flag = 0; if (k == ENTER_ && testlink_unlock()) { r = 1; break; } if (!e.ch && !e.key) continue;
         if (e.key >= K_F1 && e.key < K_F1 + nf) { cur = e.key - K_F1; continue; } if (e.key == K_ESC) { if (k != ENTER_) break; s[0] = 0; msg[0] = 0; continue; }
         if (e.key == K_DOWN || (e.ch == 9 && !e.shift)) { cur = (cur + 1) % nf; continue; } if (e.key == K_UP || e.ch == 9) { cur = (cur + nf - 1) % nf; continue; }
         if (e.key || e.alt || e.logo) continue; l = (int)strlen(s);

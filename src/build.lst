@@ -49,6 +49,7 @@ kernel/netdev.c
 kernel/net.c
 kernel/netprobe.c
 kernel/firewall.c
+kernel/testlink.c
 kernel/fiber.c
 kernel/tls.c
 kernel/tls13.c

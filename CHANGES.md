@@ -1,5 +1,9 @@
 # What is new
 
+## 1.86
+- **`testlink`: another PC can test this one.** For PCs that are only there to try sildenOS on. A computer on the same network can then type, point, look at the screen, read the log, copy files and install a build, so nobody has to take photos of error messages. It is off until you type `testlink on`, which shows a code; only who has the code gets an answer, only from your own network, and everything is encrypted. TEST LINK stands in the top bar as long as it is on. `testlink off` ends it.
+- **`update file` installs a version from a file**, for builds of your own.
+
 ## 1.85
 - **Videos in Firefox no longer drop pictures.** This is the real reason for the choppy videos, and what 1.84 said about it was at best a small part. Programs were told one time and woken by another: a wait until a certain moment took a whole second longer than asked. Firefox plans every picture of a video that way, woke up far too late, and threw the pictures away although the processor had nothing to do.
 - **Firefox starts faster.** For every file it read, sildenOS took memory from the PC's firmware and gave it back, almost 4000 times during one start, and the firmware of some PCs is slow at that. Now it is asked a few times for a large piece. What is packed in the system image unpacks twice as fast, and on PCs with 8 GB or more it stays ready for the next start.
