@@ -2,7 +2,7 @@
 #include "net.h"
 #include "fiber.h"
 int vm_net_in(const u8 *ip, const u8 *p, int len);
-#define NSOCK 48
+#define NSOCK 256
 struct Net net; static u64 next_scan, next_dhcp, lease_end; static int tries, in_poll, scanned; static u32 xid;
 void net_poll(void);
 /* waiting: in a fiber the others get their turn, elsewhere the network is looked after here */
@@ -162,6 +162,8 @@ static void tcp_in(u32 src, const u8 *p, int n) {
     if ((fl & 1) && !t->fin_in && (i32)(seq + (n - h) - t->rcv) == 0) { t->rcv++; t->fin_in = 1; t->need_ack = 1; }
 }
 
+int lxnet_udp(int port, const u8 *p, int len), lxnet_open(void); void lxnet_pump(void);      /* lxsock.c */
+
 /* ---- receive ---- */
 static void rx_frame(u8 *f, int n) {
     int type = f[12] << 8 | f[13], h, len; u8 *ip = f + 14, *p; u32 src, dst;
@@ -172,6 +174,7 @@ static void rx_frame(u8 *f, int n) {
     src = *(u32 *)(ip + 12); dst = *(u32 *)(ip + 16); p = ip + h; len -= h;
     if (net.state == 2 && dst != net.ip && dst != 0xffffffff) { fw_other(); return; }
     if (net.state == 2 && dst == 0xffffffff && !(ip[9] == 17 && len >= 8 && p[2] == 0 && p[3] == 68)) { fw_other(); return; }          /* calls to everybody: only an answer about our address is for us */
+    if (ip[9] == 17 && src == net.dns && len >= 8 && p[0] == 0 && p[1] == 53 && lxnet_open() && (p[4] << 8 | p[5]) >= 8 && (p[4] << 8 | p[5]) <= len && lxnet_udp(p[2] << 8 | p[3], p + 8, (p[4] << 8 | p[5]) - 8)) return;      /* to a program of lx.c */
     if (vm_net_in(ip, p, len)) return;                            /* an answer to Linux (vmdev.c), which only gets answers */
     if (ip[9] == 17 && src == net.dns && len >= 8 && (p[2] << 8 | p[3]) < 61000 ? 0 : probe_in(ip[9], src, p, len, ip[8])) return;            /* an answer to a Wren program's question */
     if (!fw_in(ip[9], src, p, len)) return;
@@ -184,7 +187,7 @@ static void rx_frame(u8 *f, int n) {
     }
 }
 static int lossy;                                                 /* net lossy 20: loses every 20th packet, for tests */
-void net_poll(void) { static u8 f[2048]; int n, k; if (in_poll || !nic_ok()) return; in_poll = 1; for (k = 0; k < 64 && nic_ok() && (n = net.nic->recv(net.nic, f, 2048)) > 0; k++) if (n >= 14 && !(lossy && rand() % lossy == 0)) rx_frame(f, n); if (k) frames += k, fib_poke(); tcp_timers(); probe_tick(); in_poll = 0; }
+void net_poll(void) { static u8 f[2048]; int n, k; if (in_poll || !nic_ok()) return; in_poll = 1; for (k = 0; k < 64 && nic_ok() && (n = net.nic->recv(net.nic, f, 2048)) > 0; k++) if (n >= 14 && !(lossy && rand() % lossy == 0)) rx_frame(f, n); if (k) frames += k, fib_poke(); tcp_timers(); probe_tick(); in_poll = 0; if (lxnet_open()) lxnet_pump(); }
 
 static int is_wifi(void) { return net.nic && !strncmp(net.nic->kind, "MT79", 4); }
 static char passed[64]; static u64 taken, link_at;                  /* an adapter that was given up; since when this one is in use, and when it last had a cable in it */
@@ -276,6 +279,14 @@ int tcp_recv(Tcp *t, void *d, int cap, int ms) {
     if (before < 32768 && t->st == 2) t->need_ack = 1;             /* tell the sender there is room again */
     return (int)n;
 }
+/* the same for somebody who does not wait: the sockets of the programs of lx.c. State: 1 on its way, 2 open, 0 closed, -1 refused or cut off */
+Tcp *tcp_begin(u32 ip, int port) { Tcp *t; int i; static u16 lp; for (i = 0; i < NSOCK && socks[i]; i++); if (i == NSOCK) return 0; if (!lp) random_bytes(&lp, 2); lp = 32768 + (lp + 1) % 28000; if (!(t = calloc(1, sizeof *t))) return 0; t->rx = malloc(RXB); t->tx = malloc(TXB); if (!t->rx || !t->tx) { free(t->rx); free(t->tx); free(t); return 0; } t->ip = ip; t->rp = port; t->lp = lp; random_bytes(&t->una, 4); t->nxt = t->una + 1; t->st = 1; t->rto = 500; t->rt_at = ticks_ms() + 500; t->wnd = MSS; socks[i] = t; nsock++; tcp_seg(t, 2, t->una, 0, 0, 0); return t; }
+int tcp_state(Tcp *t) { return t->st ? t->st : t->rst ? -1 : 0; } int tcp_idle(Tcp *t) { return !t->txn || t->st != 2; } int tcp_ended(Tcp *t) { return t->rt == t->rh && (t->fin_in || t->st != 2); }
+int tcp_room(Tcp *t) { int r = (int)(t->wnd < TXB ? t->wnd : TXB) - t->txn; if (t->st != 2) return 0; return r > 0 ? r : !t->txn ? 1 : 0; }
+int tcp_push(Tcp *t, const void *d, int n) { const u8 *p = d; int left = n; while (left) { int l = left < MSS ? left : MSS; if (!t->txn) t->rt_at = ticks_ms() + t->rto; memcpy(t->tx + t->txn, p, l); t->txn += l; tcp_seg(t, 24, t->nxt, p, l, 0); t->nxt += l; p += l; left -= l; } return n; }
+int tcp_pull(Tcp *t, void *d, int n) { return t->rt == t->rh ? 0 : tcp_recv(t, d, n, 0); }
+void tcp_fin(Tcp *t) { if (t->st == 2) tcp_seg(t, 17, t->nxt, 0, 0, 0), t->nxt++; }
+int udp_ask(int sp, const void *d, int n) { return udp_send(net.dns, sp, 53, d, n, 0); }
 static int ping_done(void *a) { return ping_rtt >= 0; }
 int net_ping(u32 ip, int ms) { u8 f[128]; int i; memset(f + 34, 0, 40); f[34] = 8; *(u16 *)(f + 38) = H(0x5344); *(u16 *)(f + 40) = H(++ping_seq); for (i = 8; i < 40; i++) f[34 + i] = 'a' + i % 26; *(u16 *)(f + 36) = H(cfold(csum(f + 34, 40, 0))); ping_rtt = -1; ping_at = ticks_ms(); if (!ip_send(ip, 1, f, 40, 1)) return -1; net_wait(ping_done, 0, ms); return ping_rtt; }
 

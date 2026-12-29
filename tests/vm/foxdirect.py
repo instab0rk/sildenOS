@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Firefox without a virtual machine (src/kernel/fox.c, lx.c, lxsock.c, wl.c): installed with the button from a stand-in for Mozilla's server; pages, typing, the wheel, the clipboard, closing,
+opening again. Needs root for port 80, and the folder that firefox.py describes.    tests/vm/foxdirect.py <folder> [again: on the disk from last time] [look: only start it and take pictures]"""
+import re, sys, http.server, threading, functools
+from vm import *
+import numpy as np
+from PIL import Image
+from ffdisk import disk, put, ok, clean
+PAGE = b'<!doctype html><title>Test</title><style>body{font:20px sans-serif;background:#0044cc;color:#fff}</style><h1>Hello from the test page</h1><input autofocus oninput="fetch(\'/typed?\'+encodeURIComponent(value))"><p id=p></p><div style="height:3000px"></div><script>p.textContent=navigator.userAgent;onscroll=()=>fetch("/scroll?"+scrollY)</script>'
+got = []; F = sys.argv[1]; V = sorted(p.name for p in (pathlib.Path(F)/'pub/firefox/releases').iterdir())[-1]
+class H(http.server.SimpleHTTPRequestHandler):
+    def log_message(s, *a): pass
+    def do_HEAD(s): s.do(True)
+    def do_GET(s): s.do(False)
+    def do(s, head):
+        got.append(s.path)
+        if s.path == '/get': s.send_response(302); s.send_header('Location', '/pub/firefox/releases/' + V + '/linux-x86_64/en-US/firefox-' + V + '.tar.xz'); s.end_headers(); return
+        if s.path.startswith('/pub'): return super().do_HEAD() if head else super().do_GET()
+        b = PAGE; s.send_response(200); s.send_header('Content-Type', 'text/html'); s.send_header('Content-Length', str(len(b))); s.end_headers(); head or s.wfile.write(b)
+threading.Thread(target=http.server.ThreadingHTTPServer(('0.0.0.0', 80), functools.partial(H, directory=F)).serve_forever, daemon=True).start()
+def shot(n): v.shot(n); return np.asarray(Image.open(B/f'{n}.png').convert('RGB')).astype(int)
+def blue(a): return (abs(a - [0, 0x44, 0xcc]).sum(2) < 12).mean()
+def until(f, t, what):
+    e = time.time() + t
+    while time.time() < e:
+        if f(): return
+        time.sleep(1)
+    shot('timeout'); print(clean(v.text())[-4000:]); v.quit(); raise SystemExit('TIMEOUT: ' + what)
+if 'again' not in sys.argv:
+    subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); v = VM('usb'); v.wait('READY fresh', 120); v.wait('$ '); v.run('keymap us', '$ '); v.run('install', 'cancel): '); nr = re.search(r'^  (\d+)\s+NVMe', v.text(), re.M).group(1); v.type(nr+'\n'); v.wait('ERASE'); time.sleep(.5); v.type(f'ERASE {nr}\n'); v.wait('reboot.', 120); time.sleep(1); v.quit()
+else: [put('/system/snap/fresh/' + n, subprocess.run(['mtype', '-i', str(B/'esp.img'), '::/system/snap/fresh/' + n], capture_output=True, check=True).stdout) for n in ('kernel.efi', 'meta.txt')]
+put('/system/linux/linux.cfg', b'append=from=http://10.0.2.2/get sums=http://10.0.2.2/pub/firefox/releases\n')
+v = VM('disk', '--mem', '4500', '--kbd', 'ps2'); v.wait('READY', 120); v.wait('NET online', 60); v.run('keymap us', '$ '); m = len(v.text()); v.key('f5'); time.sleep(1); shot('fd1'); t0 = time.time(); v.key('ret')
+if 'again' not in sys.argv:
+    until(lambda: '@progress 4 ' in v.text() or 'downloading' in v.text() or '@failed' in v.text() or got, 60, 'the download starts'); time.sleep(3); shot('fd2')
+    until(lambda: 'checksum right' in v.text() or 'failed' in v.text()[m:], 300, 'downloaded'); print('       downloaded and checked after %.0f s' % (time.time() - t0)); t0 = time.time()
+if 'look' in sys.argv:
+    for i in range(6): time.sleep(10); shot(f'look{i}')
+    print(clean(v.text())[-3000:]); v.quit(); raise SystemExit
+until(lambda: 'firefox: a picture' in v.text()[m:] or 'firefox: ended' in v.text()[m:], 200, 'a picture'); assert 'firefox: ended' not in v.text()[m:], clean(v.text())[-3000:]; print('      ', re.findall('firefox: a picture.*', v.text())[-1]); ok(f'Firefox {V} runs without a virtual machine'); time.sleep(12); shot('fd3')
+def past(): v.key('f5'); time.sleep(.5); v.key('ret'); time.sleep(2); v.key('alt', '2'); time.sleep(2)      # Firefox' own welcome covers everything the first time: Continue, then the second page
+v.key('f1'); time.sleep(1); v.run('web http://10.0.2.2/page', '$ '); until(lambda: blue(shot('fd4')) > .3 or past(), 90, 'the page from the terminal'); ok('web <address> opens the page')
+time.sleep(2); v.type('Hei 123'); until(lambda: any('Hei%20123' in g for g in got), 30, 'typing'); ok('typing arrives'); v.key('ctrl', 'a'); time.sleep(.5); v.key('ctrl', 'c'); time.sleep(1)
+for i in range(10): v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': 'x', 'value': 50}}]); time.sleep(.05)
+for i in range(5):
+    for d in (True, False): v.cmd('input-send-event', events=[{'type': 'btn', 'data': {'button': 'wheel-down', 'down': d}}]); time.sleep(.1)
+until(lambda: any('/scroll?' in g for g in got), 30, 'scrolling'); ok('the wheel scrolls'); shot('fd5')
+v.key('f1'); time.sleep(1); v.type('echo '); v.key('ctrl', 'v'); time.sleep(.5); v.type('\n'); time.sleep(2); print('       clipboard:', 'Hei 123' in clean(v.text())[-300:]); v.run('browser report', 'photo of this', 40); print(clean(v.text())[-3500:])
+m = len(v.text()); v.key('f5'); time.sleep(1); v.key('ctrl', 'q'); until(lambda: 'firefox: ended' in v.text()[m:], 40, 'closing'); print('      ', re.findall('firefox: ended.*', v.text()[m:])); time.sleep(2); shot('fd6'); ok('Ctrl+Q closes it')
+v.key('ret'); until(lambda: 'firefox: a picture' in v.text()[m:], 90, 'opening again'); print('      ', re.findall('firefox: a picture.*', v.text())[-1]); ok('and Enter opens it again'); v.quit(); print('ALL PASSED')

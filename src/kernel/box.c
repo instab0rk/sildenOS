@@ -37,11 +37,16 @@ asm(".text\n.align 16\n.globl bx_blob\nbx_blob:\n"
 
 enum { LOCK_PAGES = 8, P_DATA = 0x1000, P_GDT = 0x2000, P_TSS = 0x2400, P_IDT = 0x3000, P_IST1 = 0x5000, P_IST2 = 0x4800, P_STUBS = 0x6000, FPU = 1024 };      /* the stacks for exceptions and for NMIs grow down from there; the last two pages are the entries for all 256 numbers */
 #define HIGH 0xFFFFFF0000000000ULL                                           /* entry 510 of the highest page table */
-typedef struct { u8 *p; u64 high; u64 *host; u64 oldcs, oldss, cr3, cr4, efer, xcr0; struct { u16 lim; u16 b[4]; } gdt; u32 mask, ratio, k; u32 lapic[5]; int on; u64 fs, gs; } Lock; static Lock locks[65];
+typedef struct { u8 *p; u64 high; u64 *host; u64 oldcs, oldss, cr3, cr4, efer, xcr0; struct { u16 lim; u16 b[4]; } gdt; u32 mask, ratio, k; u32 lapic[5]; volatile int on; Mm *volatile in; u64 fs, gs; } Lock; static Lock locks[65];
 #define L_ (&locks[thread_id()])
 #define DQ(l, o) (*(u64 *)((l)->p + P_DATA + (o)))
 #define ADDR 0x000FFFFFFFFFF000ULL
 #define NX (1ULL << 63)
+static u64 *high_;                                                         /* the page tables under entry 510: the same for every program and helper, each helper's lock has its place in there */
+void lx_lock(void), lx_unlock(void); void smp_ipi(int id, u32 cmd); enum { V_OUT = 0xF1 };
+/* Several helpers may run threads of the same program. Before pages are taken away or can no longer be written, all others are sent out of it: every way in loads the page tables anew.
+ * Whoever calls this holds the lock (lx_lock), so nobody gets back in meanwhile */
+void mm_quiet(Mm *m) { int i, me = thread_id(); if (m->refs < 2) return; for (i = 1; i < 65; i++) if (i != me && locks[i].on && locks[i].in == m) smp_ipi(i, V_OUT | 0x4000); for (i = 1; i < 65; i++) if (i != me && locks[i].on) while (locks[i].in == m) pause_(); }
 
 int box_able(char *why, int n) {
     u32 c[4]; cpuid2(0x80000001, 0, c); if (!(c[3] >> 20 & 1) || !(c[3] >> 11 & 1)) { snprintf(why, n, "this processor is too old"); return 0; }
@@ -50,18 +55,21 @@ int box_able(char *why, int n) {
 /* ---- pages. In pieces of 2 MB from the firmware; for every page a number says how many use it ---- */
 #define UNIT 0x200000ULL
 static u16 **refs_of; static u64 nunits_max, *unit_; static int nunit, unitcap; static u64 free_, used_;      /* free pages hold the address of the next free one */
+/* units nobody uses now. Giving 2 MB back takes some firmware half a second, so they are kept for the next program, and the main core gives back what is too much of them, one now and then */
+static u64 *spare_; static int nspare, sparecap; enum { KEEP_UNITS = 64 };
+void pg_trim(void) { static u64 next; u64 t = ticks_ms(); if (nspare <= KEEP_UNITS || t < next) return; page_free((void *)spare_[--nspare], UNIT); next = ticks_ms(); next += (next - t) * 20 + 10; }      /* main, while no program runs */
 static int unit_new(void) {
     u8 *p; u64 a, e, i; u16 *r; if (!refs_of) { nunits_max = 1 << 19; if (!(refs_of = calloc(nunits_max, 8))) return 0; }      /* 1 TB */
-    if (nunit == unitcap) { u64 *n = realloc(unit_, (unitcap + 64) * 8); if (!n) return 0; unit_ = n; unitcap += 64; } if (!(r = calloc(512, 2))) return 0; if (!(p = page_alloc(2 * UNIT - 4096))) { free(r); return 0; }
+    if (nunit == unitcap) { u64 *n = realloc(unit_, (unitcap + 64) * 8); if (!n) return 0; unit_ = n; unitcap += 64; } if (!(r = calloc(512, 2))) return 0; if (nspare) { a = spare_[--nspare]; goto have; } if (!(p = page_alloc(2 * UNIT - 4096))) { free(r); return 0; }
     a = ((u64)p + UNIT - 1) & ~(UNIT - 1); e = (u64)p + 2 * UNIT - 4096; if (a > (u64)p) page_free(p, a - (u64)p); if (e > a + UNIT) page_free((void *)(a + UNIT), e - a - UNIT);
-    if (a / UNIT >= nunits_max) { page_free((void *)a, UNIT); free(r); return 0; } refs_of[a / UNIT] = r; unit_[nunit++] = a; for (i = 0; i < 512; i++) *(u64 *)(a + i * 4096) = free_, free_ = a + i * 4096; return 1;
+    if (a / UNIT >= nunits_max) { page_free((void *)a, UNIT); free(r); return 0; } have: refs_of[a / UNIT] = r; unit_[nunit++] = a; for (i = 0; i < 512; i++) *(u64 *)(a + i * 4096) = free_, free_ = a + i * 4096; return 1;
 }
 #define REFS(p) refs_of[(p) / UNIT][((p) & (UNIT - 1)) >> 12]
 u64 pg_new(int zero) { u64 p; if (!free_ && !unit_new()) return 0; p = free_; free_ = *(u64 *)p; REFS(p) = 1; used_++; if (zero) memset((void *)p, 0, 4096); return p; }
 void pg_ref(u64 p) { REFS(p)++; } u32 pg_refs(u64 p) { return REFS(p); }
 void pg_free(u64 p) { if (!--REFS(p)) { *(u64 *)p = free_; free_ = p; used_--; } }
 u64 pg_used(void) { return used_; }
-void pg_drop(void) { while (nunit) { u64 a = unit_[--nunit]; free(refs_of[a / UNIT]); refs_of[a / UNIT] = 0; page_free((void *)a, UNIT); } free_ = used_ = 0; }
+void pg_drop(void) { while (nunit) { u64 a = unit_[--nunit]; free(refs_of[a / UNIT]); refs_of[a / UNIT] = 0; if (nspare == sparecap) { u64 *n = realloc(spare_, (sparecap + 256) * 8); if (!n) { page_free((void *)a, UNIT); continue; } spare_ = n; sparecap += 256; } spare_[nspare++] = a; } free_ = used_ = 0; }
 
 /* ---- a program's memory: the page tables, and what is meant to be where. A page comes when it is first touched ---- */
 enum { PR = 1, PW = 2, PX = 4 };                                             /* as Linux numbers them */
@@ -74,7 +82,7 @@ Vma *mm_at(Mm *m, u64 a) { int i = at_or_after(m, a); return i < m->nv && m->v[i
 static int vma_put(Mm *m, int i, Vma x) { if (m->nv == m->cap) { Vma *n = realloc(m->v, (m->cap + 64) * sizeof *n); if (!n) return 0; m->v = n; m->cap += 64; } memmove(m->v + i + 1, m->v + i, (m->nv - i) * sizeof *m->v); m->v[i] = x; m->nv++; return 1; }
 static int split(Mm *m, u64 a) { Vma *v = mm_at(m, a), x; if (!v || v->s == a) return 1; x = *v; x.off += a - x.s; x.s = a; if (!vma_put(m, (int)(v - m->v) + 1, x)) return 0; if (x.node) x.node->refs++; m->v[at_or_after(m, a - 1)].e = a; return 1; }
 static void pages_out(Mm *m, u64 a, u64 e) { while (a < e) { u64 *t = m->top, *p = 0; int s; for (s = 39; s > 12; s -= 9) { u64 x = t[a >> s & 511]; if (!x) { a = (a | ((1ull << s) - 1)) + 1; break; } t = (u64 *)(x & ADDR); if (s == 21) p = t; } if (!p) continue; do { u64 *q = &p[a >> 12 & 511]; if (*q & 1) pg_free(*q & ADDR); *q = 0; a += 4096; } while (a < e && a >> 12 & 511); } }
-int mm_unmap(Mm *m, u64 a, u64 e) { int i, n; if (!split(m, a) || !split(m, e)) return 0; i = at_or_after(m, a); for (n = i; n < m->nv && m->v[n].s < e; n++) node_put(m->v[n].node); if (n > i) { memmove(m->v + i, m->v + n, (m->nv - n) * sizeof *m->v); m->nv -= n - i; pages_out(m, a, e); } return 1; }
+int mm_unmap(Mm *m, u64 a, u64 e) { int i, n; i = at_or_after(m, a); if (i >= m->nv || m->v[i].s >= e) return 1; mm_quiet(m); if (!split(m, a) || !split(m, e)) return 0; i = at_or_after(m, a); for (n = i; n < m->nv && m->v[n].s < e; n++) node_put(m->v[n].node); if (n > i) { memmove(m->v + i, m->v + n, (m->nv - n) * sizeof *m->v); m->nv -= n - i; pages_out(m, a, e); } return 1; }
 u64 mm_room(Mm *m, u64 n) { u64 a = m->next; int i; for (;;) { if (a < n + 0x10000) return 0; i = at_or_after(m, a - n); if (i >= m->nv || m->v[i].s >= a) { m->next = a - n; return a - n; } a = m->v[i].s; } }      /* downwards, as Linux does */
 u64 mm_map(Mm *m, u64 a, u64 n, int prot, int flags, Node *f, u64 off) {
     Vma x; int i; if (!a && !(a = mm_room(m, n))) return 0; if (a + n > UTOP || a + n < a || !mm_unmap(m, a, a + n)) return 0; i = at_or_after(m, a);
@@ -83,7 +91,7 @@ u64 mm_map(Mm *m, u64 a, u64 n, int prot, int flags, Node *f, u64 off) {
 }
 #define SOFT_RO 0x200ULL                                                     /* could be written, but somebody else uses this page too: a copy first */
 int mm_protect(Mm *m, u64 a, u64 e, int prot) {
-    u64 p; int i; if (!split(m, a) || !split(m, e)) return 0; for (p = a, i = at_or_after(m, a); p < e; i++) { if (i >= m->nv || m->v[i].s > p) return 0; m->v[i].prot = prot; p = m->v[i].e; }
+    u64 p; int i; mm_quiet(m); if (!split(m, a) || !split(m, e)) return 0; for (p = a, i = at_or_after(m, a); p < e; i++) { if (i >= m->nv || m->v[i].s > p) return 0; m->v[i].prot = prot; p = m->v[i].e; }
     for (p = a; p < e; p += 4096) { u64 *t = mm_pte(m, p, 0); if (!t) { p |= 0x1FF000; continue; } if (!(*t & 1)) continue; if (!prot) { *t = (*t & ~5ULL) | 1; continue; } { Vma *v = mm_at(m, p); u64 x = *t & ADDR; int sh = v->flags & 1; *t = x | 5 | (prot & PX ? 0 : NX) | (prot & PW ? (sh || pg_refs(x) == 1 ? 2 : SOFT_RO) : 0); } } return 1;
 }
 /* the program touched a that way. 0: it may not (or there is no memory left) */
@@ -91,13 +99,14 @@ int mm_fault(Mm *m, u64 a, int write, int exec) {
     Vma *v; u64 *t, p, x; if (a >= UTOP) return 0; v = mm_at(m, a);
     if (!v) { int i = at_or_after(m, a); if (i < m->nv && m->v[i].flags & 2 && m->v[i].s - (a & ~4095ULL) <= 8 << 20 && m->v[i].e - a < 64 << 20 && (!i || m->v[i - 1].e <= (a & ~4095ULL))) { m->v[i].s = a & ~4095ULL; v = &m->v[i]; } else return 0; }
     if (!v->prot || (write && !(v->prot & PW)) || (exec && !(v->prot & PX))) return 0; a &= ~4095ULL; if (!(t = mm_pte(m, a, 1))) return 0; x = 5 | (v->prot & PX ? 0 : NX);
-    if (*t & 1) { p = *t & ADDR; if (write && !(*t & 2)) { if (!(v->flags & 1) && pg_refs(p) > 1) { u64 q = pg_new(0); if (!q) return 0; memcpy((void *)q, (void *)p, 4096); pg_free(p); p = q; } x |= 2; } else x |= *t & (2 | SOFT_RO); *t = p | x; return 1; }
+    if (*t & 1) { p = *t & ADDR; if (write && !(*t & 2)) { if (!(v->flags & 1) && pg_refs(p) > 1) { u64 q = pg_new(0); if (!q) return 0; mm_quiet(m); memcpy((void *)q, (void *)p, 4096); pg_free(p); p = q; } x |= 2; } else x |= *t & (2 | SOFT_RO); *t = p | x; return 1; }
     if (v->node) { if (!(p = node_page(v->node, (v->off + a - v->s) >> 12, v->flags & 1))) return 0;      /* the page of the file itself; who writes to a private one gets a copy */
-        if (v->flags & 1) { pg_ref(p); if (v->prot & PW) v->node->dirty = 1, x |= 2; } else if (write) { u64 q = pg_new(0); if (!q) return 0; memcpy((void *)q, (void *)p, 4096); p = q; x |= 2; } else { pg_ref(p); if (v->prot & PW) x |= SOFT_RO; } }
+        if (v->flags & 1) { pg_ref(p); if (v->prot & PW) v->node->dirty = v->node->mapped = 1, x |= 2; } else if (write) { u64 q = pg_new(0); if (!q) return 0; memcpy((void *)q, (void *)p, 4096); p = q; x |= 2; } else { u64 k = a >> 12 & 511, i = (v->off + a - v->s) >> 12, e = (v->e - a) >> 12, j; pg_ref(p); if (v->prot & PW) x |= SOFT_RO; if (e > 16) e = 16; if (e > 512 - k) e = 512 - k;
+            for (j = 1; j < e && i + j < v->node->npg; j++) { u64 q = v->node->pg[i + j]; if (q && !t[j]) pg_ref(q), t[j] = q | x, m->pages++; } } }      /* and its neighbours, if they are here already: fewer interruptions while a program starts */
     else { if (!(p = pg_new(1))) return 0; if (v->prot & PW) x |= 2; } m->pages++; *t = p | x; return 1;
 }
 Mm *mm_copy(Mm *m) {                                                          /* for fork: both use the same pages until one of them writes */
-    Mm *n = mm_new(); int i; u64 a; if (!n) return 0; n->brk0 = m->brk0; n->brk = m->brk; n->next = m->next; if (!(n->v = malloc((m->nv + 64) * sizeof(Vma)))) { mm_free(n); return 0; } n->cap = m->nv + 64; n->nv = m->nv; memcpy(n->v, m->v, m->nv * sizeof(Vma)); for (i = 0; i < n->nv; i++) if (n->v[i].node) n->v[i].node->refs++;
+    Mm *n = mm_new(); int i; u64 a; if (!n) return 0; mm_quiet(m); n->brk0 = m->brk0; n->brk = m->brk; n->next = m->next; if (!(n->v = malloc((m->nv + 64) * sizeof(Vma)))) { mm_free(n); return 0; } n->cap = m->nv + 64; n->nv = m->nv; memcpy(n->v, m->v, m->nv * sizeof(Vma)); for (i = 0; i < n->nv; i++) if (n->v[i].node) n->v[i].node->refs++;
     for (i = 0; i < m->nv; i++) for (a = m->v[i].s; a < m->v[i].e; a += 4096) { u64 *t = mm_pte(m, a, 0), *u; if (!t) { a |= 0x1FF000; continue; } if (!(*t & 1)) continue; if (!(m->v[i].flags & 1) && *t & 2) *t = (*t & ~2ULL) | SOFT_RO; if (!(u = mm_pte(n, a, 1))) { mm_free(n); return 0; } pg_ref(*t & ADDR); *u = *t; }
     return n;
 }
@@ -114,9 +123,9 @@ int ustr(Mm *m, char *own, u64 a, int cap) { int i, k; for (i = 0; i < cap; ) { 
 static void gate(u8 *idt, int n, u64 to, u32 sel, int ist, int dpl) { u64 *g = (u64 *)(idt + n * 16); g[0] = (to & 0xffff) | (u64)sel << 16 | (u64)ist << 32 | (u64)(0x8E | dpl << 5) << 40 | (to >> 16 & 0xffff) << 48; g[1] = to >> 32; }
 int box_on(void) {
     int id = thread_id(), i; Lock *l = &locks[id]; u8 *p; u32 c[4]; u64 *g; struct { u16 lim; u16 b[4]; } r, idt; if (!id || l->on) return 0;
-    if (!l->p) { l->p = page_alloc(LOCK_PAGES * 4096); l->host = (u64 *)page_alloc(3 * 4096 + 4096); if (!l->p || !l->host) return 0; } p = l->p; memset(p, 0, LOCK_PAGES * 4096); memset(l->host, 0, 16384); l->high = HIGH + id * 0x10000ULL; memcpy(p, bx_blob, 4096);
+    if (!l->p) { l->p = page_alloc(LOCK_PAGES * 4096); l->host = (u64 *)page_alloc(4096); if (!l->p || !l->host) return 0; } if (!high_ && !(high_ = (u64 *)page_alloc(4 * 4096))) return 0; p = l->p; memset(p, 0, LOCK_PAGES * 4096); static int ready; if (!ready) { ready = 1; memset(high_, 0, 16384); high_[512] = (u64)(high_ + 1024) | 3; high_[513] = (u64)(high_ + 1536) | 3; high_[0] = (u64)(high_ + 512) | 3; } l->high = HIGH + id * 0x10000ULL; memcpy(p, bx_blob, 4096);
     /* the firmware's page tables, and the lock */
-    l->cr3 = cr3_(); memcpy(l->host, (void *)(l->cr3 & ADDR), 4096); l->host[510] = (u64)(l->host + 512) | 3; l->host[512] = (u64)(l->host + 1024) | 3; l->host[1024 + (l->high >> 21 & 511)] = (u64)(l->host + 1536) | 3; for (i = 0; i < LOCK_PAGES; i++) l->host[1536 + (l->high >> 12 & 511) + i] = (u64)(p + i * 4096) | 3 | (i && i < 6 ? NX : 0);
+    l->cr3 = cr3_(); memcpy(l->host, (void *)(l->cr3 & ADDR), 4096); l->host[510] = (u64)high_ | 3; for (i = 0; i < LOCK_PAGES; i++) high_[1024 + (l->high >> 12 & 1023) + i] = (u64)(p + i * 4096) | 3 | (i && i < 6 ? NX : 0);
     /* segments: the firmware's, so that what it left loaded stays valid, and ours behind them */
     sgdt_(&r); l->gdt.lim = r.lim; memcpy(l->gdt.b, r.b, 8); l->oldcs = cs_(); l->oldss = ss_(); if (r.lim > 0x200) return 0; g = (u64 *)(p + P_GDT); memcpy(g, *(void **)r.b, r.lim + 1); i = (r.lim + 8) / 8; if (i & 1) i++; l->k = i * 8;
     g[i] = 0x00AF9B000000FFFFULL; g[i + 1] = 0x00CF93000000FFFFULL; g[i + 2] = 0x00CFFB000000FFFFULL; g[i + 3] = 0x00CFF3000000FFFFULL; g[i + 4] = 0x00AFFB000000FFFFULL; { u64 b = l->high + P_TSS; g[i + 6] = 103 | (b & 0xFFFFFF) << 16 | 0x89ULL << 40 | (b >> 24 & 255) << 56; g[i + 7] = b >> 32; }      /* kernel code, data; the program's 32-bit code, data, code; the task */
@@ -140,10 +149,11 @@ void box_off(void) {
 static void timer(Lock *l, int us) { u64 n = tsc_ms() * us / 1000 / l->ratio; la_w(0x380, n > 0xffffffff ? 0xffffffff : n ? (u32)n : 1); }
 static void cross(Lock *l) { ((void (*)(void))(l->high + (bx_go - bx_blob)))(); if (DQ(l, 120) >= 32 && DQ(l, 120) < 256) la_w(0xB0, 0); }
 u64 box_addr(void) { return DQ(L_, 272); }                                   /* after a page fault: which address it was about */
+/* called with the lock, which is open while the program runs */
 void box_go(Cx *c, void *fpu, u64 fsbase, u64 gsbase, Mm *m, int us) {
     if (c->rip >= UTOP) { c->why = 13; c->err = 0; return; }                  /* going back to such an address would be a fault of ours, not of the program */
-    Lock *l = L_; u8 *f = l->p + P_DATA + FPU; c->cs = l->k + 32 | 3; c->ss = l->k + 24 | 3; c->rflags = (c->rflags & 0xCD5) | 0x202 | (c->rflags & 0x240100); memcpy(l->p + P_DATA, c, sizeof *c); memcpy(f, fpu, 832); if (fsbase != l->fs) wrmsr_(0xC0000100, l->fs = fsbase); if (gsbase != l->gs) wrmsr_(0xC0000101, l->gs = gsbase);
-    m->top[510] = l->host[510]; DQ(l, 192) = (u64)m->top; if (us) timer(l, us); cross(l); memcpy(c, l->p + P_DATA, sizeof *c); memcpy(fpu, f, 832);
+    Lock *l = L_; u8 *f = l->p + P_DATA + FPU; l->in = m; lx_unlock(); c->cs = l->k + 32 | 3; c->ss = l->k + 24 | 3; c->rflags = (c->rflags & 0xCD5) | 0x202 | (c->rflags & 0x240100); memcpy(l->p + P_DATA, c, sizeof *c); memcpy(f, fpu, 832); if (fsbase != l->fs) wrmsr_(0xC0000100, l->fs = fsbase); if (gsbase != l->gs) wrmsr_(0xC0000101, l->gs = gsbase);
+    m->top[510] = (u64)high_ | 3; DQ(l, 192) = (u64)m->top; if (us) timer(l, us); cross(l); memcpy(c, l->p + P_DATA, sizeof *c); memcpy(fpu, f, 832); l->in = 0; lx_lock();
 }
 void box_nap(int us) { Lock *l = L_; Cx *c = (Cx *)(l->p + P_DATA); c->rip = l->high + (bx_idle - bx_blob); c->cs = l->k; c->ss = l->k + 8; c->rflags = 2; c->rsp = l->high + P_IST2 - 256; DQ(l, 192) = (u64)l->host; box_fpu(l->p + P_DATA + FPU); timer(l, us); smp_asleep(1); cross(l); smp_asleep(0); }
 void box_fpu(void *f) { memset(f, 0, 1024); *(u16 *)f = 0x37F; *(u32 *)((u8 *)f + 24) = 0x1F80; *(u32 *)((u8 *)f + 28) = 0xFFFF; }      /* as a new program finds it */

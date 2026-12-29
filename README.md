@@ -30,13 +30,15 @@ The goal is an OS without a part that you cannot change. Do whatever you want wi
 
 <sub>The network in the picture is made up. What NETWORK_TOOL finds stays on your PC, encrypted.</sub>
 
+![Firefox beside a terminal that runs a Linux program](docs/pictures/firefox.png)
+
 ## What is in it
 
 - **A desktop from the keyboard**: every window is a tile, nine workspaces, a calendar, and one search for programs, files, settings, commands, sums and the web.
 - **Drivers of its own**: Wi-Fi, Bluetooth, sound, touchpad, touchscreen, external screens. A firewall that is always on.
 - **USB drives and zip files**, FAT32 and exFAT.
-- **Programs made for Linux**, run directly and without Linux, each shut in a space of its own. Terminal programs so far: `lx` opens a shell.
-- **Firefox**, in a small Linux behind the glass that starts when you open it. It needs an AMD processor.
+- **Firefox**, the genuine one, as a program among the others: no Linux underneath and no virtual PC to start. With sound, and shut in a space of its own.
+- **Programs made for Linux**, run the same way, so far in the terminal: `lx` opens a shell.
 - **STDfs**, the Silden Technology Drive file system, made for M.2 drives. Your files are on it: a power cut never leaves half a file, and damage is noticed. *It is new: keep copies.* The part the PC starts from stays on FAT32, because firmware reads nothing else.
 
 ## Which PCs

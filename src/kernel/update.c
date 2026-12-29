@@ -14,7 +14,7 @@
 #define IMG "/system/linux/system.img"
 #define ID "/system/linux/id"
 static const char CFG[] = "/system/update.cfg";
-extern int *nobreak; long long js_wall_ms(void); int net_online(void); int vm_running(void); void vm_goodbye(void); void vm_halt(void); int ed_modified(void); extern int locked, screen_hold;
+extern int *nobreak; long long js_wall_ms(void); int net_online(void); int web_running(void); void web_goodbye(void); void web_halt(void); int ed_modified(void); extern int locked, screen_hold;
 int inflate_any(const u8 *in, size_t n, u8 **out, size_t *outn, size_t limit, char *why, int wn); EFI_FILE *file_open(const char *path, int write);
 typedef struct { char name[100], sum[65]; int size; } Part;
 static struct { char version[24], date[24], linux_[65], notes[12][260]; int nnotes, nparts; Part pack, part[16]; } R;
@@ -75,8 +75,8 @@ static int linux_get(int done, int all, char *why) {
     if (EFI_ERR(f->Flush(f)) && ok) ok = 0, strcpy(why, "the disk is full"); if (EFI_ERR(f->Close(f)) && ok) ok = 0, strcpy(why, "the disk is full");
     if (ok) { set_status(C_TEXT, "Checking Linux ..."); redraw(); if (!file_sum("/system/linux/system.new", s) || strcmp(s, R.linux_)) ok = 0, strcpy(why, "Linux could not be read back from the disk"); } if (!ok) remove_path("/system/linux/system.new"); return ok;
 }
-int vm_running(void);
-static int linux_swap(void) { char b[70]; if (vm_running()) return 0; if (exists("/system/linux/system.ok") != 1) return 0; if (exists(IMG) == 1 && !remove_path(IMG)) return 0; if (!file_rename("/system/linux/system.ok", IMG)) return 0; { char *t = read_file("/system/linux/id.ok", 0); if (t) { snprintf(b, sizeof b, "%s", t); write_file(ID, b, strlen(b)); free(t); remove_path("/system/linux/id.ok"); } } return 1; }
+int web_running(void);
+static int linux_swap(void) { char b[70]; if (web_running()) return 0; if (exists("/system/linux/system.ok") != 1) return 0; if (exists(IMG) == 1 && !remove_path(IMG)) return 0; if (!file_rename("/system/linux/system.ok", IMG)) return 0; { char *t = read_file("/system/linux/id.ok", 0); if (t) { snprintf(b, sizeof b, "%s", t); write_file(ID, b, strlen(b)); free(t); remove_path("/system/linux/id.ok"); } } return 1; }
 void update_boot(void) { if (sys.readonly) return; if (linux_swap()) klog("update: Linux put in its place\n"); if (exists("/system/linux/system.new") == 1) remove_path("/system/linux/system.new"); }
 
 static int install(void) {
@@ -88,7 +88,7 @@ static int install(void) {
     ok = inflate_any((u8 *)r.data, r.len, &o, &on, 256 << 20, why, 160); http_free(&r); p.d = o; p.n = on; if (!ok || !whole(&p)) { if (!why[0]) strcpy(why, "it cannot be unpacked"); goto no; }
     if (linux_ && !linux_get(R.pack.size, all, why)) goto no;
     /* from here on things change */
-    printf("  checked. Writing it ...\n"); flush(); if (linux_ && vm_running()) { vm_goodbye(); vm_halt(); } (*nobreak)++; sys.safemode = 0;
+    printf("  checked. Writing it ...\n"); flush(); if (linux_ && web_running()) { web_goodbye(); web_halt(); } (*nobreak)++; sys.safemode = 0;
     n = snap_list(&l); for (i = 0; i < n; i++) if (!strncmp(l[i].name, "update", 6) && atoi(l[i].name + 6) > max) max = atoi(l[i].name + 6); if (n >= 0) free(l); snprintf(name, sizeof name, "update%d", max + 1); snprintf(note, sizeof note, "version %s", R.version); snprintf(dir, sizeof dir, "/home/before-upgrade");
     remove_path(dir); ok = exists("/src") != 2 || copy_tree("/src", dir, 1); if (!ok) strcpy(why, "the disk is full"); else { Item *k = find(&p, "kernel.efi"); ok = write_file("/system/kernel.new", k->d, k->n) && remove_path("/src") && unpack(&p, "src/", "/src/") && snap_create(name, note, "/system/kernel.new", 0);
         if (ok) { size_t m; char f[100], *q; snprintf(f, sizeof f, "/system/snap/%s/kernel.efi", name); q = read_file(f, &m); k = find(&p, "kernel.efi"); ok = q && m == k->n && !memcmp(q, k->d, m); free(q); }

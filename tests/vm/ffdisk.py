@@ -12,4 +12,4 @@ def prepare(app, image=ROOT/'linux/system.img'):
     else:                                                               # the disk from last time, with what has been built since
         subprocess.run(['mcopy', '-o', '-i', disk(), str(ROOT/'linux/kernel'), '::/system/linux/'], check=True); [put('/system/snap/fresh/' + n, subprocess.run(['mtype', '-i', str(B/'esp.img'), '::/system/snap/fresh/' + n], capture_output=True, check=True).stdout) for n in ('kernel.efi', 'meta.txt')]
     subprocess.run(['mcopy', '-o', '-i', disk(), str(image), '::/system/linux/system.img'], check=True)
-    put('/system/browser.cfg', b'web=firefox\nstart=off\nwait=0\nshare=home\n'); put('/system/linux/linux.cfg', f'append=app={app}\n'.encode())
+    put('/system/browser.cfg', b'web=firefox\nstart=off\nwait=0\nshare=home\nhow=vm\n'); put('/system/linux/linux.cfg', f'append=app={app}\n'.encode())

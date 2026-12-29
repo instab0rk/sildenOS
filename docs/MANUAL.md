@@ -22,7 +22,7 @@ Without Firefox `tools/linux-image.sh` is not needed; with it, it comes before `
 | `src` | the system itself, which is `/src` on the PC: `kernel`, `boot`, `lib`, `web` (the page engine), `live` (the interface, changed while it runs), `config`, `lang` (Python, JavaScript, Lua); `vendor` is what comes from others |
 | `programs` | the programs, `/home/programs` on the PC: a folder for each, and `built-in` for the small ones (`matrix`, `clock`, `plasma`, `hello`, `snake`, `life`, `stars`) |
 | `assets` | fonts and Wi-Fi firmware |
-| `linux` | the small Linux behind Firefox |
+| `linux` | the programs and libraries that Firefox needs, and the small Linux for the virtual machine |
 | `tests` | `host` runs on your computer, `vm` in a virtual PC; `data` is used by both |
 | `tools` | packages, USB stick, releases |
 | `docs` | the manual |
@@ -215,8 +215,10 @@ code runs directly on the processor, and what it asks Linux for is answered by s
 - **What it can reach**: `/home` to read and write, `/programs` to read. `/tmp`, `/run` and `/dev/shm` are in memory and gone when it ends. All the rest (`/usr`, `/etc`, the
   libraries) is the read-only image that comes with Firefox, `/system/linux/system.img`. Without that image only programs that need no libraries work (static ones).
 - **What it cannot reach**: the memory of sildenOS, the hardware, other files. It runs at the processor's lowest level with page tables of its own, in which nothing else exists.
-- **Not yet**: windows, sound, the network, and full-screen programs in the terminal such as `top`. All threads of a program share one processor thread.
-- **How it is made**: `box.c` (the space, and the way in and out of it), `lx.c` (processes, signals and the calls), `lxfs.c` (files), `sqfs.c` and `zstd.c` (the image). `tests/vm/lx.py` tests it.
+- **The network** is there: programs can connect to others (TCP) and look up names. Nobody can connect to them from outside. What they do goes through sildenOS' own network and firewall.
+- **Not yet**: windows of programs other than Firefox, and full-screen programs in the terminal such as `top`.
+- **How it is made**: `box.c` (the space, and the way in and out of it), `lx.c` (processes, signals and the calls), `lxfs.c` (files), `lxsock.c` (sockets), `vdso.c` (the clock, which programs read without
+  asking), `sqfs.c` and `zstd.c` (the image). Up to six processor threads run what is ready to run, and sleep when nothing is. `tests/vm/lx.py` and `tests/vm/lxhard.py` test it.
 
 ## All cores, with hyperthreading
 
@@ -471,43 +473,35 @@ Tests: `tests/host/network_tool.sh` (every page and tool without the emulator, i
 
 ## Firefox (F5)
 
-The WEB tab is Firefox, the genuine one from Mozilla. It runs in a small Linux, in a PC inside the PC that sildenOS makes with the
-processor's virtualization (AMD-V, so AMD processors only for now).
+The WEB tab is Firefox, the genuine one from Mozilla, in the version for Linux. It runs as a program of sildenOS (see "Programs made for Linux"): directly on the processor, with
+no Linux underneath and no virtual machine. sildenOS answers what it asks an operating system for, and is the window server that it draws its window on (Wayland).
 
-- **Installing**: press the button in the tab. Linux starts, fetches the newest Firefox from Mozilla (about 80 MB), compares its
-  checksum, and opens it. From then on Firefox keeps itself up to date.
-- **It starts when you open it**, not with the PC, so that the PC is there quickly. `browser boot on` gets Linux and Firefox ready at every start instead: the splash screen then
+- **Installing**: press the button in the tab. The newest Firefox comes from Mozilla (about 80 MB), its checksum is compared, and it opens. From then on it keeps itself up to date.
+- **Coming from 1.81 or older**, where Firefox lived in a virtual machine: open it as always. The first time it is moved, with bookmarks, passwords, sign-ins and settings, which takes a
+  minute and no internet. The old copy stays where it was, in `/system/linux/data.img`, until you say `browser tidy`.
+- **It starts when you open it**, not with the PC, so that the PC is there quickly. `browser boot on` starts it with the PC instead: the splash screen then
   stays until Firefox shows itself, at most half a minute; any key ends that. `log` has a line `start:` that says how long it took.
-- **Start+Q puts it away**: Firefox works on unseen for 40 seconds, to write everything to the disk (longer while something large is
-  being downloaded), and then its Linux is held: no processor time, only its memory. Start+B, F5 or `web` brings it back as it was.
-  When less than a twelfth of the PC's memory is free, it is closed for good. Ctrl+Q in Firefox, or `browser close`, does that at once.
+- **Start+Q puts it away**: Firefox works on unseen for 40 seconds, longer while something large is being downloaded, and then draws nothing more. Start+B, F5 or `web` brings it back
+  as it was. When less than a twelfth of the PC's memory is free, it is closed for good. Ctrl+Q in Firefox, or `browser close`, does that at once.
 - F1 to F12 and the Start key stay with sildenOS, so you can always leave the tab; every other key, the pointer, clicks and two
   fingers (to scroll and to zoom) go to Firefox. It goes on while you are in another tab. `web <address or words>` opens a page from the terminal.
-- **Files**: downloads go straight to `/home/downloads`, so FILES and the terminal have them at once. In Firefox's file windows (upload,
-  save as) the shortcut `sildenOS` is `/home`; its address there is `file:///home/silden/sildenOS/`. Characters that this disk cannot
-  have in a name (`: ? * " < > |`) become `_`, and no file can be larger than 4 GB. `browser share downloads` gives Firefox only
-  `/home/downloads`, `browser share off` nothing, `browser share home` all of `/home` again; from the next start of Firefox. `/home/programs` can only be read.
+- **Files**: downloads go to `/home/downloads`. Firefox sees `/home` as it is; `browser share downloads` gives it only `/home/downloads`, `browser share off` nothing, `browser share home`
+  all of it again, from its next start. `/home/programs` can only be read. On a disk where `/home` is still on FAT32, no file can be larger than 4 GB.
 - **Copy and paste**: there is one clipboard, for text and for pictures. Text that you copy in Firefox can be pasted in the terminal, the editor and the other tabs,
   and the other way round. A screenshot can be pasted into a page, and a picture copied in Firefox is saved with V in FILES (as PNG).
-- **Memory**: Linux gets what it touches, in pieces of 2 MB, and gives back what it does not need. The limit is all memory but 2 GB.
-  Put away (Start+Q), it keeps its memory; closed (`browser close`), it uses nothing. What is read from its disks stays in memory
-  as well, at most a sixteenth of the PC's, so that the next start is quicker; other things get that memory when they need it.
-  `log` shows how many reads a start took, and how long.
-- **What stays**: Firefox itself, its profile and logins, in `/system/linux/data.img`, which grows with what is in it (4 GB
-  at most). The rest is read-only. Deleting that file and `/system/linux/firefox.txt` while Firefox is closed starts afresh.
-- **Safety**: the processor keeps Linux inside its own memory. Of sildenOS' files it
-  can reach only the shared folder, never `/src` or `/system`, and its two disk images. Firefox itself does not let web pages see files
-  you do not pick. Its network goes through sildenOS, and the firewall's rules count for it as well.
-- If it says that virtualization is switched off: in the firmware's setup (F2 when the Lenovo starts), set "AMD V(TM)
-  Technology", "SVM Mode" or "Virtualization" to Enabled and save with F10.
+- **What stays**: Firefox and its profile, in `/home/.firefox`. Deleting that folder while Firefox is closed starts afresh.
+- **Safety**: it has page tables of its own in which nothing else exists, and runs at the processor's lowest level. Of the PC's files it can reach `/home` as above, never `/src` or
+  `/system`, except for the programs and libraries that come with it, which nobody can change. The firewall counts for it as well. Firefox' own division into processes stays; its
+  additional sandbox, which needs a real Linux, is not there.
 - `browser silden` gives the tab to sildenWEB, the small built-in browser; `browser firefox` changes back.
-- `/system/linux/linux.cfg` may hold `mb=4000`, `cores=6` and `append=scale=2` (larger pages).
 - No graphics acceleration, no camera.
-- How it is made: `src/kernel/vm.c` (processors, memory), `vmdev.c` (disks, network, screen, keys), `share.c` (shared folder, clipboard), `linux.c`
-  (the tab), and `linux/`: the
-  kernel, `base.sh` for the image with the programs, `system/` with the start program and the installer. See `linux/README`.
-- `linux test` measures how well Linux runs on this PC, `linux status` says what it uses. Tests: `tests/vm/linux.py`, `tests/vm/firefox.py`, and
-  after that one `tests/vm/share.py` (files, clipboard), `tests/vm/sharepic.py` (pictures on the clipboard) and `tests/vm/files.py` (the shared folder compared with a normal one).
+- How it is made: `src/kernel/fox.c` (starting, installing, moving it), `wl.c` (its windows), `lxsock.c` (sockets), `linux.c` (the tab).
+- **The virtual machine is still there**: `browser how vm` runs Firefox in it, in a Linux of its own, as before 1.82, and `browser how direct` goes back. That one needs an AMD processor
+  with virtualization switched on in the firmware ("AMD V(TM) Technology" or "SVM Mode"). It keeps its Firefox in `/system/linux/data.img`, and `/home` is `file:///home/silden/sildenOS/`
+  there. `/system/linux/linux.cfg` may hold `mb=4000`, `cores=6` and `append=scale=2` (larger pages). `src/kernel/vm.c` (processors, memory), `vmdev.c` (disks, network, screen, keys),
+  `share.c` (shared folder, clipboard), and `linux/`: the kernel, `base.sh` for the image with the programs, `system/` with the start program and the installer. See `linux/README`.
+- `linux test` measures how well that Linux runs on this PC, `linux status` says what it uses. Tests: `tests/vm/foxdirect.py` (Firefox), `tests/vm/ffvideo.py` (a video with sound, fingers),
+  `tests/vm/foxmove.py` (moving), `tests/vm/foxhang.py` (other programs beside it), `tests/host/wl_fuzz.c` (nonsense for its windows), and for the virtual machine `tests/vm/linux.py`, `tests/vm/firefox.py`, and after that one `tests/vm/share.py` (files, clipboard), `tests/vm/sharepic.py` (pictures on the clipboard) and `tests/vm/files.py` (the shared folder compared with a normal one).
 
 ## Wi-Fi
 
@@ -940,8 +934,8 @@ sildenOS has its own driver for HD Audio, the kind of sound controller that near
 | `sound jingle on` | four seconds of the eighties at every start (`src/kernel/jingle.c`); `sound jingle` plays them once, `off` is how it comes |
 | `sound blips off` | notifications make no tone |
 
-Firefox is heard too, with the same volume. Its Linux sees a sound card that is made up by `src/kernel/vmdev.c` (virtio), and PulseAudio there plays to it. Without a
-sound chip that sildenOS knows there is no such card. Some laptops have an amplifier for the speakers that needs a driver of its own; then the headphones work and the speakers stay
+Firefox is heard too, with the same volume: PulseAudio mixes what it plays and writes it to `/dev/sound` (`src/kernel/lx.c`). In the virtual machine Linux sees a sound card that is
+made up by `src/kernel/vmdev.c`; without a sound chip that sildenOS knows there is no such card. Some laptops have an amplifier for the speakers that needs a driver of its own; then the headphones work and the speakers stay
 quiet. `hardware` says whether the ACPI tables name one. The driver is `src/kernel/audio.c`, `src/kernel/sound.c` is the look at the chip for `hardware`, and MP3
 files are read by minimp3. Test: `tests/vm/sound.py`, which listens to what the emulator's sound chip gets, and `tests/vm/ffsound.py` for the sound from Linux. `tests/vm/tone.py` looks
 for damage in a plain tone; with `-DAUDIO_ODD` in `src/build.lst` the chip says wrong things about where it is, as some do. `tests/vm/ffvideo.py`: the real Firefox with a video.

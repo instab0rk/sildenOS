@@ -6,7 +6,7 @@
 #include "sqfs.h"
 typedef struct { u64 rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r13, r14, r15, why, err, rip, cs, rflags, rsp, ss; } Cx;      /* why: the number of an exception or interrupt, 256: a call */
 /* something that can be opened and has contents: a file of the image, one of /home, or one in memory */
-typedef struct Node { struct Node *next; int refs, kind, dirty, gone; char *path; SqNode sq; u64 *pg, npg, size, no; i64 mtime; u32 mode; } Node;      /* pg: its contents in pages of 4 KB, each brought in when somebody wants it */
+typedef struct Node { struct Node *next; int refs, kind, dirty, gone; char *path; SqNode sq; u64 *pg, npg, size, no; i64 mtime; u32 mode; int seals, mapped; u8 *db; u64 ndb, nd; } Node;      /* pg: its contents in pages of 4 KB, each brought in when somebody wants it. db: a bit for each that was changed, nd: how many; mapped: a program writes to it directly, so nobody knows which */
 enum { N_IMG = 1, N_HOME, N_MEM };
 typedef struct { u64 s, e, off; int prot, flags; Node *node; } Vma;          /* flags: 1 shared, 2 grows down (a stack) */
 typedef struct Mm { int refs; u64 *top; Vma *v; int nv, cap; u64 brk0, brk, pages, next; } Mm;
@@ -14,20 +14,20 @@ struct Box; typedef struct Box Box;
 /* box.c */
 int box_able(char *why, int n); int box_on(void); void box_off(void);        /* this helper thread becomes one that programs can run on */
 void box_go(Cx *c, void *fpu, u64 fsbase, u64 gsbase, Mm *m, int us);        /* runs it until something happens (c->why), at most so many microseconds */
-void box_nap(int us); void box_fpu(void *fpu);
+void mm_quiet(Mm *m); void pg_trim(void); void box_nap(int us); void box_fpu(void *fpu);
 u64 pg_new(int zero); void pg_free(u64 p); void pg_ref(u64 p); u32 pg_refs(u64 p); void pg_drop(void); u64 pg_used(void); u64 box_addr(void);
 Mm *mm_new(void); void mm_free(Mm *m); Mm *mm_copy(Mm *m); u64 *mm_pte(Mm *m, u64 a, int make);
 int mm_fault(Mm *m, u64 a, int write, int exec); int mm_unmap(Mm *m, u64 a, u64 e); u64 mm_map(Mm *m, u64 a, u64 n, int prot, int flags, Node *f, u64 off); int mm_protect(Mm *m, u64 a, u64 e, int prot); Vma *mm_at(Mm *m, u64 a); u64 mm_room(Mm *m, u64 n);
 int ucopy(Mm *m, void *own, u64 a, u64 n, int out); int uget(Mm *m, void *own, u64 a, u64 n), uput(Mm *m, u64 a, const void *own, u64 n); int ustr(Mm *m, char *own, u64 a, int cap);
 /* lxfs.c: the files that programs see. / is the image, /home is that of sildenOS, /tmp and some others are in memory */
-typedef struct { u8 *b; int cap, r, n, readers, writers; } Pipe;             /* a ring */
+typedef struct { u8 *b; int cap, r, n, readers, writers; u32 moved, at; } Pipe;             /* a ring */
 typedef struct { char name[256]; u64 no; int type; } Ent;
-typedef struct File { int refs, kind, flags, sub; u64 pos; Node *node; Pipe *p, *q; char *path, *text; int ntext; Ent *ent; int nent; void *x; u64 a, b_; } File;
-enum { F_NODE = 1, F_DIR, F_TTY, F_PIPE, F_NULL, F_ZERO, F_RANDOM, F_FULL, F_TEXT, F_EVENT, F_EPOLL, F_TIMER, F_PAIR };
+typedef struct File { int refs, kind, flags, sub; u64 pos; Node *node; Pipe *p, *q; char *path, *text; int ntext; Ent *ent; int nent; void *x; u64 a, b_; u32 at; } File;      /* at (also of a pipe): lx_poke */
+enum { F_NODE = 1, F_DIR, F_TTY, F_PIPE, F_NULL, F_ZERO, F_RANDOM, F_FULL, F_TEXT, F_EVENT, F_EPOLL, F_TIMER, F_SOCK, F_SOUND };
 enum { L_NONE, L_IMG, L_HOME, L_MEM, L_DEV, L_PROC };
 typedef struct { int where, type, up; char path[1024]; SqNode sq; Node *node; u64 size, no; i64 mtime; u32 mode; } Loc;      /* type as in SqNode, 0: not there. up: the folder it would be in is there */
 int lxfs_start(char *why, int n); void lxfs_end(void); int lx_find(Loc *l, const char *path, int follow); i64 lx_open(const char *path, int flags, int mode, File **o); void lx_close(File *f); File *file_new(int kind); int lx_list(File *f);
-i64 lx_mkdir(const char *p), lx_unlink(const char *p, int dir), lx_rename(const char *a, const char *b, int no), lx_symlink(const char *to, const char *p), lx_sync(Node *n), lx_size(Node *n, u64 size); Node *mem_node(void); int lx_link(const Loc *l, char *o, int cap);
+i64 lx_mkdir(const char *p), lx_unlink(const char *p, int dir), lx_rename(const char *a, const char *b, int no), lx_symlink(const char *to, const char *p), lx_sync(Node *n), lx_size(Node *n, u64 size); Node *mem_node(void); void node_touch(Node *n, u64 at, u64 len); i64 lx_sock(const char *p, u64 *no); int lx_link(const Loc *l, char *o, int cap);
 u64 node_page(Node *n, u64 i, int make); i64 node_read(Node *n, u64 at, void *b, u64 len), node_write(Node *n, u64 at, const void *b, u64 len); void node_put(Node *n); u64 lx_free(u64 *all); void lx_random(void *b, u64 n); extern i64 lx_wall0; u64 lx_ns(void); extern int lx_ntalk;
 /* lx.c */
 char *procfs_text(const char *path, int *n); int procfs_link(const char *path, char *o, int cap), procfs_type(const char *path), procfs_list(const char *path, Ent **e);
