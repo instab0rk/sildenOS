@@ -93,7 +93,7 @@ int web_running(void) { return up || vm_running(); } int web_frozen(void) { retu
 int web_begin(int w, int h, const char *x, char *why, int n) { return direct ? fx_begin(w, h, x, why, n) : linux_begin(w, h, x, why, n); } int web_able(char *why, int n) { return direct ? box_able(why, n) : vm_able(why, n); }
 const char *web_ended(void) { return direct ? ended : linux_ended(); } void web_say(const char *s) { if (up) fx_say(s); else vm_say(s); } void web_input(int dev, int t, int c, int v) { if (up) fx_input(dev, t, c, v); else vm_input(dev, t, c, v); }
 int web_screen(int *w, int *h) { return up ? fx_screen(w, h) : vm_screen(w, h); } u32 *web_row(int y) { return up ? fx_row(y) : vm_row(y); } int web_news(int *a, int *b) { return up ? fx_news(a, b) : vm_news(a, b); }
-void web_painted(int seen) { if (!up) vm_painted(seen); } void web_link(int on) { if (!up) vm_link(on); else lx_wake(); } void web_size_tick(void) { snd_main(1); if (up) fx_tick(); else vm_size_tick(); lx_idle(); }
+void fm_shown(void); void web_painted(int seen) { if (!up) vm_painted(seen); else fm_shown(); } void web_link(int on) { if (!up) vm_link(on); else lx_wake(); } void web_size_tick(void) { snd_main(1); if (up) fx_tick(); else vm_size_tick(); lx_idle(); }
 void web_resize(int w, int h) { static u64 at; if (!up) { vm_resize(w, h); return; } if (ticks_ms() - at < 200) return; at = ticks_ms(); fox_w = w; fox_h = h; ev(FE_SIZE, w, h, 0, 0); }
 void web_freeze(int on) { if (!up) { vm_freeze(on); return; } frozen = on; fox_every = on ? 1000000 : 16667; lx_wake(); }
 void web_every(int us) { vm_every = us; if (!frozen) fox_every = us; } u32 web_frames(void) { return up ? fox_drawn - drawn0 : vm_frames; } u64 web_rx(void) { return up ? lxnet_in : vm_rx; }

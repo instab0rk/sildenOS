@@ -281,7 +281,7 @@ and up again when it is cooler. Below it the processor chooses by itself. Linux 
 | Command | |
 |---|---|
 | `power` | mode, temperature, watts, speed and the limit at the moment |
-| `power auto` | the usual one: quick, up to half of the boost, and about 68 °C at most (4 less on battery, 12 more while Firefox plays something). The main core, which runs sildenOS itself, keeps its normal speed up to 92 °C |
+| `power auto` | the usual one: quick, up to half of the boost, and about 68 °C at most (4 less on battery, 12 more while Firefox plays something). While Firefox plays or keeps drawing there is also a lowest speed, one and a half times the normal one (one and a quarter on battery), unless the PC is hot. The main core, which runs sildenOS itself, keeps its normal speed up to 92 °C |
 | `power quiet` | cool and silent: below the nominal speed, about 58 °C, Lenovo's quiet profile, half as many pictures from Firefox |
 | `power full` | everything, up to about 85 °C |
 
@@ -501,7 +501,7 @@ no Linux underneath and no virtual machine. sildenOS answers what it asks an ope
   there. `/system/linux/linux.cfg` may hold `mb=4000`, `cores=6` and `append=scale=2` (larger pages). `src/kernel/vm.c` (processors, memory), `vmdev.c` (disks, network, screen, keys),
   `share.c` (shared folder, clipboard), and `linux/`: the kernel, `base.sh` for the image with the programs, `system/` with the start program and the installer. See `linux/README`.
 - `linux test` measures how well that Linux runs on this PC, `linux status` says what it uses. Tests: `tests/vm/foxdirect.py` (Firefox), `tests/vm/ffvideo.py` (a video with sound, fingers),
-  `tests/vm/foxmove.py` (moving), `tests/vm/foxhang.py` (other programs beside it), `tests/vm/foxspeed.py` (how long pictures and a video take, and where the time goes), `tests/vm/lxqueue.py` (its files on the way to the disk), `tests/host/wl_fuzz.c` (nonsense for its windows), and for the virtual machine `tests/vm/linux.py`, `tests/vm/firefox.py`, and after that one `tests/vm/share.py` (files, clipboard), `tests/vm/sharepic.py` (pictures on the clipboard) and `tests/vm/files.py` (the shared folder compared with a normal one).
+  `tests/vm/foxmove.py` (moving), `tests/vm/foxhang.py` (other programs beside it), `tests/vm/foxspeed.py` (how long pictures and a video take, and where the time goes), `tests/vm/lxqueue.py` (its files on the way to the disk), `tests/vm/filmbare.py` (how evenly pictures arrive from a program that hardly computes), `tests/host/wl_fuzz.c` (nonsense for its windows), and for the virtual machine `tests/vm/linux.py`, `tests/vm/firefox.py`, and after that one `tests/vm/share.py` (files, clipboard), `tests/vm/sharepic.py` (pictures on the clipboard) and `tests/vm/files.py` (the shared folder compared with a normal one).
 
 ## Wi-Fi
 
