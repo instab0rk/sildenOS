@@ -289,7 +289,7 @@ static void zoom_step(void) {
 }
 int linux_pointer(int x, int y, int moved, int buttons, int wheel, int smooth, int touch); int linux_wheel(int d);
 int pointer_poll(Key *k) {
-    int late, dx, dy, dw, dz, b = -1, w = sys.cols * sys.fw * 256, h = sys.rows * sys.fh * 256, ox = px / 256, oy = py / 256, was, n;
+    int late, dx, dy, dw, dz, b = -1, w = sys.cols * sys.fw * 256, h = sys.rows * sys.fh * 256, ox = px / 256, oy = py / 256, was, n, jumped;
     if (!started) start();
     { extern int screen_hold; static u64 first; if (!first || (!tp_started && screen_hold)) first = ticks_ms(); late = ticks_ms() - first > 2500; }      /* not during the start: the firmware and the other parts of the system get time to settle first. While the login waits it may */
     if (!tp_started && !sys.safemode && !sys.installer && late) { tp_started = 1; touchpad_start(); }
@@ -303,7 +303,7 @@ int pointer_poll(Key *k) {
     memset(k, 0, sizeof *k); sys.lines = 3;
     if (!enabled || w <= 0 || h <= 0) return 0;
     if (!have_pos) { px = w / 2; py = h / 2; have_pos = 1; }
-    was = visible;
+    was = visible; jumped = have_pos == 2;                        /* put somewhere, not moved there: a touch screen of the firmware, the test link */
     if (dx || dy || have_pos == 2) {
         px += dx; py += dy; if (side_on && (tiles_grabbed() == 1 ? b != 0 : !cur_b && b < 0) && have_pos == 1 && side_cross(&px, &py)) { w = sys.cols * sys.fw * 256; h = sys.rows * sys.fh * 256; ascroll = wheel_left = wheel_go = 0; visible = 1; redraw(); }
         if (px < 0) px = 0; if (py < 0) py = 0; if (px >= w) px = w - 1; if (py >= h) py = h - 1;
@@ -318,7 +318,7 @@ int pointer_poll(Key *k) {
             if (!grab) grab = down & 1 ? 1 : 2, tile_what = grab; else if (b >= 0 && !(b & grab)) grab = 0, tile_what = 4; else if (dx || dy) tile_what = 3; else return 0; held = drag = 0; k->key = K_TILE; return 1;
         }
     }
-    if (linux_pointer(px / 256, py / 256, dx || dy, b, dw, ascroll, tqt != tqh || tscroll)) { ascroll = 0; wheel_left = wheel_go = 0; if (b >= 0) last_b = b; held = 0; if (visible != was || (visible && (px / 256 != ox || py / 256 != oy))) flush(); sys.mouse = visible; return 0; }
+    if (linux_pointer(px / 256, py / 256, dx || dy || jumped, b, dw, ascroll, tqt != tqh || tscroll)) { ascroll = 0; wheel_left = wheel_go = 0; if (b >= 0) last_b = b; held = 0; if (visible != was || (visible && (px / 256 != ox || py / 256 != oy))) flush(); sys.mouse = visible; return 0; }
     if (visible != was || (visible && (px / 256 != ox || py / 256 != oy))) flush();
     sys.mouse = visible;
 

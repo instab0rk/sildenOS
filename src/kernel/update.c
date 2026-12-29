@@ -15,7 +15,7 @@
 #define ID "/system/linux/id"
 static const char CFG[] = "/system/update.cfg";
 extern int *nobreak; long long js_wall_ms(void); int net_online(void); int web_running(void); void web_goodbye(void); void web_halt(void); int ed_modified(void); extern int locked, screen_hold;
-int inflate_any(const u8 *in, size_t n, u8 **out, size_t *outn, size_t limit, char *why, int wn); EFI_FILE *file_open(const char *path, int write);
+int clock_known(void); int inflate_any(const u8 *in, size_t n, u8 **out, size_t *outn, size_t limit, char *why, int wn); EFI_FILE *file_open(const char *path, int write);
 typedef struct { char name[100], sum[65]; int size; } Part;
 static struct { char version[24], date[24], linux_[65], notes[12][260]; int nnotes, nparts; Part pack, part[16]; } R;
 static char from[300]; static int daily = 1; static u64 last; static char told[24];
@@ -122,6 +122,6 @@ ask_:
 void update_tick(void) {
     static u64 at; static HReq *q; static int ready; char u[400]; u64 t = ticks_ms(), w;
     if (q) { if (q->state != 2) return; if (q->ok && q->r.status == 200 && !q->r.error[0] && q->r.data && understand(q->r.data) && newer(R.version, OS_VERSION) > 0) { klog("update: version %s is out\n", R.version); notify(C_OK, "update", "New version", "sildenOS %s is out. Click here, or type update in the terminal", R.version); snprintf(told, sizeof told, "%s", R.version); cfg_save(); } http_drop(q); q = 0; return; }
-    if (t < 60000 || t < at || sys.safemode || sys.installer || sys.readonly || locked || screen_hold) return; at = t + 60000; if (!ready) cfg(), ready = 1; w = (u64)js_wall_ms() / 1000; if (!daily || !net_online() || (w > last && w - last < 86400)) return;
+    if (t < 60000 || t < at || sys.safemode || sys.installer || sys.readonly || locked || screen_hold) return; at = t + 60000; if (!ready) cfg(), ready = 1; w = (u64)js_wall_ms() / 1000; if (!daily || !net_online() || (w > last && w - last < 86400 && clock_known())) return;
     last = w; cfg_save(); snprintf(u, sizeof u, "%s/latest/download/update.txt", from); q = http_start(u, 0, 0, "*/*", H_NOCOOKIE | H_QUIET | H_LATER);
 }

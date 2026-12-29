@@ -19,14 +19,23 @@ static void js_halt(void) { if (js_long()) { J.close = 1; fib_wake(J.f); say(C_G
 static int js_live(void) { return !J.close && J.p && J.p == V.p && !V.np && (J.state == 1 || J.state == 2); }
 
 /* ---- the time: the PC's clock may show UTC or the time here; what web servers say settles it ---- */
-static i64 skew; static int skewed;
+static i64 skew; static int skewed, new_;
 i64 clock_skew(void) { return skew; }
 static i64 rtc_s(void) { Clock c = now(); int y = c.year, m = c.month ? c.month : 1; y -= m <= 2; { i64 era = y / 400; int yoe = (int)(y - era * 400), doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + (c.day ? c.day : 1) - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; return (era * 146097 + doe - 719468) * 86400 + c.hour * 3600 + c.min * 60 + c.sec; } }
-void clock_hint(i64 utc) { i64 d = utc - rtc_s(); if (d > -86400 && d < 86400) skew = (d + (d < 0 ? -450 : 450)) / 900 * 900, skewed = 1; }
+void clock_hint(i64 utc) { i64 d = utc - rtc_s(); if (d > -86400 && d < 86400) skew = (d + (d < 0 ? -450 : 450)) / 900 * 900, skewed = new_ = 1; }
 long long js_wall_ms(void) { static u64 at; static i64 base; u64 t = ticks_ms(); if (!at || t - at > 60000) { base = rtc_s() * 1000 - (i64)t; at = t; } return base + (i64)t + skew * 1000; }
 static int zone_of(i64 ms) {                                         /* minutes ahead of UTC: central Europe with a Norwegian keyboard, or by the clock */
     i64 s = ms / 1000, d = s / 86400; int y, m, day, lsun; if (!kbd_layout_no()) return skewed && skew ? (int)(-skew / 60) : 0; { i64 z = d + 719468, era = z / 146097; int doe = (int)(z - era * 146097), yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153; day = doy - (153 * mp + 2) / 5 + 1; m = mp < 10 ? mp + 3 : mp - 9; y = (int)(yoe + era * 400) + (m <= 2); (void)y; }
     if (m < 3 || m > 10) return 60; if (m > 3 && m < 10) return 120; lsun = day - (int)((d + 4) % 7); { int last = lsun; while (last + 7 <= 31) last += 7; { int past = day > last || (day == last && s % 86400 >= 3600); return (m == 3) == past ? 120 : 60; } }
+}
+/* What the servers said is kept, for Firefox talks to them without us and would otherwise start with the wrong time: that the PC's clock shows the time here, or how far it is off */
+static const char CLOCKF[] = "/system/clock.cfg"; static int kept_, loaded_; static char said_[24];
+int clock_known(void) { return skewed || kept_; }
+void clock_tick(void) {                                                /* from getkey() */
+    char v[24], *t; if (sys.installer) return;
+    if (!loaded_) { loaded_ = 1; if ((t = read_file(CLOCKF, 0))) { if (cfg_get(t, "clock", v, sizeof v)) { strcpy(said_, v); kept_ = 1; if (!skewed) { if (!strcmp(v, "here")) { i64 u = rtc_s(); u -= zone_of(u * 1000) * 60; skew = -(i64)zone_of(u * 1000) * 60; } else skew = atoi(v); if (skew <= -86400 || skew >= 86400) skew = 0; klog("clock: from last time: %s, %d s\n", v, (int)skew); } } free(t); } }
+    if (!new_) return; new_ = 0; { i64 u = rtc_s() + skew; if (kbd_layout_no() && skew == -(i64)zone_of(u * 1000) * 60) strcpy(v, "here"); else snprintf(v, sizeof v, "%d", (int)skew); }
+    if (strcmp(v, said_)) { char l[40]; strcpy(said_, v); snprintf(l, sizeof l, "clock=%s\n", v); if (!sys.readonly) write_file(CLOCKF, l, strlen(l)); klog("clock: %s\n", l + 6); }
 }
 void js_random(void *b, int n) { random_bytes(b, n); }
 void js_fatal(void) { asm(".byte 0x0f,0x0b"); for (;;); }                /* the fiber ends, as after any crash: js_broke() */

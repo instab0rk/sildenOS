@@ -4,7 +4,7 @@
 #include "fiber.h"
 #include "http.h"
 typedef struct Tls Tls;
-void cookie_set(const char *url, const char *line); void cookie_header(const char *url, char *out, int n); void cookies_save(void);
+i64 parse_date(const char *s); void clock_hint(i64 utc); void cookie_set(const char *url, const char *line); void cookie_header(const char *url, char *out, int n); void cookies_save(void);
 int inflate_any(const u8 *in, size_t n, u8 **out, size_t *outn, size_t limit, char *why, int wn);
 Tls *tls_open(Tcp **t, const char *host, int port, char *why, int n); int tls_write(Tls *s, const void *d, int n, char *why, int wn); int tls_read(Tls *s, void *d, int cap, char *why, int wn); void tls_free(Tls *s);
 
@@ -87,7 +87,7 @@ static int one(HReq *q, const char *url, const char *post, Http *r, char *loc, i
     b[hl - 4] = 0; if (q->flags & H_HEAD) free(q->head), q->head = strdup(b); r->status = (e = strchr(b, ' ')) ? atoi(e + 1) : 0; if (!strncmp(b, "HTTP/1.0", 8)) keep = 0;
     if (hdr(b, "Connection", v, 300)) { strlwr(v); if (strstr(v, "close")) keep = 0; }
     if (hdr(b, "Content-Length", v, 300)) clen = strtoll(v, 0, 10); if (hdr(b, "Transfer-Encoding", v, 300) && strstr(v, "hunked")) chunked = 1, clen = -1;
-    hdr(b, "Content-Type", r->type, 64); q->fresh = 0;
+    hdr(b, "Content-Type", r->type, 64); q->fresh = 0; if (c->s && hdr(b, "Date", v, 300)) { i64 t = parse_date(v); if (t) clock_hint(t); }      /* only from a server that proved who it is */
     if (hdr(b, "Cache-Control", v, 300)) { strlwr(v); if (strstr(v, "no-store")) q->fresh = -1; else if ((e = strstr(v, "max-age="))) q->fresh = atoi(e + 8) + 1; }
     if (hdr(b, "Content-Encoding", v, 300) && stricmp(v, "identity")) {
         if (!stricmp(v, "gzip") || !stricmp(v, "x-gzip") || !stricmp(v, "deflate")) packed = 1; else if (!stricmp(v, "br") && brotli_ready()) packed = 2;
