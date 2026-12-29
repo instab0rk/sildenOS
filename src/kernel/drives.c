@@ -40,7 +40,7 @@ static int fresh; static void welcome(Drive *d) {
 static const char *other(EFI_BLK *b) {                               /* what is on it, if it is something that we cannot read; "" for nothing much */
     static u8 *p; const char *r = ""; if (!p) p = page_alloc(8192); if (!p || b->Media->BlockSize > 4096 || EFI_ERR(b->Read(b, b->Media->MediaId, 0, 4096, p))) return ""; if (!memcmp(p + 3, "NTFS    ", 8)) r = "NTFS"; else if (!memcmp(p + 3, "EXFAT   ", 8)) r = "exFAT"; else if (*(u16 *)(p + 0x438) == 0xEF53) r = "ext4 (Linux)"; else if (!memcmp(p + 3, "-FVE-FS-", 8)) r = "BitLocker"; else if (!memcmp(p, "LUKS\xba\xbe", 6)) r = "LUKS"; return r;
 }
-static int seen(EFI_HANDLE h, void *p) { int i; for (i = 0; i < nk; i++) if (known[i].h == h && known[i].p == p) return 1; if (nk < 48) known[nk].h = h, known[nk++].p = p; return nk == 48; }
+void usb_guard(EFI_HANDLE h); static int seen(EFI_HANDLE h, void *p) { int i; for (i = 0; i < nk; i++) if (known[i].h == h && known[i].p == p) return 1; if (nk < 48) known[nk].h = h, known[nk++].p = p; return nk == 48; }
 static void into(EFI_HANDLE h) { int note = !sys.readonly; if (note) write_file(TRY, "1\n", 2); BS->ConnectController(h, 0, 0, 1); if (note) remove_path(TRY); }      /* a firmware that never comes back from this must not do so at every start */
 void drives_tick(void) {
     static u64 at; static int asked; u64 t = ticks_ms(), n = 0, i; EFI_HANDLE *h; int k, j; Drive *d; EFI_GUID g = gb, gu = {0x2B2F68D6,0x0CD2,0x44cf,{0x8E,0x8B,0xBB,0xA2,0x0B,0x1B,0x5B,0x75}}; extern int locked;
@@ -59,7 +59,7 @@ void drives_tick(void) {
         if (!b->Media->Present) {                                       /* a reader without a card: only asking tells whether one was put in. Not again when that takes long */
             static u8 *q; static int slow; u64 t0 = ticks_ms(); if (slow > 2 || b->Media->LogicalPartition || (t / 1000) % 3) continue; if (!q) q = page_alloc(4096); if (q && b->Media->BlockSize <= 4096) b->Read(b, b->Media->MediaId, 0, b->Media->BlockSize ? b->Media->BlockSize : 512, q); if (ticks_ms() - t0 > 60) slow++; if (!b->Media->Present) continue;
         }
-        if (seen(h[i], b)) continue; if (!b->Media->LogicalPartition) into(h[i]); s = proto(h[i], gs); for (j = 0; j < MAXD && dv[j].root; j++); if (j == MAXD) continue; d = &dv[j];
+        if (seen(h[i], b)) continue; usb_guard(h[i]); if (!b->Media->LogicalPartition) into(h[i]); s = proto(h[i], gs); for (j = 0; j < MAXD && dv[j].root; j++); if (j == MAXD) continue; d = &dv[j];
         if (s && (d->root = open_root(h[i]))) { d->h = h[i]; d->p = s; d->b = b; welcome(d); continue; }
         what = other(b); if (!strcmp(what, "exFAT") && (d->root = exfat_open(b, &d->ro))) { d->h = h[i]; d->p = b; d->b = b; d->ex = 1; welcome(d); continue; }
         if (*what) { klog("drives: one with %s\n", what); notify(C_GW, "", "USB drive", strcmp(what, "exFAT") ? "This one has %s, which sildenOS cannot read. It reads FAT32 and exFAT" : "The %s on this one is damaged. Another PC may be able to repair it", what); }

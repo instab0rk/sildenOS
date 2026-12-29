@@ -74,7 +74,8 @@ for i in range(30): rel(v, 0, -6)
 time.sleep(.6); b = region('m_w4', fw, fh, 5, 40)
 for i in range(40): rel(v, 0, 6)
 hold(v, 'middle', False); time.sleep(.6); c = region('m_w5', fw, fh, 5, 40); m = len(v.text()); p1 = where(v)[:2]
-assert a != b and a == c and p0 == p1, (a != b, a == c, p0, p1); ok('the middle button held: moving scrolls, and the pointer stands still')
+back = max(abs(x - y) for x, y in zip(a, c)) <= 3                    # letters drawn again over the wallpaper are rounded a little differently
+assert a != b and back and p0 == p1, (a != b, back, p0, p1); ok('the middle button held: moving scrolls, and the pointer stands still')
 
 # typing hides the pointer
 v.run('clear', '$ ')

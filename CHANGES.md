@@ -1,5 +1,10 @@
 # What is new
 
+## 1.87
+- **The time in Firefox is right from the start.** It could be an hour or more ahead, because many PCs keep the local time in their clock, and sildenOS took it for UTC. Now it compares with what web servers say over encrypted connections, and remembers it.
+- **Pulling out a USB stick while something is written to it no longer freezes sildenOS for half a minute.** The PC's firmware kept asking the missing drive again and again; now the port is asked first. It takes five seconds at most. A stick in a hub is not covered yet.
+- **`testlink`: moving the pointer reaches Firefox too**, not only clicks.
+
 ## 1.86
 - **`testlink`: another PC can test this one.** For PCs that are only there to try sildenOS on. A computer on the same network can then type, point, look at the screen, read the log, copy files and install a build, so nobody has to take photos of error messages. It is off until you type `testlink on`, which shows a code; only who has the code gets an answer, only from your own network, and everything is encrypted. TEST LINK stands in the top bar as long as it is on. `testlink off` ends it.
 - **`update file` installs a version from a file**, for builds of your own.

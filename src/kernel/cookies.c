@@ -10,9 +10,9 @@ static Cookie *jar; static int njar, capjar, loaded, dirty;
 #define MAXC 600
 
 static i64 days_from(int y, int m, int d) { y -= m <= 2; { i64 era = (y >= 0 ? y : y - 399) / 400; int yoe = (int)(y - era * 400), doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; return era * 146097 + doe - 719468; } }
-static i64 now_s(void) { Clock c = now(); return days_from(c.year, c.month ? c.month : 1, c.day ? c.day : 1) * 86400 + c.hour * 3600 + c.min * 60 + c.sec; }
+long long js_wall_ms(void); static i64 now_s(void) { return js_wall_ms() / 1000; }
 /* "Wed, 21 Oct 2026 07:28:00 GMT", also with dashes and two-digit years; 0 when it cannot be read */
-static i64 parse_date(const char *s) {
+i64 parse_date(const char *s) {
     static const char *mon = "janfebmaraprmayjunjulaugsepoctnovdec"; int d = -1, m = -1, y = -1, hh = -1, mm = 0, ss = 0;
     while (*s) {
         if (isdigit((u8)*s)) {
