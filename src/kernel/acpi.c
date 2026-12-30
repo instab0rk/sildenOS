@@ -54,6 +54,7 @@ void laihost_handle_global_notify(lai_nsnode_t *n, int c) {}
 static int ec_cmd = 0x66, ec_data = 0x62;
 static int ec_wait(int bit, int want) { int i; for (i = 0; i < 5000; i++) { if (((inb_(ec_cmd) >> bit) & 1) == want) return 1; udelay(10); } return 0; }
 static uint8_t ec_rb(uint64_t a, void *u) { if (!ec_wait(1, 0)) return 0xFF; outb_(ec_cmd, 0x80); if (!ec_wait(1, 0)) return 0xFF; outb_(ec_data, (int)a); if (!ec_wait(0, 1)) return 0xFF; return (uint8_t)inb_(ec_data); }
+int acpi_ec(int a) { return state == 1 && ns_ready ? ec_rb((u64)a, 0) : -1; }      /* one byte of the keyboard controller, for fold.c; after acpi_wait() */
 static void ec_wb(uint64_t a, uint8_t v, void *u) { if (!ec_wait(1, 0)) return; outb_(ec_cmd, 0x81); if (!ec_wait(1, 0)) return; outb_(ec_data, (int)a); if (!ec_wait(1, 0)) return; outb_(ec_data, v); ec_wait(1, 0); }
 static uint16_t ec_rw(uint64_t a, void *u) { return ec_rb(a, u) | ec_rb(a + 1, u) << 8; }
 static uint32_t ec_rd(uint64_t a, void *u) { return ec_rw(a, u) | (u32)ec_rw(a + 2, u) << 16; }

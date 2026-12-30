@@ -99,6 +99,17 @@ void fold_report(void) {
     { int acpi_ready(void); if (acpi_ready()) { printf("firmware "); guarded(wmi_list, 0, "the list of names"); lai_deadline = 0; } }
     printf("second  hinge       x       y       z  picture\n"); for (i = nwas > 30 ? nwas - 30 : 0; i < nwas; i++) printf("%6d %6d %7d %7d %7d  %s\n", was[i % 30].at, was[i % 30].hinge, was[i % 30].x, was[i % 30].y, was[i % 30].z, was[i % 30].up ? "turned" : "usual");
 }
+/* 'monitor turn watch': what changes while the laptop is folded. The hinge, the bytes of the keyboard controller, and the pins of the chip (AMD's GPIO block, FED81500: 4 bytes each, bit 16 what is there). Only reads */
+void acpi_wait(void); int acpi_ec(int a); void check_break(void);
+typedef struct { int first, now, n, at[6], to[6]; } Seen; static Seen wat[1 + 256 + 184];
+static void saw(int i, int v, int t) { Seen *s = &wat[i]; if (s->n < 0) { s->first = s->now = v; s->n = 0; return; } if (v == s->now) return; if (s->n < 6) s->at[s->n] = t, s->to[s->n] = v; s->n++; s->now = v; }
+static int watch_ec(void *a) { int i, t = *(int *)a; for (i = 0; i < 256; i++) saw(1 + i, acpi_ec(i), t); return 1; }
+void fold_watch(int secs) {
+    volatile u32 *pin = (void *)0xFED81500ULL; int i, k, t, pins = mapped((u64)pin) && pin[0] != 0xffffffff, ec, any = 0; u64 from; acpi_wait(); ec = acpi_ec(0) >= 0; for (i = 0; i < 1 + 256 + 184; i++) wat[i].n = -1; klog("turning: watching for %d seconds\n", secs); from = ticks_ms();
+    while ((t = (int)(ticks_ms() - from)) < secs * 1000) { check_break(); acpi_wait(); fold_read(); saw(0, hinge_raw, t); if (ec) { ec = guarded(watch_ec, &t, "reading the keyboard controller") == 1; } for (i = 0; i < 184 && pins; i++) saw(257 + i, pin[i] >> 16 & 1, t); BS->Stall(150000); }
+    printf("hinge answers %d at first, %d now, woken %d%s%s\n", wat[0].first, wat[0].now, woken, ec ? "" : ", no keyboard controller", pins ? "" : ", no pins"); for (i = 0; i < 1 + 256 + 184; i++) { Seen *s = &wat[i]; if (s->n < 1 || s->n > 6) continue; any = 1; if (!i) printf("hinge  "); else printf(i < 257 ? "byte %02x" : "pin %3d", i < 257 ? i - 1 : i - 257); printf(": %02x", s->first); for (k = 0; k < s->n; k++) printf("  %d.%d s %02x", s->at[k] / 1000, s->at[k] / 100 % 10, s->to[k]); printf("\n"); }
+    printf(any ? "What changed all the time is left out:" : "Nothing else changed. All the time:"); for (i = 1; i < 1 + 256 + 184; i++) if (wat[i].n > 6) printf(i < 257 ? " %02x" : " p%d", i < 257 ? i - 1 : i - 257); printf("\n");
+}
 void fold_tick(void) {
     static int seen = -1, sign, told; static u64 since, sign_at, at; u64 t = ticks_ms(); int w; if (sys.safemode || sys.installer || !fold_auto || t < 7000 || t - at < 100) return; at = t;
     if (!chip) { chip = guarded(chip_start, 0, "the sensor for turning") == 1 ? 1 : 2; if (chip == 2 && mem) chip_why[0] = 0; klog("turning: sensor %s\n", chip_why); return; }
