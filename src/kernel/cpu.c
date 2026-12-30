@@ -279,7 +279,10 @@ void klog(const char *f, ...) {
     static int com;                                             /* 0 unknown, 1 there is a serial port, 2 none */
     if (!com) { outb_(0x3FF, 0x5A); com = inb_(0x3FF) == 0x5A ? 1 : 2; outb_(0x3FF, 0xA5); if (inb_(0x3FF) != 0xA5) com = 2; }
     if (com == 2) return;
-    for (p = b; *p; p++) { for (i = 0; i < 20000 && !(inb_(0x3FD) & 0x20); i++); if (i == 20000) { com = 2; return; } outb_(0x3F8, (u8)*p); }
+    static volatile int busy; int had = 1; u64 t = tsc_here();      /* one core after the other, or their letters are mixed. But not for ever: whoever has it may have crashed, and a crash is told here too */
+    while (xchg_(&busy, 1)) { if (tsc_here() - t > tsc_per_ms * 100) { had = 0; break; } pause_(); }
+    for (p = b; *p; p++) { for (i = 0; i < 20000 && !(inb_(0x3FD) & 0x20); i++); if (i == 20000) { com = 2; break; } outb_(0x3F8, (u8)*p); }
+    if (had) xchg_(&busy, 0);
 }
 
 void touchpad_bye(void); void fold_bye(void);

@@ -198,7 +198,7 @@ It is MicroPython: threads, `asyncio`, `dataclasses`, tkinter and packages with 
 **Lua** has all its own libraries; `io` and `os` are written in `src/lang/lib.lua`. **C** has `silden.h` (`/src/kernel/silden.h`) and a small standard library.
 
 The code is in `src/lang`: one more function for all three languages is one more line in the table at the end of `api.c`. The engines are in `src/vendor`; `tools/micropython.sh` makes MicroPython's tables
-again when `mpconfigport.h` has changed. C++, Rust, Go, Java and C# need compilers of hundreds of megabytes, which do not run here. Test: `tests/vm/languages.py`.
+again when `mpconfigport.h` has changed. The real Python, gcc and g++ come with `tools install` (below). Test: `tests/vm/languages.py`.
 
 ## Claude Code
 
@@ -212,7 +212,7 @@ Claude Code is a program by Anthropic; you need an account there. It is not part
 | `claude auth logout` | signs out |
 
 - **Signing in**: highlight the address, Ctrl+C, open it in Firefox. Copy the code from there, click on the terminal, Ctrl+V, Enter.
-- **What it can do**: read and change everything in `/home`, and run the image's Linux tools. It cannot reach `/system`, sildenOS' own commands or the screen. There is no git and no compiler in the image yet.
+- **What it can do**: read and change everything in `/home`, and run the image's Linux tools. It cannot reach `/system`, sildenOS' own commands or the screen. With `tools install` it has git, a compiler and Python too (below).
 - The PC must stay awake while it is used from afar. The program is in `/home/.claude-code`, the sign-in in `/home/.claude`. Code: `src/kernel/claude.c`; test: `tests/vm/claude.py`.
 
 ## Programs made for Linux
@@ -222,7 +222,7 @@ code runs directly on the processor, and what it asks Linux for is answered by s
 
 | | |
 |---|---|
-| `run /home/tool --help` | a program of your own; Ctrl+C stops it, Ctrl+C five times ends it whatever it does |
+| `run /home/tool --help` | a program of your own, or a script that begins with `#!`; Ctrl+C stops it, Ctrl+C five times ends it whatever it does |
 | `lx` | a shell, bash; `exit` leaves it |
 | `lx sort /home/list.txt` | one command from the image |
 | `lx -t <command>` | writes every call it makes into the log, to see what is missing |
@@ -232,6 +232,7 @@ code runs directly on the processor, and what it asks Linux for is answered by s
 - **What it cannot reach**: the memory of sildenOS, the hardware, other files. It runs at the processor's lowest level with page tables of its own, in which nothing else exists.
 - **The network** is there: programs can connect to others (TCP) and look up names. Nobody can connect to them from outside. What they do goes through sildenOS' own network and firewall.
 - **Not yet**: windows of programs other than Firefox, and full-screen programs in the terminal such as `top`.
+- **Hard and symbolic links** exist only in `/tmp` and the other places in memory, and every file in `/home` counts as one that can be run. git notices that by itself.
 - **Ctrl+V** gives the clipboard to the program that runs. The last line waits for your Enter. Ctrl+C copies when something is highlighted, and stops the program otherwise.
 - **How it is made**: `box.c` (the space, and the way in and out of it), `lx.c` (processes, signals and the calls), `lxfs.c` (files), `lxsock.c` (sockets), `vdso.c` (the clock, which programs read without
   asking), `sqfs.c` and `zstd.c` (the image). Up to eight processor threads run what is ready to run, those that need little first, and sleep when nothing is. What Firefox changes in its folder goes through a queue (`lxfs.c`) that the main core empties when it has time, so that nobody waits for the disk. `tests/vm/lx.py` and `tests/vm/lxhard.py` test it.
@@ -780,6 +781,29 @@ Without internet, from a USB stick:
 Start the new version from USB and choose *Upgrade*. It becomes the next `updateN`; files, settings, aliases and old
 snapshots stay, and the old source is copied to `/home/before-upgrade`.
 
+## Tools for programmers
+
+| | |
+|---|---|
+| `tools install` | fetches them from the release on GitHub (58 MB, checksum compared). They need the programs that come with Firefox |
+| `tools` | which there are |
+| `tools remove` | deletes them; what you made with them stays |
+
+Then these are commands like any other: `git`, `gcc`, `g++`, `make`, `python3`, `ld`, `objdump`, `patch`, `ssh`, `scp`, `less`, `xorriso`, `sgdisk` and more. `lx` opens a shell in which all of them are there, with pipes.
+They see `/home`, not `/src`. `python` is still the small MicroPython with sildenOS' own functions, `python3` is the usual one, without pip.
+
+**Building sildenOS on sildenOS:**
+
+    cd /home/projects
+    git clone https://github.com/instab0rk/sildenOS
+    cd sildenOS
+    run build.sh
+    python3 tools/release.py --pack my.pack
+    update file my.pack
+
+`update` brings newer tools when there are any. After an upgrade from a USB stick, type `tools install` once more. How it works: `linux/tools.sh` makes a second image, `/system/linux/tools.img`, that has only what the first one lacks;
+`src/kernel/sqfs.c` lays it over the first. Firefox does not see it. The packages are Ubuntu's, listed in `linux/tools-packages.txt`. Tests: `tests/vm/tools.py`, and `tests/host/sqfs_test.c` compares every file of both images.
+
 ## A monitor
 | | |
 |---|---|
@@ -1031,7 +1055,7 @@ AltGr+, and AltGr+. for `<` and `>`. Keys for the volume on a USB keyboard, and 
 2. Commit and push. Then on GitHub: Actions, *release*, **Run workflow** (or a tag like `v1.19`).
 
 GitHub does the rest (`.github/workflows/release.yml`): it builds the ISO, starts and installs it in a virtual PC, publishes it with the files for `update`
-(`tools/release.py`), and lets the virtual PC look for updates there. The Linux image is made anew only when `linux/base.sh` or `linux/system` has changed
+(`tools/release.py`), and lets the virtual PC look for updates there. The Linux image is made anew only when `linux/base.sh` or `linux/system` has changed, the tools when `linux/tools.sh` or that image has
 (`tools/linux-image.sh`); otherwise the one of the last release is used, so that nobody has to fetch it again.
 
 ## How it is built
@@ -1045,6 +1069,9 @@ GitHub does the rest (`.github/workflows/release.yml`): it builds the ISO, start
   The Wi-Fi driver (`src/kernel/wifi.c`) is ported from Linux mt76.
 
 Tests: `tests/vm/web.py` (the browser), `tests/vm/js.py` (JavaScript; `tests/data/js/*.txt` are Chrome's answers), `tests/vm/linux.py`, `tests/vm/e2e.py`, `tests/vm/extra.py`, `tests/vm/net.py` (needs root and openssl), `tests/vm/firewall.py` (needs root), `tests/vm/new11.py`, `tests/vm/sleep.py`, `tests/vm/kbd.py`, `tests/vm/mouse.py`, `tests/vm/hang.py`, `tests/vm/battery.py`, `tests/vm/fan.py`, `tests/vm/cores.py`, `tests/vm/lag.py`, `tests/vm/zoom.py`, `tests/vm/select.py`, `tests/vm/touch.py`, `tests/vm/takeover.py`. They reset the virtual machine.
+**A fast PC for the tests**: `tools/testpc.sh setup` makes one of any Linux with KVM, also of Ubuntu inside Windows (WSL 2, started as root). It installs the packages, fetches the source and
+builds it; `tools/testpc.sh go main a:smoke,tiles b:lx` then builds the newest source and runs tests side by side, each letter in a copy of its own. Without words after it, it says what else it does.
+
 Without the emulator: `tests/host/web_fuzz.py` (damaged pages for the page engine), `tests/host/js_fuzz.sh` (random changes by scripts), `tests/host/brotli_test.py`, `tests/host/touchpad_test.sh`, `tests/host/tls13_test.sh` (against OpenSSL's and, if installed, GnuTLS's
 servers), `tests/host/inflate_test.py`, `tests/host/cookie_test.c`, `tests/host/pointer_test.c`, `tests/host/gesture_test.c`, `tests/host/synaptics_test.c`, `tests/host/wifi_test.sh`, `tests/host/wpa_test.sh`, `tests/host/wpa_handshake.py`, `tests/host/mt7921_layout.c`.
 

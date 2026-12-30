@@ -1,5 +1,13 @@
 # What is new
 
+## 1.90
+- **git, gcc, Python and more, straight on sildenOS.** `tools install` fetches them once (58 MB, checksum compared). Then `git clone`, `gcc`, `g++`, `make`, `python3`, `ssh` and others are commands like any other. They run directly on sildenOS, without a virtual machine, and see `/home`, nothing else.
+- **sildenOS can build itself.** `git clone` the source into `/home/projects`, then `run build.sh`: on STDfs the kernel, the boot manager and the ISO took about 20 seconds in a virtual PC. `update file` installs what you have built.
+- **`claude connect` finds these tools too**, so Claude Code can use git and a compiler on your PC.
+- **`run` starts scripts for Linux as well**, by their first line (`#!/bin/bash`). Before, it read them as C.
+- **Programs for Linux get the right answer when a folder is missing.** They were told that the disk is read-only, and git gave up.
+- **The log keeps its lines apart** when two processor cores write to the serial port at the same time.
+
 ## 1.89
 - **`claude connect`: a PC with sildenOS can be used from claude.ai/code.** It fetches Claude Code, Anthropic's own program, compares its checksum, asks you to sign in, and offers the folder `/home/projects`. The program runs directly on sildenOS, without a virtual machine. It sees `/home` and the Linux tools of the image, not the rest of sildenOS. There is no git in the image yet, and its full-screen view does not work in the terminal yet. Signing in with a real account and a connected session could not be tested before this release.
 - **Ctrl+V pastes into a running program for Linux.** Before, the text landed unseen in the next command line.

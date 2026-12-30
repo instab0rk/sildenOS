@@ -1,5 +1,5 @@
 /* The files that a program from Linux sees (lx.c):
- *   /            the image /system/linux/system.img, which cannot be changed (sqfs.c)
+ *   /            the image /system/linux/system.img, which cannot be changed (sqfs.c). When the tools are installed (tools.c), their image lies over it, but not for Firefox
  *   /home        /home of sildenOS, the only place of the PC that such a program can change
  *   /programs    /programs of sildenOS, only to read
  *   /tmp, /run, /var/tmp, /var/cache, /dev/shm   in memory, gone when the last program of this run ends
@@ -18,8 +18,8 @@ static int in_host(const char *p) { return (under(p, "/home") && !hidden(p)) || 
 
 /* ---- what only the main core can do ---- */
 typedef struct { int op; const char *a, *b; void *p; u64 at, n; int type; u64 size, all; i64 mtime; Entry *e; int ne; } Talk; enum { O_STAT = 1, O_READ, O_WRITE, O_LIST, O_MKDIR, O_REMOVE, O_RENAME, O_IMG, O_MOUNT, O_END, O_FREE, O_WRITABLE, O_RND, O_PATCH, O_PUT, O_ALL };
-static EFI_FILE *img; static int mapped_, changed; int fat_map(int m, const char *path); void fat_unmap(int m); u64 fat_size(int m); int fat_read(int m, u64 p, void *to, u64 n); enum { MAP = 4 };
-static const char IMG[] = "/system/linux/system.img"; static EFI_FILE *held; static char held_path[512];
+static struct { EFI_FILE *f; int mapped, changed; u64 size; i64 time; } im_[SQ_IMAGES]; int fat_map(int m, const char *path); void fat_unmap(int m); u64 fat_size(int m); int fat_read(int m, u64 p, void *to, u64 n); enum { MAP = 4 };      /* the first of two */
+static const char *const IMG[SQ_IMAGES] = { "/system/linux/system.img", "/system/linux/tools.img" }; static EFI_FILE *held; static char held_path[512];
 /* The disk that Firefox had in its virtual machine (data_rw in vmdev.c): a table says where in the file each megabyte of it is, 0: never written, zeros */
 static const char OLD[] = "/system/linux/data.img"; enum { OPIECE = 1 << 20, OPIECES = 4096 };
 static int old_read(u8 *o, u64 at, u64 n) {
@@ -28,9 +28,9 @@ static int old_read(u8 *o, u64 at, u64 n) {
 }
 static i64 secs(EFI_TIME *t) { int y = t->Year, m = t->Month ? t->Month : 1; if (y < 1980) return 0; y -= m <= 2; { i64 era = y / 400; int yoe = (int)(y - era * 400), doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + (t->Day ? t->Day : 1) - 1; i64 days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468; return days * 86400 + t->Hour * 3600 + t->Minute * 60 + t->Second; } }
 static i64 secs_c(Clock *c) { EFI_TIME t; memset(&t, 0, sizeof t); t.Year = c->year; t.Month = c->month; t.Day = c->day; t.Hour = c->hour; t.Minute = c->min; t.Second = c->sec; return secs(&t); }
-static int img_fw(u64 at, void *b, u64 n) { u8 *o = b; while (n) { u64 l = n > 1 << 20 ? 1 << 20 : n; if (EFI_ERR(img->SetPosition(img, at)) || EFI_ERR(img->Read(img, &l, o)) || !l) return 0; at += l; o += l; n -= l; } return 1; }
-static int img_get(u64 at, void *b, u64 n) {                                 /* straight from the disk, in whole blocks, or through the firmware */
-    static u8 *t; u64 s = at & ~(PG - 1), e = (at + n + PG - 1) & ~(PG - 1); if (mapped_ && e <= fat_size(MAP)) { if (!t && !(t = page_alloc(256 << 10))) return 0; if (e - s <= 256 << 10 && fat_read(MAP, s, t, e - s)) { memcpy(b, t + (at - s), n); return 1; } } return img && img_fw(at, b, n);
+static int img_fw(EFI_FILE *img, u64 at, void *b, u64 n) { u8 *o = b; while (n) { u64 l = n > 1 << 20 ? 1 << 20 : n; if (EFI_ERR(img->SetPosition(img, at)) || EFI_ERR(img->Read(img, &l, o)) || !l) return 0; at += l; o += l; n -= l; } return 1; }
+static int img_get(int im, u64 at, void *b, u64 n) {                                 /* straight from the disk, in whole blocks, or through the firmware */
+    static u8 *t; u64 s = at & ~(PG - 1), e = (at + n + PG - 1) & ~(PG - 1); if (im_[im].mapped && e <= fat_size(MAP + im)) { if (!t && !(t = page_alloc(256 << 10))) return 0; if (e - s <= 256 << 10 && fat_read(MAP + im, s, t, e - s)) { memcpy(b, t + (at - s), n); return 1; } } return im_[im].f && img_fw(im_[im].f, at, b, n);
 }
 static void let_go(void) { if (held) held->Close(held); held = 0; held_path[0] = 0; }
 /* only what has changed goes to the disk. On STDfs all of it becomes true in one step, in the order in which it was written, a few seconds later at most: so there is no need to wait for the drive here,
@@ -87,10 +87,10 @@ static int do_talk_(void *x) {
     case O_MKDIR: return make_dir(t->a);
     case O_REMOVE: let_go(); return remove_path(t->a);
     case O_RENAME: let_go(); if (exists(t->b) == 1 && !remove_path(t->b)) return 0; return file_rename(t->a, t->b);
-    case O_IMG: return img_get(t->at, t->p, t->n);
-    case O_MOUNT: { static u64 size_; static i64 time_; u8 *p; lx_wall0 = js_wall_ms(); tsc_at = rdtsc_(); if (img) return 1; if (!(img = file_open(IMG, 0))) { changed = 1; return 0; } if (EFI_ERR(img->GetInfo(img, &g, &n, i))) i->FileSize = 0; if (mapped_ && size_ == i->FileSize && time_ == secs(&i->Modify)) return 1;      /* the same as last time: where it is on the disk is known */
-        size_ = i->FileSize; time_ = secs(&i->Modify); changed = 1; mapped_ = fat_map(MAP, IMG); if (mapped_ && (p = page_alloc(16384))) { u64 e = fat_size(MAP) & ~(PG - 1); mapped_ = e > 8192 && img_fw(0, p, 4096) && fat_read(MAP, 0, p + 4096, 4096) && !memcmp(p, p + 4096, 4096) && img_fw(e - 4096, p, 4096) && fat_read(MAP, e - 4096, p + 4096, 4096) && !memcmp(p, p + 4096, 4096); page_free(p, 16384); } klog("programs: the image is read %s\n", mapped_ ? "directly" : "through the firmware"); return 1; }
-    case O_END: let_go(); if (img) img->Close(img); img = 0; return 1;
+    case O_IMG: return img_get((int)(t->at >> 60), t->at & ~(15ULL << 60), t->p, t->n);
+    case O_MOUNT: { int im = (int)t->at, k = MAP + im; u8 *p; EFI_FILE *z; if (!im) lx_wall0 = js_wall_ms(), tsc_at = rdtsc_(); if (im_[im].f) return 1; if (!(z = im_[im].f = file_open(IMG[im], 0))) { im_[im].changed = 1; return 0; } if (EFI_ERR(z->GetInfo(z, &g, &n, i))) i->FileSize = 0; if (im_[im].mapped && im_[im].size == i->FileSize && im_[im].time == secs(&i->Modify)) return 1;      /* the same as last time: where it is on the disk is known */
+        im_[im].size = i->FileSize; im_[im].time = secs(&i->Modify); im_[im].changed = 1; im_[im].mapped = fat_map(k, IMG[im]); if (im_[im].mapped && (p = page_alloc(16384))) { u64 e = fat_size(k) & ~(PG - 1); im_[im].mapped = e > 8192 && img_fw(z, 0, p, 4096) && fat_read(k, 0, p + 4096, 4096) && !memcmp(p, p + 4096, 4096) && img_fw(z, e - 4096, p, 4096) && fat_read(k, e - 4096, p + 4096, 4096) && !memcmp(p, p + 4096, 4096); page_free(p, 16384); } klog("programs: the image%s is read %s\n", im ? " with the tools" : "", im_[im].mapped ? "directly" : "through the firmware"); return 1; }
+    case O_END: { int k; let_go(); for (k = 0; k < SQ_IMAGES; k++) { if (im_[k].f) im_[k].f->Close(im_[k].f); im_[k].f = 0; } return 1; }
     case O_PATCH: return patch_file(t->p, t);
     case O_ALL: return 1; case O_RND: random_bytes(t->p, (int)t->n); return 1;
     case O_WRITABLE: return !path_ro(t->a);
@@ -118,15 +118,17 @@ static int change(int op, const char *a, const char *b) {
     if (op == O_WRITE) st_set(a, 2, 0, now_s()); else if (op == O_MKDIR) st_set(a, 1, 0, now_s()), own(a) ? st_known(a) : (void)0; else if (op == O_REMOVE) st_set(a, 0, 0, 0); else if (op == O_RENAME) { St *s = own(a) && own(b) ? *st_at(a) : 0; if (s && s->type == 2) { u64 z = s->size; i64 m = s->mtime; st_set(b, 2, z, m); st_set(a, 0, 0, 0); } else { int c = can_own; st_drop(); can_own = c; } } return 1;
 }
 u64 lx_from(void) { return tsc_at; } u64 lx_ns(void) { u64 d = rdtsc_() - tsc_at, f = tsc_ms(); return d / f * 1000000 + d % f * 1000000 / f; }
-static int from_img(u64 at, void *b, u64 n) { return talk(O_IMG, 0, 0, b, at, n, 0); }
+static int from_img(int im, u64 at, void *b, u64 n) { return talk(O_IMG, 0, 0, b, at | (u64)im << 60, n, 0); }
 /* what sildenOS wants from Firefox (linux/system/etc/firefox), made for the Linux of vm.c: here the downloads are in another place, and pages are kept in memory instead of on the disk */
 static MemEnt *mem_add(const char *path, int type); Node *mem_node(void); static u64 nkept, kept_bytes;
 static void policies(void) {
-    static const char P[] = "/etc/firefox/policies/policies.json", D[] = "/home/silden/sildenOS/downloads"; char *t, *a; SqNode s, x; int i; static const char *const way[] = { "etc", "firefox", "policies", "policies.json", 0 }; MemEnt *m; if (!sq_root(&s)) return; for (i = 0; way[i]; i++) { if (!sq_find(&s, way[i], (int)strlen(way[i]), &x)) return; s = x; }
+    static const char P[] = "/etc/firefox/policies/policies.json", D[] = "/home/silden/sildenOS/downloads"; char *t, *a; SqNode s, x; int i; static const char *const way[] = { "etc", "firefox", "policies", "policies.json", 0 }; MemEnt *m; if (!sq_root(&s, 0)) return; for (i = 0; way[i]; i++) { if (!sq_find(&s, way[i], (int)strlen(way[i]), &x)) return; s = x; }
     if (s.size > 60000 || !(t = calloc(1, s.size + 100))) return; if (sq_read(&s, 0, t, s.size) < 0) { free(t); return; } if ((a = strstr(t, D))) memmove(a + 15, a + sizeof D - 1, strlen(a + sizeof D - 1) + 1), memcpy(a, "/home/downloads", 15); if ((a = strstr(t, "\"browser.cache.disk.capacity\": { \"Value\": 262144"))) { static const char N[] = "\"browser.cache.disk.enable\"  : { \"Value\": false "; memcpy(a, N, sizeof N - 1); }
     lx_mkdir("/etc/firefox/policies"); if ((m = mem_add(P, 2)) && (m->node = mem_node())) m->node->no = m->no, m->node->mode = 0644, node_write(m->node, 0, t, strlen(t)); free(t);
 }
-int lxfs_start(char *why, int n) { st_drop(); nkept = kept_bytes = 0; dq_bad = 0; int r = talk(O_MOUNT, 0, 0, 0, 0, 0, 0), i; sq_raw = from_img; numbers = 1000000; if (changed) sq_drop(), changed = 0; if (r && !sq_mount()) { snprintf(why, n, "%s is damaged", IMG); return 0; } for (i = 0; memroot[i]; i++) lx_mkdir(memroot[i]); lx_mkdir("/run/user"); lx_mkdir("/run/user/1000"); policies(); return 1; }
+/* the tools' image. It may arrive while Firefox runs, so everything that starts in the terminal looks for it */
+void lxfs_tools(void) { int r; if (sq_mounted(1) && im_[1].f) return; r = talk(O_MOUNT, 0, 0, 0, 1, 0, 0); if (im_[1].changed) sq_drop(1), im_[1].changed = 0; if (r && !sq_mount(1)) klog("programs: %s is damaged\n", IMG[1]); }
+int lxfs_start(char *why, int n) { st_drop(); nkept = kept_bytes = 0; dq_bad = 0; int r = talk(O_MOUNT, 0, 0, 0, 0, 0, 0), i; sq_raw = from_img; numbers = 1000000; if (im_[0].changed) sq_drop(0), im_[0].changed = 0; if (r && !sq_mount(0)) { snprintf(why, n, "%s is damaged", IMG[0]); return 0; } for (i = 0; memroot[i]; i++) lx_mkdir(memroot[i]); lx_mkdir("/run/user"); lx_mkdir("/run/user/1000"); policies(); return 1; }
 void lxfs_end(void) { MemEnt *m; Node *n; while ((m = mem)) { mem = m->next; if (m->node) node_put(m->node); free(m->path); free(m->link); free(m); } while ((n = nodes)) { u64 i; nodes = n->next; if (n->dirty && n->kind == N_HOME && !n->gone) lx_sync(n); for (i = 0; i < n->npg; i++) if (n->pg[i]) pg_free(n->pg[i]); free(n->pg); free(n->db); free(n->path); free(n); } talk(O_END, 0, 0, 0, 0, 0, 0); }      /* the lists of the image stay, for the next program */
 
 /* ---- contents ---- */
@@ -182,7 +184,7 @@ static void look_at(Loc *l, const SqNode *dir, const char *name, int len) {
     else if (hidden(p)) l->where = L_HOME;
     else if (!strcmp(p, "/home")) l->where = L_HOME, l->type = 1, l->no = 2, l->mode = 0755;      /* it is on the way to every file of Firefox: nobody has to ask the disk */
     else if (in_host(p)) { l->where = L_HOME; if (stat_(p, &t)) { Node *n = open_home(p); l->type = t.type; l->size = n ? n->size : t.size; l->mtime = n && n->dirty ? n->mtime : t.mtime ? t.mtime : 1; l->no = 1ULL << 32 | crc32(0, p, strlen(p)); l->mode = 0755; } }
-    else { l->where = L_IMG; if (!dir) { if (sq_root(&l->sq)) l->type = 1; } else if (sq_find(dir, name, len, &l->sq)) l->type = l->sq.type; if (l->type) l->mode = l->sq.mode & 07777, l->size = l->type == 1 ? 4096 : l->sq.size, l->mtime = l->sq.mtime, l->no = l->sq.no; else if (!strcmp(p, "/")) l->type = 1, l->no = 1, l->mode = 0755; }
+    else { l->where = L_IMG; if (!dir) { if (sq_root(&l->sq, !cur || !job[cur->job].view)) l->type = 1; } else if (sq_find(dir, name, len, &l->sq)) l->type = l->sq.type; if (l->type) l->mode = l->sq.mode & 07777, l->size = l->type == 1 ? 4096 : l->sq.size, l->mtime = l->sq.mtime, l->no = l->sq.no; else if (!strcmp(p, "/")) l->type = 1, l->no = 1, l->mode = 0755; }
 }
 int lx_link(const Loc *l, char *o, int cap) { MemEnt *m; int i; if (l->type != 3) return -22; if (l->where == L_IMG) { SqNode s = l->sq; return sq_link(&s, o, cap); } if (l->where == L_MEM) { if (!(m = mem_at(l->path)) || !m->link) return -22; return snprintf(o, cap, "%s", m->link); } if (l->where == L_PROC) return procfs_link(l->path, o, cap); i = dev_of(l->path); if (i < 0) return -22; return devs[i].kind < 0 ? snprintf(o, cap, "/proc/self/fd") : snprintf(o, cap, "/proc/self/fd/%d", devs[i].kind); }
 /* path is whole (it begins with /). follow: also when the last part is a link. 0, or an error */
@@ -205,9 +207,11 @@ again:
 
 /* ---- files that are open ---- */
 File *file_new(int kind) { File *f = calloc(1, sizeof *f); if (f) f->refs = 1, f->kind = kind; return f; }
+/* lx_find does not look whether the folders on the way exist (in /home). Who cannot make something there asks here: is the folder missing, or is it something else? */
+static int no_folder(const char *p) { char d[1024], *e; Talk t; snprintf(d, sizeof d, "%s", p); e = strrchr(d, '/'); if (!e || e == d) return 0; *e = 0; if (!strcmp(d, "/home")) return 0; return !stat_(d, &t) ? -2 : t.type != 1 ? -20 : 0; }
 i64 lx_open(const char *path, int flags, int mode, File **out) {
     Loc l; int r = lx_find(&l, path, flags & 0x20000 ? 0 : 1), w = flags & 3, d; File *f; Node *n = 0; *out = 0;      /* 0x20000: O_NOFOLLOW */
-    if (r == -2 && l.up && flags & 0x40) { MemEnt *m; if (l.where == L_HOME && in_home(l.path)) { if (!writable(l.path) || !change(O_WRITE, l.path, 0)) return -30; } else if (l.where == L_MEM) { if (!(m = mem_add(l.path, 2)) || !(m->node = mem_node())) return -28; m->node->mode = mode & 0777; m->node->no = m->no; } else return -30; r = lx_find(&l, l.path, 0); } else if (!r && (flags & 0xC0) == 0xC0) return -17;
+    if (r == -2 && l.up && flags & 0x40) { MemEnt *m; if (l.where == L_HOME && in_home(l.path)) { if ((r = no_folder(l.path))) return r; if (!writable(l.path) || !change(O_WRITE, l.path, 0)) return -30; } else if (l.where == L_MEM) { if (!(m = mem_add(l.path, 2)) || !(m->node = mem_node())) return -28; m->node->mode = mode & 0777; m->node->no = m->no; } else return -30; r = lx_find(&l, l.path, 0); } else if (!r && (flags & 0xC0) == 0xC0) return -17;
     if (r) return r; if (l.type == 3) return flags & 0x200000 ? ((f = file_new(F_DIR)) ? (f->path = strdup(l.path), f->flags = flags, *out = f, 0) : -12) : -40; if (l.type == 1) { if (w || flags & 0x40) return -21; if (!(f = file_new(F_DIR))) return -12; f->path = strdup(l.path); f->flags = flags; *out = f; return 0; } if (flags & 0x10000) return -20;
     if (l.where == L_DEV) { d = dev_of(l.path); if (d < 0) return -2; if (!(f = file_new(devs[d].kind))) return -12; f->path = strdup(l.path); f->flags = flags; *out = f; return 0; }
     if (l.where == L_PROC) { if (w) return -13; if (!(f = file_new(F_TEXT))) return -12; f->path = strdup(l.path); f->flags = flags; f->text = procfs_text(l.path, &f->ntext); if (!f->text) { free(f->path); free(f); return -2; } *out = f; return 0; }
@@ -234,8 +238,10 @@ int lx_list(File *f) {
     else if (l.where == L_HOME) { Talk t; if (talk(O_LIST, l.path, 0, 0, 0, 0, &t)) { for (i = 0; i < t.ne; i++) { char q[1300]; snprintf(q, sizeof q, "%s/%s", l.path, t.e[i].name); if (hidden(q)) continue; ent_add(f, t.e[i].name, t.e[i].dir ? 1 : 2, 1ULL << 32 | (u32)i + 7); } free(t.e); } }
     if (l.where == L_DEV) for (i = 0; i < NDEV; i++) ent_add(f, devs[i].n, devs[i].kind == -2 ? 1 : devs[i].kind < 3 ? 3 : 5, 10 + i); if (l.where == L_PROC) { Ent *e = 0; int n = procfs_list(l.path, &e); for (i = 0; i < n; i++) ent_add(f, e[i].name, e[i].type, e[i].no); free(e); } return 0;
 }
-i64 lx_mkdir(const char *p) { Loc l; int r = lx_find(&l, p, 0); if (!r) return -17; if (r != -2 || !l.up) { MemEnt *m; if (!strncmp(p, "/var/", 5) && !mem_at(p) && in_mem(p)) { m = mem_add(p, 1); return m ? 0 : -12; } return r; } if (l.where == L_MEM) return mem_add(l.path, 1) ? 0 : -12; if (l.where == L_HOME && in_home(l.path)) return writable(l.path) && change(O_MKDIR, l.path, 0) ? 0 : -30; return -30; }
+i64 lx_mkdir(const char *p) { Loc l; int r = lx_find(&l, p, 0); if (!r) return -17; if (r != -2 || !l.up) { MemEnt *m; if (!strncmp(p, "/var/", 5) && !mem_at(p) && in_mem(p)) { m = mem_add(p, 1); return m ? 0 : -12; } return r; } if (l.where == L_MEM) return mem_add(l.path, 1) ? 0 : -12; if (l.where == L_HOME && in_home(l.path)) return (r = no_folder(l.path)) ? r : writable(l.path) && change(O_MKDIR, l.path, 0) ? 0 : -30; return -30; }
 i64 lx_symlink(const char *to, const char *p) { Loc l; MemEnt *m; int r = lx_find(&l, p, 0); if (!r) return -17; if (r != -2 || !l.up) return r; if (l.where != L_MEM) return -1; if (!(m = mem_add(l.path, 3)) || !(m->link = strdup(to))) return -12; return 0; }
+/* a second name for a file. Only in memory (Python's and glibc's semaphores are made that way); the disks of sildenOS have none, and programs then copy */
+i64 lx_hard(const char *a, const char *b) { Loc x, y; MemEnt *m; int r = lx_find(&x, a, 0); if (r) return r; r = lx_find(&y, b, 0); if (!r) return -17; if (r != -2 || !y.up) return r; if (x.where != y.where) return -18; if (x.where != L_MEM || x.type != 2 || !x.node) return -1; if (!(m = mem_add(y.path, 2))) return -12; m->node = x.node; m->node->refs++; m->no = x.no; return 0; }
 i64 lx_unlink(const char *p, int dir) {
     Loc l; int r = lx_find(&l, p, 0); MemEnt **q, *m; Node *n; if (r) return r; if (dir && l.type != 1) return -20; if (!dir && l.type == 1) return -21;
     if (l.where == L_MEM) { size_t k = strlen(l.path); int i; for (i = 0; memroot[i]; i++) if (!strcmp(l.path, memroot[i])) return -16; if (dir) for (m = mem; m; m = m->next) if (!strncmp(m->path, l.path, k) && m->path[k] == '/') return -39; for (q = &mem; (m = *q); q = &m->next) if (!strcmp(m->path, l.path)) { *q = m->next; if (m->node) node_put(m->node); free(m->path); free(m->link); free(m); return 0; } return -2; }
@@ -246,5 +252,5 @@ i64 lx_rename(const char *a, const char *b, int no) {
     Loc x, y; int r = lx_find(&x, a, 0), r2; Node *n, *o; MemEnt *m; if (r) return r; r2 = lx_find(&y, b, 0); if (r2 && (r2 != -2 || !y.up)) return r2; if (!r2 && no) return -17; if (!strcmp(x.path, y.path)) return 0; if (x.where != y.where) return -18; if (!r2) { if (x.type != 1 && y.type == 1) return -21; if (x.type == 1 && y.type != 1) return -20; }
     if (x.where == L_MEM) { size_t k = strlen(x.path); if (!strncmp(y.path, x.path, k) && y.path[k] == '/') return -22; if (!r2 && (r = (int)lx_unlink(y.path, y.type == 1))) return r; for (m = mem; m; m = m->next) if (!strncmp(m->path, x.path, k) && (!m->path[k] || m->path[k] == '/')) { char t[2048]; snprintf(t, sizeof t, "%s%s", y.path, m->path + k); free(m->path); m->path = strdup(t); } return 0; }
     if (x.where != L_HOME || !in_home(x.path) || !in_home(y.path) || !writable(y.path)) return -30; if ((n = open_home(x.path)) && n->dirty) lx_sync(n); if ((o = open_home(y.path)) && o->kept) unkeep(o), node_drop(o); else if (o) { u64 i; for (i = 0; i < (o->size + PG - 1) / PG; i++) node_page(o, i, 0); o->gone = 1; }
-    if (!r2 && y.type == 1 && (r = (int)lx_unlink(y.path, 1))) return r; if (x.type == 1) for (o = nodes; o; ) { Node *z = o->next; if (o->kept) unkeep(o), node_drop(o); o = z; } if (!change(O_RENAME, x.path, y.path)) return -5; if (n) free(n->path), n->path = strdup(y.path); return 0;
+    if (!r2 && y.type == 1 && (r = (int)lx_unlink(y.path, 1))) return r; if (x.type == 1) for (o = nodes; o; ) { Node *z = o->next; if (o->kept) unkeep(o), node_drop(o); o = z; } if (r2 && (r = no_folder(y.path))) return r; if (!change(O_RENAME, x.path, y.path)) return -5; if (n) free(n->path), n->path = strdup(y.path); return 0;
 }
