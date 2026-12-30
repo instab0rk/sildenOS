@@ -102,4 +102,4 @@ void web_goodbye(void) { u64 t = ticks_ms(); int said = 0; if (!up) { vm_goodbye
 int web_memory(void) { return up ? (int)(pg_used() >> 8) : linux_memory(); } int web_load(u64 *ms) { extern int lx_load(u64 *ms); return up ? lx_load(ms) : vm_load(ms); }
 /* the main core has nothing to do for so long: until a helper wants something */
 void vm_doze(volatile u32 *p, u32 seen); void cpuid2(u32 leaf, u32 sub, u32 *out);
-void web_rest(int ms) { static int can = -1; static u32 seen; u32 c[4]; u64 end; if (!up) { vm_rest(ms); return; } end = rdtsc_() + tsc_ms() * ms; if (can < 0) { cpuid2(1, 0, c); can = (c[2] >> 3 & 1) && !(c[2] >> 31); } while (lx_work == seen && rdtsc_() < end) { if (can && rdtsc_() + tsc_ms() < end) vm_doze(&lx_work, seen); else BS->Stall(50); } seen = lx_work; }
+void web_rest(int ms) { static int can = -1; static u32 seen; u32 c[4]; u64 end; if (!up && !lx_terms_on(0)) { vm_rest(ms); return; } end = rdtsc_() + tsc_ms() * ms; if (can < 0) { cpuid2(1, 0, c); can = (c[2] >> 3 & 1) && !(c[2] >> 31); } while (lx_work == seen && rdtsc_() < end) { if (can && rdtsc_() + tsc_ms() < end) vm_doze(&lx_work, seen); else BS->Stall(50); } seen = lx_work; }

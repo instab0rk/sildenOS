@@ -366,7 +366,7 @@ static void fault(Th *t) {                                                   /* 
 static const char *const env_[] = { "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME=/home", "USER=silden", "LOGNAME=silden", "SHELL=/bin/bash", "LANG=C.UTF-8", "TERM=dumb", "TMPDIR=/tmp", "XDG_RUNTIME_DIR=/run/user/1000", "WAYLAND_DISPLAY=wayland-0", "HISTFILE=", "PAGER=cat", 0 };
 void lxfs_tools(void);
 static void job_begin(int j) {
-    Job *q = &job[j]; Strs a, e; i64 r; int i; File *f; Th *t; if (!j) lxfs_tools(); memset(&a, 0, sizeof a); memset(&e, 0, sizeof e); for (i = 0; i < q->argc; i++) str_add(&a, q->argv[i]); for (i = 0; q->env && q->env[i]; i++) str_add(&e, q->env[i]); for (i = 0; env_[i]; i++) { int k, n = (int)(strchr(env_[i], '=') - env_[i]) + 1; for (k = 0; q->env && q->env[k] && strncmp(q->env[k], env_[i], n); k++); if (!q->env || !q->env[k]) str_add(&e, env_[i]); }
+    Job *q = &job[j]; Strs a, e; i64 r; int i; File *f; Th *t; if (!j || j >= TJ) lxfs_tools(); memset(&a, 0, sizeof a); memset(&e, 0, sizeof e); for (i = 0; i < q->argc; i++) str_add(&a, q->argv[i]); for (i = 0; q->env && q->env[i]; i++) str_add(&e, q->env[i]); for (i = 0; env_[i]; i++) { int k, n = (int)(strchr(env_[i], '=') - env_[i]) + 1; for (k = 0; q->env && q->env[k] && strncmp(q->env[k], env_[i], n); k++); if (!q->env || !q->env[k]) str_add(&e, env_[i]); }
     cur = 0; t = th_new(); t->job = j; t->pid = t->pgid = t->sid = q->first = q->fgpg = t->tid; t->sys = -1; t->sg = calloc(1, sizeof *t->sg); t->sg->refs = 1; t->f = calloc(1, sizeof *t->f); t->f->refs = 1; t->f->umask = 022; t->fd = calloc(1, sizeof *t->fd); t->fd->refs = 1; cur = t; { Loc l; strcpy(t->f->cwd, !lx_find(&l, q->cwd, 1) && l.type == 1 ? q->cwd : "/home"); }
     f = file_new(F_TTY); f->flags = 2; f->refs = 3; t->fd->n = 3; t->fd->f[0] = t->fd->f[1] = t->fd->f[2] = f; r = program(t, q->path, &a, &e, 0); free(a.s); free(e.s); q->state = J_RUNS; if (!r) { ready_(t); return; }
     snprintf(q->why, sizeof q->why, "%s", r == -ENOEXEC ? "this is not a program for Linux on 64-bit PCs" : r == -ENOMEM ? "there is not enough memory" : r == -ENOENT ? "a file that it needs is not there (its loader comes with \"firefox install\")" : r == -EACCES ? "it is not a file that can be run" : "it could not be loaded"); gone = 0; t->on = 0; group_end(t->pid, 126 << 8);
@@ -399,7 +399,7 @@ static void chores(void) {
             if (t->state == 2 && !t->inq && !t->on) { if ((t->until && n >= t->until) || (!t->key && stirred(t, n, all))) ready_(t); else if (t->until) DUE(t->until); } }
 #undef DUE
     }
-    if (job[0].state == J_RUNS) { int w = 1; for (i = 0; i < nth; i++) if (th[i] && !th[i]->job && th[i]->state != 3 && (th[i]->state == 1 || th[i]->inq || th[i]->on)) { w = 0; break; } job[0].want = w; }
+    { u8 at_[NJOB]; memset(at_, 0, sizeof at_); for (i = 0; i < nth; i++) if (th[i] && th[i]->state != 3 && (th[i]->state == 1 || th[i]->inq || th[i]->on)) at_[th[i]->job] = 1; for (j = 0; j < NJOB; j++) if (job[j].state == J_RUNS && (!j || j >= TJ)) job[j].want = !at_[j]; }
 }
 static int call_(Th *t) { yield_ = 0; int nr = (int)(t->sys >= 0 ? t->sys : (i64)t->c.rax) & 511, r; u64 a = rdtsc_(); k_sys = nr; r = call(t); a = rdtsc_() - a; k_ns[nr] += a; if (a > k_top[nr]) k_top[nr] = a; return r; }
 static u64 in_ns, turn_ns, nap_ns; static u32 ngo, nfault, ncall[512], nturn;      /* for the report */
@@ -437,8 +437,17 @@ int job_over(int j) { world_look(); return job[j].state == J_DONE || job[j].stat
 int lx_line(int j, char *o, int cap) { Job *q = &job[j]; u32 r = q->or_; int n = 0; while (r != q->ow) { u8 c = q->out[r++ % OUT]; if (c == '\n' || n == cap - 1) { o[n] = 0; q->or_ = r; return 1; } if (c >= 32) o[n++] = (char)c; } return 0; }
 
 /* ---- the main core: the terminal ---- */
-#define T0 (job[0])
-void term_cursor(int on), term_edit(int what, int n); extern int *nobreak, brk_flag; static u8 seq[64]; static int nseq;
+/* A program that is typed at a prompt gets a job of its own, from TJ on, and the terminal keeps it: lx_run() is back at once, the shell goes on in the other terminals,
+ * lx_terms() shows from getkey() what the programs write, each in its terminal, and lx_key() takes what is typed there. Everything else (a line that goes on after the
+ * program, a command that needs what it wrote) waits for it in lx_run(), as job 0. */
+static struct { int on, id, cc, nseq, nedit; u64 t, hup; u8 seq[64]; char edit[2048]; } ui[NJOB]; static int uj; int cmd_tail;      /* id: of its terminal. hup: when that was closed. uj: whose turn it is below. cmd_tail: nothing comes after this command (shell.c) */
+#define T0 (job[uj])
+#define seq (ui[uj].seq)
+#define nseq (ui[uj].nseq)
+#define edit (ui[uj].edit)
+#define nedit (ui[uj].nedit)
+int term_index(int id), term_id(int i), term_current(void), term_job(void), term_into(int i), term_keep(int j), term_width(int i, int *h); void term_back(void), term_done(void);
+void term_cursor(int on), term_edit(int what, int n); extern int *nobreak, brk_flag;
 static void shown(const u8 *s, u32 n) {                                      /* what the program writes. Of the control sequences only colours and what moves inside a line */
     static const char col[] = "ckijfghc"; char o[1200]; int k = 0; while (n--) { u8 c = *s++;
         if (nseq) { if (nseq < 63) seq[nseq++] = c; if (nseq == 2 && c == '[') continue; if (nseq == 2 && c == ']') continue; if (seq[1] == ']') { if (c == 7 || (c == '\\' && seq[nseq - 2] == 27)) nseq = 0; else if (nseq > 62) nseq = 3; continue; } if (nseq == 2) { nseq = 0; continue; } if (c < 64) continue;
@@ -446,7 +455,6 @@ static void shown(const u8 *s, u32 n) {                                      /* 
         else if (c == 27) seq[nseq++] = c; else if (c >= 32 || c == '\n' || c == '\r' || c == 8 || c == 9) o[k++] = (char)c; if (k > 1100) con_write(o, k), k = 0; } if (k) con_write(o, k);
 }
 static int utf8_put(char *b, int c) { if (c < 128) { b[0] = (char)c; return 1; } if (c < 2048) { b[0] = (char)(0xC0 | c >> 6); b[1] = (char)(0x80 | (c & 63)); return 2; } b[0] = (char)(0xE0 | c >> 12); b[1] = (char)(0x80 | (c >> 6 & 63)); b[2] = (char)(0x80 | (c & 63)); return 3; }
-static char edit[2048]; static int nedit;
 static void typed(const char *s, int n) { while (n-- && T0.iw - T0.ir < IN) { T0.in[T0.iw % IN] = (u8)*s++; T0.iw++; } }
 static void echo(const char *s, int n) { if (T0.lflag & 8) con_write(s, n); }
 static void key(Key k) {
@@ -459,19 +467,55 @@ static void key(Key k) {
 }
 int utf8_next(const char **s); static int typing;                                                           /* a program has the terminal */
 /* the clipboard goes to the program, as if it was typed; the end of the last line is left for you to press */
-int lx_paste(const char *s) { int n; if (!typing) return 0; n = (int)strlen(s); while (n && (s[n - 1] == '\n' || s[n - 1] == '\r')) n--; { const char *e = s + n; while (s < e) { Key k; memset(&k, 0, sizeof k); k.ch = utf8_next(&s); if (k.ch == '\r' || (k.ch < 32 && k.ch != '\n' && k.ch != 9)) continue; key(k); } } lx_wake(); return 1; }
+int lx_paste(const char *s) { int n; uj = typing ? 0 : term_job(); if (!typing && !uj) return 0; n = (int)strlen(s); while (n && (s[n - 1] == '\n' || s[n - 1] == '\r')) n--; { const char *e = s + n; while (s < e) { Key k; memset(&k, 0, sizeof k); k.ch = utf8_next(&s); if (k.ch == '\r' || (k.ch < 32 && k.ch != '\n' && k.ch != 9)) continue; key(k); } } lx_wake(); return 1; }
 /* a program for Linux (1), or a script that names one in its first line (2)? By how the file begins */
 int is_elf(const char *path) { EFI_FILE *f = file_open(path, 0); u8 b[8]; u64 n = 8; int r = 0; if (f) { r = !EFI_ERR(f->Read(f, &n, b)) ? n == 8 && !memcmp(b, "\177ELF", 4) ? 1 : n > 2 && b[0] == '#' && b[1] == '!' ? 2 : 0 : 0; f->Close(f); } return r; }
 /* path: as the program sees it (lxfs.c) */
-int lx_run(const char *path, int argc, char **argv) {
-    static int busy; int was = *nobreak, cc = 0, i; u64 last = 0, t; char why[160]; Key k; if (busy) { printf("A program for Linux is already running.\n"); return 1; } if (world < 0 && !box_able(why, sizeof why)) { printf(T_BAD "Programs for Linux do not run here" T_TEXT ": %s\n", why); return 1; }
-    busy = 1; memset(&T0, 0, sizeof T0); T0.path = strdup(path); T0.argc = argc; T0.argv = argv; snprintf(T0.cwd, sizeof T0.cwd, "%s", sys.cwd); T0.cols = sys.view.w > 10 ? sys.view.w : 80; T0.rows = sys.view.h > 3 ? sys.view.h : 25; T0.iflag = 0x500; T0.oflag = 5; T0.cflag = 0xBF; T0.lflag = 0x8A3B; T0.cc[0] = 3; T0.cc[1] = 28; T0.cc[2] = 127; T0.cc[3] = 21; T0.cc[4] = 4; T0.cc[6] = 1; T0.cc[10] = 26; nedit = nseq = 0; (*nobreak)++; typing = 1; t = ticks_ms(); if (!job_start(0)) strcpy(T0.why, "no processor thread is free");
-    for (;;) {
-        int quiet; u32 n = T0.ow - T0.or_; if (n) { u32 o = T0.or_ % OUT; if (n > OUT - o) n = OUT - o; if (n > 4096) n = 4096; shown(T0.out + o, n); T0.or_ += n; if (n == 4096) smp_serve(); } if (T0.ow == T0.or_ && job_over(0)) break; { u64 e = ticks_us() + 500; while (ticks_us() < e && T0.ow == T0.or_ && T0.state != J_DONE && !T0.want) { smp_serve(); pause_(); } } quiet = T0.want && T0.ow == T0.or_;      /* it waits for something: so can we */
-        if (T0.want || ticks_ms() - last > 20) { if (quiet) term_cursor(1), redraw(); k = getkey(quiet ? 20 : 0); last = ticks_ms(); term_cursor(0); brk_flag = 0; if (sys.tick && !k.ch && !k.key) sys.tick(); if (T0.cols != sys.view.w && sys.view.w > 10) T0.cols = sys.view.w, T0.rows = sys.view.h, T0.winch = 1, lx_wake(); if (!k.ch && !k.key) continue; if (k.ctrl && k.ch == 'c') { if (++cc >= 5) { T0.sig = 99; lx_wake(); continue; } } else cc = 0; if (handle_global_key(k) || sys.tab) continue; if (k.key == K_WHEELUP || k.key == K_WHEELDOWN) { term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); continue; } if (k.key >= K_CLICK) continue; key(k); lx_wake(); }
-    }
-    typing = 0; i = T0.code; lx_disk(1); *nobreak = was; term_cursor(0); if (i == -1000) printf(T_BAD "The part that runs programs for Linux has crashed." T_TEXT "\n"); con_write(T_TEXT, 2); if (T0.why[0]) printf(T_BAD "%s cannot be run" T_TEXT ": %s\n", argv[0], T0.why); klog("programs: %s ended with %d after %d ms, %d times the disk was asked\n", T0.path, T0.code, (int)(ticks_ms() - t), lx_ntalk); lx_ntalk = 0; free(T0.path); T0.state = J_FREE; busy = 0; return T0.why[0] ? 126 : i == -1000 ? -1000 : T0.code;
+static int begin_(const char *path, int argc, char **argv) {
+    int w, h, j = uj; memset(&T0, 0, sizeof T0); memset(&ui[j], 0, sizeof ui[j]); w = term_width(term_current(), &h); T0.path = strdup(path); T0.argc = argc; T0.argv = argv; snprintf(T0.cwd, sizeof T0.cwd, "%s", sys.cwd); T0.cols = w; T0.rows = h; T0.iflag = 0x500; T0.oflag = 5; T0.cflag = 0xBF; T0.lflag = 0x8A3B;
+    T0.cc[0] = 3; T0.cc[1] = 28; T0.cc[2] = 127; T0.cc[3] = 21; T0.cc[4] = 4; T0.cc[6] = 1; T0.cc[10] = 26; ui[j].t = ticks_ms(); if (job_start(j)) return 1; uj = j; strcpy(T0.why, "no processor thread is free"); T0.state = J_DONE; return 0;
 }
+static int write_some(void) { u32 n = T0.ow - T0.or_, o = T0.or_ % OUT; if (!n) return 0; if (n > OUT - o) n = OUT - o; if (n > 4096) n = 4096; shown(T0.out + o, n); T0.or_ += n; return n; }
+static void size_(int i) { int h, w = term_width(i, &h); if (T0.cols != w || T0.rows != h) T0.cols = w, T0.rows = h, T0.winch = 1, lx_wake(); }
+static int over_(void) {
+    int i = T0.code; con_write(T_TEXT, 2); if (i == -1000) printf(T_BAD "The part that runs programs for Linux has crashed." T_TEXT "\n"); if (T0.why[0]) printf(T_BAD "%s cannot be run" T_TEXT ": %s\n", T0.argv ? T0.argv[0] : T0.path, T0.why);
+    klog("programs: %s ended with %d after %d ms, %d times the disk was asked\n", T0.path, T0.code, (int)(ticks_ms() - ui[uj].t), lx_ntalk); lx_ntalk = 0; i = T0.why[0] ? 126 : i == -1000 ? -1000 : T0.code; free(T0.path); T0.path = 0; T0.state = J_FREE; return i;
+}
+int lx_run(const char *path, int argc, char **argv) {
+    static int busy; int was = *nobreak, i, j; u64 last = 0; char why[160]; Key k; if (world < 0 && !box_able(why, sizeof why)) { printf(T_BAD "Programs for Linux do not run here" T_TEXT ": %s\n", why); return 1; }
+    if (cmd_tail) { cmd_tail = 0; for (j = TJ; j < NJOB && ui[j].on; j++); if (j < NJOB) { char **a = calloc(argc + 1, sizeof *a); for (i = 0; i < argc; i++) a[i] = strdup(argv[i]); uj = j; begin_(path, argc, a); ui[j].on = 1; ui[j].id = term_id(term_current()); term_keep(j); return 0; } }
+    if (busy) { printf("A program for Linux is already running.\n"); return 1; } busy = 1; uj = 0; (*nobreak)++; typing = 1; begin_(path, argc, argv);
+    for (;;) {
+        int quiet; uj = 0; if (write_some() == 4096) smp_serve(); if (T0.ow == T0.or_ && job_over(0)) break; { u64 e = ticks_us() + 500; while (ticks_us() < e && T0.ow == T0.or_ && T0.state != J_DONE && !T0.want) { smp_serve(); pause_(); } } quiet = T0.want && T0.ow == T0.or_;      /* it waits for something: so can we */
+        if (T0.want || ticks_ms() - last > 20) { if (quiet) term_cursor(1), redraw(); k = getkey(quiet ? 20 : 0); uj = 0; last = ticks_ms(); term_cursor(0); brk_flag = 0; if (sys.tick && !k.ch && !k.key) sys.tick(); size_(term_current()); if (!k.ch && !k.key) continue; if (k.ctrl && k.ch == 'c') { if (++ui[0].cc >= 5) { T0.sig = 99; lx_wake(); continue; } } else ui[0].cc = 0; if (handle_global_key(k) || sys.tab) continue; if (k.key == K_WHEELUP || k.key == K_WHEELDOWN) { term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); continue; } if (k.key >= K_CLICK) continue; uj = 0; key(k); lx_wake(); }
+    }
+    typing = 0; lx_disk(1); *nobreak = was; term_cursor(0); i = over_(); busy = 0; return i;
+}
+/* what is typed in the terminal of job j; the fifth Ctrl+C in a row ends it whatever it thinks of that. 1: that was it */
+int lx_break(int j, Key k) { if (!(k.ctrl && k.ch == 'c')) { ui[j].cc = 0; return 0; } if (++ui[j].cc < 5) return 0; ui[j].cc = 0; job[j].sig = 99; lx_wake(); return 1; }
+void lx_key(int j, Key k) { uj = j; key(k); lx_wake(); }
+/* main, from getkey(): what the programs in the terminals have written. 1: the one in the current terminal has ended */
+int lx_terms(void) {
+    static int in; static u64 drawn; static int fresh; int j, i, n, r = 0, was = uj; if (in) return 0; in = 1;
+    for (j = TJ; j < NJOB; j++) { if (!ui[j].on) continue; uj = j; i = term_index(ui[j].id);
+        if (i < 0) {                                                          /* its terminal was closed: it is told, and has three seconds */
+            T0.or_ = T0.ow; T0.eof = 1; if (!ui[j].hup) ui[j].hup = ticks_ms(), T0.sig = 1, lx_wake(); else if (ticks_ms() - ui[j].hup > 3000 && ui[j].hup > 1) ui[j].hup = 1, T0.sig = 99, lx_wake();
+            if (!job_over(j)) continue; klog("programs: %s ended with its terminal\n", T0.path); free(T0.path); T0.path = 0; T0.state = J_FREE;
+        } else {
+            u64 t = ticks_ms(); size_(i); if (T0.ow != T0.or_) { term_into(i); for (n = 0; n < 64 && ticks_ms() - t < 8 && write_some(); n++); term_back(); fresh = 1; }
+            if (T0.ow != T0.or_ || !job_over(j)) continue; r |= i == term_current(); term_into(i); over_(); term_done(); term_back(); fresh = 1;
+        }
+        for (i = 0; i < T0.argc; i++) free(T0.argv[i]); free(T0.argv); T0.argv = 0; ui[j].on = 0; lx_disk(1); }
+    if (fresh && ticks_ms() - drawn >= 30) { fresh = 0; redraw(); drawn = ticks_ms(); } uj = was; in = 0; return r;
+}
+/* how many of them there are; busy: only those that are not just waiting */
+int lx_terms_on(int busy) { int j, n = 0; for (j = TJ; j < NJOB; j++) n += ui[j].on && (!busy || !job[j].want || job[j].ow != job[j].or_); return n; }
+/* before a restart */
+void lx_terms_end(void) { u64 t = ticks_ms(); int j, hard = 0; if (!lx_terms_on(0)) return; for (j = TJ; j < NJOB; j++) if (ui[j].on) job[j].sig = 15; lx_wake(); while (lx_terms_on(0) && ticks_ms() - t < 4000) { smp_serve(); lxnet_pump(); for (j = TJ; j < NJOB; j++) if (ui[j].on) { job[j].or_ = job[j].ow; if (job_over(j)) ui[j].on = 0; } if (!hard && ticks_ms() - t > 2000) { hard = 1; for (j = TJ; j < NJOB; j++) if (ui[j].on) job[j].sig = 99; lx_wake(); } BS->Stall(500); } lx_disk(1); }
+#undef seq
+#undef nseq
+#undef edit
+#undef nedit
 /* lx <command>: one of the image's own commands, or its shell */
 int c_lx(int c, char **v) { char p[300]; static char *sh[] = { "bash", 0 }; if (c > 1 && !strcmp(v[1], "-t")) { trace_ = 1; c--; v++; } else trace_ = 0; if (exists("/system/linux/system.img") != 1) { printf("The programs come with Firefox: type " T_HI "firefox install" T_TEXT ".\n"); return 1; } if (c < 2) return lx_run("/bin/bash", 1, sh); if (strchr(v[1], '/')) abs_path(p, v[1]); else snprintf(p, sizeof p, "/usr/bin/%s", v[1]); { Loc l; Th *was; lx_lock(); was = cur; cur = 0;      /* nobody's question: cur may be a thread that is long gone */ if (!strchr(v[1], 0x2F) && lx_find(&l, p, 1)) { char s[300]; snprintf(s, sizeof s, "/usr/sbin/%s", v[1]); if (!lx_find(&l, s, 1)) strcpy(p, s); } cur = was; lx_unlock(); } return lx_run(p, c - 1, v + 1); }
 u32 lx_gen(void) { return evgen + lx_ext; }
