@@ -65,7 +65,7 @@ static void kernel_main(void) {
     if (sys.installer) { int c_setup(int c, char **v); c_setup(0, 0); }
     for (;;) {
         char *l, *c;
-        l = strdup(read_line(0)); for (c = l; *c == ' '; c++); if (*c) run_command(c); free(l);
+        l = strdup(read_line(0)); for (c = l; *c == ' '; c++); if (*c) { void run_typed(const char *); run_typed(c); } free(l);
     }
 }
 u64 efi_main(EFI_HANDLE h, EFI_ST *st) {

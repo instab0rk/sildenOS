@@ -10,7 +10,7 @@ void add_command(const char *n, const char *h, CmdFn f) { if (ncmds < 160) { cmd
 static struct Cmd *find_cmd(const char *n) { int i; for (i = ncmds - 1; i >= 0; i--) if (!strcmp(cmds[i].name, n)) return &cmds[i]; return 0; }
 /* tabs keep this order, wherever they come from: the fixed ones, those of your own live files, PROGRAMS and what runs of them, and SYSTEM always last */
 int is_program(void *o);
-static int tab_rank(const char *n, void *owner) { static const char *o[] = { "TERMINAL", "FILES", "EDITOR", "SNAPSHOTS", "WEB", 0 }; int i; for (i = 0; o[i]; i++) if (!strcmp(o[i], n)) return i; if (!strcmp(n, "PROGRAMS")) return 101; if (owner && is_program(owner)) return 102; return strcmp(n, "SYSTEM") ? 50 : 200; }
+static int tab_rank(const char *n, void *owner) { static const char *o[] = { "TERMINAL", "FILES", "EDITOR", "SNAPSHOTS", "WEB", "STEAM", 0 }; int i; for (i = 0; o[i]; i++) if (!strcmp(o[i], n)) return i; if (!strcmp(n, "PROGRAMS")) return 101; if (owner && is_program(owner)) return 102; return strcmp(n, "SYSTEM") ? 50 : 200; }
 void add_tab(const char *n, DrawFn d, KeyFn k) {
     Tab *t; int p, r = tab_rank(n, cur_owner);
     if (sys.ntabs >= 11) return;
@@ -167,6 +167,7 @@ static const char *like(const char *s) {
     for (i = 0; i < ncmds; i++) if (find_cmd(cmds[i].name) && (d = apart(s, cmds[i].name)) < best && d * 2 < (int)strlen(cmds[i].name)) best = d, r = cmds[i].name; return r;
 }
 int tool_name(const char *s), tool_run(int c, char **v), c_tools(int c, char **v), c_steam(int c, char **v);
+extern int cmd_tail; static int tail_;                         /* a program for Linux may keep the terminal: this was typed there, and nothing comes after it (lx.c) */
 static int run_one(char *b, int depth, const char *skip) {
     char *av[64], *redir = 0, *t, word[200]; int add = 0, n, r = 0, i; struct Cmd *c; struct job j; const char *p = b;
     while (isspace((u8)*p)) p++;
@@ -178,11 +179,11 @@ static int run_one(char *b, int depth, const char *skip) {
     n = split_args(b, av, 64);
     for (i = 1; i < n - 1; i++) if (!strcmp(av[i], ">") || !strcmp(av[i], ">>")) add = av[i][1], redir = av[i + 1], n = i, av[i] = 0;
     if (!n || av[0][0] == '#') return 0;
-    if (!(c = find_cmd(av[0])) && !redir) { int program_open(const char *, int, char **); if ((r = program_open(av[0], n, av)) >= 0) return r; r = 0; } { static struct Cmd tool; if (!c && tool_name(av[0])) tool.name = av[0], tool.fn = tool_run, c = &tool; }      /* git, gcc ... (update.c) */
+    int tail = tail_; cmd_tail = tail && !redir; tail_ = 0; if (!(c = find_cmd(av[0])) && !redir) { int program_open(const char *, int, char **); if ((r = program_open(av[0], n, av)) >= 0) { cmd_tail = 0; tail_ = tail; return r; } r = 0; } { static struct Cmd tool; if (!c && tool_name(av[0])) tool.name = av[0], tool.fn = tool_run, c = &tool; }      /* git, gcc ... (update.c) */
     if (!c) { const char *near_ = like(av[0]); printf(T_BAD "%s: unknown command." T_TEXT, av[0]); if (near_) printf(" Did you mean " T_HI "%s" T_TEXT "?\n", near_); else printf(" Type " T_HI "help" T_TEXT " for a list, or press Start+Space and search.\n"); return -1; }
     j.f = c->fn; j.c = n; j.v = av;
     if (redir) capture(0, 0);
-    { void *pc = cmd_ctx; cmd_ctx = c->ctx; r = guarded(do_job, &j, av[0]); cmd_ctx = pc; }
+    { void *pc = cmd_ctx; cmd_ctx = c->ctx; cmd_tail = tail && !redir; r = guarded(do_job, &j, av[0]); cmd_tail = 0; tail_ = tail; cmd_ctx = pc; }
     if (redir) { size_t k; if (r == -1000) capture_stop(); else { capture(&t, &k);
         if (add) { size_t o; char *old = read_file(redir, &o), *nw; if (old) { nw = malloc(o + k + 1); memcpy(nw, old, o); memcpy(nw + o, t, k); free(old); free(t); t = nw; k += o; } }
         if (!write_file(redir, t, k)) printf(T_BAD "cannot write %s" T_TEXT "\n", redir); else touched(redir); free(t); } }
@@ -210,15 +211,16 @@ void builtin_init(void) {
 }
 /* several commands on one line are separated by ; */
 static int run_line(const char *line, int depth, const char *skip) {
-    char *b = strdup(line), *p = b, *q; int r = 0, quote = 0, last; scroll_off();
+    char *b = strdup(line), *p = b, *q; int r = 0, quote = 0, last, tail = tail_; scroll_off();
     for (q = b; ; q++) {
         if (quote) { if (*q == quote) quote = 0; } else if (*q == '"' || (*q == '\'' && (q == b || isspace((u8)q[-1]) || q[-1] == '='))) quote = *q;
         if (*q && (*q != ';' || quote)) continue;
-        last = !*q; *q = 0; r = run_one(p, depth, skip); p = q + 1; if (last || r == -1000) break;
+        last = !*q; *q = 0; tail_ = tail && last; r = run_one(p, depth, skip); p = q + 1; if (last || r == -1000) break;
     }
     free(b); return r;
 }
-int run_command(const char *line) { int r = run_line(line, 0, 0); printf(T_TEXT); invalidate(); return r; }
+int run_command(const char *line) { int r, t = tail_, c = cmd_tail; tail_ = cmd_tail = 0; r = run_line(line, 0, 0); tail_ = t; cmd_tail = c; printf(T_TEXT); invalidate(); return r; }
+void run_typed(const char *line) { tail_ = 1; run_line(line, 0, 0); tail_ = cmd_tail = 0; printf(T_TEXT); invalidate(); }      /* at a prompt */
 
 /* keys for a tab; tabs from live files run guarded like everything else that is live */
 struct tk { Tab *t; Key k; }; extern u32 term_out;

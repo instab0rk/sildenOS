@@ -150,9 +150,9 @@ void pad_scroll(int dy, int per_s) {                            /* 1/100 mm; fas
 /* a pinch: 1000 when it begins, more when the fingers go apart; 0: they let go. The picture on the screen follows (zoom_step) */
 static int zratio, zstate, zsteps, zpage, zax, zay; static double zcur;                                       /* zstate: 1 fingers on it, 2 let go, 3 the tab is laying its text out anew */
 /* over a web page (zpage) only the page grows, around the place where the pointer or the fingers are: x, y in pixels */
-int linux_focus(void); void linux_pinch(int ratio, int x, int y); static int zfox; static volatile int swipe;      /* zfox: the zoom is Firefox's */
+int linux_focus(void), linux_over(int x, int y), canvas_over(int x, int y); void linux_pinch(int ratio, int x, int y); static int zfox; static volatile int swipe;      /* zfox: the zoom is Firefox's */
 void pad_swipe(int way) { moved_at = ticks_ms(); swipe = way; }
-static void pinch(int r, int x, int y) { moved_at = ticks_ms(); if (r) { if (!zstate) zfox = linux_focus() && sys.fw && sys.fh && canvas_at(x / sys.fw, y / sys.fh), zcur = 256, zax = x, zay = y, zpage = !zfox && sys.fw && sys.fh && canvas_at(x / sys.fw, y / sys.fh); if (zstate < 2) zstate = 1, zratio = r; } else if (zstate == 1) zstate = 2; }
+static void pinch(int r, int x, int y) { moved_at = ticks_ms(); if (r) { if (!zstate) zfox = linux_focus() && sys.fw && sys.fh && linux_over(x / sys.fw, y / sys.fh), zcur = 256, zax = x, zay = y, zpage = !zfox && sys.fw && sys.fh && canvas_at(x / sys.fw, y / sys.fh); if (zstate < 2) zstate = 1, zratio = r; } else if (zstate == 1) zstate = 2; }
 void pad_pinch(int r) { tp_seen = ticks_ms(); pinch(r, px / 256, py / 256); }
 
 /* the touch screen: things happen where the finger is; the pointer stays away */
@@ -256,7 +256,7 @@ static int clicked(Key *k, int touch) {                             /* a click o
 static int scroll_ended;
 static int scrolled(Key *k, volatile int *acc, int x, int y, int touch) {
     int n, d; u64 t = ticks_ms();
-    if (canvas_at(x, y)) {                                          /* a web page goes by pixels anyway */
+    if (canvas_over(x, y)) {                                        /* a web page goes by pixels anyway */
         if (t - framed < 7 || !(d = *acc)) return 0; framed = moved_at = t; *acc = 0; sys.touch = touch;
         if (linux_wheel(d)) return 0;
         if (!page_scroll(d)) { gesture_halt(); touch_stop(); wheel_go = 0; } flush(); return 0;
@@ -356,7 +356,7 @@ int pointer_poll(Key *k) {
     if (zoom_left) { screen_held = 0; zframed = ticks_ms(); k->key = zoom_left > 0 ? K_ZOOMIN : K_ZOOMOUT; zoom_left += zoom_left > 0 ? -1 : 1; return 1; }
     /* fingers scroll by single lines; what came in since the last time is one event, so it never falls behind */
     { int x = sys.mx, y = sys.my; if (visible || ascroll || wheel_left) pointer_cell(&x, &y);
-      if (wheel_left && (scroll_in(x, y) || canvas_at(x, y))) { wheel_go -= wheel_left * 3 * sys.fh * 256; wheel_left = 0; }                     /* a notch is three lines, on the way for a moment */
+      if (wheel_left && (scroll_in(x, y) || canvas_over(x, y))) { wheel_go -= wheel_left * 3 * sys.fh * 256; wheel_left = 0; }                     /* a notch is three lines, on the way for a moment */
       if (wheel_go && ticks_ms() - framed >= 7) { int d = wheel_go / 4; if (d < 256 && d > -256) d = wheel_go; wheel_go -= d; ascroll += d; }
       if (ascroll || tscroll || wheel_go) key_go = keyed = 0;
       if (ascroll && scrolled(k, &ascroll, x, y, 0)) return 1;

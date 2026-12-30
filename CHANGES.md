@@ -1,5 +1,12 @@
 # What is new
 
+## 1.95
+- **Steam has a window of its own, STEAM, beside Firefox.** Both run at the same time and both are heard. Closing one leaves the other alone.
+- **A program that waits no longer holds up the other terminals.** Every terminal runs its own program for Linux: while one waits for a code or works for long, open another and go on there. Commands of sildenOS itself, such as `update`, still go one at a time.
+- **Start+Q closes, Ctrl+Q does not.** Start+Q ends a game and leaves Steam open. Ctrl+Q goes to the game like any other key, and does nothing in Firefox and Steam. `browser close` closes Firefox for good.
+- **Start+F during a game gives F1 to F12 back to sildenOS**, until the game has the whole screen again.
+- **The tools can use the test link.** From a PC with sildenOS another one can be tested: `python3 tools/testlink.py`. If you have the tools, `update` fetches their newer version (about 57 MB).
+
 ## 1.94
 - **NTFS, the file system of Windows, can be read.** A USB drive with it is a folder in `/usb` like any other. sildenOS never writes to it, so nothing on it can be damaged.
 - **The drives inside this PC.** `drives` lists them, `drives add 1` makes the first one a folder in `/drives`, also after the next start, and `drives remove 1` takes it away again. NTFS is only read; FAT32 and exFAT can be written too.

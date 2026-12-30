@@ -6,7 +6,7 @@ cd "$(dirname "$0")"; say() { printf '\e[33m==>\e[0m %s\n' "$*"; }
 [[ $EUID == 0 ]] || { echo "needs root"; exit 1; }; [[ -s system.img ]] || { echo "needs linux/system.img: tools/linux-image.sh"; exit 1; }
 W=$(mktemp -d "${TMPDIR:-/var/tmp}/silden-base.XXXXXX"); R=$W/root; trap '[[ $W == */silden-base.* ]] && rm -rf --one-file-system "$W"' EXIT
 export DEBIAN_FRONTEND=noninteractive; M=http://archive.ubuntu.com/ubuntu; eval "$(grep -E '^P\+?=' base.sh)"      # the same packages as in there, and:
-P+=,git,gcc,g++,libc6-dev,make,patch,python3,openssh-client,less,zip,unzip,mtools,xorriso,gdisk,debianutils
+P+=,git,gcc,g++,libc6-dev,make,patch,python3,python3-cryptography,openssh-client,less,zip,unzip,mtools,xorriso,gdisk,debianutils
 say "unpacking the packages"
 mmdebstrap --mode=root --variant=extract --extract-hook='ls "$1"/var/cache/apt/archives/*.deb | sed "s,.*/,,; s,%3a,:," > '"$PWD"'/tools-packages.txt' --include=$P noble "$R" "deb $M noble main universe" "deb $M noble-updates main universe" "deb $M noble-security main universe" >"$W/log" 2>&1 || { tail -20 "$W/log"; exit 1; }
 say "setting it up"

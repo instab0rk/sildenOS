@@ -1,6 +1,7 @@
 /* Terminals: scrollback buffer, coloured output, line editor with history and completion. Up to nine of them share the desktop (the first tab) as
  * tiles. Everything below works on one terminal, the current one, which is also the one that keys go to and that commands print in: what belongs to
- * a terminal lies in the variables listed in STATE, and to() exchanges them for those of another one. One command runs at a time. */
+ * a terminal lies in the variables listed in STATE, and to() exchanges them for those of another one. One command of sildenOS itself runs at a time;
+ * a program for Linux keeps its terminal for itself (job), and the shell goes on in the others (lx.c). */
 #include "kernel.h"
 #define LINES 4000
 #define MAXC 400
@@ -24,7 +25,7 @@ static int asked, sy, sx, hpos; static char *hsave;                      /* aske
     X(lb) X(ln) X(lp) X(un) X(nun) X(run) X(asked) X(sy) X(sx) X(hpos) X(hsave) X(sys.cwd)
 #define MAXT 9
 int tiles_pending(void), tile_term(void), tiles_wheel(Key k); extern int tile_back;
-static struct { u8 *mem; Rect r; int id; } tm[MAXT]; static int nt, cur, may, ids;     /* r: the inside of its tile. id: stays the same, while the others move up when one is closed. may: a shell waits for a command, so another terminal can have the keys */
+static struct { u8 *mem; Rect r; int id, job; } tm[MAXT]; static int nt, cur, may, ids;     /* r: the inside of its tile. id: stays the same, while the others move up when one is closed. may: a shell waits for a command, so another terminal can have the keys */
 static int pack(u8 *m, int out) {
     int n = 0;
 #define X(v) if (m) { if (out) memcpy(m + n, &v, sizeof v); else memcpy(&v, m + n, sizeof v); } n += sizeof v;
@@ -37,7 +38,7 @@ static void to(int i) { if (i == cur) return; if (hpos >= nhist) hpos = 1 << 20;
 static int blank(void) {
     TC *b = page_alloc(LINES * MAXC * sizeof(TC)); u16 *l = calloc(LINES, 2); u8 *c = calloc(LINES, 1), *m = malloc(pack(0, 0));
     if (!b || !l || !c || !m) { if (b) page_free(b, LINES * MAXC * sizeof(TC)); free(l); free(c); free(m); return 0; }
-    if (nt) { if (hpos >= nhist) hpos = 1 << 20; pack(tm[cur].mem, 1); } buf = b; len = l; cont = c; cur = nt++; tm[cur].mem = m; tm[cur].id = ++ids; tm[cur].r = rect(0, 0, 0, 0);
+    if (nt) { if (hpos >= nhist) hpos = 1 << 20; pack(tm[cur].mem, 1); } buf = b; len = l; cont = c; cur = nt++; tm[cur].mem = m; tm[cur].id = ++ids; tm[cur].job = 0; tm[cur].r = rect(0, 0, 0, 0);
     cux = cuy = cy = cx = top_off = in_seq = s_on = map_n = ln = lp = nun = run = asked = sy = sx = 0; hsave = 0; hpos = nhist; fg = C_TEXT; return 1;
 }
 void term_init(void) { blank(); }
@@ -58,6 +59,17 @@ int term_close(void) {
     for (nt--, i = cur; i < nt; i++) tm[i] = tm[i + 1]; if (cur == nt) cur--; pack(tm[cur].mem, 0); if (hpos > nhist) hpos = nhist; return 1;
 }
 int term_count(void) { return nt; }
+extern int *nobreak; static int at_prompt, behind;                /* at_prompt: read_line() is waiting for a key. behind: a program writes in its terminal, which need not be the one with the keys */
+/* ---- programs that keep a terminal (lx.c) ---- */
+int term_job(void) { return sys.tab ? 0 : tm[cur].job; }                                  /* the one in the terminal that has the keys */
+int term_waits(void) { return at_prompt; }                                                  /* read_line() waits for a key, and does not mind to get none */
+void term_keep(int j) { tm[cur].job = j; }
+int term_width(int i, int *h) { Rect r = i >= 0 && i < nt && tm[i].r.w > 10 && tm[i].r.h > 3 ? tm[i].r : sys.view; *h = r.h > 3 ? r.h : 25; return r.w <= 10 ? 80 : r.w < MAXC ? r.w : MAXC; }
+/* what is printed from here to term_back() goes to terminal i, whatever is going on in the current one */
+static struct { int cur, cap, prompt; u32 out; } from_;
+void term_into(int i) { from_.cur = cur; from_.cap = cap_on; from_.prompt = at_prompt; from_.out = term_out; cap_on = at_prompt = 0; behind = 1; (*nobreak)++; to(i); }
+void term_done(void) { tm[cur].job = asked = 0; }
+void term_back(void) { to(from_.cur); cap_on = from_.cap; at_prompt = from_.prompt; term_out = from_.out; behind = 0; (*nobreak)--; if (tm[cur].job) cux = cx, cuy = cy; }
 void term_wheel(int i, Key k) { int c = cur; if (i < 0 || i >= nt) return; to(i); term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); to(c); }
 static void newline(void) { cy++; cx = 0; LEN(cy) = 0; cont[cy % LINES] = 0; }
 static void wrap(void) { newline(); cont[cy % LINES] = 1; }
@@ -73,7 +85,7 @@ static void putch(int c) {
     l[cx].ch = c; l[cx].fg = fg; cx++;
     if (cx > LEN(cy)) LEN(cy) = cx;
 }
-static u64 lastfull, drawn; static int at_prompt;                /* read_line() is waiting for a key */
+static u64 lastfull, drawn;
 static void draw(Rect v, int mine);
 static void refresh(void) { if (ticks_ms() - lastfull > (side_terms() ? 150 : 500)) { lastfull = ticks_ms(); redraw(); } else if (sys.tab == 0 && tile_term()) { draw(tm[cur].r, 1); tray_draw(); flush(); } last = ticks_ms(); }
 void con_write(const char *s, size_t n) {
@@ -85,7 +97,7 @@ void con_write(const char *s, size_t n) {
         for (; n; n--, s++) { if (in_seq) { in_seq = 0; continue; } if (*s == 1) { in_seq = 1; continue; } cap_buf[cap_n++] = *s; }
         cap_buf[cap_n] = 0; return;
     }
-    if (at_prompt) { at_prompt = 0; if (cx) { cx = LEN(cy); newline(); } }              /* a message while somebody types: on a line of its own */
+    if (at_prompt && !tm[cur].job) { at_prompt = 0; if (cx) { cx = LEN(cy); newline(); } }              /* a message while somebody types: on a line of its own */
     while (n) {
         size_t k = n > 250 ? 250 : n;
         while (k < n && k < 254 && (s[k] & 0xC0) == 0x80) k++;
@@ -98,7 +110,7 @@ void con_write(const char *s, size_t n) {
             { const char *s0 = p; c = utf8_next(&p); putch(c); klog("%.*s", (int)(p - s0), s0); }
         }
     }
-    top_off = 0;
+    top_off = 0; if (behind) return;
     if (ticks_ms() - last > 40) refresh();
     check_break();
 }
@@ -191,6 +203,7 @@ void term_tile(int i, Rect r, int front, int many) {
 }
 
 /* ---- line editor ---- */
+int lx_break(int j, Key k); void lx_key(int j, Key k); extern int brk_flag;
 int prompt_again;                                            /* set when something printed while a prompt was open */
 static void u8put(char **o, int c) { char *p = *o; if (c < 0x80) *p++ = c; else if (c < 0x800) *p++ = 0xC0 | c >> 6, *p++ = 0x80 | c & 63; else *p++ = 0xE0 | c >> 12, *p++ = 0x80 | c >> 6 & 63, *p++ = 0x80 | c & 63; *o = p; }
 static void to8(char *o) { int i; for (i = 0; i < ln; i++) u8put(&o, lb[i]); *o = 0; }
@@ -217,25 +230,26 @@ int wren_tick(void);
 static char *shell_prompt(void) { static char p[400]; extern char user_name[]; snprintf(p, sizeof p, T_PC "%s@sildenOS" T_SUB ":" T_TEXT "%s" T_SUB " [%s%s]" T_HI "$ ", user_name, sys.cwd, sys.snapshot, sys.dirty ? "*" : ""); return p; }
 /* prompt 0: a command for the shell, from whichever terminal Enter is pressed in; that one is the current one then */
 char *read_line(const char *prompt) {
-    static char out[3100]; int i; asked = 0;
+    static char out[3100]; int i, j; asked = 0;
 again:
     if (!asked) { ln = lp = 0; undo_forget(); hpos = nhist; free(hsave); hsave = 0; asked = 1; }
-    prompt_again = 0; if (whole) term_unselect();
-    if (cx) newline();
-    printf("%s" T_TEXT, prompt ? prompt : shell_prompt()); sy = cy; sx = cx;
+    prompt_again = 0; if (whole) term_unselect(); j = prompt ? 0 : tm[cur].job;      /* j: a program has this terminal, there is no prompt until it ends */
+    if (cx && !j) newline();
+    if (!j) printf("%s" T_TEXT, prompt ? prompt : shell_prompt()); sy = cy; sx = cx;
     for (;;) {
         Key k; int px = 0, py = 0, was; u32 out;
         if (!prompt && (i = tiles_pending()) >= 0 && i != cur) { s_on = 0; to(i); if (!asked) goto again; }      /* another window has got the keys meanwhile */
+        if (!j != !(prompt ? 0 : tm[cur].job)) goto again; if (j) { cux = cx; cuy = cy; cur_on = 1; } else {
         /* repaint the line from the end of the prompt */
         for (i = sy + 1; i <= cy; i++) LEN(i) = 0;
         cy = sy; cx = sx; LEN(cy) = sx; fg = C_HI;
         for (i = 0; i <= ln; i++) { if (cx >= width()) wrap(); if (i == lp) px = cx, py = cy; if (i < ln) putch(lb[i]); }
-        fg = C_TEXT; cux = px; cuy = py; cur_on = 1;
+        fg = C_TEXT; cux = px; cuy = py; cur_on = 1; }
         /* Keys that are already waiting are handled before the screen is drawn again, so a held arrow key
            never falls behind; the screen still updates at least every 40 ms. */
         if (ticks_ms() - drawn < 40 && ((k = getkey(0)).ch || k.key)) ;
         else { int w; u64 t0 = ticks_us(); redraw(); slow_step("drawing", t0); t0 = ticks_us(); drawn = ticks_ms(); w = wren_tick(); slow_step("a program's timer", t0); out = term_out; at_prompt = 1; k = getkey(w); at_prompt = 0; if (term_out != out && !k.ch && !k.key) goto again; }      /* a message came: the prompt goes below it */
-        cur_on = 0;
+        cur_on = 0; if (j) { brk_flag = 0; if (sys.tab == 0 && lx_break(j, k)) continue; }
         if (!k.ch && !k.key) { zoom_tick(); if (sys.tick) sys.tick(); continue; }
         if (!sys.confirmed) snap_confirm();
         was = s_on && whole == cur + 1; may = !prompt; i = handle_global_key(k); may = 0; if (prompt_again || !asked) goto again; if (i) continue;                     /* not asked: a terminal that has no prompt yet */
@@ -249,7 +263,7 @@ again:
         if (k.key == K_PGDN) { term_scroll(-sys.view.h / 2); continue; }
         if (k.key == K_WHEELUP || k.key == K_WHEELDOWN) { term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); continue; }
         if (k.key >= K_CLICK) continue;                            /* clicks do nothing in the terminal */
-        top_off = 0;
+        top_off = 0; if (j) { lx_key(j, k); continue; }
         if (k.ctrl && k.ch == 'z') { undo(); continue; }
         if (k.ctrl && k.ch == 'a') {                               /* everything typed on this line, without the prompt */
             if (!ln) continue; lp = ln; s_y0 = sy; s_x0 = sx; s_y1 = cy; s_x1 = cx - 1; if (s_x1 < 0) { s_y1--; s_x1 = LEN(s_y1) - 1; } s_on = 1; whole = cur + 1; continue;

@@ -39,7 +39,7 @@ The goal is an OS without a part that you cannot change. Do whatever you want wi
 - **Tested from afar**: `testlink on` lets another PC on your network type, look at the screen and install builds on a test machine. Off by default, encrypted, and only with a code.
 - **USB drives and zip files**, FAT32 and exFAT, and NTFS to read. The other drives in the PC can be added: `drives`.
 - **Firefox**, the genuine one, as a program among the others: no Linux underneath and no virtual PC to start. With sound, and shut in a space of its own.
-- **Steam**, in a small virtual PC of its own: `steam install`. Windows games run through Proton, on the entire screen, also those on a Windows drive in the same PC. The processor does the drawing so far, so it is for light games. AMD processors only.
+- **Steam**, in a window of its own beside Firefox and a small virtual PC: `steam install`. Windows games run through Proton, on the entire screen, also those on a Windows drive in the same PC. The processor does the drawing so far, so it is for light games. AMD processors only.
 - **Programs made for Linux**, run the same way, so far in the terminal: `lx` opens a shell, `claude connect` lets you use the PC from claude.ai/code.
 - **Tools for programmers**: `tools install` fetches git, gcc, make and Python. sildenOS can be built on sildenOS.
 - **STDfs**, the Silden Technology Drive file system, made for M.2 drives. Your files are on it: a power cut never leaves half a file, and damage is noticed. *It is new: keep copies.* The part the PC starts from stays on FAT32, because firmware reads nothing else.

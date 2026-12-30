@@ -330,7 +330,7 @@ void vm_late(char *o, int n) { snprintf(o, n, "%u timers late, up to %d ms; %u c
 void vm_poll(void) { if (!M.on) return; wake_late(); if (M.npool < POOL) { u64 t = ticks_us(); M.wants = 0; while (M.npool < POOL && refill(1) && ticks_us() - t < 5000); } vmdev_poll(); linux_watch(); }
 /* the main core's rest while Linux runs: until a request, an interrupt, or the time is over */
 u64 vm_due(void);
-void vm_rest(int ms) { static int can = -1; u64 end = rdtsc_() + M.tsc_khz * ms, due = vm_due(); u32 seen = vm_work, c[4]; if (can < 0) { cpuid2(1, 0, c); can = (c[2] >> 3 & 1) && !(c[2] >> 31); } if (vmdev_busy() || M.wants) return; if (due && due < end) end = due; while (vm_work == seen && !M.stop && rdtsc_() < end) { if (can && (end != due || rdtsc_() + M.tsc_khz < end)) vm_doze(&vm_work, seen); else BS->Stall(50); } }      /* a picture that waits is shown on time: the last millisecond before it without sleep */
+void vm_rest(int ms) { static int can = -1; u64 end = rdtsc_() + M.tsc_khz * ms, due = vm_due(); u32 seen = vm_work, prog = works_[0], c[4]; if (can < 0) { cpuid2(1, 0, c); can = (c[2] >> 3 & 1) && !(c[2] >> 31); } if (vmdev_busy() || M.wants) return; if (due && due < end) end = due; while (vm_work == seen && works_[0] == prog && !M.stop && rdtsc_() < end) { if (can && (end != due || rdtsc_() + M.tsc_khz < end)) vm_doze(&vm_work, seen); else BS->Stall(50); } }      /* a picture that waits is shown on time: the last millisecond before it without sleep */
 static void vm_stop(void) {                                                   /* all cores back */
     int i; u64 t = ticks_ms(); if (!M.on) return; vmdev_stop(); M.stop = 1; for (i = 0; i < M.n; i++) { while (!task_done(M.v[i].task) && ticks_ms() - t < 3000) { int k; smp_serve(); for (k = 0; k < M.n; k++) kick(&M.v[k]); BS->Stall(200); } if (!task_done(M.v[i].task)) { klog("vm: core %d does not come back\n", i); return; } task_join(M.v[i].task); } M.on = 0; M.ended = ticks_ms();
 }
@@ -365,7 +365,7 @@ int linux_begin(int w, int h, const char *extra, char *why, int n) {
 }
 /* did it end by itself? Then everything back. The last lines it wrote go to the log */
 void linux_watch(void) {
-    static char l[400]; static int nl; while (M.on && !M.quiet && M.tail != M.head) { char x = M.ring[M.tail++ % RING]; if (x == '\n' || nl > 390) { l[nl] = 0; nl = 0; klog("LINUX %s\n", l); if (l[0] == '@') linux_said(l + 1); } else if (x != '\r') l[nl++] = x; }
+    static char l[400]; static int nl; while (M.on && !M.quiet && M.tail != M.head) { char x = M.ring[M.tail++ % RING]; if (x == '\n' || nl > 390) { l[nl] = 0; nl = 0; klog("LINUX %s\n", l); if (l[0] == '@') { int web_seat(int k), w = web_seat(steam_on); linux_said(l + 1); web_seat(w); } } else if (x != '\r') l[nl++] = x; }
     if (!M.on || !M.stop || M.quiet) return; vm_stop(); snprintf(ended_, sizeof ended_, M.why == W_OFF ? "Linux has switched itself off." : "Linux has ended: %s", M.msg); klog("vm: %s\n", ended_); if (!M.on) vm_free();
 }
 int c_linux(int c, char **v) {

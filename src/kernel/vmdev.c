@@ -10,7 +10,7 @@ u8 *share_in(void); u8 *share_ask(u32 n, u32 room, u32 *len); void share_end(voi
 static const u8 id_[ND] = { 5, 2, 2, 1, 18, 18, 16, 4, 9, 25, 2, 2, 2, 2 }, irq_[ND] = { 5, 9, 10, 11, 12, 14, 3, 6, 15, 7, 13, 13, 13, 13 }, nq_[ND] = { 3, 1, 1, 2, 2, 2, 2, 1, 1, 4, 1, 1, 1, 1 };
 typedef struct { u32 num, ready; u64 desc, avail, used; u16 last, done; } Q;
 typedef struct { u32 on, status, fsel, dsel, qsel, gen; volatile u32 isr, kick; u64 drv; Q q[4]; u8 cfg[256]; int sel, sub; } Dev;
-static Dev dev[ND]; static int running, scrw, scrh; volatile u32 vm_work; static volatile int ilock;
+static Dev dev[ND]; static int running, scrw, scrh; static volatile int ilock;
 typedef struct { u8 *p; u32 n; int w; } Seg;                                 /* a piece of a request; w: Linux wants something written there */
 int xchg_(volatile int *p, int v); void pause_(void); u64 rdtsc_(void); void or_(volatile u32 *p, u32 v);
 
@@ -313,16 +313,16 @@ static void share(void) {
 /* ---- sound (5.14 of the standard) ----
  * One stream that only plays, 48 kHz, 16 bits, two channels: Linux makes everything else into that. The pieces go to audio.c at once, and Linux gets each
  * one back a fifth of a second before it has been heard, with the number of how much is still to come: so there is more in reserve, and picture and sound stay together. Volume and mute are sildenOS' own. */
-int audio_volume(int *mute); void live_reset(void); void live_play(int on); int live_room(void); void live_put(const i16 *p, int n); i64 live_heard(void); i64 live_written(void);
+int audio_volume(int *mute); void live_reset(int k); void live_play(int k, int on); int live_room(int k); void live_put(int k, const i16 *p, int n); i64 live_heard(int k), live_written(int k);
 enum { NPEND = 64, EARLY = 9600 }; static struct { int head; u8 *st; i64 end; } pend[NPEND]; static int npend;
 /* Never the whole buffer at once, also when all of it is late: Linux keeps its place as a remainder of the buffer, so a whole one looks like nothing, and it would wait for ever */
 static void sound_back(int all) {
     static u64 gave; u64 t = ticks_ms(); int most = all ? NPEND : t - gave >= 15 ? 3 : (int)(t - gave) / 5;
-    i64 h = npend ? live_heard() : 0; int i = 0, k; while (i < npend && i < most && (all || pend[i].end <= h + EARLY)) { gave = t; if (pend[i].st) *(u32 *)pend[i].st = 0x8000, *(u32 *)(pend[i].st + 4) = pend[i].end > h ? (u32)(pend[i].end - h) * 4 : 0; done(SOUND, 2, pend[i].head, 8); i++; }
+    i64 h = npend ? live_heard(1) : 0; int i = 0, k; while (i < npend && i < most && (all || pend[i].end <= h + EARLY)) { gave = t; if (pend[i].st) *(u32 *)pend[i].st = 0x8000, *(u32 *)(pend[i].st + 4) = pend[i].end > h ? (u32)(pend[i].end - h) * 4 : 0; done(SOUND, 2, pend[i].head, 8); i++; }
     if (i) { for (k = i; k < npend; k++) pend[k - i] = pend[k]; npend -= i; }
 }
 static void sound_in(int away) {
-    static Seg s[140]; static i16 b[16384]; int n, head, i; while (npend < NPEND && (away || live_room() >= 8192) && (n = take(&dev[SOUND].q[2], s, 140, &head)) >= 0) { u32 l = gather(s, n, 0, b, 4, sizeof b); if (!away) live_put(b, l / 4); pend[npend].st = 0; for (i = 0; i < n; i++) if (s[i].w && s[i].n >= 8) pend[npend].st = s[i].p; pend[npend].head = head; pend[npend++].end = live_written(); }
+    static Seg s[140]; static i16 b[16384]; int n, head, i; while (npend < NPEND && (away || live_room(1) >= 8192) && (n = take(&dev[SOUND].q[2], s, 140, &head)) >= 0) { u32 l = gather(s, n, 0, b, 4, sizeof b); if (!away) live_put(1, b, l / 4); pend[npend].st = 0; for (i = 0; i < n; i++) if (s[i].w && s[i].n >= 8) pend[npend].st = s[i].p; pend[npend].head = head; pend[npend++].end = live_written(1); }
 }
 static void sound(void) {
     Seg s[8]; int n, m, head; u32 h[8], a[10], len;
@@ -331,8 +331,8 @@ static void sound(void) {
         switch (h[0]) {
         case 0x100: if (h[1] || h[2] != 1) { a[0] = 0x8001; break; } *(u64 *)(a + 3) = 1 << 5; *(u64 *)(a + 5) = 1 << 7; ((u8 *)(a + 7))[1] = ((u8 *)(a + 7))[2] = 2; len = 36; break;      /* what it can: S16, 48000, out, 2 channels */
         case 0x101: { u8 *p = (u8 *)(h + 5); if (h[1] || p[0] != 2 || p[1] != 5 || p[2] != 7) a[0] = 0x8002; break; }
-        case 0x102: if (h[1]) { a[0] = 0x8001; break; } sound_back(1); live_reset(); break; case 0x103: live_play(0); do { sound_in(1); m = npend; sound_back(1); } while (m); live_reset(); break;
-        case 0x104: sound_in(0); live_play(1); break; case 0x105: live_play(0); break; default: a[0] = 0x8002; }
+        case 0x102: if (h[1]) { a[0] = 0x8001; break; } sound_back(1); live_reset(1); break; case 0x103: live_play(1, 0); do { sound_in(1); m = npend; sound_back(1); } while (m); live_reset(1); break;
+        case 0x104: sound_in(0); live_play(1, 1); break; case 0x105: live_play(1, 0); break; default: a[0] = 0x8002; }
         done(SOUND, 0, head, gather(s, n, 1, a, 0, len)); }
     sound_in(0);
 }
@@ -365,4 +365,4 @@ void vmdev_start(char *cmd, int cn, const char *root, const char *data, int w, i
     for (i = ROOT; i <= DATA; i++) *(u32 *)(dev[i].cfg + 12) = 126, *(u32 *)(dev[i].cfg + 20) = 512;
     for (i = 0; i < ND; i++) if (dev[i].on) n += snprintf(cmd + n, cn - n, " virtio_mmio.device=512@0x%x:%d", (u32)VM_MMIO + i * 512, irq_[i]); running = 1;
 }
-void vmdev_stop(void) { int i; if (!running) return; { char t[200]; vm_pace(t, sizeof t); if (last_.n) klog("pictures: %s\n", t); } while (xchg_(&slock, 1)) pause_(); running = 0; npend = 0; xchg_(&slock, 0); share_end(); live_play(0); live_reset(); for (i = 0; i < 2; i++) if (file[i]) { if (i) { nfl = 0; put_out(dseq, -1); if (wbad) klog("vm: the disk did not take everything\n"); fat_sync(1); file[i]->Flush(file[i]); file_locked[0][0] = 0; own = 0; } file_same(i, 1); file[i]->Close(file[i]); file[i] = 0; } free(table); table = 0; for (i = 0; i < NRES; i++) free(res[i].e); memset(res, 0, sizeof res); shown_ = 0; free(rowbuf); rowbuf = 0; }
+void vmdev_stop(void) { int i; if (!running) return; { char t[200]; vm_pace(t, sizeof t); if (last_.n) klog("pictures: %s\n", t); } while (xchg_(&slock, 1)) pause_(); running = 0; npend = 0; xchg_(&slock, 0); share_end(); live_play(1, 0); live_reset(1); for (i = 0; i < 2; i++) if (file[i]) { if (i) { nfl = 0; put_out(dseq, -1); if (wbad) klog("vm: the disk did not take everything\n"); fat_sync(1); file[i]->Flush(file[i]); file_locked[0][0] = 0; own = 0; } file_same(i, 1); file[i]->Close(file[i]); file[i] = 0; } free(table); table = 0; for (i = 0; i < NRES; i++) free(res[i].e); memset(res, 0, sizeof res); shown_ = 0; free(rowbuf); rowbuf = 0; }

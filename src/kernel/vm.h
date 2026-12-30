@@ -5,7 +5,8 @@
 u8 *vm_mem(u64 a);                                               /* Linux's address -> ours; 0 when it has no memory there. Gives it some if it was not used yet */
 void vm_memory_back(u64 a, u64 n);                               /* main core: Linux does not need this part now */
 void vm_line(int irq, int on);                                   /* a device's signal line */
-extern volatile u32 vm_work;                                     /* counts what the main core has been asked for */
+extern volatile u32 works_[16];
+#define vm_work works_[1]                                     /* counts what the main core has been asked for */
 /* vmdev.c */
 #define VM_MMIO 0xD0000000ULL
 void vmdev_start(char *cmdline, int n, const char *root, const char *data, int w, int h);

@@ -79,7 +79,8 @@ static void heap_hold(int on) {
 static void heap_drop(void) { if (hlock && howner == thread_id()) { howner = -1; hlock = 0; } }
 
 /* ---- requests to the main core ---- */
-volatile u32 lx_work;                                                        /* counts what the main core should look at soon (fox.c sleeps until it changes) */
+volatile u32 works_[16] __attribute__((aligned(64)));
+#define lx_work works_[0]                                                        /* counts what the main core should look at soon (fox.c sleeps until it changes) */
 int on_main(int (*fn)(void *), void *arg) {
     Thr *t = me(); int r;
     if (!t) return fn(arg);
@@ -309,7 +310,7 @@ static void kill_tasks(int par, u64 lo, u64 hi) {                            /* 
 }
 void smp_forget(u64 base, u64 size) { kill_tasks(0, base, base + size); }    /* live code is about to be removed */
 void smp_stop(void) {                                                       /* before a restart, or to change the settings */
-    web_halt();
+    web_halt(); lx_terms_end();
     int i, n; u64 t0; if (!nt) { started = 0; return; }
     kill_tasks(0, 0, ~(u64)0); lock(&qlock); for (i = 0; i < nt; i++) thr[i].leave = 1; unlock(&qlock);
     for (t0 = ticks_ms(); ticks_ms() - t0 < 200; pause_()) { for (i = n = 0; i < nt; i++) if (thr[i].state == READY) { n++; if (use_hlt) nmi(&thr[i]); } if (!n) break; BS->Stall(100); }

@@ -107,7 +107,7 @@ int select_key(Key k) {
     if (k.key == K_DRAG || k.key == K_HOLD) {
         int x = k.key == K_DRAG ? sys.sx : sys.mx, y = k.key == K_DRAG ? sys.sy : sys.my;
         if (k.key == K_HOLD || !target) {                                     /* it begins */
-            on = 0; target = canvas_at(x, y) ? 4 : sys.tab == 0 && in(sys.view, x, y) ? 1 : editor() && ed_text_at(x, y) ? 2 : 3;
+            on = 0; target = canvas_over(x, y) ? 4 : sys.tab == 0 && in(sys.view, x, y) ? 1 : editor() && ed_text_at(x, y) ? 2 : 3;
             if (target != 1) term_unselect();
             if (target == 3 && k.key == K_DRAG) { pane(x, y); x0 = x; y0 = y; on = 1; }
             if (target == 3 && k.key == K_HOLD) word(x, y);
@@ -121,7 +121,7 @@ int select_key(Key k) {
         target = 0; return 1;
     }
     if (k.key == K_DCLICK && sys.tab == 0 && in(sys.view, sys.mx, sys.my)) { on = 0; term_select(k); return 1; }
-    if (k.key == K_DCLICK && canvas_at(sys.mx, sys.my)) { on = 0; page_select(k); return 1; }
+    { int canvas_over(int x, int y); if (k.key == K_DCLICK && !canvas_at(sys.mx, sys.my) && canvas_over(sys.mx, sys.my)) return 0; } if (k.key == K_DCLICK && canvas_at(sys.mx, sys.my)) { on = 0; page_select(k); return 1; }
     if (k.key == K_CLICK) { select_clear(); target = 0; return 0; }
     if (k.key == K_ESC && on) { on = 0; return 1; }
     if (k.key || k.ch) { on = 0; if (k.key != K_WHEELUP && k.key != K_WHEELDOWN && k.key != K_ZOOMIN && k.key != K_ZOOMOUT) term_unselect(); if (k.key == K_ESC) page_unselect(); }

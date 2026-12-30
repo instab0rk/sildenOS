@@ -88,18 +88,33 @@ static u32 *fx_row(int y) { FoxPic *p = fox_pic; return up && p && p->px && y >=
 static int fx_news(int *y0, int *y1) { int r = 0; if (!up || fox_y0 >= fox_y1) return 0; while (xchg_(&fox_lock, 1)) pause_(); if (fox_y0 < fox_y1) *y0 = fox_y0, *y1 = fox_y1, r = 1; fox_y0 = fox_y1 = 0; xchg_(&fox_lock, 0); return r; }
 /* ---- one or the other ---- */
 int vm_row_(int); u32 *vm_row(int y); int vm_screen(int *w, int *h), vm_news(int *a, int *b), linux_begin(int w, int h, const char *extra, char *why, int n), vm_able(char *why, int n), vm_running(void), vm_frozen(void), linux_memory(void), vm_load(u64 *ms); const char *linux_ended(void); void vm_painted(int seen), vm_resize(int w, int h), vm_size_tick(void), vm_say(const char *s), vm_halt(void), vm_goodbye(void), vm_freeze(int on), vm_link(int on), vm_rest(int ms), linux_quit(void), vm_input(int dev, int type, int code, int val); extern int vm_every; extern u32 vm_frames; extern u64 vm_rx, lxnet_in;
-int web_direct(void) { return direct; } int web_how(int d) { if (up || vm_running()) return 0; direct = d; return 1; }
-int web_running(void) { return up || vm_running(); } int web_frozen(void) { return up ? frozen : vm_frozen(); }
-int web_begin(int w, int h, const char *x, char *why, int n) { return direct ? fx_begin(w, h, x, why, n) : linux_begin(w, h, x, why, n); } int web_able(char *why, int n) { return direct ? box_able(why, n) : vm_able(why, n); }
-const char *web_ended(void) { return direct ? ended : linux_ended(); } void web_say(const char *s) { if (up) fx_say(s); else vm_say(s); } void web_input(int dev, int t, int c, int v) { if (up) fx_input(dev, t, c, v); else vm_input(dev, t, c, v); }
-int web_screen(int *w, int *h) { return up ? fx_screen(w, h) : vm_screen(w, h); } u32 *web_row(int y) { return up ? fx_row(y) : vm_row(y); } int web_news(int *a, int *b) { return up ? fx_news(a, b) : vm_news(a, b); }
-void fm_shown(void); void web_painted(int seen) { if (!up) vm_painted(seen); else fm_shown(); } void web_link(int on) { if (!up) vm_link(on); else lx_wake(); } void web_size_tick(void) { snd_main(1); if (up) fx_tick(); else vm_size_tick(); lx_idle(); }
-void web_resize(int w, int h) { static u64 at; if (!up) { vm_resize(w, h); return; } if (ticks_ms() - at < 200) return; at = ticks_ms(); fox_w = w; fox_h = h; ev(FE_SIZE, w, h, 0, 0); }
-void web_freeze(int on) { if (!up) { vm_freeze(on); return; } frozen = on; fox_every = on ? 1000000 : 16667; lx_wake(); }
-void web_every(int us) { vm_every = us; if (!frozen) fox_every = us; } u32 web_frames(void) { return up ? fox_drawn - drawn0 : vm_frames; } u64 web_rx(void) { return up ? lxnet_in : vm_rx; }
-void web_halt(void) { u64 t = ticks_ms(); if (!up) { vm_halt(); return; } asked_off = 1; while (up && ticks_ms() - t < 5000) { job[1].sig = job[2].sig = 99; lx_wake(); smp_serve(); fx_tick(); lxnet_pump(); BS->Stall(500); } lx_disk(1); }
-void web_goodbye(void) { u64 t = ticks_ms(); int said = 0; if (!up) { vm_goodbye(); return; } if (installing_ || !fox_windows) { web_halt(); return; } web_freeze(0); set_status(C_TEXT, "Firefox is being closed ..."); redraw(); asked_off = 1; linux_quit(); while (up && ticks_ms() - t < 14000) { smp_serve(); fx_tick(); lxnet_pump(); if (!said && ticks_ms() - t > 5000) said = 1, fx_say("off"); BS->Stall(500); } if (up) web_halt(); lx_disk(1); set_status(C_TEXT, "Ready"); }
-int web_memory(void) { return up ? (int)(pg_used() >> 8) : linux_memory(); } int web_load(u64 *ms) { extern int lx_load(u64 *ms); return up ? lx_load(ms) : vm_load(ms); }
-/* the main core has nothing to do for so long: until a helper wants something */
+/* seat_: for whom the web_... functions work just now (web_seat() in linux.c): 0 the WEB tab, 1 the STEAM tab, which always has the virtual machine */
+extern int steam_on; int seat_, web_seat(int k); static int still_;
+int web_direct(void) { return !seat_ && direct; } int web_how(int d) { if (up || (vm_running() && !steam_on)) return 0; direct = d; return 1; }
+int web_on_(int k) { return k ? steam_on && vm_running() : up || (!steam_on && vm_running()); } int web_on(void) { return web_on_(seat_); } int web_running(void) { return up || vm_running(); }
+static int fx(void) { return !seat_ && up; } static int vm_(void) { return steam_on == seat_; }      /* whom it goes to; neither: nothing runs there */
+int web_still(void) { return fx() ? frozen : vm_() && vm_frozen(); } int web_awake(void) { return (up && !frozen) || (vm_running() && !vm_frozen()); }
+static const char taken[] = "Steam has the virtual machine just now, and Firefox is set to run in one too (browser how direct changes that)";
+int web_able(char *why, int n) { if (web_direct()) return box_able(why, n); if (!vm_()) { snprintf(why, n, "%s", taken); return 0; } return vm_able(why, n); }
+int web_begin(int w, int h, const char *x, char *why, int n) { if (web_direct()) return fx_begin(w, h, x, why, n); if (!vm_()) { snprintf(why, n, "%s", taken); return 0; } return linux_begin(w, h, x, why, n); }
+const char *web_ended(void) { return web_direct() ? ended : linux_ended(); } void web_say(const char *s) { if (fx()) fx_say(s); else if (vm_()) vm_say(s); }
+void web_input_to(int k, int dev, int t, int c, int v) { if (!k && up) fx_input(dev, t, c, v); else if (steam_on == k) vm_input(dev, t, c, v); } void web_input(int dev, int t, int c, int v) { web_input_to(seat_, dev, t, c, v); }
+int web_screen(int *w, int *h) { return fx() ? fx_screen(w, h) : vm_() && vm_screen(w, h); } u32 *web_row(int y) { return fx() ? fx_row(y) : vm_() ? vm_row(y) : 0; } int web_news(int *a, int *b) { return fx() ? fx_news(a, b) : vm_() && vm_news(a, b); }
+u32 *fox_row(int y) { return up ? fx_row(y) : steam_on ? 0 : vm_row(y); } u32 *steam_row(int y) { return steam_on ? vm_row(y) : 0; }      /* for screen.c, on any thread */
+void fm_shown(void); void web_painted(int seen) { if (fx()) fm_shown(); else if (vm_()) vm_painted(seen); } void web_link(int on) { if (fx()) lx_wake(); else if (vm_()) vm_link(on); }
+void web_size_tick(void) { if (!seat_) { snd_main(1); if (up) fx_tick(); lx_idle(); } if (!fx() && vm_()) vm_size_tick(); }
+void web_resize(int w, int h) { static u64 at; if (!fx()) { if (vm_()) vm_resize(w, h); return; } if (ticks_ms() - at < 200) return; at = ticks_ms(); fox_w = w; fox_h = h; ev(FE_SIZE, w, h, 0, 0); }
+static void fx_freeze(int on) { frozen = on; fox_every = on ? 1000000 : 16667; lx_wake(); }
+void web_freeze(int on) { if (fx()) fx_freeze(on); else if (vm_()) vm_freeze(on); }
+/* both of them for a moment, for screen.c */
+void web_pause(int on) { if (on) { still_ = (up && !frozen) | (vm_running() && !vm_frozen()) << 1; if (still_ & 1) fx_freeze(1); if (still_ & 2) vm_freeze(1); return; } if (still_ & 1 && up) fx_freeze(0); if (still_ & 2) vm_freeze(0); still_ = 0; }
+void web_every(int us) { if (vm_()) vm_every = us; if (!seat_ && !frozen) fox_every = us; } u32 web_frames(void) { return fx() ? fox_drawn - drawn0 : vm_() ? vm_frames : 0; } u32 web_pictures(void) { return fox_drawn + vm_frames; } u64 web_rx(void) { return fx() ? lxnet_in : vm_() ? vm_rx : 0; }
+static void fox_halt(void) { u64 t = ticks_ms(); int w; if (!up) return; w = web_seat(0); asked_off = 1; while (up && ticks_ms() - t < 5000) { job[1].sig = job[2].sig = 99; lx_wake(); smp_serve(); fx_tick(); lxnet_pump(); BS->Stall(500); } lx_disk(1); web_seat(w); }
+static void fox_goodbye(void) { u64 t = ticks_ms(); int said = 0, w; if (!up) return; if (installing_ || !fox_windows) { fox_halt(); return; } w = web_seat(0); fx_freeze(0); set_status(C_TEXT, "Firefox is being closed ..."); redraw(); asked_off = 1; linux_quit(); while (up && ticks_ms() - t < 14000) { smp_serve(); fx_tick(); lxnet_pump(); if (!said && ticks_ms() - t > 5000) said = 1, fx_say("off"); BS->Stall(500); } if (up) fox_halt(); lx_disk(1); set_status(C_TEXT, "Ready"); web_seat(w); }
+static void vm_bye(void) { int w = web_seat(steam_on); vm_goodbye(); web_seat(w); }
+void seat_halt(void) { if (!seat_) fox_halt(); if (vm_()) vm_halt(); } void seat_goodbye(void) { if (!seat_) fox_goodbye(); if (vm_()) vm_bye(); }      /* only the one whose turn it is */
+void web_halt(void) { fox_halt(); vm_halt(); } void web_goodbye(void) { fox_goodbye(); vm_bye(); }                  /* everything */
+int web_memory(int k) { return !k && up ? (int)(pg_used() >> 8) : steam_on == k ? linux_memory() : 0; } int web_load(int k, u64 *ms) { extern int lx_load(u64 *ms); return !k && up ? lx_load(ms) : vm_load(ms); } int web_stands(int k) { return !k && up ? frozen : vm_frozen(); }
+/* the main core has nothing to do for so long: until a helper wants something. vm_rest() wakes up for programs as well */
 void vm_doze(volatile u32 *p, u32 seen); void cpuid2(u32 leaf, u32 sub, u32 *out);
-void web_rest(int ms) { static int can = -1; static u32 seen; u32 c[4]; u64 end; if (!up) { vm_rest(ms); return; } end = rdtsc_() + tsc_ms() * ms; if (can < 0) { cpuid2(1, 0, c); can = (c[2] >> 3 & 1) && !(c[2] >> 31); } while (lx_work == seen && rdtsc_() < end) { if (can && rdtsc_() + tsc_ms() < end) vm_doze(&lx_work, seen); else BS->Stall(50); } seen = lx_work; }
+void web_rest(int ms) { static int can = -1; static u32 seen; u32 c[4]; u64 end; if (vm_running() && !vm_frozen()) { if (lx_work == seen) vm_rest(ms); seen = lx_work; return; } end = rdtsc_() + tsc_ms() * ms; if (can < 0) { cpuid2(1, 0, c); can = (c[2] >> 3 & 1) && !(c[2] >> 31); } while (lx_work == seen && rdtsc_() < end) { if (can && rdtsc_() + tsc_ms() < end) vm_doze(&lx_work, seen); else BS->Stall(50); } seen = lx_work; }

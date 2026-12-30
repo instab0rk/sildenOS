@@ -156,7 +156,11 @@ static void let(void) { if (!--lk_n) lk_by = -1, xchg_(&lk, 0); }
 static int gain(void) { return muted ? 0 : volume * volume * 65536 / 10000; }
 static void drop(Src *s) { int i; if (s->job >= 0) { s->quit = 1; task_join(s->job); } hold(1); for (i = 0; i < MOST; i++) if (src[i] == s) src[i] = 0; if (s == song) song = 0, paused = 0; let(); if (s->own) free(s->pcm); free(s); }
 /* what comes in little by little: Firefox, through vmdev.c. 48 kHz, two channels. w: frames that came, h: frames that were heard, from: when the first one is heard */
-enum { LIVE = 65536 }; static struct { i16 *r; i64 w, h, from, cut, join, end; int on; u64 t; } L;      /* a hole: it fades out before frame cut and in from frame join on. end: after a stop, until when the last bit fades out */
+enum { LIVE = 65536 }; typedef struct { i16 *r; i64 w, h, from, cut, join, end; int on; u64 t; } Live; static Live live_[2];
+#define L (*l_)                                                      /* 0: programs of lx.c, so Firefox; 1: the Linux of vm.c, so Steam. Both can play at once */
+#define EACH(l) Live *l; for (l = live_; l < live_ + 2; l++)
+#define LIVES (live_[0].on || live_[1].on)
+/* a hole: it fades out before frame cut and in from frame join on. end: after a stop, until when the last bit fades out */
 enum { SOFT = 240 }; static u32 holes, odd, slowest; static u64 last_at;
 static void mix(i64 a, i64 e) {
     int k, g = gain(); static int sum[2048];
@@ -166,14 +170,14 @@ static void mix(i64 a, i64 e) {
             Src *s = src[k]; u64 step, p; int have, c; if (!s || (s == song && paused)) continue; have = s->n; c = s->ch; step = ((u64)s->rate << 32) / RATE;
             for (i = a < s->from ? (int)(s->from - a) : 0; i < n; i++) { p = (u64)(a + i - s->from) * step; { i64 j = p >> 32; int w = (int)(p >> 17 & 32767), x, y; i16 *q; if (j + 1 >= have) break; q = s->pcm + j * c; x = q[0]; y = q[c - 1]; if (w) x += ((q[c] - x) * w) >> 15, y += ((q[c + c - 1] - y) * w) >> 15; sum[i * 2] += x; sum[i * 2 + 1] += y; } }
         }
-        if (L.on || a < L.end) { i64 j = a - L.from, w = L.on ? L.w : L.cut; for (i = 0; i < n; i++, j++) if (j >= 0 && j < w && j >= L.w - LIVE) { i16 *q = L.r + (j & (LIVE - 1)) * 2; int f = SOFT; if (j >= L.join && j < L.join + SOFT) f = (int)(j - L.join); if (j < L.cut && L.cut - j < f) f = (int)(L.cut - j); sum[i * 2] += q[0] * f / SOFT; sum[i * 2 + 1] += q[1] * f / SOFT; } }
+        EACH(l_) if (L.on || a < L.end) { i64 j = a - L.from, w = L.on ? L.w : L.cut; for (i = 0; i < n; i++, j++) if (j >= 0 && j < w && j >= L.w - LIVE) { i16 *q = L.r + (j & (LIVE - 1)) * 2; int f = SOFT; if (j >= L.join && j < L.join + SOFT) f = (int)(j - L.join); if (j < L.cut && L.cut - j < f) f = (int)(L.cut - j); sum[i * 2] += q[0] * f / SOFT; sum[i * 2 + 1] += q[1] * f / SOFT; } }
         for (i = 0; i < n * 2; i++) { int x = (int)(((i64)sum[i] * g) >> 16); buf[at * 2 + i] = (i16)(x > 32767 ? 32767 : x < -32768 ? -32768 : x); } flushed(buf + at * 2, n * 4); a += n;
     }
 }
 static void again(void) { if (running) { i64 a = now_ + SOON; if (a < till) till = a; } }      /* what lies ahead is no longer right */
 static i64 length(const Src *s) { return (i64)s->n * RATE / s->rate; }
 static void silent(int at, int n) { while (n > 0) { int k = n > RING - at ? RING - at : n; memset(buf + at * 2, 0, k * 4); flushed(buf + at * 2, k * 4); at = 0; n -= k; } }
-static i64 until_(void) { i64 e = now_ + AHEAD, h; if (song && !song->done && !paused && (h = song->from + length(song) - 2) < e) e = h; if (L.on && L.from + L.w < e) e = L.from + L.w; if (!L.on && L.end > e) e = L.end; return e < now_ + SOON ? now_ + SOON : e; }      /* not further than the song is decoded */
+static i64 until_(void) { i64 e = now_ + AHEAD, h; if (song && !song->done && !paused && (h = song->from + length(song) - 2) < e) e = h; { EACH(l_) if (L.on && L.from + L.w < e) e = L.from + L.w; if (!LIVES) { EACH(l_) if (L.end > e) e = L.end; } } return e < now_ + SOON ? now_ + SOON : e; }      /* not further than the song is decoded */
 /* Where the chip is now. Our own clock says it; what the chip says only corrects that, a little at a time. Chips fetch in bursts, some are ahead of what they
  * really have, some give a wrong number now and then: up to 1.40 all of that was believed, and what had been heard was wiped right up to there. So on some
  * laptops the chip fetched zeros in between, thousands of times a second, which is a loud buzz. Now nothing nearer than BEHIND is touched. Only while it runs */
@@ -195,18 +199,18 @@ static void follow(void) {
 }
 /* what comes next is written. Only while it runs */
 static void ahead(void) {
-    i64 e; if (L.on && L.w && L.cut != L.w && L.from + L.w < now_ + SOON) { i64 a = L.from + L.w - SOFT; L.cut = L.w; holes++; if (a < now_ + 200) a = now_ + 200; if (a < till) till = a; }      /* Linux is late: softly down to silence, no crack */
+    i64 e; EACH(l_) if (L.on && L.w && L.cut != L.w && L.from + L.w < now_ + SOON) { i64 a = L.from + L.w - SOFT; L.cut = L.w; holes++; if (a < now_ + 200) a = now_ + 200; if (a < till) till = a; }      /* Linux is late: softly down to silence, no crack */
     e = until_(); if (till < e) mix(till, e), till = e;
 }
 static void tick(void) {
-    int i, any = L.on; if (state != 1) return; if (song && !song->done && song->job >= 0 && task_done(song->job)) song->done = 1; if (running) follow();
+    int i, any = LIVES; if (state != 1) return; if (song && !song->done && song->job >= 0 && task_done(song->job)) song->done = 1; if (running) follow();
     for (i = 0; i < MOST; i++) if (src[i]) { Src *s = src[i]; if (running && !(s == song && paused) && s->done && now_ > s->from + length(s)) { klog("sound: %s has ended\n", s->name); drop(s); } else if (!(s == song && paused)) any = 1; }
-    if (any && !running) { memset(buf, 0, RING * 4); flushed(buf, RING * 4); if (!air) { if (!stream_set()) { state = 2; strcpy(why, "the controller does not start the stream"); return; } converters(); hidden(0); jacks(0); } now_ = now_ / RING * RING + RING; for (i = 0; i < MOST; i++) if (src[i] && src[i] != song) src[i]->from = now_ + SOON; else if (src[i]) src[i]->from = now_ + SOON - (src[i]->from < 0 ? -src[i]->from : 0); if (L.on) L.from = now_ + SOON - L.h; till = until_(); mix(now_, till); if (!air) R8(sd) = 2; begins(); running = 1; quiet = 0; }
+    if (any && !running) { memset(buf, 0, RING * 4); flushed(buf, RING * 4); if (!air) { if (!stream_set()) { state = 2; strcpy(why, "the controller does not start the stream"); return; } converters(); hidden(0); jacks(0); } now_ = now_ / RING * RING + RING; for (i = 0; i < MOST; i++) if (src[i] && src[i] != song) src[i]->from = now_ + SOON; else if (src[i]) src[i]->from = now_ + SOON - (src[i]->from < 0 ? -src[i]->from : 0); { EACH(l_) if (L.on) L.from = now_ + SOON - L.h; } till = until_(); mix(now_, till); if (!air) R8(sd) = 2; begins(); running = 1; quiet = 0; }
     if (!running) return;
     ahead(); if (!any) { if (!quiet) quiet = ticks_ms(); if (ticks_ms() - quiet > 1500) { stream_stop(); running = 0; } return; } quiet = 0;
     if (!air && ticks_ms() - jack_at > 700) { jack_at = ticks_ms(); jacks(0); }
 }
-static void live_now(void) { i64 h; if (L.on && running) { h = now_ - L.from - (air ? 9600 : 0); if (h > L.w) h = L.w; if (h > L.h) L.h = h; } }
+static void live_now(void) { i64 h; EACH(l_) if (L.on && running) { h = now_ - L.from - (air ? 9600 : 0); if (h > L.w) h = L.w; if (h > L.h) L.h = h; } }
 static int in_tick; static u64 ticked; static void jingle_tick(void);
 void audio_tick(void) { if (in_tick || state != 1 || thread_id()) return; jingle_tick(); in_tick = 1; ticked = ticks_ms(); hold(1); tick(); live_now(); let(); in_tick = 0; }
 void audio_pump(void) { if (!running || state != 1 || !hold(0)) return; if (running) follow(), ahead(), live_now(); let(); }      /* on any thread: nothing in it needs the firmware */
@@ -218,23 +222,23 @@ void audio_air(int on) {
     int i; if (on == air || thread_id()) return; if (on && !airbuf && !(airbuf = page_alloc(RING * 4))) return; look_up(); hold(1); if (running) { stream_stop(); running = 0; if (song && !paused) song->from = song->from < now_ ? song->from - now_ : -1; }
     if (on) { wired = buf; buf = airbuf; was_state = state; state = 1; air = 1; i = volume; volume = other; other = i; let(); audio_tick(); return; }
     air = 0; buf = wired; state = was_state; i = volume; volume = other; other = i; let(); if (state != 1) { for (i = 0; i < MOST; i++) if (src[i]) drop(src[i]); } else if (song && !paused) { paused = -song->from; if (paused < 1) paused = 1; }
-    if (state == 1 && L.on && !muted) { muted = 1; set_status(C_GW, "The headphones are gone, so the sound is off. The mute key turns it on"); }
+    if (state == 1 && LIVES && !muted) { muted = 1; set_status(C_GW, "The headphones are gone, so the sound is off. The mute key turns it on"); }
 }
 /* for them: n frames from *at on, as soon as it is their time. 0: not yet, -1: it goes on at another place, which *at says now */
 int audio_take(i64 *at, i16 *o, int n) {
     int i, r = 1; if (!air || !running) return 0; audio_pump(); if (!running) return 0; hold(1); if (*at < wiped + 64 || *at > now_ + AHEAD) *at = now_, r = -1; else if (*at + n > now_ + NEAR || *at + n > till) r = 0;
     else { for (i = 0; i < n; i++) { i16 *q = buf + ((*at + i) % RING) * 2; o[i * 2] = q[0]; o[i * 2 + 1] = q[1]; } } let(); return r;
 }
-void live_reset(void) { hold(1); L.w = L.h = L.cut = L.join = 0; L.from = now_ + SOON; let(); }
-void live_play(int on) { if (on && !L.r && !(L.r = malloc(LIVE * 4))) return; if (on == L.on) return; if (on) ready(); hold(1); if (on) { L.from = now_ + SOON - L.h; L.join = L.h; L.cut = L.end = 0; } else if (running) { L.cut = now_ + SOON + SOFT - L.from; if (L.cut > L.w) L.cut = L.w; L.end = L.from + L.cut; } L.on = on; L.t = ticks_ms(); let(); klog("sound: Firefox %s\n", on ? "plays" : "is quiet"); again(); audio_tick(); }
-int live_on(void) { return L.on; }                                              /* Firefox plays something */
-int live_room(void) { return (int)(LIVE - (L.w - L.h)); }
-i64 live_written(void) { return L.w; }
-void live_put(const i16 *p, int n) {
-    int i; if (!L.r && !(L.r = malloc(LIVE * 4))) return; if (!state && !thread_id()) ready(); hold(1); if (L.on && running && L.from + L.w < till) L.from = till - L.w, L.join = L.w;      /* too late: it goes on where the silence ends */
+void live_reset(int k) { Live *l_ = live_ + k; hold(1); L.w = L.h = L.cut = L.join = 0; L.from = now_ + SOON; let(); }
+extern int steam_on; void live_play(int k, int on) { Live *l_ = live_ + k; if (on && !L.r && !(L.r = malloc(LIVE * 4))) return; if (on == L.on) return; if (on) ready(); hold(1); if (on) { L.from = now_ + SOON - L.h; L.join = L.h; L.cut = L.end = 0; } else if (running) { L.cut = now_ + SOON + SOFT - L.from; if (L.cut > L.w) L.cut = L.w; L.end = L.from + L.cut; } L.on = on; L.t = ticks_ms(); let(); klog("sound: %s %s\n", k && steam_on ? "Steam" : "Firefox", on ? "plays" : "is quiet"); again(); audio_tick(); }
+int live_on(void) { return LIVES; }                                              /* Firefox plays something */
+int live_room(int k) { Live *l_ = live_ + k; return (int)(LIVE - (L.w - L.h)); }
+i64 live_written(int k) { Live *l_ = live_ + k; return L.w; }
+void live_put(int k, const i16 *p, int n) {
+    Live *l_ = live_ + k; int i; if (!L.r && !(L.r = malloc(LIVE * 4))) return; if (!state && !thread_id()) ready(); hold(1); if (L.on && running && L.from + L.w < till) L.from = till - L.w, L.join = L.w;      /* too late: it goes on where the silence ends */
     for (i = 0; i < n; i++) { i16 *q = L.r + ((L.w + i) & (LIVE - 1)) * 2; q[0] = p[i * 2]; q[1] = p[i * 2 + 1]; } L.w += n; let();
 }
-i64 live_heard(void) { if (L.on && state != 1) { u64 t = ticks_ms(); L.h += (i64)(t - L.t) * 48; if (L.h > L.w) L.h = L.w; L.t = t; } else { L.t = ticks_ms(); if (thread_id()) audio_pump(); else audio_tick(); } return L.h; }      /* no sound any more: the clock goes on, or the video would stop */
+i64 live_heard(int k) { Live *l_ = live_ + k; if (L.on && state != 1) { u64 t = ticks_ms(); L.h += (i64)(t - L.t) * 48; if (L.h > L.w) L.h = L.w; L.t = t; } else { L.t = ticks_ms(); if (thread_id()) audio_pump(); else audio_tick(); } return L.h; }      /* no sound any more: the clock goes on, or the video would stop */
 static Src *add(i16 *pcm, int n, int rate, int ch, int own, const char *name) {
     int i; Src *s; if (!ready()) return 0; for (i = 0; i < MOST && src[i]; i++); if (i == MOST || !(s = calloc(1, sizeof *s))) return 0;
     s->pcm = pcm; s->n = n; s->done = 1; s->rate = rate; s->ch = ch; s->own = own; s->job = -1; snprintf(s->name, sizeof s->name, "%s", name); audio_tick(); hold(1); s->from = now_ + SOON; src[i] = s; again(); let(); return s;

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Firefox without a virtual machine (src/kernel/fox.c, lx.c, lxsock.c, wl.c): installed with the button from a stand-in for Mozilla's server; pages, typing, the wheel, the clipboard, closing,
-opening again. Needs root for port 80, and the folder that firefox.py describes.    tests/vm/foxdirect.py <folder> [again: on the disk from last time] [look: only start it and take pictures]"""
+opening again. Needs root for port 80, and the folder that firefox.py describes.    tests/vm/foxdirect.py <folder> [again: on the disk from last time] [look: only start it and take pictures] [steam: and Steam's test game beside it, needs linux/steam.img]"""
 import re, sys, http.server, threading, functools
 from vm import *
 import numpy as np
@@ -30,7 +30,8 @@ if 'again' not in sys.argv:
     subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); v = VM('usb'); v.wait('READY fresh', 120); v.wait('$ '); v.run('keymap us', '$ '); v.run('install', 'cancel): '); nr = re.search(r'^  (\d+)\s+NVMe', v.text(), re.M).group(1); v.type(nr+'\n'); v.wait('ERASE'); time.sleep(.5); v.type(f'ERASE {nr}\n'); v.wait('reboot.', 120); time.sleep(1); v.quit()
 else: [put('/system/snap/fresh/' + n, subprocess.run(['mtype', '-i', str(B/'esp.img'), '::/system/snap/fresh/' + n], capture_output=True, check=True).stdout) for n in ('kernel.efi', 'meta.txt')]
 put('/system/linux/linux.cfg', b'append=from=http://10.0.2.2/get sums=http://10.0.2.2/pub/firefox/releases\n')
-v = VM('disk', '--mem', '4500', '--kbd', 'ps2'); v.wait('READY', 120); v.wait('NET online', 60); v.run('keymap us', '$ '); m = len(v.text()); v.key('f5'); time.sleep(1); shot('fd1'); t0 = time.time(); v.key('ret')
+if 'steam' in sys.argv: [subprocess.run(['mcopy', '-o', '-i', disk(), str(ROOT/'linux'/n), '::/system/linux/' + n], check=True) for n in ('kernel-steam', 'steam.img')]
+v = VM('disk', '--mem', '7500' if 'steam' in sys.argv else '4500', '--kbd', 'ps2'); v.wait('READY', 120); v.wait('NET online', 60); v.run('keymap us', '$ '); m = len(v.text()); v.key('f5'); time.sleep(1); shot('fd1'); t0 = time.time(); v.key('ret')
 if 'again' not in sys.argv:
     until(lambda: '@progress 4 ' in v.text() or 'downloading' in v.text() or '@failed' in v.text() or got, 60, 'the download starts'); time.sleep(3); shot('fd2')
     until(lambda: 'checksum right' in v.text() or 'failed' in v.text()[m:], 300, 'downloaded'); print('       downloaded and checked after %.0f s' % (time.time() - t0)); t0 = time.time()
@@ -45,6 +46,13 @@ for i in range(10): v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'
 for i in range(5):
     for d in (True, False): v.cmd('input-send-event', events=[{'type': 'btn', 'data': {'button': 'wheel-down', 'down': d}}]); time.sleep(.1)
 until(lambda: any('/scroll?' in g for g in got), 30, 'scrolling'); ok('the wheel scrolls'); shot('fd5')
+if 'steam' in sys.argv:                                                 # both at once, each in its window
+    m = len(v.text()); f = lambda w: w in clean(v.text()[m:]); win = lambda: [l for l in clean(v.text()).split('\n') if 'windows: ' in l][-1]
+    v.key('f1'); time.sleep(1); v.run('steam game'); until(lambda: f('firefox: a picture'), 90, 'Steam is there'); time.sleep(1); a = shot('fs1'); print('      ', win()); assert ' WEB' in win() and '*STEAM' in win() and blue(a) > .1, blue(a); ok('Steam opens beside Firefox')
+    until(lambda: f('steam: game 77') and f('window of the game: '), 90, 'a game'); time.sleep(5); assert blue(shot('fs2')) < .01; v.key('meta_l', 'q'); until(lambda: f('steam: game 0'), 20, 'the game ends'); time.sleep(2); assert blue(shot('fs3')) > .1 and not f('firefox: ended'); ok('a game has the whole screen, Start+Q ends only that, and Firefox is still there')
+    until(lambda: f('test: it hangs'), 60, 'the second game'); time.sleep(3); k = len(got); v.key('meta_l', 'f'); time.sleep(2); v.key('f5'); time.sleep(1); assert '*WEB' in win(), win(); v.key('ctrl', 'l'); time.sleep(.5); v.type('10.0.2.2/both\n'); until(lambda: any('/both' in g for g in got[k:]), 30, 'a page while Steam runs'); time.sleep(2); v.type('Zwei'); until(lambda: any('typed?Zwei' in g for g in got[k:]), 30, 'typing while Steam runs'); ok('keys go to the one in front')
+    v.key('f6'); time.sleep(1); print('      ', win()); assert '*STEAM' in win(); v.key('meta_l', 'f'); time.sleep(2); [(v.key('meta_l', 'q'), time.sleep(6)) for i in (0, 1)]; until(lambda: f('second game has ended'), 20, 'the hanging one ends'); v.key('f1'); time.sleep(1); v.run('steam close'); until(lambda: f('vm: Linux has'), 60, 'Steam closes'); time.sleep(3); shot('fs4'); assert 'STEAM' not in win() and not f('firefox: ended'); v.key('f5'); time.sleep(1); k = len(got); v.key('ctrl', 'l'); time.sleep(.5); v.type('10.0.2.2/after\n'); until(lambda: any('/after' in g for g in got[k:]), 30, 'Firefox after Steam'); ok('Steam closes, Firefox goes on')
+    time.sleep(2); v.type('Hei 123'); time.sleep(1); v.key('ctrl', 'a'); time.sleep(.3); v.key('ctrl', 'c'); time.sleep(1)
 v.key('f1'); time.sleep(1); v.type('echo '); v.key('ctrl', 'v'); time.sleep(.5); v.type('\n'); time.sleep(2); print('       clipboard:', 'Hei 123' in clean(v.text())[-300:]); v.run('browser report', 'photo of this', 40); print(clean(v.text())[-3500:])
-m = len(v.text()); v.key('f5'); time.sleep(1); v.key('ctrl', 'q'); until(lambda: 'firefox: ended' in v.text()[m:], 40, 'closing'); print('      ', re.findall('firefox: ended.*', v.text()[m:])); time.sleep(2); shot('fd6'); ok('Ctrl+Q closes it')
+m = len(v.text()); v.key('f5'); time.sleep(1); v.key('ctrl', 'q'); time.sleep(5); assert 'firefox: ended' not in v.text()[m:]; ok('Ctrl+Q does not'); v.key('f1'); time.sleep(1); v.run('browser close'); until(lambda: 'firefox: ended' in v.text()[m:], 40, 'closing'); print('      ', re.findall('firefox: ended.*', v.text()[m:])); time.sleep(2); shot('fd6'); v.key('f5'); time.sleep(1); ok('browser close closes it')
 v.key('ret'); until(lambda: 'firefox: a picture' in v.text()[m:], 90, 'opening again'); print('      ', re.findall('firefox: a picture.*', v.text())[-1]); ok('and Enter opens it again'); v.quit(); print('ALL PASSED')

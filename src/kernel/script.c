@@ -551,7 +551,7 @@ int c_pkill(int c, char **v) {
     if (c < 2) { printf(T_SUB "usage: " T_TEXT "%s <program or ID>" T_SUB "   running now: " T_TEXT, v[0]); for (i = 0; i < n; i++) printf("%s%s", i ? ", " : "", names[i]); printf("%s\n", n ? "" : "none"); return 1; }
     for (k = 1; k < c; k++) {
         const char *w = v[k]; int id = *w >= '0' && *w <= '9' ? atoi(w) : 0;
-        if (id == 2 || !stricmp(w, "firefox") || !stricmp(w, "linux")) { run_command("linux stop"); continue; }
+        if (id == 2 || !stricmp(w, "firefox") || !stricmp(w, "steam") || !stricmp(w, "linux")) { int web_on_(int k); run_command(*w == 's' || *w == 'S' || (id == 2 && !web_on_(0)) ? "steam close" : *w == 'l' || *w == 'L' ? "linux stop" : "browser close"); continue; }
         for (m = wmods; m; m = m->next) { wname(m, one, 64); if (id ? m->id == id : !stricmp(one, w)) break; }
         if (m && in_program(m->path)) { if (wren_quit(m) == 1) printf("%s was stopped.\n", one); else printf("%s stops now.\n", one); continue; }
         bad = 1; if (m || id == 1 || !stricmp(w, "sildenOS")) printf(T_BAD "%s is a part of sildenOS and stays." T_TEXT "\n", m ? one : "That"); else printf(T_BAD "%s is not running." T_TEXT " " T_HI "plist" T_TEXT " shows what is.\n", w);
