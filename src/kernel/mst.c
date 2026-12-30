@@ -43,7 +43,8 @@ static int block(MstPort *p, int from, u8 *e) {
 /* The dock into the mode for several, and what is there. Back: how many monitors, -1: it cannot do that, or does not answer (mst_error). The line must be dark, and the side channel ours */
 int mst_find(MstPort *o, int max) {
     static const u8 none[8] = { 0 }; u8 m = 0, x, q[2], a[64]; int i, n, g; mst_why[0] = 0; if (dock_get(0x21, &m, 1) != 1 || !(m & 1)) { strcpy(mst_why, "it can feed one monitor only"); return -1; }
-    x = 0; dock_put(0x111, &x, 1); udelay(20000); x = 1; dock_put(0x600, &x, 1); udelay(5000); x = 5; if (dock_put(0x111, &x, 1) < 0) { strcpy(mst_why, "it does not go into the mode for several"); return -1; } udelay(20000);
+    x = 0; dock_put(0x111, &x, 1); udelay(20000); x = 1; dock_put(0x600, &x, 1); udelay(5000); x = 7;      /* several; it may speak up by itself, for mst_changed(); a PC is at this end */
+    if (dock_put(0x111, &x, 1) < 0) { strcpy(mst_why, "it does not go into the mode for several"); return -1; } udelay(20000);
     q[0] = 0x14; talk_mst(1, none, 1, q, 1, a, sizeof a); if ((n = look(1, none, o, 0, max)) < 0) return -1;      /* first: forget what others wanted to show */
     for (i = 0; i < n; i++) { MstPort *p = &o[i]; p->size = block(p, 0, p->ed) ? p->ed[126] && block(p, 128, p->ed + 128) ? 256 : 128 : 0; q[0] = 0x10; q[1] = (u8)(p->port << 4); if ((g = talk_mst(p->lct, p->rad, 0, q, 2, a, sizeof a)) >= 6) p->full = a[2] << 8 | a[3], p->free = a[4] << 8 | a[5]; }
     return n;

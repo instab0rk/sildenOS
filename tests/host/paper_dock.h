@@ -9,7 +9,7 @@ static void edid_of(int id, u8 *e) { int i, s = 0; memset(e, 0, 256); memset(e +
 static int paper_port(u8 *o, int in, int kind, int no, int msg, int there) { memset(o, 0, 20); o[0] = (u8)(in << 7 | kind << 4 | no); o[1] = (u8)(msg << 7 | there << 6); return in ? 2 : 20; }
 static void asked(void) {
     u8 *m = D + 0x1000, *b; int lct = m[0] >> 4, lcr = m[0] & 15, h = 3 + lct / 2, len = m[h - 2] & 63, all = m[h - 2] >> 7, hub, i; u8 e[256]; b = m + h; alen = asent = 0; if (mute) return;
-    if ((m[h - 1] & 15) != crc(m, h * 8 - 4, 0x13, 4) || b[len - 1] != crc(b, (len - 1) * 8, 0x1D5, 8) || (m[h - 1] & 0xC0) != 0xC0 || lcr != (all ? 6 : lct - 1) || !(D[0x111] & 1)) { bad++; return; }
+    if ((m[h - 1] & 15) != crc(m, h * 8 - 4, 0x13, 4) || b[len - 1] != crc(b, (len - 1) * 8, 0x1D5, 8) || (m[h - 1] & 0xC0) != 0xC0 || lcr != (all ? 6 : lct - 1) || (D[0x111] & 7) != 7) { bad++; return; }
     hub = lct == 1 ? 0 : lct == 2 && m[1] == 0x30 ? 1 : -1; if (hub < 0) { bad++; return; } ans[0] = b[0]; alen = 1;
     if (b[0] == 1) { memset(ans + 1, 0x55, 16); alen = 18; if (!hub) { ans[17] = 5; alen += paper_port(ans + alen, 1, 1, 0, 1, 1); alen += paper_port(ans + alen, 0, 3, 1, 0, 1); alen += paper_port(ans + alen, 0, 4, 2, 0, 1); alen += paper_port(ans + alen, 0, 2, 3, 1, 1); alen += paper_port(ans + alen, 0, 0, 4, 0, 0); } else { ans[17] = 3; alen += paper_port(ans + alen, 1, 1, 0, 1, 1); alen += paper_port(ans + alen, 0, 3, 8, 0, 1); alen += paper_port(ans + alen, 0, 3, 9, 0, 1); } }
     else if (b[0] == 0x22) { if (b[1] % 16 != 1 || b[2] != 0x50 || b[3] != 1 || b[5] != 0x10 || b[6] != 0x50) bad++; edid_of(hub * 16 + (b[1] >> 4), e); ans[1] = b[1] >> 4; ans[2] = b[7]; for (i = 0; i < b[7]; i++) ans[3 + i] = e[b[4] + i]; alen = 3 + b[7]; }
