@@ -13,7 +13,7 @@ if 'game' not in sys.argv:
     v.run('steam test')
     try: v.wait('containers work', 150); v.wait('vm: Linux has', 60)
     finally: t = clean(v.text()); print('\n'.join('       ' + l[:200] for l in t.split('\n') if 'test: ' in l or 'vm: ' in l or 'steam' in l.lower() or 'PANIC' in l or 'CRASH' in l), flush=True); look(v, 'st_test')
-    assert 'llvmpipe' in t and 'ld.so' in t and 'vkcube: 0' in t; ok('windows, drawing, 32-bit programs, containers'); time.sleep(3)
+    assert 'llvmpipe' in t and 'ld.so' in t and 'vkcube: 0' in t; assert 'no disk' not in t and 'making the file system' in t; ok('windows, drawing, 32-bit programs, containers, and a disk that was made'); time.sleep(3)
     v.key('f1'); time.sleep(1); m = len(v.text()); v.run('steam report', '$ '); assert 'not running' in v.text()[m:]; ok('it has ended, and the tab is free')
 # a game gets the entire screen and its window fills it; afterwards everything is as before
 def corner(v, n): v.shot(n); i = Image.open(B/(n + '.png')).convert('RGB'); return i, len(set(i.crop((0, 6, i.width, 20)).getdata()))
