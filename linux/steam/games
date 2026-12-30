@@ -1,0 +1,71 @@
+#!/usr/bin/python3
+"""Tells sildenOS when Steam starts a game and when the last one has ended (@game <number>, @game 0): it gets the whole screen then, before its window opens.
+From there comes the wish to end one: endgame (politely, as with the cross of a window) or killgame.
+And a game that opens an ordinary window is asked to fill the screen, unless its window has one size only."""
+import ctypes as C, glob, os, re, signal, time
+X = C.CDLL('libX11.so.6'); L = C.c_ulong; P = C.c_void_p
+for f, r, a in (('XOpenDisplay', P, [C.c_char_p]), ('XDefaultRootWindow', L, [P]), ('XInternAtom', L, [P, C.c_char_p, C.c_int]), ('XFree', C.c_int, [P]), ('XSendEvent', C.c_int, [P, L, C.c_int, C.c_long, P]), ('XSync', C.c_int, [P, C.c_int]),
+                ('XGetWindowProperty', C.c_int, [P, L, L, C.c_long, C.c_long, C.c_int, L, C.POINTER(L), C.POINTER(C.c_int), C.POINTER(L), C.POINTER(L), C.POINTER(P)])): getattr(X, f).restype = r; getattr(X, f).argtypes = a
+class Message(C.Structure): _fields_ = [('type', C.c_int), ('serial', L), ('send_event', C.c_int), ('display', P), ('window', L), ('message_type', L), ('format', C.c_int), ('l', C.c_long * 5), ('pad', C.c_long * 24)]
+quiet = C.CFUNCTYPE(C.c_int, P, P)(lambda d, e: 0); X.XSetErrorHandler(quiet)                          # a window may be gone before it is asked
+def say(s):
+    with open('/dev/ttyS0', 'w') as f: f.write(s + '\n')
+def game(whole=0):                                                         # Steam starts every game through its "reaper", with the number of the game, and that stays until the game has ended
+    for p in glob.glob('/proc/[0-9]*/cmdline'):
+        try: a = open(p, 'rb').read().split(b'\0')
+        except OSError: continue
+        if b'SteamLaunch' in a[:8]:
+            for x in a[:12]:
+                m = re.fullmatch(rb'AppId=(\d+)', x)
+                if m: return int(p.split('/')[2]) if whole else int(m[1])
+    return 0
+def kill(sig):                                                      # everything below the reaper; it goes by itself then
+    kids = {}
+    for p in glob.glob('/proc/[0-9]*/stat'):
+        try: a = open(p).read(); kids.setdefault(int(a.rsplit(')', 1)[1].split()[1]), []).append(int(a.split()[0]))
+        except (OSError, ValueError, IndexError): pass
+    todo = [game(1)]
+    while todo:
+        for k in kids.get(todo.pop(), []):
+            todo.append(k)
+            try: os.kill(k, sig)
+            except OSError: pass
+WISH = '/run/user/1000/games'
+def wish():
+    try: s = open(WISH).read().strip(); os.remove(WISH); return s
+    except OSError: return ''
+D = None
+def atom(s): return X.XInternAtom(D, s.encode(), 0)
+def prop(w, name):                                                  # numbers, or bytes
+    t, f, n, left, p = L(), C.c_int(), L(), L(), P()
+    if X.XGetWindowProperty(D, w, atom(name), 0, 4096, 0, 0, t, f, n, left, p) or not p.value: return []
+    v = [C.cast(p, C.POINTER(L))[i] for i in range(n.value)] if f.value == 32 else C.string_at(p.value, n.value) if f.value == 8 else []; X.XFree(p); return v
+def fill(root, done):
+    for w in prop(root, '_NET_CLIENT_LIST'):
+        if w in done: continue
+        c = bytes(prop(w, 'WM_CLASS') or b'').lower().split(b'\0')
+        if not c[0]:                                                # not said yet, or never
+            late[w] = late.get(w, 0) + 1
+            if late[w] < 4: continue
+        done.add(w); own.append(w); kind = prop(w, '_NET_WM_WINDOW_TYPE'); h = prop(w, 'WM_NORMAL_HINTS')
+        if c[0] in (b'steam', b'steamwebhelper', b'zenity', b'xterm') or c[1:2] == [b'steam'] or (kind and kind[0] != atom('_NET_WM_WINDOW_TYPE_NORMAL')) or prop(w, 'WM_TRANSIENT_FOR'):
+            if c[0] in (b'steam', b'steamwebhelper') or c[1:2] == [b'steam']: own.pop()
+            continue
+        fixed = len(h) > 8 and h[0] & 48 == 48 and h[5:7] == h[7:9]; full = atom('_NET_WM_STATE_FULLSCREEN') in prop(w, '_NET_WM_STATE'); say(f'window of the game: {c[0].decode("utf8", "replace")[:60] or "without a name"}{", one size only" if fixed else ""}{", fills the screen" if full else ""}')
+        if fixed or full: continue
+        m = Message(type=33, window=w, message_type=atom('_NET_WM_STATE'), format=32); m.l[0] = 1; m.l[1] = atom('_NET_WM_STATE_FULLSCREEN'); m.l[3] = 1; X.XSendEvent(D, root, 0, 0x180000, C.byref(m)); X.XSync(D, 0)
+def end(root):
+    n = 0
+    for w in prop(root, '_NET_CLIENT_LIST'):
+        if w in own and atom('WM_DELETE_WINDOW') in prop(w, 'WM_PROTOCOLS'): m = Message(type=33, window=w, message_type=atom('WM_PROTOCOLS'), format=32); m.l[0] = atom('WM_DELETE_WINDOW'); X.XSendEvent(D, w, 0, 0, C.byref(m)); X.XSync(D, 0); n += 1
+    say(f'the game is asked to end, {n} windows'); n or kill(signal.SIGTERM)
+own = []; was = gone = 0; done = set(); late = {}; D = X.XOpenDisplay(None); root = X.XDefaultRootWindow(D)
+while True:
+    g = game()
+    gone = 0 if g else gone + 1                                     # Steam prepares some games first, in the same way: the end of something without a window counts after 6 s
+    if g != was and (g or own or gone > 15): say(f'@game {g}'); was = g; done = set(); own = []; late.clear()
+    if g: fill(root, done)
+    s = wish()
+    if g and s == 'endgame': end(root)
+    if g and s == 'killgame': say('the game is ended by force'); kill(signal.SIGTERM); time.sleep(1.5); kill(signal.SIGKILL)
+    time.sleep(.4)

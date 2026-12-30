@@ -354,13 +354,13 @@ const char *linux_ended(void) { return ended_; }
 int vm_task(int job) { int i; if (M.on) for (i = 0; i < M.n; i++) if (M.v[i].task == job) return 1; return 0; }
 int vm_load(u64 *ms) { int i, n = 0; u64 one; *ms = 0; if (M.on) for (i = 0; i < M.n; i++) n += task_load(M.v[i].task, &one) * 10, *ms += one; return n; }
 int linux_memory(void) { return M.on ? (int)M.given * 2 : 0; }
-/* Steam: its own kernel, image and disk, in /home/.steam */
-int steam_on; static const char STK[] = "/home/.steam/kernel", STI[] = "/home/.steam/steam.img", STD_[] = "/home/.steam/disk.img"; int steam_there(void) { return exists(STK) == 1 && exists(STI) == 1; }
+/* Steam: its own kernel and image, and its disk with the games in /home/.steam */
+int steam_on; static const char STK[] = "/system/linux/kernel-steam", STI[] = "/system/linux/steam.img", STD_[] = "/home/.steam/disk.img"; int steam_there(void) { return exists(STK) == 1 && exists(STI) == 1; }
 int linux_begin(int w, int h, const char *extra, char *why, int n) {
-    u64 mb = sys.mem_total >> 20; ended_[0] = 0; if (M.on) return 1; mb = mb > 4096 ? mb - 2048 : mb / 2; if (mb < 256) mb = 256; if (steam_on && !steam_there()) { snprintf(why, n, "Steam's Linux is not in /home/.steam"); return 0; } if (!steam_on && exists("/system/linux/system.img") != 1) { snprintf(why, n, "/system/linux/system.img is not on this disk: start from the USB stick and type upgrade"); return 0; }
+    u64 mb = sys.mem_total >> 20; ended_[0] = 0; if (M.on) return 1; mb = mb > 4096 ? mb - 2048 : mb / 2; if (mb < 256) mb = 256; if (steam_on && !steam_there()) { snprintf(why, n, "Steam is not installed: type steam install"); return 0; } if (!steam_on && exists("/system/linux/system.img") != 1) { snprintf(why, n, "/system/linux/system.img is not on this disk: start from the USB stick and type upgrade"); return 0; }
     { char *t = read_file("/system/linux/linux.cfg", 0), v[40], cmd[600]; int cores = 0, r; if (t) { if (cfg_get(t, "mb", v, 40)) mb = atoi(v); if (cfg_get(t, "cores", v, 40)) cores = atoi(v); }
       snprintf(cmd, sizeof cmd, "quiet root=/dev/vda ro rootfstype=squashfs init=/silden/init keymap=%s %s", sys.keymap, extra); if (!cores) { cores = smp_threads() * 2 / 3; if (cores < 1) cores = 1; } if (t) { char *a = strstr(t, "append="); if (a) { int l = 0; a += 7; while (a[l] && a[l] != 13 && a[l] != 10) l++; snprintf(cmd + strlen(cmd), sizeof cmd - strlen(cmd), " %.*s", l > 300 ? 300 : l, a); } } free(t);
-      if (steam_on) { if (sys.readonly) { snprintf(why, n, "this disk is read-only"); return 0; } return vm_start(STK, 0, mb, cores, cmd, STI, STD_, w, h, why, n); }
+      if (steam_on) { if (sys.readonly) { snprintf(why, n, "this disk is read-only"); return 0; } if (!make_dir("/home/.steam")) { snprintf(why, n, "/home/.steam cannot be made"); return 0; } return vm_start(STK, 0, mb, cores, cmd, STI, STD_, w, h, why, n); }
       r = vm_start("/system/linux/kernel", 0, mb, cores, cmd, "/system/linux/system.img", sys.readonly ? 0 : "/system/linux/data.img", w, h, why, n); return r; }
 }
 /* did it end by itself? Then everything back. The last lines it wrote go to the log */

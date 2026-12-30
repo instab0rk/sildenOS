@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# linux/system.img and linux/tools.img are too large for the repository. This gets them: from the last release when they are made of the same things, otherwise they are built
-# (linux/base.sh, linux/tools.sh; needs root, mmdebstrap and squashfs-tools).
+# linux/system.img, linux/tools.img and linux/steam.img are too large for the repository. This gets them: from the last release when they are made of the same things, otherwise they are built
+# (linux/base.sh, linux/tools.sh, linux/steam.sh; needs root, mmdebstrap and squashfs-tools).
 set -euo pipefail
 cd "$(dirname "$0")/.."; U=${1:-https://github.com/instab0rk/sildenOS/releases}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; curl -fsSL --retry 3 -o "$T/u" "$U/latest/download/update.txt" || : > "$T/u"; v=$(sed -n 's/^version=//p' "$T/u")
@@ -16,3 +16,4 @@ get() {
 }
 get system base.sh linux part
 get tools tools.sh tools toolpart
+get steam steam.sh steam steampart

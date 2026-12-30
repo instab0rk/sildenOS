@@ -4,6 +4,12 @@ S=~/.steampkg; say() { echo "$*" > /dev/ttyS0 2>/dev/null || echo "$*"; }
 if [ "$1" = test ]; then
   { echo "display $DISPLAY $WAYLAND_DISPLAY"; glxinfo -B 2>&1 | grep -i "renderer\|version string" | head -4; vulkaninfo --summary 2>&1 | grep -i "deviceName\|apiVersion\|driverName\|error"; t=${EPOCHREALTIME/./}; timeout 30 vkcube --c 200 > /tmp/cube 2>&1; r=$?; tail -3 /tmp/cube; echo "vkcube: $r after $(((${EPOCHREALTIME/./} - t) / 1000)) ms for 200 pictures"; /lib/ld-linux.so.2 --version | head -1; bwrap --unshare-all --ro-bind / / /bin/echo "containers work"; } 2>&1 | sed 's/^/test: /' > /dev/ttyS0
   sleep 2; pkill -x labwc; exit; fi
+python3 /silden/games 2>/dev/ttyS0 &
+# "game": something that looks like a game of Steam's, for tests: it opens a window of 500 x 500
+if [ "$1" = game ]; then
+  xterm -class steam -e sleep 100 & sleep 5; bash -c 'sleep 2; true' reaper SteamLaunch AppId=77 --; sleep 3; bash -c 'sleep 3; ( sleep 9; { echo display $DISPLAY; xwininfo -tree -root | tail -20; } 2>&1 | grep "500x\|19[0-9][0-9]x\|display" | sed "s/^/test: /" > /dev/ttyS0 ) & env -u WAYLAND_DISPLAY vkcube >/tmp/cube 2>&1; true' reaper SteamLaunch AppId=77 --
+  echo "test: the game has ended" > /dev/ttyS0; sleep 6; bash -c 'sleep 2; env -u WAYLAND_DISPLAY vkcube >/tmp/cube 2>&1 & sleep 5; kill -STOP $(pidof vkcube); echo "test: it hangs" > /dev/ttyS0; wait; true' reaper SteamLaunch AppId=78 --
+  echo "test: the second game has ended" > /dev/ttyS0; sleep 8; pkill -x labwc; exit; fi
 # "proton": is Windows' side of it in order? With a Proton that needs no account (GE-Proton, from GitHub), only for trials
 if [ "$1" = proton ]; then
   { cd ~; if [ ! -d ge ]; then u=$(curl -fsSL https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases/latest | grep -o 'https://[^"]*x86_64[^"]*tar.gz\|https://[^"]*GE-Proton[0-9-]*.tar.gz' | head -1); echo "fetching $u"; mkdir ge; curl -fsSL "$u" | tar xz -C ge --strip-components=1; fi

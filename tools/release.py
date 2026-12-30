@@ -2,7 +2,7 @@
 """Makes the files of a release, for GitHub and for "update" inside sildenOS (src/kernel/update.c). Run it after build.sh.
    tools/release.py <folder>            the ISO, update.txt, the pack, Linux in parts, SHA256SUMS
    tools/release.py --pack <file>       only the pack, for "update file" and tools/testlink.py
-   tools/release.py linux-id            a number for what the Linux image is made of (linux/base.sh and what it puts in);   tools-id: the same for the tools
+   tools/release.py linux-id            a number for what the Linux image is made of (linux/base.sh and what it puts in);   tools-id, steam-id: the same for the tools, and for Steam's Linux
 The version comes from src/kernel/kernel.h, what is new from the first part of CHANGES.md."""
 import datetime, gzip, hashlib, pathlib, re, shutil, struct, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent; PART = 24 << 20
@@ -11,6 +11,11 @@ def linux_id():
     for f in [ROOT/'linux/base.sh', ROOT/'linux/cage', *sorted(p for p in (ROOT/'linux/system').rglob('*') if p.is_file())]: h.update(str(f.relative_to(ROOT)).encode() + b'\0' + f.read_bytes() + b'\0')
     return h.hexdigest()[:16]
 def tools_id(): return hashlib.sha256((ROOT/'linux/tools.sh').read_bytes() + linux_id().encode() + hashlib.sha256((ROOT/'linux/system.img').read_bytes()).digest()).hexdigest()[:16]      # it lies over exactly this system.img
+def steam_id():
+    h = hashlib.sha256()
+    for f in [ROOT/'linux/steam.sh', ROOT/'linux/system/clip', *sorted(p for d in ('linux/steam', 'linux/system/etc') for p in (ROOT/d).rglob('*') if p.is_file() and '__pycache__' not in p.parts)]: h.update(str(f.relative_to(ROOT)).encode() + b'\0' + f.read_bytes() + b'\0')
+    return h.hexdigest()[:16]
+if sys.argv[1:] == ['steam-id']: print(steam_id()); sys.exit()
 if sys.argv[1:] == ['linux-id']: print(linux_id()); sys.exit()
 if sys.argv[1:] == ['tools-id']: print(tools_id()); sys.exit()
 only = len(sys.argv) == 3 and sys.argv[1] == '--pack'
@@ -23,7 +28,7 @@ notes = [' '.join(x.split()) for x in re.findall(r'^- (.*?)(?=^- |\Z)', m[2], re
 S = ROOT/'build/stage'; files = {'kernel.efi': ROOT/'build/kernel.efi', 'efi/boot/bootx64.efi': ROOT/'build/bootx64.efi'}
 def tree(folder, name, skip=()): files.update({f'{name}/{p.relative_to(folder).as_posix()}': p for p in sorted(folder.rglob('*')) if p.is_file() and '__pycache__' not in p.parts and p.name not in skip})
 tree(ROOT/'src', 'src'); tree(ROOT/'assets/fonts', 'fonts'); tree(ROOT/'assets/firmware/mediatek', 'firmware'); tree(ROOT/'programs', 'programs')
-for n in ('kernel', 'test.img', 'README', 'silden.config', 'silden.patch', 'packages.txt', 'tools-packages.txt', 'cage.patch', 'cage.LICENSE'): files['linux/' + n] = ROOT/'linux'/n
+for n in ('kernel', 'kernel-steam', 'test.img', 'README', 'silden.config', 'steam.config', 'silden.patch', 'packages.txt', 'tools-packages.txt', 'steam-packages.txt', 'cage.patch', 'cage.LICENSE'): files['linux/' + n] = ROOT/'linux'/n
 b = bytearray(b'SILDENPACK1\n')
 for n, p in files.items(): d = p.read_bytes(); e = n.encode(); assert len(e) < 300 and len(n.encode()) == len(n), n; b += struct.pack('<II', len(e), len(d)) + e + d
 b += struct.pack('<II', 0, 0); pack = gzip.compress(bytes(b), 9, mtime=0); assert len(pack) < 60 << 20
@@ -34,6 +39,7 @@ t = [f'version={V}', f'date={datetime.date.today()}', 'pack=' + add(f'sildenOS-{
 img = (ROOT/'linux/system.img').read_bytes(); t += [f'linux={sha(img)}', f'linuxsource={linux_id()}']
 t += ['part=' + add(f'sildenOS-{V}-linux.{i + 1}', img[o:o + PART]) for i, o in enumerate(range(0, len(img), PART))]; assert len(img) <= 16 * PART
 img = (ROOT/'linux/tools.img').read_bytes(); t += [f'tools={sha(img)}', f'toolssource={tools_id()}'] + ['toolpart=' + add(f'sildenOS-{V}-tools.{i + 1}', img[o:o + PART]) for i, o in enumerate(range(0, len(img), PART))]; assert len(img) <= 16 * PART
+img = (ROOT/'linux/steam.img').read_bytes(); t += [f'steam={sha(img)}', f'steamsource={steam_id()}'] + ['steampart=' + add(f'sildenOS-{V}-steam.{i + 1:02}', img[o:o + PART]) for i, o in enumerate(range(0, len(img), PART))]; assert len(img) <= 32 * PART
 plain = lambda s: re.sub(r'\*\*|`', '', s)[:250]
 t += ['note=' + plain(n) for n in notes]; add('update.txt', ('\n'.join(t) + '\n').encode())
 shutil.copy(ROOT/'build/sildenOS.iso', out/f'sildenOS-{V}.iso'); names.append(f'sildenOS-{V}.iso'); shutil.copy(ROOT/'tools/write-usb.sh', out/'write-usb.sh'); names.append('write-usb.sh')

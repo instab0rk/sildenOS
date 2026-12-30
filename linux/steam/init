@@ -13,6 +13,7 @@ hostname sildenOS; mkdir -p /run/user/1000 /run/dbus /run/udev /run/lock; chown 
 ulimit -n 524288; echo 1048576 > /proc/sys/vm/max_map_count
 ( while read -r word rest; do case $word in
     online) : > /run/online ;; offline) rm -f /run/online ;;
+    endgame|killgame) echo $word > /run/user/1000/games ;;
     off) : > /run/ending; pkill -TERM -u 1000 -x steam; ( sleep 8; pkill -TERM -x labwc ) & ;;
   esac; done < /dev/ttyS0 ) &
 echo "@up"
@@ -20,6 +21,7 @@ ip link set lo up; ip addr add 10.77.0.2/24 dev eth0; ip link set eth0 up; ip ro
 $(command -v systemd-udevd || ls /usr/lib/systemd/systemd-udevd) --daemon; udevadm trigger --action=add &
 if [ -b /dev/vdb ]; then blkid /dev/vdb >/dev/null 2>&1 || { echo "making the file system"; mkfs.ext4 -q -m 0 -E lazy_itable_init=1,lazy_journal_init=1,nodiscard -J size=64 /dev/vdb; }
   e2fsck -p /dev/vdb >/dev/null 2>&1; mount /dev/vdb /home -o noatime,commit=15 || { echo "@failed the disk for Steam cannot be used"; off 1; }
+elif [ -z "$(opt app)" ]; then echo "@failed There is no disk for Steam. Is /home full?"; off 1
 else echo "no disk: nothing stays"; mount -t tmpfs tmpfs /home; fi
 mkdir -p /home/silden /home/tmp; chown 1000:1000 /home/silden; chmod 1777 /home/tmp; rm -rf /home/tmp/* 2>/dev/null; mount --bind /home/tmp /tmp
 for i in $(seq 100); do [ -e /run/online ] && break; sleep .2; done

@@ -30,7 +30,7 @@ void go_tab(const char *n) { int i; for (i = 0; i < sys.ntabs; i++) if (!strcmp(
 void set_status(int c, const char *f, ...) { va_list ap; va_start(ap, f); vsnprintf(sys.status, sizeof sys.status, f, ap); va_end(ap); sys.status_col = c; }
 
 /* The windows of the workspaces are in tiles.c */
-int is_program(void *owner); void slide_to(int dir); void snap_refresh(void);
+int tiles_bare(void); int is_program(void *owner); void slide_to(int dir); void snap_refresh(void);
 int tab_find(const char *n) { int i; for (i = 0; *n && i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, n)) return i; return -1; }
 
 static int do_chrome(void *a) { sys.chrome(); return 0; }
@@ -44,7 +44,7 @@ static void no_draw(Rect v) { }                                    /* TERMINAL: 
 void tab_draw_one(void) { Tab *t = &sys.tabs[sys.tab]; if (sys.tab == DESK2) return; if (!t->owner) t->draw(sys.view); else if (guarded(do_draw, t, t->name) == -1000) { t->draw = 0; set_status(C_BAD, "Tab %s crashed and was switched off", t->name); } }
 static void draw_other(void) {
     hotspot_clear(); scroll_off(); if (sys.chrome == safe_chrome || guarded(do_chrome, 0, "interface (chrome)") == -1000) safe_chrome();
-    tiles_draw(); fill(rect(0, sys.rows - 1, sys.cols, 1), ' ', C_SUB, C_NODE); text(1, sys.rows - 1, C_SUB, C_NODE, "The pointer brings the keys to this screen, and so does Start+Tab");
+    if (tiles_bare()) { hotspot_clear(); tiles_draw(); return; } tiles_draw(); fill(rect(0, sys.rows - 1, sys.cols, 1), ' ', C_SUB, C_NODE); text(1, sys.rows - 1, C_SUB, C_NODE, "The pointer brings the keys to this screen, and so does Start+Tab");
 }
 static u64 other_at; static int other_dark; void side_lock(void) { extern int locked; if (locked && side_on && !other_dark) side_black(), other_dark = 1; }      /* from lock_draw() */
 void redraw(void) {
@@ -56,7 +56,7 @@ void redraw(void) {
     tiles_sync(); way = tiles_slide();
     if (sys.chrome == safe_chrome) sys.chrome();
     else if (guarded(do_chrome, 0, "interface (chrome)") == -1000) { sys.chrome = safe_chrome; sys.chrome(); prompt_again = 1; set_status(C_BAD, "Live interface crashed: using the built-in one"); }
-    scroll_off(); tiles_draw(); tiles_mark();
+    if (tiles_bare()) hotspot_clear(); scroll_off(); tiles_draw(); tiles_mark();
     scroll_end(); popup_draw(); notify_draw(); tray_draw(); audio_draw();
     if (way) slide_to(way); if (side_on && !screen_hold && ticks_ms() - other_at >= 150) side_paint(draw_other), other_at = ticks_ms();
     (*nobreak)--; busy = 0;
@@ -383,7 +383,7 @@ void shell_init(void) {
         { "windows", "the windows on every workspace, and where they are", tiles_command },
         { "monitor", "a second screen: monitor window, or both | beside | only | laptop, and monitor find for one plugged in just now (Start+M). monitor turn: the laptop's screen upside down (Start+T)", c_monitor },
         { "claude", "Claude Code on this PC: claude connect makes it one you can choose on claude.ai/code", c_claude },
-        { "steam", "Steam, not part of a release yet: steam, steam close", c_steam },
+        { "steam", "Steam and its games: steam install, then steam", c_steam },
         { "tools", "git, gcc, Python and more, to build programs with: tools install", c_tools },
         { "lx", "a program for Linux, without Linux: lx <command>, or only lx for its shell", c_lx },
         { "js", "JavaScript on web pages: js on | off | log, or js <code>", c_js }, { "lag", "what kept this PC busy in the first two minutes after the start", c_lag }, { "log", "what happened since the start; log last: the start before (after a freeze)", c_log }, { "programs", "what is in /home/programs: programs open | stop | boot | new <name>", c_programs }, { "pkill", "stop a program: pkill network_tool (kill does the same)", c_pkill }, { "kill", "the same as pkill", c_pkill }, { "plist", "what is running: ID, processor use, memory; plist <name>", c_plist }, { "user", "your name and password: user new | password | name | remove", c_user }, { "lock", "lock the PC (or Start+L); lock after 10: by itself after 10 minutes", c_lock }, { "browser", "Firefox or sildenWEB: browser firefox | silden | boot | share | install", c_browser }, { "web", "open the browser: web <address or search words>", c_web }, { "linux", "the Linux that Firefox runs in: linux status | stop | test", c_linux }, { "theme", "list themes or switch (also in the SYSTEM tab)", c_theme }, { "res", "list resolutions or switch", c_res }, { "video", "screen speed test; video fast | safe", c_video }, { "font", "text size: 16 20 24 32 auto", c_font }, { "keymap", "keyboard layout: us, no", c_keymap }, { "keyboard", "built-in keyboard driver: keyboard own | firmware", c_keyboard }, { "wifi", "Wi-Fi: wifi scan, wifi connect, wifi off, wifi log", c_wifi }, { "bluetooth", "keyboards and mice on Bluetooth: bluetooth add, bluetooth remove, bluetooth off", c_bluetooth }, { "mouse", "pointer and touchpad: mouse speed 1-40, mouse off, mouse log", c_mouse }, { "cookies", "cookies kept for web sites; cookies clear [site]", c_cookies }, { "clear", "empty the terminal", c_clear },
