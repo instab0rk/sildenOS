@@ -25,3 +25,10 @@ test.sh alone packs init.c again.
 silden.patch leaves out "objtool", a tool that checks the finished kernel and needs one more library, and lets the driver for the screen wait until a
 picture is shown (virtgpu_plane.c), which gives Firefox a steady beat.
 silden.config: no drivers for real devices, because it never sees any: everything it finds is made up by src/kernel/vm.c.
+
+A real PCI device for this Linux (src/kernel/pass.c; off, and nothing of it runs, without the file below): /system/linux/pass.cfg names the functions of one card, with the numbers from lspci -n, for example
+    device=01:00.0 8086:10d3
+    reset=flr          (or bus, or off)
+    steam=on           (also for Steam's Linux; otherwise only for: linux test pci)
+It needs an AMD processor with the IOMMU switched on in the firmware's settings, and a Linux with PCI: linux/build.sh /path/to/linux-6.12.60 pass, to /system/linux/kernel-pass. The IOMMU lets the device reach this Linux' memory and nothing else.
+Disks, USB, bridges and the card that shows sildenOS are never given away. Only tried with QEMU's devices so far (tests/vm/pass.py). NVIDIA's open modules (620.73.04) can be built against this Linux with pass.config and steam.config together; they have not run yet.
