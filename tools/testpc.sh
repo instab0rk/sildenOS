@@ -6,6 +6,7 @@
 #   testpc.sh copy <name>           a fresh copy to test in, /root/w_<name>; an old one is replaced
 #   testpc.sh test <name> <test>... tests/vm/<test>.py in that copy, one after the other; a line of verdict each
 #   testpc.sh one <name> <test> [arguments]   the same for one, with arguments for it
+#   testpc.sh go <branch> a:tools b:lx,select c:smoke    the newest source, a fresh copy for each letter, and all of them side by side; a : with nothing behind only makes the copy
 # Every test has a network of its own, so that several copies can run side by side. NET=1 gives it the real one. SIZE=40G: a larger disk.
 set -u; R=/root; SRC=$R/silden; URL=https://github.com/instab0rk/sildenOS; export DEBIAN_FRONTEND=noninteractive
 die() { echo "$*" >&2; exit 1; }
@@ -26,5 +27,7 @@ firefox)
 copy) [[ "${2:-}" =~ ^[a-z0-9]+$ ]] || die "A name of small letters and digits, please."; [ -d $SRC/build ] || die "First: testpc.sh setup"; rm -rf "$R/w_$2"; cp -r --sparse=always $SRC "$R/w_$2" ;;
 one) [ $# -ge 3 ] || die "testpc.sh one <copy> <test> [arguments]"; shift; c=$1 t=$2; [ -d "$R/w_$c" ] || "$0" copy "$c" || exit 1; one "$@" && echo "$c $t: ok" || { echo "$c $t: FAILED"; tail -6 "$R/w_$c/build/$t.log" | cut -c1-220; exit 1; } ;;
 test) [ $# -ge 3 ] || die "testpc.sh test <copy> <test>..."; c=$2; shift 2; bad=0; for t in "$@"; do "$0" one "$c" "$t" || bad=1; done; exit $bad ;;
-*) sed -n '2,10s/^# \{0,1\}//p' "$0" ;;
+go) [ $# -ge 3 ] || die "testpc.sh go <branch> <copy>:<test>,<test>..."; "$0" update "$2" || exit 1; shift 2; for x in "$@"; do "$0" copy "${x%%:*}" || exit 1; done
+    bad=0; for x in "$@"; do t=${x#*:}; [ -z "$t" ] || "$0" test "${x%%:*}" ${t//,/ } & done; for x in "$@"; do wait -n || bad=1; done; exit $bad ;;
+*) sed -n '2,11s/^# \{0,1\}//p' "$0" ;;
 esac
