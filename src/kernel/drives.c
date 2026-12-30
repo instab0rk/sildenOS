@@ -114,9 +114,16 @@ static void inner_list(void) {
     for (i = 0; i < n; i++) { sized(a, e[i].size); printf(T_HI "  %-3d" T_TEXT "%-20s %8s  %-10s ", i + 1, e[i].name[0] ? e[i].name : "(no name)", a, e[i].what); if (e[i].at >= 0) printf(T_OK "/drives/%s" T_TEXT "%s\n", e[i].name, dv[e[i].at].ro ? T_SUB ", only read" T_TEXT : ""); else printf(T_SUB "%s" T_TEXT "\n", !strcmp(e[i].what, "NTFS") || !strcmp(e[i].what, "exFAT") || !strcmp(e[i].what, "FAT") ? "not added" : "cannot be read"); }
     printf(T_SUB "drives add <number> makes one a folder in /drives, drives remove <number> takes it away. What is on it stays as it is." T_TEXT "\n");
 }
+static void hex_id(char *o, const u8 *id) { int k; for (k = 0; k < 16; k++) sprintf(o + k * 2, "%02x", id[k]); }
+/* for devices.c: how: 0 the disk of sildenOS, 1 on USB, 2 inside and in /drives, 3 inside and not there. id: "/name" on USB, the number of the partition inside */
+int drives_all(int i, char *name, char *what, u64 *size, int *how, char *id) {
+    static Inner e[24]; static int n; static u64 at; u64 s, f; int k, r, ex, ro; if (!i--) { u64 q[80], m = sizeof q; EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED); EFI_BLK *b = li ? proto(li->Device, gb) : 0; (void)m; (void)q; strcpy(name, ""); strcpy(what, ""); strcpy(id, ""); *how = 0; *size = b ? (b->Media->LastBlock + 1) * b->Media->BlockSize : 0; return 1; }
+    for (k = 0; (r = drive_get(k, name, &s, &f, &ex, &ro)); k++) if (r > 0 && !i--) { *size = s; strcpy(what, kind_[ex]); *how = 1; sprintf(id, "/%.30s", name); return 1; }
+    if (!at || ticks_ms() - at > 5000) n = inner(e, 24), at = ticks_ms(); if (i >= n) return 0; for (k = 0, r = 0; k < MAXD; k++) if (dv[k].root && dv[k].in && !memcmp(dv[k].id, e[i].id, 16)) r = 1; snprintf(name, 40, "%s", e[i].name); strcpy(what, e[i].what); *size = e[i].size; *how = r ? 2 : 3; hex_id(id, e[i].id); return 1;
+}
 static int inner_set(int c, char **v) {
     static Inner e[24]; int n = inner(e, 24), i, k, add = v[1][0] == 'a'; if (sys.installer || sys.readonly) { printf("Not on this disk: it is read-only.\n"); return 1; } if (c < 3) { printf("Which one? The numbers: " T_HI "drives" T_TEXT "\n"); return 1; }
-    i = atoi(v[2]) - 1; if (i < 0 || i >= n) for (i = 0; i < n && stricmp(e[i].name, v[2]); i++); if (i >= n) { printf("There is no drive %s in this PC. The numbers: " T_HI "drives" T_TEXT "\n", v[2]); return 1; } k = wanted(e[i].id);
+    i = strlen(v[2]) < 4 ? atoi(v[2]) - 1 : -1; if (i < 0) for (i = 0; i < n; i++) { char x[33]; hex_id(x, e[i].id); if (!strcmp(x, v[2])) break; } if (i < 0 || i >= n) for (i = 0; i < n && stricmp(e[i].name, v[2]); i++); if (i >= n) { printf("There is no drive %s in this PC. The numbers: " T_HI "drives" T_TEXT "\n", v[2]); return 1; } k = wanted(e[i].id);
     if (!add) { if (k < 0) { printf("It was not added.\n"); return 0; } memcpy(want_[k], want_[--nwant], 16); if (e[i].at >= 0) let_go(&dv[e[i].at]); want_save(); printf("%s is no longer in /drives. Nothing on it was changed.\n", e[i].name[0] ? e[i].name : "It"); return 0; }
     if (e[i].at >= 0) { printf("It is in /drives/%s already.\n", e[i].name); return 0; } if (k < 0) { if (nwant == MAXD) { printf("No more than %d can be added.\n", MAXD); return 1; } memcpy(want_[nwant++], e[i].id, 16); if (!want_save()) { nwant--; printf(T_BAD "The disk cannot be written." T_TEXT "\n"); return 1; } }
     for (k = 0; k < nk; k++) if (known[k].h == e[i].h) known[k--] = known[--nk];      /* it may have been looked at before */

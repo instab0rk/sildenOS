@@ -282,13 +282,14 @@ Dev.reset = reset; Dev.snd = Dev.leads = False; Dev.most = 672; Dev.came = Dev.a
 class Phones(Dev):
     """Headphones: AVDTP's other side. They have AAC at the first place and SBC at the second, as Apple's do. leads: they do all the asking when they come back"""
     snd = True
-    def __init__(s, name, addr, rates=0x30, mtu=895, pool=53): super().__init__(name, addr, 0, 0); s.rates = rates; s.most = mtu; s.pool = pool; s.clear()
+    def __init__(s, name, addr, rates=0x30, mtu=895, pool=53, wheel=None): super().__init__(name, addr, 0, 0); s.vol = wheel; s.vols = []; s.tell = None; s.answers = queue.Queue(); s.rates = rates; s.most = mtu; s.pool = pool; s.clear()
     def clear(s): s.mine = {}; s.state = 'idle'; s.conf = None; s.packets = []; s.sbc = b''; s.ans = queue.Queue(); s.found = None; s.starts = s.stops = 0; s.n = 0
     def reset(s, h): Dev.reset(s, h); s.mine = {}; s.state = 'idle'; s.ans = queue.Queue(); s.last = None
     def caps(s, k): return b'\1\0\7\x08\0\2\x80\1\x04\x83\xe8\0' if k == 1 else b'\1\0\7\6\0\0' + bytes([s.rates | 0x0F, 0xFF, 2, s.pool]) + b'\x08\0'
     def asked(s, c, psm, cid, i):
         s.chip = c; say = lambda code, i, x: c.lcap(s, 1, bytes([code, i]) + W(len(x)) + x)
         if not s.enc: c.err('a channel for sound before the line was encrypted')
+        if psm == 0x17 and s.vol is not None and 'remote' not in s.ch: s.ch['remote'] = [cid, 0x62, 0]; say(3, i, W(0x62, cid, 0, 0)); say(4, 9, W(cid, 0) + b'\1\2' + W(s.most)); return
         if psm != 0x19: say(3, i, W(0, cid, 2, 0)); return
         k = 'sig' if 'sig' not in s.ch else 'media'
         if k == 'media' and s.state != 'open': c.err('the way for the sound before it was agreed on')
@@ -315,6 +316,7 @@ class Phones(Dev):
         k = next(k for k, v in s.ch.items() if v[1] == cid); c = s.chip
         if k == 'sdp': s.found = m; return
         if k == 'media': return s.sound(m)
+        if k == 'remote': return s.remote(m)
         if m[0] & 3: s.ans.put(m); return
         say = lambda x=b'', bad=0: c.lcap(s, s.ch['sig'][0], bytes([m[0] & 0xF0 | (3 if bad else 2), m[1]]) + x); id = m[1]; d = m[2:]
         if id == 1: say(bytes([1 << 2, 8, 2 << 2, 8]))
@@ -327,6 +329,24 @@ class Phones(Dev):
         elif id == 7: (c.err('started while ' + s.state) if s.state != 'open' or s.ch.get('media', [0, 0, 0])[2] != 3 else None); s.state = 'plays'; s.starts += 1; s.last = None; say()
         elif id == 9: s.state = 'open'; s.stops += 1; say()
         else: c.err('asked for %d' % id)
+    # AVRCP: the wheel and the buttons. vol: 0 to 127, or None for headphones that leave the volume to the other side
+    def av(s, answer, label, ctype, d): s.chip.lcap(s, s.ch['remote'][0], bytes([label << 4 | answer << 1, 0x11, 0x0E, ctype]) + d)
+    def vendor(s, answer, label, ctype, pdu, d): s.av(answer, label, ctype, b'\x48\0\0\x19\x58' + bytes([pdu, 0]) + struct.pack('>H', len(d)) + d)
+    def remote(s, m):
+        if m[1:3] != b'\x11\x0e' or m[0] & 0x0D: s.chip.err('not AVRCP: ' + m.hex()); return
+        l = m[0] >> 4; t = m[3]
+        if m[0] & 2: s.answers.put((l, t, m[4:])); return
+        if m[4:9] != b'\x48\0\0\x19\x58' or len(m) != 13 + (m[11] << 8 | m[12]): s.chip.err('a strange command: ' + m.hex()); return
+        pdu = m[9]; d = m[13:]
+        if s.vol is None: s.vendor(1, l, 8, pdu, d)
+        elif pdu == 0x31 and t == 3 and d[0] == 0x0D: s.tell = l; s.vendor(1, l, 0x0F, pdu, bytes([0x0D, s.vol]))
+        elif pdu == 0x50 and t == 0 and len(d) == 1 and d[0] < 128: s.vol = d[0]; s.vols.append(d[0]); s.vendor(1, l, 9, pdu, d)
+        else: s.chip.err('asked for %02x' % pdu)
+    def turn(s, v): l, s.tell = s.tell, None; assert l is not None, 'nobody wants to know'; s.vol = v; s.vendor(1, l, 0x0D, 0x31, bytes([0x0D, v]))
+    def tells(s, label, ctype, d):                                    # a question from them: the answer
+        while not s.answers.empty(): s.answers.get()
+        s.av(0, label, ctype, d); r = s.answers.get(timeout=5); assert r[0] == label, r; return r[1], r[2]
+    def press(s, key): return [s.tells(5, 0, bytes([0x48, 0x7C, key | up, 0]))[0] for up in (0, 0x80)]
     def sound(s, m):
         c = s.chip; v, p, seq, ts, src, n = struct.unpack('>BBHIIB', m[:13]); f = m[13:]
         if s.state != 'plays': c.err('sound while ' + s.state)

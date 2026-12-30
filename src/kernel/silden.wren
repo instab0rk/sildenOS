@@ -799,6 +799,18 @@ class BluetoothState {
   result { _l[11] }                                  // 1 it worked, 2 it did not, 3 it was stopped
 }
 
+// What is in and on this PC (src/kernel/devices.c). The command devices switches them: Setting.change("devices off " + id, "...")
+class Devices {
+  foreign static at(i)                               // [kind, id, name, state, switch (0 none, 1 on, 2 off), sound (0 cannot go there, 1 can, 2 goes there), what to say before it is switched off, or ""], or null
+  static all {
+    var o = []
+    var d = null
+    while (d = at(o.count)) o.add(d)
+    return o
+  }
+  foreign static outputs                             // where the sound can go: [[id, name, it goes there now], ...]
+}
+
 // The laptop's screen and the monitor.
 class Screens {
   foreign static at(i)                               // [name, width, height, main, the keys are here, lit, x, y (where it stands, in pixels), the tab it shows], or null. 0: the laptop's own

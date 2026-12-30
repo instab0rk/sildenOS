@@ -211,6 +211,9 @@ static void nic_better(u64 t) {
     if (t - link_at < 3000 && (net.state == 2 || t - taken < 6000)) return; snprintf(name, sizeof name, "%s", net.nic->name); if (!(w = nic_wifi())) return;
     strcpy(passed, name); klog("NET %s: %s, Wi-Fi takes over\n", name, t - link_at < 3000 ? "no address" : "no cable"); net.nic = w; nic_take();
 }
+/* for devices.c: what the network cable goes into (0: nothing, or Wi-Fi is used); and once more from the start, after the cable was switched on or off */
+int net_wired(char *o, int n) { if (!net.nic || is_wifi()) return 0; snprintf(o, n, "%s", net.nic->name); return 1; }
+void net_again(void) { if (net.nic) klog("NET %s is let go\n", net.nic->name); net.nic = 0; net.state = 0; net.ip = 0; strcpy(net.why, "the network cable is switched off: devices"); next_scan = 0; }
 int testlink_busy(void);
 /* A sign of life over Wi-Fi. An access point forgets who says nothing for some minutes, and need not tell: it goes on answering when asked whether it is there. So the router is asked for its address
  * every 20 seconds, and if it always answered and does not any more, the connection is made anew. */

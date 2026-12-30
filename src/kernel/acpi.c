@@ -36,6 +36,7 @@ uint16_t laihost_inw(uint16_t p) { return (uint16_t)inw_(p); } uint32_t laihost_
 static u32 pci_addr(u8 b, u8 s, u8 f, u16 o) { return 0x80000000u | b << 16 | s << 11 | f << 8 | (o & 0xFC); }
 /* Configuration space through memory (the MCFG table), so that two processor threads never mix up the ports CF8 and CFC */
 static u8 *ecam; static int ecam_n;
+int pci_by_memory(void) { return ecam != 0; }
 static volatile u32 *cfg_at(int b, int s, int f, int o) { return ecam && b < ecam_n ? (volatile u32 *)(ecam + ((u64)b << 20 | s << 15 | f << 12 | (o & 0xFFC))) : 0; }
 uint32_t laihost_pci_readd(uint16_t seg, uint8_t b, uint8_t s, uint8_t f, uint16_t o) { volatile u32 *m = seg ? 0 : cfg_at(b, s, f, o); if (m) return *m; if (seg || o > 255) return 0xFFFFFFFF; outd_(0xCF8, pci_addr(b, s, f, o)); return ind_(0xCFC); }
 uint16_t laihost_pci_readw(uint16_t seg, uint8_t b, uint8_t s, uint8_t f, uint16_t o) { return (uint16_t)(laihost_pci_readd(seg, b, s, f, o) >> ((o & 2) * 8)); }

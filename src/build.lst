@@ -16,6 +16,7 @@ kernel/smp.c
 kernel/proc.c
 kernel/vault.c
 kernel/vm.c
+kernel/pass.c
 kernel/fatmap.c
 kernel/vmdev.c
 kernel/share.c
@@ -118,6 +119,7 @@ kernel/notify.c
 kernel/shot.c
 kernel/sound.c
 kernel/audio.c
+kernel/devices.c
 kernel/jingle.c
 kernel/wpa.c
 kernel/wifi.c

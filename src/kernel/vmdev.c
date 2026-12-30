@@ -5,6 +5,7 @@
  * functions (files, network) may only be called there. */
 #include "vm.h"
 #include "net.h"
+#include "pass.h"
 enum { BALLOON, ROOT, DATA, NET, KEYS, PTR, GPU, RNG, SHARE, SOUND, GAMES, ND = GAMES + 4 };      /* GAMES: drives of this PC that Steam finds games on, only to read */
 u8 *share_in(void); u8 *share_ask(u32 n, u32 room, u32 *len); void share_end(void);
 static const u8 id_[ND] = { 5, 2, 2, 1, 18, 18, 16, 4, 9, 25, 2, 2, 2, 2 }, irq_[ND] = { 5, 9, 10, 11, 12, 14, 3, 6, 15, 7, 13, 13, 13, 13 }, nq_[ND] = { 3, 1, 1, 2, 2, 2, 2, 1, 1, 4, 1, 1, 1, 1 };
@@ -353,7 +354,7 @@ void vmdev_poll(void) {
 static void map_it(const char *path) { u64 t = ticks_ms(); if (!fat_map(0, path)) klog("vm: disk 0 goes through the firmware\n"); else if (!proof(0, *(u64 *)dev[ROOT].cfg * 512)) { fat_unmap(0); klog("vm: the map of disk 0 is not right, so the firmware reads\n"); } else klog("vm: disk 0 is read directly (%d ms to find out)\n", (int)(ticks_ms() - t)); }
 void vmdev_start(char *cmd, int cn, const char *root, const char *data, int w, int h) {
     int i, n = (int)strlen(cmd); u64 b[80]; memset(dev, 0, sizeof dev); memset(nat, 0, sizeof nat); memset(res, 0, sizeof res); shown_ = 0; nlate = 0; st_n[0] = st_n[1] = st_miss = st_direct = 0; st_us = 0; own = by_fw = full_ = held = 0; calm = st_wus = st_fus = st_worst = st_fworst = 0; st_w = st_f = st_g = 0; st_gworst = 0; fat_unmap(0); fat_unmap(1); st_b = st_ms = 0; evh[0] = evh[1] = evt[0] = evt[1] = 0; vm_y0 = vm_y1 = 0; vm_rx = vm_tx = 0; vm_frames = 0; slot = 0; asked_ = 0; memset(&pace, 0, sizeof pace); last_ = pace; scrw = w &= ~7; scrh = h; pos[0] = pos[1] = ~0ULL;
-    dev[BALLOON].on = dev[NET].on = dev[RNG].on = 1; if (w) dev[SHARE].on = 1, *(u16 *)dev[SHARE].cfg = 6, memcpy(dev[SHARE].cfg + 2, "silden", 6); if (w) dev[GPU].on = dev[KEYS].on = dev[PTR].on = 1, rowbuf = calloc(w + 16, 4); dev[GPU].cfg[8] = 1; memcpy(dev[NET].cfg, mac_vm, 6); dev[NET].cfg[6] = 1; npend = 0; if (w && audio_volume(0) >= 0) dev[SOUND].on = 1, *(u32 *)(dev[SOUND].cfg + 4) = 1;      /* one stream */
+    dev[BALLOON].on = dev[NET].on = dev[RNG].on = 1; if (pass_on) dev[BALLOON].on = 0; if (w) dev[SHARE].on = 1, *(u16 *)dev[SHARE].cfg = 6, memcpy(dev[SHARE].cfg + 2, "silden", 6); if (w) dev[GPU].on = dev[KEYS].on = dev[PTR].on = 1, rowbuf = calloc(w + 16, 4); dev[GPU].cfg[8] = 1; memcpy(dev[NET].cfg, mac_vm, 6); dev[NET].cfg[6] = 1; npend = 0; if (w && audio_volume(0) >= 0) dev[SOUND].on = 1, *(u32 *)(dev[SOUND].cfg + 4) = 1;      /* one stream */
     if (root && (file[0] = file_open(root, 0))) { file_same(0, 0); EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; u64 l = sizeof b; if (!EFI_ERR(file[0]->GetInfo(file[0], &g, &l, f))) { *(u64 *)dev[ROOT].cfg = f->FileSize / 512; dev[ROOT].on = 1; } }
     pieces_ = steam_on ? 131072 : 4096; if (steam_on) full_ = 1, proved = 0;
     if (data && (table = calloc(pieces_, 4)) && (file[1] = file_open(data, 1))) { EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; u64 l = sizeof b, size = EFI_ERR(file[1]->GetInfo(file[1], &g, &l, f)) ? 0 : f->FileSize; int ok = 1; dataname = data; snprintf(file_locked[0], 64, "%s", data); ndirty = nfl = wbad = 0; file_same(1, 0);

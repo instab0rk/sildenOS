@@ -8,6 +8,7 @@
  * timer), the old interrupt controller for devices (two 8259), a clock, and a serial port that carries text.
  * AMD's manual, volume 2, chapter 15 and appendix B, describes what the numbers in here mean. */
 #include "vm.h"
+#include "pass.h"
 extern int steam_on;
 u64 rdmsr_(u32 m); void wrmsr_(u32 m, u64 v); u64 rdtsc_(void); extern i64 tsc_off[]; int thread_id(void); u64 cr4_(void); void cr4_set(u64); void sidt_(void *p); void lidt_(void *p); u64 cs_(void); void pause_(void); void fpu_(void); int xchg_(volatile int *p, int v); long long js_wall_ms(void);
 void vm_doze(volatile u32 *p, u32 seen); void vm_enter(u64 vmcb, u64 *regs, u64 host); void vm_hlt(void); void vm_window(void); void vm_irq(void); void cpuid2(u32 leaf, u32 sub, u32 *out); void or_(volatile u32 *p, u32 bits); void clr_(volatile u32 *p, u32 bits); u64 xgetbv_(void); void xsetbv_(u64 v); int smp_threads(void); extern int *nobreak; extern volatile int brk_flag; extern u32 vm_frames; void vm_rest(int ms);
@@ -77,6 +78,13 @@ static u8 *give(int u) {
 u8 *vm_mem(u64 a) { int u = unit_of(a); u8 *p; if (u < 0 || !M.unit) return 0; p = M.unit[u] ? (u8 *)M.unit[u] : give(u); return p ? p + (a & (UNIT - 1)) : 0; }
 #define gp vm_mem
 static void kick(Vcpu *t);
+/* the windows of a real device (pass.c) */
+static int window(u64 a, u64 host, int large) {
+    u64 *e, *t; int ok = 0; lock(&M.mlock); e = npt_leaf(a); if (large && !*e) *e = host | 0x87, ok = 1;
+    else { if (!*e) *e = (u64)page(1); if (*e) { *e |= 7; ok = 1; if (!(*e & 0x80)) { t = (u64 *)(*e & 0xFFFFFFFFFF000ULL); t[a >> 12 & 511] = (large ? host + (a & 0x1FF000) : host) | 7; } } } unlock(&M.mlock); return ok;
+}
+void vm_unmap(u64 a, u64 n) { u64 e = a + n; int i; if (!M.npt) return; lock(&M.mlock); for (; a < e; a = (a | (UNIT - 1)) + 1) { u64 *l = npt_leaf(a), *t, k; if (!(*l & 1)) continue; if (*l & 0x80) { *l = 0; continue; } t = (u64 *)(*l & 0xFFFFFFFFFF000ULL); for (k = a; k < e && k <= (a | (UNIT - 1)); k += 4096) t[k >> 12 & 511] = 0; } unlock(&M.mlock); xchg_((volatile int *)&M.tlb, (int)M.tlb + 1); for (i = 0; i < M.n; i++) kick(&M.v[i]); }
+u32 vm_phys(int d, int logical) { int i; for (i = 0; i < M.n; i++) if (logical ? d >> i & 1 : d == i) return M.v[i].phys; return M.v[0].phys; }
 void vm_memory_back(u64 a, u64 n) {
     u64 e = a + n, got[64]; int k = 0, i; a = (a + UNIT - 1) & ~(UNIT - 1); if (thread_id()) return;
     for (; a + UNIT <= e || k; a += UNIT) {
@@ -100,6 +108,7 @@ static void kick(Vcpu *t) {
 
 /* ---- Linux's interrupt controllers ---- */
 static void raise_v(Vcpu *t, int vec) { or_(&t->irr[vec >> 5], 1u << (vec & 31)); kick(t); }
+void vm_msi(u64 a, u32 d) { int to = (int)(a >> 12 & 255), lg = (int)(a >> 2 & 1), i; for (i = 0; i < M.n; i++) if (lg ? to >> i & 1 : to == i || to == 255) { raise_v(&M.v[i], d & 255); if ((d >> 8 & 7) == 1) break; } }      /* a message of a real device */
 static int top(const volatile u32 *w) { int i, b; for (i = 7; i >= 0; i--) if (w[i]) { u32 x = w[i]; for (b = 31; !(x >> b & 1); b--); return i * 32 + b; } return -1; }
 static int pic_pending(void) {                                                /* with plock held: the number of the vector, or -1 */
     int k, i, r[2]; for (k = 1; k >= 0; k--) { Pic *p = &M.pic[k]; int q = p->irr & ~p->imr; if (!k && r[1] >= 0) q |= 4 & ~p->imr; r[k] = -1; for (i = 0; i < 8; i++) { if (p->isr >> i & 1 && !(k == 0 && i == 2)) break; if (q >> i & 1) { r[k] = i; break; } } }
@@ -187,11 +196,15 @@ static int do_msr(Vcpu *v, int write) {                                       /*
 static u64 walk(Vcpu *v, u64 a) { u64 t = VQ(0x550) & 0xFFFFFFFFFF000ULL, e = 0; int s; for (s = 39; s >= 12; s -= 9) { u8 *p = vm_mem(t); if (!p) return ~0ULL; e = ((u64 *)p)[a >> s & 511]; if (!(e & 1)) return ~0ULL; if (s == 12 || (e & 0x80 && s < 39)) return (e & 0xFFFFFFFFFF000ULL & ~((1ull << s) - 1)) | (a & ((1ull << s) - 1)); t = e & 0xFFFFFFFFFF000ULL; } return ~0ULL; }
 static u64 *reg(Vcpu *v, int n) { static const signed char at[8] = { -1, RCX, RDX, RBX, -2, RBP, RSI, RDI }; return n > 7 ? &v->r[R8 + n - 8] : at[n] == -1 ? &VQ(0x5F8) : at[n] == -2 ? &VQ(0x5D8) : &v->r[(int)at[n]]; }
 static int mmio(Vcpu *v, u64 a, u32 why) {
-    u8 c[16], *p; int i, n = 0, size = 4, rex = 0, op, m, rn, wr = 0, zx = 0, imm = 0, high = 0; u64 ip = VQ(0x578), x, *r; u32 val = 0; for (i = 0; i < 15; i++) { static const u8 nop = 0x90; u64 g = walk(v, ip + i); p = g == ~0ULL ? 0 : vm_mem(g); c[i] = p ? *p : nop; }
+    u8 c[16], *p; int i, n = 0, size = 4, rex = 0, op, m, rn, wr = 0, zx = 0, imm = 0, high = 0; u64 ip = VQ(0x578), x, *r; u32 val = 0; int far = 0; u64 v8 = 0; for (i = 0; i < 15; i++) { static const u8 nop = 0x90; u64 g = walk(v, ip + i); p = g == ~0ULL ? 0 : vm_mem(g); c[i] = p ? *p : nop; }
     for (;; n++) if (c[n] == 0x66) size = 2; else if (c[n] >= 0x40 && c[n] < 0x50) rex = c[n]; else break;
-    op = c[n++]; if (op == 0x0F) { op = c[n++]; if (op != 0xB6 && op != 0xB7) return 0; size = op == 0xB6 ? 1 : 2; zx = 1; } else if (op == 0x8A || op == 0x88 || op == 0xC6) size = 1, wr = op != 0x8A; else if (op == 0x8B || op == 0x89 || op == 0xC7) wr = op != 0x8B; else return 0; if (rex & 8 && size == 4) return 0; imm = op == 0xC6 || op == 0xC7;
+    op = c[n++]; if (op == 0x0F) { op = c[n++]; if (op != 0xB6 && op != 0xB7) return 0; size = op == 0xB6 ? 1 : 2; zx = 1; } else if (op == 0x8A || op == 0x88 || op == 0xC6) size = 1, wr = op != 0x8A; else if (op == 0x8B || op == 0x89 || op == 0xC7) wr = op != 0x8B; else return 0; if (a < VM_MMIO || a >= VM_MMIO + 8192) far = 1; if (rex & 8 && size == 4) { if (!far) return 0; size = 8; } imm = op == 0xC6 || op == 0xC7;
     m = c[n++]; if (m >> 6 == 3) return 0; if ((m & 7) == 4) { int sib = c[n++]; if (!(m >> 6) && (sib & 7) == 5) n += 4; } else if (!(m >> 6) && (m & 7) == 5) n += 4; n += m >> 6 == 1 ? 1 : m >> 6 == 2 ? 4 : 0;
     rn = (m >> 3 & 7) | (rex & 4) << 1; if (size == 1 && !zx && !rex && rn > 3 && rn < 8) high = 8, rn &= 3; r = reg(v, rn);
+    if (far) {                                                                /* a real device: 8 bytes at once too */
+        if (wr) { if (imm) { int s4 = 0; memcpy(&s4, c + n, size == 8 ? 4 : size); n += size == 8 ? 4 : size; v8 = (u64)(i64)s4; } else v8 = *r >> high; pass_mmio(a, 1, size, &v8); }
+        else { u64 k = size == 1 ? 0xff : size == 2 ? 0xffff : size == 4 ? 0xffffffffULL : ~0ULL; pass_mmio(a, 0, size, &v8); v8 &= k; if (size >= 4 || zx) *r = v8; else *r = (*r & ~(k << high)) | v8 << high; } VQ(0x578) = ip + n; VD(0x068) = 0; return 1;
+    }
     if (wr) { if (imm) { memcpy(&val, c + n, size); n += size; } else val = (u32)(*r >> high); if (size < 4) val &= (1u << size * 8) - 1; vmdev_mmio(a, 1, size, &val); }
     else { vmdev_mmio(a, 0, size, &val); x = val; if (size == 4 || zx) *r = x; else { u64 k = (size == 1 ? 0xffULL : 0xffffULL) << high; *r = (*r & ~k) | (x << high & k); } }
     VQ(0x578) = ip + n; VD(0x068) = 0; return 1;
@@ -228,7 +241,7 @@ static int vcpu_main(void *arg) {
     i64 skew = tsc_off[thread_id()];                                         /* Linux gets the clock that all cores share */
     Vcpu *v = arg; struct { u16 lim; u16 b[4]; } old, mine; u64 *idt = (u64 *)(v->host + 8192), efer = rdmsr_(0xC0000080), c4 = cr4_(), x0 = 0, sel = cs_(), h = (u64)vm_irq, code; u32 c[4], lvtt, svr, tdcr, lvt0; int i;
     /* this core for us alone: a table of interrupts of its own, the timer, AMD-V on */
-    sidt_(&old); memset(idt, 0, 4096); memcpy(idt, *(void **)old.b, old.lim + 1 > 512 ? 512 : old.lim + 1); for (i = 32; i < 256; i++) { idt[i * 2] = (h & 0xffff) | sel << 16 | 0x8E00ULL << 32 | (h >> 16 & 0xffff) << 48; idt[i * 2 + 1] = h >> 32; } mine.lim = 4095; *(void **)mine.b = idt; lidt_(&mine);
+    sidt_(&old); memset(idt, 0, 4096); memcpy(idt, *(void **)old.b, old.lim + 1 > 512 ? 512 : old.lim + 1); for (i = 32; i < 256; i++) { idt[i * 2] = (h & 0xffff) | sel << 16 | 0x8E00ULL << 32 | (h >> 16 & 0xffff) << 48; idt[i * 2 + 1] = h >> 32; if (pass_vector(i)) { u64 q = pass_vector(i); idt[i * 2] = (q & 0xffff) | sel << 16 | 0x8E00ULL << 32 | (q >> 16 & 0xffff) << 48; idt[i * 2 + 1] = q >> 32; } } mine.lim = 4095; *(void **)mine.b = idt; lidt_(&mine);
     cpuid2(11, 0, c); v->phys = c[1] & 0xffff ? c[3] : 0; if (!(c[1] & 0xffff)) { cpuid2(1, 0, c); v->phys = c[1] >> 24; }
     lvtt = la_r(0x320); svr = la_r(0xF0); tdcr = la_r(0x3E0); lvt0 = la_r(0x350); la_w(0xF0, 0x1FF); la_w(0x350, 0x10000); la_w(0x320, V_TIMER); la_w(0x3E0, 3);
     { u64 a, b; u32 n; la_w(0x320, 0x10000 | V_TIMER); la_w(0x380, 0xffffffff); a = rdtsc_(); while ((b = rdtsc_()) - a < M.tsc_khz * 2); n = 0xffffffff - la_r(0x390); la_w(0x380, 0); la_w(0x320, V_TIMER); v->ratio = n ? (b - a + n / 2) / n : 16; if (!v->ratio) v->ratio = 1; }      /* ratio: how many of the processor's ticks one of the timer's is */
@@ -238,7 +251,7 @@ static int vcpu_main(void *arg) {
         xchg_(&v->inside, 1);
         if (M.frozen && !M.stop) { la_w(0x380, 0); v->armed = 0; smp_asleep(1); vm_hlt(); smp_asleep(0); v->inside = 0; continue; }      /* Linux is held: until a kick */
         if (v->state != RUNS) { if (!v->init && !v->sipi && !M.stop) smp_asleep(1), vm_hlt(), smp_asleep(0); v->inside = 0; continue; }
-        power_here(&v->pw); vmdev_sound(); deliver(v); if (v->init || M.stop) { v->inside = 0; continue; }
+        power_here(&v->pw); vmdev_sound(); if (pass_on) pass_irqs(); deliver(v); if (v->init || M.stop) { v->inside = 0; continue; }
         xchg_(&v->within, 1); VQ(0x050) = (u64)skew; { u32 g = M.tlb; VB(0x05C) = g != v->tlb; v->tlb = g; } vm_enter(v->cbp, v->r, v->host + 4096); v->exits++; v->within = 0; v->inside = 0; code = VQ(0x070);
         VQ(0x0A8) = 0; if (VQ(0x088) >> 31 & 1) { u32 e = (u32)VQ(0x088); int ty = e >> 8 & 7; if (ty != 4) VQ(0x0A8) = VQ(0x088); }      /* it was just about to handle an interrupt: again */
         switch (code) {
@@ -246,16 +259,16 @@ static int vcpu_main(void *arg) {
         case 0x61: case 0x62: case 0x63: break; case 0x64: v->count[6]++; break;
         case 0x72: v->count[1]++; do_cpuid(v); skip(v, 2); break;
         case 0x7C: v->count[2]++; if (do_msr(v, (int)VQ(0x078) & 1)) skip(v, 2); else inject_fault(v, 13, 0); break;
-        case 0x7B: { u32 q = (u32)VQ(0x078); int p = q >> 16; u64 m = q >> 4 & 1 ? 0xff : q >> 5 & 1 ? 0xffff : 0xffffffff; v->count[3]++; if (q & 4) { quit(W_ERROR, "Linux used a port in a way that is not provided (%x)", q); break; } if (q & 1) { u32 x = port_in(p) & (u32)m; RAX_ = m == 0xffffffff ? x : (RAX_ & ~m) | x; } else port_out(v, p, (u32)(RAX_ & m)); VQ(0x578) = VQ(0x080); VD(0x068) = 0; break; }
-        case 0x78: v->count[4]++; skip(v, 1); { u64 t = rdtsc_(); v->nap = t; for (;;) { int w; xchg_(&v->inside, 1); vmdev_sound(); deliver(v); w = VQ(0x0A8) >> 31 & 1 || VD(0x00C) & 1 << 4; if (w || M.stop || M.frozen || v->init) break; smp_asleep(1); vm_hlt(); smp_asleep(0); timer_early(v); } v->inside = 0; v->nap = 0; v->halted += rdtsc_() - t; } break;
+        case 0x7B: { u32 q = (u32)VQ(0x078); int p = q >> 16; u64 m = q >> 4 & 1 ? 0xff : q >> 5 & 1 ? 0xffff : 0xffffffff; v->count[3]++; if (q & 4) { quit(W_ERROR, "Linux used a port in a way that is not provided (%x)", q); break; } if (pass_on && (p & ~7) == 0xCF8) { u32 x = (u32)(RAX_ & m); pass_port(p, !(q & 1), q >> 4 & 7, &x); if (q & 1) RAX_ = m == 0xffffffff ? x : (RAX_ & ~m) | (x & m); } else if (q & 1) { u32 x = port_in(p) & (u32)m; RAX_ = m == 0xffffffff ? x : (RAX_ & ~m) | x; } else port_out(v, p, (u32)(RAX_ & m)); VQ(0x578) = VQ(0x080); VD(0x068) = 0; break; }
+        case 0x78: v->count[4]++; skip(v, 1); { u64 t = rdtsc_(); v->nap = t; for (;;) { int w; xchg_(&v->inside, 1); vmdev_sound(); if (pass_on) pass_irqs(); deliver(v); w = VQ(0x0A8) >> 31 & 1 || VD(0x00C) & 1 << 4; if (w || M.stop || M.frozen || v->init) break; smp_asleep(1); vm_hlt(); smp_asleep(0); timer_early(v); } v->inside = 0; v->nap = 0; v->halted += rdtsc_() - t; } break;
         case 0x8D: { u64 x = (u32)RAX_ | v->r[RDX] << 32; if ((u32)v->r[RCX] || !(x & 1) || x & ~(u64)7 || (x & 6) == 4) { inject_fault(v, 13, 0); break; } xsetbv_(x); v->xcr0 = x; skip(v, 3); break; }
         case 0x89: case 0x76: skip(v, 2); break; case 0x8A: case 0x8B: case 0x8C: case 0x81: case 0x7A: case 0x80: case 0x82: case 0x83: case 0x84: case 0x85: case 0x86: inject_fault(v, 6, -1); break;
-        case 0x400: v->count[5]++; { u64 a = VQ(0x080); int u = unit_of(a); if (u >= 0) { if (!give(u) && !M.stop) quit(W_ERROR, "no memory left for Linux"); break; } if (a >= VM_MMIO && a < VM_MMIO + 8192 && mmio(v, a, (u32)VQ(0x078))) break; }
+        case 0x400: v->count[5]++; { u64 a = VQ(0x080); int u = unit_of(a); if (u >= 0) { if (!give(u) && !M.stop) quit(W_ERROR, "no memory left for Linux"); break; } if (a >= VM_MMIO && a < VM_MMIO + 8192 && mmio(v, a, (u32)VQ(0x078))) break; if (pass_on) { u64 h; int big, k = pass_at(a, &h, &big); if (k == 1 && window(a, h, big)) break; if (k == 2 && mmio(v, a, 0)) break; } }
             quit(W_ERROR, "Linux used an address where nothing is: %llx (%x) at %llx", (unsigned long long)VQ(0x080), (u32)VQ(0x078), (unsigned long long)VQ(0x578)); break;
         case 0x7F: quit(W_ERROR, "Linux crashed so badly that the pretended PC restarted (core %d at %llx)", v->id, (unsigned long long)VQ(0x578)); break;
         default: quit(W_ERROR, "the processor refused to go on: reason %llx, %llx %llx (core %d at %llx)", (unsigned long long)code, (unsigned long long)VQ(0x078), (unsigned long long)VQ(0x080), v->id, (unsigned long long)VQ(0x578)); }
     }
-    la_w(0x380, 0); la_w(0x320, 0x10000); vm_window(); la_w(0x3E0, tdcr); la_w(0x320, lvtt); la_w(0x350, lvt0); la_w(0xF0, svr);
+    pass_quiet(); la_w(0x380, 0); la_w(0x320, 0x10000); vm_window(); la_w(0x3E0, tdcr); la_w(0x320, lvtt); la_w(0x350, lvt0); la_w(0xF0, svr);
     if (x0) xsetbv_(x0); cr4_set(c4); wrmsr_(0xC0000080, efer); fpu_(); lidt_(&old); v->dead = 1; return 0;
 }
 
@@ -276,10 +289,10 @@ static void vm_forget(void) {
 int disk_cache_drop(void); u64 disk_cached(void);
 int vm_spare_free(void) { if (thread_id()) return 0; if (!nold) return disk_cache_drop(); page_free((void *)old_[--nold], UNIT); return 1; }                  /* page_alloc() found nothing: 1 when there is a little more now */
 u64 vm_spare(void) { return nold * UNIT + disk_cached(); }
-static void vm_free(void) { vm_forget(); if (M.pages) page_free(M.pages, M.npages * 4096); free(M.ring); memset(&M, 0, sizeof M); }
+static void vm_free(void) { pass_end(); vm_forget(); if (M.pages) page_free(M.pages, M.npages * 4096); free(M.ring); memset(&M, 0, sizeof M); }
 static int vm_memory(u64 mb) {
     u64 total = (mb & ~1ULL) << 20; M.low = total > 3ull << 30 ? 3ull << 30 : total; M.high = total - M.low; M.nunit = (u32)(total / UNIT); if (!(M.unit = calloc(M.nunit, 8))) return 0;
-    M.npages = 64 + MAXV * 8 + total / (512 * UNIT) + 16; M.pages = page_alloc((M.npages + 1) * 4096); if (!M.pages) return 0; memset(M.pages, 0, M.npages * 4096); M.npt = (u64 *)page(1); refill(POOL); return M.npool == POOL;
+    M.npages = 64 + MAXV * 8 + total / (512 * UNIT) + 16 + (pass_on ? 256 : 0); M.pages = page_alloc((M.npages + 1) * 4096); if (!M.pages) return 0; memset(M.pages, 0, M.npages * 4096); M.npt = (u64 *)page(1); refill(POOL); return M.npool == POOL;
 }
 static void msr_free(u32 m) { int o = m < 0x2000 ? 0 : m < 0xC0002000 ? 0x800 : 0x1000, b = (m & 0x1FFF) * 2; M.msrpm[o + b / 8] &= ~(3 << (b & 7)); }
 static void mp_table(void) {                                                  /* how many processors there are, in the form of 1994 */
@@ -301,16 +314,19 @@ static int load_linux(u8 *k, u64 nk, u8 *rd, u64 nrd, const char *cmd) {
     core_reset(v); seg(v, 0x10, 0x10, 0xA9B, 0xFFFFFFFF, 0); for (i = 0; i < 0x60; i += 16) if (i != 0x10) seg(v, i, 0x18, 0xC93, 0xFFFFFFFF, 0); seg(v, 0x60, 0, 0, 31, 0x1000);
     VQ(0x4D0) = 0x1500; VQ(0x548) = 0x20; VQ(0x550) = pml; VQ(0x558) = 0x80000011; VQ(0x578) = at + 0x200; VQ(0x5D8) = 0x17000; v->r[RSI] = 0x10000; v->state = RUNS; return 1;
 }
+static u32 refused_; static int pass_ask;                                                         /* the next one gets the devices of pass.cfg */
 /* starts Linux; 1 when it runs */
 static int vm_start(const char *kernel, const char *image, u64 mb, int cores, const char *cmd, const char *root, const char *data, int w, int h, char *why, int wn) {
     size_t nk, nr = 0; u8 *k, *r = 0; int i, free_ = smp_threads(); u64 b = rdmsr_(0x1B); char line[1500]; if (M.on) { snprintf(why, wn, "it runs already"); return 0; } if (!vm_able(why, wn)) return 0;
     if (free_ < 1) { snprintf(why, wn, "the other processor threads are switched off (cores all)"); return 0; } memset(&M, 0, sizeof M); M.n = cores ? cores : free_ > 3 ? free_ - 2 : free_ > 1 ? free_ - 1 : 1; if (M.n > free_) M.n = free_; if (M.n > MAXV) M.n = MAXV;
     vm_lapic = b & 0xFFFFFF000ULL; M.tsc_khz = tsc_ms(); if (!(k = (u8 *)read_file(kernel, &nk))) { snprintf(why, wn, "%s is missing", kernel); return 0; } if (image && !(r = (u8 *)read_file(image, &nr))) { free(k); snprintf(why, wn, "%s is missing", image); return 0; }
+    if (pass_ask && !pass_ready(mb, why, wn)) { pass_on = 0; free(k); free(r); return 0; }
     if (!vm_memory(mb)) { vm_free(); free(k); free(r); snprintf(why, wn, "not enough free memory for %d MB", (int)mb); return 0; }
     M.ring = malloc(RING); M.iopm = page(3); memset(M.iopm, 0xff, 3 * 4096); M.msrpm = page(2); memset(M.msrpm, 0xff, 2 * 4096);
     { static const u32 pass[] = { 0xC0000100, 0xC0000101, 0xC0000102, 0xC0000081, 0xC0000082, 0xC0000083, 0xC0000084, 0x174, 0x175, 0x176, 0xC0000103 }; for (i = 0; i < 11; i++) msr_free(pass[i]); }
     M.v = (Vcpu *)page(3); for (i = 0; i < M.n; i++) { Vcpu *v = &M.v[i]; v->id = i; v->cb = page(1); v->cbp = (u64)v->cb; v->host = (u64)page(3); core_reset(v); v->state = WAIT_INIT; } M.pic[0].imr = M.pic[1].imr = 0xff;
-    snprintf(line, sizeof line, "console=ttyS0 noapic tsc=reliable tsc_early_khz=%d no_timer_check virtio_snd.pcm_buffer_ms=500 lpj=%d panic=-1 reboot=t %s", (int)M.tsc_khz, (int)(M.tsc_khz * 4), cmd); vmdev_start(line, sizeof line, root, data, w, h); M.pic[0].level = 0x68; M.pic[1].level = 0xDE;
+    snprintf(line, sizeof line, "console=ttyS0 noapic tsc=reliable tsc_early_khz=%d no_timer_check virtio_snd.pcm_buffer_ms=500 lpj=%d panic=-1 reboot=t %s", (int)M.tsc_khz, (int)(M.tsc_khz * 4), cmd); if (pass_on) { u32 u; strcpy(why, "not enough memory"); for (i = 1, u = 0; i && u < M.nunit; u++) { u64 g = u * UNIT; u8 *p = give(u); if (g >= M.low) g += (1ull << 32) - M.low; i = p && pass_dma(g, (u64)p); } if (!i || !pass_begin(why, wn)) { free(k); free(r); vm_free(); return 0; } }      /* a device cannot wait for memory: all of it now */
+    vmdev_start(line, sizeof line, root, data, w, h); M.pic[0].level = 0x68; M.pic[1].level = 0xDE;
     mp_table(); i = load_linux(k, nk, r, nr, line); free(k); free(r); if (!i) { vmdev_stop(); vm_free(); snprintf(why, wn, "%s is not a Linux kernel that can be used here", kernel); return 0; }
     M.on = 1; M.start = ticks_ms(); M.wall = js_wall_ms() - (long long)M.start; for (i = 0; i < M.n; i++) M.v[i].task = spawn(vcpu_main, &M.v[i]); return 1;
 }
@@ -327,12 +343,12 @@ static void wake_late(void) {
     int i, k; u64 t = rdtsc_(), ms = M.tsc_khz; if (M.frozen || M.stop) return; for (i = 0; i < M.n; i++) { Vcpu *v = &M.v[i]; u64 d = v->deadline, nap = v->nap; static u64 told[MAXV]; u32 w = 0; if (!nap || t < nap + ms * 3 || t < told[i] + ms * 3) continue;
         if (d && t > d + ms * 3) { late.timers++; if (d != 1 && (int)((t - d) / ms) > late.most) late.most = (int)((t - d) / ms); told[i] = t; kick(v); continue; } for (k = 0; k < 8; k++) w |= v->irr[k]; if (w || (!i && pic_pending() >= 0)) late.kicks++, told[i] = t, kick(v); } }
 void vm_late(char *o, int n) { snprintf(o, n, "%u timers late, up to %d ms; %u calls repeated", late.timers, late.most, late.kicks); }
-void vm_poll(void) { if (!M.on) return; wake_late(); if (M.npool < POOL) { u64 t = ticks_us(); M.wants = 0; while (M.npool < POOL && refill(1) && ticks_us() - t < 5000); } vmdev_poll(); linux_watch(); }
+void vm_poll(void) { if (!M.on) return; wake_late(); if (M.npool < POOL) { u64 t = ticks_us(); M.wants = 0; while (M.npool < POOL && refill(1) && ticks_us() - t < 5000); } vmdev_poll(); pass_poll(); linux_watch(); }
 /* the main core's rest while Linux runs: until a request, an interrupt, or the time is over */
 u64 vm_due(void);
 void vm_rest(int ms) { static int can = -1; u64 end = rdtsc_() + M.tsc_khz * ms, due = vm_due(); u32 seen = vm_work, prog = works_[0], c[4]; if (can < 0) { cpuid2(1, 0, c); can = (c[2] >> 3 & 1) && !(c[2] >> 31); } if (vmdev_busy() || M.wants) return; if (due && due < end) end = due; while (vm_work == seen && works_[0] == prog && !M.stop && rdtsc_() < end) { if (can && (end != due || rdtsc_() + M.tsc_khz < end)) vm_doze(&vm_work, seen); else BS->Stall(50); } }      /* a picture that waits is shown on time: the last millisecond before it without sleep */
 static void vm_stop(void) {                                                   /* all cores back */
-    int i; u64 t = ticks_ms(); if (!M.on) return; vmdev_stop(); M.stop = 1; for (i = 0; i < M.n; i++) { while (!task_done(M.v[i].task) && ticks_ms() - t < 3000) { int k; smp_serve(); for (k = 0; k < M.n; k++) kick(&M.v[k]); BS->Stall(200); } if (!task_done(M.v[i].task)) { klog("vm: core %d does not come back\n", i); return; } task_join(M.v[i].task); } M.on = 0; M.ended = ticks_ms();
+    int i; u64 t = ticks_ms(); if (!M.on) return; vmdev_stop(); M.stop = 1; for (i = 0; i < M.n; i++) { while (!task_done(M.v[i].task) && ticks_ms() - t < 3000) { int k; smp_serve(); for (k = 0; k < M.n; k++) kick(&M.v[k]); BS->Stall(200); } if (!task_done(M.v[i].task)) { klog("vm: core %d does not come back\n", i); return; } task_join(M.v[i].task); } M.on = 0; M.ended = ticks_ms(); pass_poll(); refused_ = pass_refused(); pass_end();
 }
 
 /* ---- "linux" in the terminal ---- */
@@ -360,7 +376,7 @@ int linux_begin(int w, int h, const char *extra, char *why, int n) {
     u64 mb = sys.mem_total >> 20; ended_[0] = 0; if (M.on) return 1; mb = mb > 4096 ? mb - 2048 : mb / 2; if (mb < 256) mb = 256; if (steam_on && !steam_there()) { snprintf(why, n, "Steam is not installed: type steam install"); return 0; } if (!steam_on && exists("/system/linux/system.img") != 1) { snprintf(why, n, "/system/linux/system.img is not on this disk: start from the USB stick and type upgrade"); return 0; }
     { char *t = read_file("/system/linux/linux.cfg", 0), v[40], cmd[600]; int cores = 0, r; if (t) { if (cfg_get(t, "mb", v, 40)) mb = atoi(v); if (cfg_get(t, "cores", v, 40)) cores = atoi(v); }
       snprintf(cmd, sizeof cmd, "quiet root=/dev/vda ro rootfstype=squashfs init=/silden/init keymap=%s %s", sys.keymap, extra); if (!cores) { cores = smp_threads() * 2 / 3; if (cores < 1) cores = 1; } if (t) { char *a = strstr(t, "append="); if (a) { int l = 0; a += 7; while (a[l] && a[l] != 13 && a[l] != 10) l++; snprintf(cmd + strlen(cmd), sizeof cmd - strlen(cmd), " %.*s", l > 300 ? 300 : l, a); } } free(t);
-      if (steam_on) { if (sys.readonly) { snprintf(why, n, "this disk is read-only"); return 0; } if (!make_dir("/home/.steam")) { snprintf(why, n, "/home/.steam cannot be made"); return 0; } return vm_start(STK, 0, mb, cores, cmd, STI, STD_, w, h, why, n); }
+      if (steam_on) { if (sys.readonly) { snprintf(why, n, "this disk is read-only"); return 0; } if (!make_dir("/home/.steam")) { snprintf(why, n, "/home/.steam cannot be made"); return 0; } pass_ask = pass_wanted(1); r = vm_start(STK, 0, mb, cores, cmd, STI, STD_, w, h, why, n); pass_ask = 0; return r; }
       r = vm_start("/system/linux/kernel", 0, mb, cores, cmd, "/system/linux/system.img", sys.readonly ? 0 : "/system/linux/data.img", w, h, why, n); return r; }
 }
 /* did it end by itself? Then everything back. The last lines it wrote go to the log */
@@ -369,20 +385,23 @@ void linux_watch(void) {
     if (!M.on || !M.stop || M.quiet) return; vm_stop(); snprintf(ended_, sizeof ended_, M.why == W_OFF ? "Linux has switched itself off." : "Linux has ended: %s", M.msg); klog("vm: %s\n", ended_); if (!M.on) vm_free();
 }
 int c_linux(int c, char **v) {
-    char why[300]; int verbose = 0, i, cores = 0, mb = 512, limit = 60000, r = 0; char *b; u64 t;
+    char why[300], more[200] = "", cl[260]; u32 *away = 0; int j_, pci = 0, verbose = 0, i, cores = 0, mb = 512, limit = 60000, r = 0; char *b; u64 t;
     if (c > 1 && !strcmp(v[1], "about")) return gpl();
     if (c > 1 && !strcmp(v[1], "start")) { firefox_open(0); return 0; }
     if (c > 1 && !strcmp(v[1], "stop")) { if (!M.on) { printf("Linux is not running.\n"); return 0; } vm_goodbye(); vm_halt(); printf("Linux was switched off.\n"); return 0; }
     if (c > 1 && !strcmp(v[1], "status")) { extern u64 vm_rx, vm_tx; if (!M.on) printf("Linux is not running. %s\n", ended_); else { M.ended = ticks_ms(); report(); { int pw, ph; void vm_picture(int *, int *); vm_picture(&pw, &ph); printf(T_SUB "picture %d x %d, ", pw, ph); } { u32 q[4]; void vm_inputs(u32 *); vm_inputs(q); printf(T_SUB "keys %u, taken by Linux %u; pointer %u, taken %u" T_TEXT "\n", q[0], q[1], q[2], q[3]); } printf(T_SUB "pictures %u, network %d KB in, %d KB out, %d MB ready for it" T_TEXT "\n", vm_frames, (int)(vm_rx >> 10), (int)(vm_tx >> 10), M.npool * 2); } return 0; }
-    for (i = 1; i < c; i++) if (!strcmp(v[i], "all")) verbose = 1; else if (!strncmp(v[i], "cores=", 6)) cores = atoi(v[i] + 6); else if (!strncmp(v[i], "mb=", 3)) mb = atoi(v[i] + 3); else if (strcmp(v[i], "test")) { printf("usage: linux start | stop | status | about\n       linux test [all] [cores=n] [mb=n]   a small Linux that measures and ends. all: everything that it writes\n"); return 1; }
+    for (i = 1; i < c; i++) if (!strcmp(v[i], "all")) verbose = 1; else if (!strcmp(v[i], "pci")) pci = 1; else if (!strncmp(v[i], "arg=", 4)) snprintf(more, sizeof more, "%s", v[i] + 4); else if (!strncmp(v[i], "cores=", 6)) cores = atoi(v[i] + 6); else if (!strncmp(v[i], "mb=", 3)) mb = atoi(v[i] + 3); else if (strcmp(v[i], "test")) { printf("usage: linux start | stop | status | about\n       linux test [all] [cores=n] [mb=n]   a small Linux that measures and ends. all: everything that it writes\n"); return 1; }
     if (c < 2) { printf("%s\n" T_SUB "linux test starts a small Linux and says how well it runs; linux about" T_TEXT "\n", vm_able(why, sizeof why) ? T_OK "This PC can run Linux beside sildenOS." T_TEXT : why); return 0; }
     if (mb < 128) mb = 128; printf("Getting ready ...\n"); redraw(); vm_halt(); ++*nobreak;
-    if (!vm_start("/system/linux/kernel", "/system/linux/test.img", mb, cores, verbose ? "earlyprintk=serial,ttyS0,115200" : "quiet", 0, 0, 0, 0, why, sizeof why)) {
+    if (pci && !pass_wanted(0)) { printf("/system/linux/pass.cfg names no device.\n"); --*nobreak; return 1; } pass_ask = pci; if (pci && (away = page_alloc(4096))) for (i = 0; i < 1024; i++) away[i] = 0x4E444C53;      /* a page of ours that the device is told to change */
+    snprintf(cl, sizeof cl, "away=%llx %s %s", (unsigned long long)away, verbose ? "earlyprintk=serial,ttyS0,115200" : "quiet", more);
+    i = vm_start(pci ? "/system/linux/kernel-pass" : "/system/linux/kernel", "/system/linux/test.img", mb, cores, cl, 0, 0, 0, 0, why, sizeof why); pass_ask = 0;
+    if (!i) {
         printf(T_BAD "Linux cannot run: %s" T_TEXT "\n", why); if (strstr(why, "setup")) printf("Switch the PC off. Switch it on and press F2 again and again (Lenovo: also Fn+F2) until the setup comes. Look for\n" T_HI "AMD V(TM) Technology" T_TEXT ", " T_HI "SVM Mode" T_TEXT " or " T_HI "Virtualization" T_TEXT " (Configuration, or Advanced), set it to " T_HI "Enabled" T_TEXT ", and press F10 to save.\n"); --*nobreak; return 1; }
     M.quiet = 1; b = malloc(4100); t = ticks_ms();
     while (!M.stop || M.tail != M.head) {
         Key k = getkey(M.tail != M.head ? 0 : 20); u32 n = M.head - M.tail; int j; if (n > 4000) n = 4000; for (i = j = 0; i < (int)n; i++) { char x = M.ring[(M.tail + i) % RING]; if (x != '\r') b[j++] = x; } if (n) con_write(b, j), M.tail += n, redraw();
         if (k.ch == 3 || (k.ctrl && k.ch == 'c')) { quit(W_STOPPED, "stopped with Ctrl+C"); } if (ticks_ms() - t > (u64)limit) quit(W_ERROR, "no end after %d seconds", limit / 1000);
     }
-    vm_stop(); free(b); brk_flag = 0; if (M.why == W_OFF) { r = M.status != 42; printf(r ? T_BAD "Linux ended with number %d" T_TEXT "\n" : T_OK "Linux ran and switched itself off properly." T_TEXT "\n", M.status); } else { r = 1; printf(T_BAD "%s" T_TEXT "\n", M.msg); } if (!M.on) vm_forget(); report(); if (!M.on) vm_free(); --*nobreak; return r;
+    vm_stop(); if (away) { for (i = j_ = 0; i < 1024; i++) j_ += away[i] != 0x4E444C53; printf(j_ ? T_BAD "The device CHANGED memory of sildenOS." T_TEXT "\n" : "sildenOS's memory is untouched, %u accesses were refused.\n", refused_); page_free(away, 4096); } free(b); brk_flag = 0; if (M.why == W_OFF) { r = M.status != 42; printf(r ? T_BAD "Linux ended with number %d" T_TEXT "\n" : T_OK "Linux ran and switched itself off properly." T_TEXT "\n", M.status); } else { r = 1; printf(T_BAD "%s" T_TEXT "\n", M.msg); } if (!M.on) vm_forget(); report(); if (!M.on) vm_free(); --*nobreak; return r;
 }

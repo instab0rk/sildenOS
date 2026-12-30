@@ -462,7 +462,7 @@ class Quick is Window {
   draw(view) {
     var node = Color.node
     var w = (Screen.cols - 2).min(50)
-    _rows = ["sound", "volume", "brightness", "turn", "wifi", "bluetooth", "theme", "wallpaper", "size", "power", "fan", "toasts", "firewall"].where {|id| Setting.has(id) }.map {|id| Settings.find(id) }.take(Screen.rows - 8).toList
+    _rows = ["sound", "volume", "output", "brightness", "turn", "wifi", "bluetooth", "theme", "wallpaper", "size", "power", "fan", "toasts", "firewall"].where {|id| Setting.has(id) }.map {|id| Settings.find(id) }.take(Screen.rows - 8).toList
     var n = _rows.count
     if (_sel >= n + 4) _sel = 0
     var r = frame(Screen.cols - w - 1, 1, w, n + 6, "QUICK SETTINGS")
@@ -486,6 +486,7 @@ class Quick is Window {
         Screen.text(x + 23, y, on ? Color.hi : Color.text, bg, value)
       } else {
         var t = s.say(value)
+        if (s.id == "output") t = t.replace("auto: ", "")
         if (s.id != "wallpaper") t = t.split(":")[0]
         Screen.text(x + 2, y, on ? Color.hi : Color.gw, bg, Text.cut(t, r.right - 5 - x))
       }

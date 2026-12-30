@@ -1,6 +1,6 @@
 // The list of everything that can be changed while the PC runs, sorted. The page SETTINGS, quick settings (/src/live/settings.wren) and the config file
 // /home/config/sildenOS.conf (/src/live/config.wren) use it. A new one is a line in Settings.all; what it is now comes from src/kernel/settings.c.
-import "silden" for Sys, Text, File, Screen, Programs, Setting
+import "silden" for Sys, Text, File, Screen, Programs, Setting, Devices
 
 class Item {
   // group, name for Setting.get, what people read, the command (% is the new value), the words for it (or a range of numbers), what they are called here, help
@@ -21,7 +21,7 @@ class Item {
   help { _help }
   isNumber { _words is Range }
   isSwitch { _words is List && _words.count == 2 && _words[0] == "on" && (_words[1] == "off" || _words[1] == "mute") }
-  isChoice { _words != null || _id == "theme" || _id == "wallpaper" || _id == "resolution" }
+  isChoice { _words != null || _id == "theme" || _id == "wallpaper" || _id == "resolution" || _id == "output" }
   // its name in /home/config/sildenOS.conf, or null: it cannot be there
   key { Settings.keys[_id] }
   // a value for the file as it comes
@@ -32,15 +32,26 @@ class Item {
   say(word) {
     if (_id == "size") return word == "auto" ? "auto (%(Sys.fontSize))" : "%(Sys.fontSize)"
     if (_id == "lock-now" && word == "") return "Enter"
+    if (_id == "output") return Item.output(word)
     if (!(_words is List) || _shown == null) return word
     var i = _words.indexOf(word)
     return i < 0 ? word : _shown[i]
+  }
+  static output(word) {
+    for (o in Devices.outputs) {
+      if (word == "auto" ? o[2] : o[0] == word) return (word == "auto" ? "auto: " : "") + o[1]
+    }
+    return word == "auto" ? "auto" : "not there now"
   }
   // the word after or before the one that is in force; null when there is none
   next(d) {
     var now = value[1]
     if (_id == "theme") {
       var l = Sys.themes
+      return l[(l.indexOf(now).max(0) + d) % l.count]
+    }
+    if (_id == "output") {
+      var l = ["auto"] + Devices.outputs.map {|o| o[0] }.toList
       return l[(l.indexOf(now).max(0) + d) % l.count]
     }
     if (_id == "wallpaper") return d > 0 ? "next" : "back"
@@ -95,6 +106,8 @@ class Settings {
       Item.new(1, "monitor-auto", "By itself", "monitor auto \%", "on|off", "it comes on when it is plugged in|it waits for: monitor find", "On laptops with AMD Ryzen 4000 to 7030. It comes back the way the screens stood last time"),
       Item.new(4, "sound", "Sound", "volume \%", "on|mute", "on|off", "Of everything. Also the key for it on the laptop"),
       Item.new(4, "volume", "Volume", "volume \%", 0..100, null, "Also the keys for it on the laptop, and volume in the terminal"),
+      Item.new(4, "output", "Comes out of", "sound output \%", null, null, "Auto: headphones when they are plugged in or connected, otherwise the speakers. Also in quick settings, and sound output in the terminal"),
+      Item.new(4, "devices", "Devices", "devices window", null, null, "Enter opens the list of everything in and on this PC, with a switch for each"),
       Item.new(4, "blips", "Notifications", "sound blips \%", "on|off", "make a sound|are silent", "The tone when a message comes up in the corner"),
       Item.new(4, "jingle", "Jingle", "sound jingle \%", "on|off", "plays when sildenOS starts|off", "Four seconds like from a synthesizer of the eighties"),
       Item.new(2, "pointer", "Pointer", "mouse \%", "on|off", null, "Off: no mouse, touchpad or touch at all. The keyboard brings it back"),

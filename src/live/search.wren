@@ -97,7 +97,8 @@ class SearchWindow is Window {
       ["POWER OFF", "Start+P", Fn.new { Windows.open("power") }], ["SLEEP", "Start+P", Fn.new { Windows.open("power") }], ["RESTART", "Start+P", Fn.new { Windows.open("power") }], ["LOCK", "Start+P", Fn.new { Windows.open("power") }],
       ["SCREENSHOT", "Start+S", Fn.new { Later.run("screenshot area") }], ["DRAW ON THE SCREEN", "Start+Shift+D", Fn.new { Later.run("draw") }],
       ["QUICK SETTINGS", "Start+A", Fn.new { Windows.open("quick") }], ["ALL THE KEYS", "Start+H", Fn.new { Windows.open("shortcuts") }], ["CALENDAR", "Start+C", Fn.new { Windows.open("calendar") }],
-      ["SCREENS AND MONITOR", "Start+Shift+M", Fn.new { Windows.open("screens") }], ["BLUETOOTH", "Start+K", Fn.new { Windows.open("bluetooth") }]]
+      ["SCREENS AND MONITOR", "Start+Shift+M", Fn.new { Windows.open("screens") }], ["BLUETOOTH", "Start+K", Fn.new { Windows.open("bluetooth") }],
+      ["DEVICES", "devices", Fn.new { Windows.open("devices") }], ["DEVICE MANAGER", "devices", Fn.new { Windows.open("devices") }], ["SOUND OUTPUT", "devices", Fn.new { Windows.open("devices") }]]
   }
   open(text) {
     _input.text = text

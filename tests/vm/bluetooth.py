@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Bluetooth, with a chip and devices made of Python (btchip.py) at QEMU's USB: loading its program, pairing keyboards and mice of both kinds, typing and moving, going away and coming back, wrong numbers and strangers.
-Needs a QEMU with usb-redir (Debian's and Arch's have it). "old", "new", "rest" and "phones" each do a part of it, and can run beside each other in trees of their own.
+Needs a QEMU with usb-redir (Debian's and Arch's have it). "old", "new", "rest", "phones" and "wheel" (headphones with a volume of their own, and the command devices) each do a part of it, and can run beside each other in trees of their own.
 "own" is for a build with -DBT_OWN=16 in src/build.lst: the chip hangs at a second USB controller, as if the firmware had left it out, and sildenOS' own driver (xhci.c) takes that one over."""
-import re
+import math, re
 from vm import *
 from btchip import *
 def ok(s): print('  ok  ', s, flush=True)
@@ -73,10 +73,13 @@ def own():
     t = said('bluetooth report', 'Nothing is paired'); v.wait('$ '); assert re.search(r'port \d 0627:0001, class 00', t) and '0e8d:7961, class e0/01/01, Bluetooth' in t and 'address   01:02' in t, t; ok('taken from the firmware: a mouse and the chip, and it has its program')
     pair(K); works(K); M.hide() if M.le else None; pair(M); works(M); n = len(v.text()); said('bluetooth off'); until(lambda: '(QEMU USB Mouse)' in v.text()[n:], 'the firmware has its controller back'); ok('off: the firmware has its controller back, and the mouse there works again')
     K.seen = M.seen = True; said('bluetooth on'); until(lambda: K.h is not None and K.enc, 'back', 30); time.sleep(1); works(K); v.run('reboot'); v.wait('READY', 150); v.wait('$ '); until(lambda: K.h is not None and K.enc, 'there after a restart', 60); time.sleep(1); works(K); ok('and after a restart')
+def decode(d):                                                          # (hertz, samples of both ears), by a program that is not ours
+    import numpy as np, shutil
+    f = B/'heard.sbc'; f.write_bytes(d.sbc); subprocess.run(['sbcdec', '-f', str(B/'heard.au'), str(f)] if shutil.which('sbcdec') else ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'sbc', '-i', str(f), '-c:a', 'pcm_s16be', '-f', 'au', str(B/'heard.au')], check=True, capture_output=True); b = (B/'heard.au').read_bytes()
+    return struct.unpack('>I', b[16:20])[0], np.frombuffer(b[struct.unpack('>I', b[4:8])[0]:], '>i2').astype(float).reshape(-1, 2)
 def listen(d, freqs, what):                                             # by a program that is not ours: which tones, and is anything between them
     import numpy as np
-    f = B/'heard.sbc'; f.write_bytes(d.sbc); subprocess.run(['sbcdec', '-f', str(B/'heard.au'), str(f)], check=True, capture_output=True); b = (B/'heard.au').read_bytes(); hz = struct.unpack('>I', b[16:20])[0]
-    x = np.frombuffer(b[struct.unpack('>I', b[4:8])[0]:], '>i2').astype(float).reshape(-1, 2); assert hz == (48000 if d.conf[0] & 0x10 else 44100); got = []
+    hz, x = decode(d); assert hz == (48000 if d.conf[0] & 0x10 else 44100); got = []
     for want, side in freqs:
         y = x[:, side]; w = 4096; best = 0
         for o in range(0, len(y) - w, w // 2):
@@ -92,6 +95,32 @@ def phones():                                                         # headphon
     away(H); t = said('bluetooth connect'); assert 'does not answer' in t, t; ok('not there: it says so'); H.clear(); H.seen = True; H.leads = True; c.ev(4, H.addr + b'\x18\4\x24\1'); until(lambda: H.h is not None and H.ch.get('media', [0, 0, 0])[2] == 3, 'they come and lead'); assert H.found and b'\x19\x11\x0a' in H.found and b'\x09\x01\x03' in H.found, H.found; assert H.conf == bytes([0x21, 0x15, 2, 40]), H.conf
     time.sleep(1); said('sound test'); time.sleep(1); assert listen(H, [(440, 0), (660, 1)], 'they lead, 44.1 kHz') == 44100; ok('they come by themselves, ask what is here, and choose 44.1 kHz')
     c.cut(H, 8); H.leads = False; H.clear(); until(lambda: H.state in ('open', 'plays'), 'called again after the line broke', 40); ok('out of reach and back: called again'); time.sleep(1); H.clear(); v.run('reboot'); v.wait('READY', 150); v.wait('$ '); until(lambda: H.state in ('open', 'plays'), 'there after a restart', 60); ok('and after a restart'); print(said('bluetooth report'))
-part_ = {'phones': phones, 'window': window, 'new': new, 'old': old, 'rest': rest, 'own': own}
-for p in [part] if part else ('window', 'new', 'old', 'rest', 'phones'): part_[p]()
+def wheel():                                                          # headphones as Apple's: a wheel for the volume, a button, a microphone that nobody uses
+    H = Phones('Air Max', '00 22 33 44 55 70', wheel=100); P = Phones('Second Pair', '00 22 33 44 55 71'); start([H, P])
+    def loud(f=440):
+        H.packets = []; H.sbc = b''; said('sound test'); until(lambda: len(H.packets) > 30, 'the tone'); time.sleep(1); return abs(decode(H)[1]).max()
+    pair(H); until(lambda: H.vols, 'a volume from us'); assert H.vols[0] == round(30 * 1.27), H.vols; assert H.ch['remote'][2] == 3; ok('they get our volume, and only then everything at full level')
+    a = loud(); said('volume 80'); until(lambda: H.vols[-1] == 102, 'the new volume'); b = loud(); print('       the tone at volume 30:', a, 'at 80:', b); assert a > 9000 and abs(a - b) < a / 10; ok('volume 80 is told to them, and the sound itself stays the same')
+    n = len(H.vols); H.turn(51); until(lambda: 'Volume 40' in said('volume'), 'the wheel'); assert len(H.vols) == n and H.tell is not None; H.turn(64); until(lambda: 'Volume 50' in said('volume'), 'the wheel again'); ok('the wheel on them: volume 40, then 50; nothing is sent back')
+    t, d = H.tells(1, 1, b'\xff\x30\xff\xff\xff\xff\xff'); assert (t, d[:2]) == (12, b'\xff\x30'), (t, d); t, d = H.tells(2, 1, b'\xff\x31\x07\xff\xff\xff\xff'); assert t == 12 and d[3] == 0x48; t, d = H.tells(3, 1, b'\x48\0\0\x19\x58\x10\0\0\1\2'); assert t == 12 and d[-5:] == b'\2\1\0\x19\x58', d.hex(); t, d = H.tells(4, 1, b'\x48\0\0\x19\x58\x20\0\0\0'); assert t == 10, (t, d.hex()); ok('what they ask is answered: what we are, what we can; what we do not know is refused')
+    import http.server, threading, wave; w = wave.open(str(B/'long.wav'), 'wb'); w.setnchannels(1); w.setsampwidth(1); w.setframerate(8000); w.writeframes(bytes(128 + int(45 * math.sin(i * .25 * math.pi)) for i in range(8000)) * 100); w.close(); data = (B/'long.wav').read_bytes()
+    class Web(http.server.BaseHTTPRequestHandler):
+        def do_GET(s): s.send_response(200); s.send_header('Content-Length', len(data)); s.end_headers(); s.wfile.write(data)
+        def log_message(s, *a): pass
+    web = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Web); threading.Thread(target=web.serve_forever, daemon=True).start(); said(f'firewall allow tcp {web.server_port}'); said(f'get http://10.0.2.2:{web.server_port}/long.wav /home/long.wav')
+    said('play /home/long.wav'); time.sleep(2); assert H.press(0x46) == [9, 9]; time.sleep(1); assert 'paused' in said('play'); assert H.press(0x44) == [9, 9]; time.sleep(1); assert 'paused' not in said('play'); assert H.press(0x35)[0] == 8; ok('their button stops and goes on')
+    # the sound goes to the room and back while it plays, and they stay connected
+    room = lambda: (B/'room.wav').stat().st_size if (B/'room.wav').exists() else 0; t = said('sound output'); print(t); assert re.search('1 +Air Max +the sound goes here', t), t; v.shot('bt_output'); said('volume 20')
+    t = said('sound output 2'); time.sleep(1.5); a = len(H.packets); z = room(); time.sleep(1.5); assert len(H.packets) - a < 3 and room() - z > 200000, (len(H.packets) - a, room() - z, t); assert H.h is not None and 'Volume 20' not in said('volume'); ok('chosen: the room, while it plays; they stay connected, and the room has its own volume')
+    said('sound output bluetooth'); time.sleep(1.5); a = len(H.packets); z = room(); time.sleep(1.5); assert len(H.packets) - a > 50 and room() - z < 20000, (len(H.packets) - a, room() - z); assert 'Volume 20' in said('volume'); ok('and back to them'); said('volume 50'); said('play stop')
+    # brought back: the volume that they had, not a loud one
+    H.vols.clear(); away(H); said('volume 25'); H.clear(); H.seen = True; t = said('bluetooth connect'); assert 'connected' in t, t; until(lambda: H.vols, 'the volume after they came back'); assert H.vols[0] == 64, H.vols; ok('gone and back: they are as loud as before')
+    # two pairs: each by its number
+    t = said('bluetooth disconnect'); assert 'disconnected' in t, t; until(lambda: H.h is None, 'gone'); pair(P); t = said('bluetooth'); print(t); i = re.search(r'(\d) +(?:\S+ +)?Air Max', t); i = i[1] if i else '1'; H.clear(); t = said('bluetooth connect ' + i); assert 'Air Max: connected' in t, t; until(lambda: P.h is None and H.state in ('open', 'plays'), 'the other pair'); ok('two pairs: connect <number> changes between them')
+    # DEVICES: the microphone is off by itself, and headphones can be switched off
+    t = said('devices'); print(t); assert re.search('Air Max, microphone +OFF', t), t; m = re.search(r'(\d+)  Air Max, microphone', t)[1]; assert 'cannot use the microphone' in said('devices on ' + m); assert H.conf and H.state in ('open', 'plays'); ok('the microphone is off, and stays off: the sound stays in the good way')
+    m = re.search(r'(\d+)  Air Max +ON +headphones', t)[1]; assert 'is switched off' in said('devices off ' + m); until(lambda: H.h is None, 'they are let go'); H.clear(); c.ev(4, H.addr + b'\x18\4\x24\1'); time.sleep(4); assert H.h is None and H.state == 'idle', 'let in'; assert 'switched off' in said('devices'); v.run('reboot'); v.wait('READY', 150); v.wait('$ '); time.sleep(12); assert H.h is None and H.state == 'idle'; ok('switched off: let go, turned away, not called, also after a restart')
+    t = said('devices'); said('devices off ' + re.search(r'(\d+)  Second Pair +ON', t)[1]); until(lambda: P.h is None, 'the others are let go'); t = said('devices'); m = re.search(r'(\d+)  Air Max +OFF', t)[1]; assert 'is switched on' in said('devices on ' + m); until(lambda: H.h is not None and H.state in ('open', 'plays'), 'they are called', 60); ok('switched on: called at once'); print(said('bluetooth report'))
+part_ = {'phones': phones, 'wheel': wheel, 'window': window, 'new': new, 'old': old, 'rest': rest, 'own': own}
+for p in [part] if part else ('window', 'new', 'old', 'rest', 'phones', 'wheel'): part_[p]()
 assert not c.errors, c.errors; v.quit(); print('ALL PASSED')
