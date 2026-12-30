@@ -6,13 +6,13 @@ from ffdisk import *
 def done(x): return re.search(r'root@\S+ \[\w+\]\$ ', clean(x))      # the prompt is back; the log may write behind it
 if 'again' not in sys.argv: prepare('none')
 else: [put('/system/snap/fresh/' + n, subprocess.run(['mtype', '-i', str(B/'esp.img'), '::/system/snap/fresh/' + n], capture_output=True, check=True).stdout) for n in ('kernel.efi', 'meta.txt')]
-subprocess.run(['mdel', '-i', disk(), '::/system/linux/tools.img'], capture_output=True); subprocess.run(['mmd', '-D', 's', '-i', disk(), '::/home/t'], capture_output=True)
+subprocess.run(['mdel', '-i', disk(), '::/system/linux/tools.img'], capture_output=True); subprocess.run(['mmd', '-D', 's', '-i', disk(), '::/t'], capture_output=True)
 T = {'a.c': b'#include <stdio.h>\n#include "b.h"\nint main(void) { printf("C says %d\\n", twice(21)); return 0; }\n', 'b.c': b'#include "b.h"\nint twice(int x) { return 2 * x; }\n', 'b.h': b'int twice(int x);\n', 'Makefile': b'a: a.o b.o\n\tgcc -o $@ $^\n%.o: %.c b.h\n\tgcc -O2 -Wall -c -o $@ $<\n',
      'c.cpp': b'#include <iostream>\n#include <map>\n#include <thread>\n#include <regex>\nint main() { std::map<std::string, int> m{{"C++ says", 42}}; std::thread t([&] { for (auto &[k, v] : m) std::cout << k << " " << v << std::endl; }); t.join(); try { throw 7; } catch (int i) { std::cout << "caught " << i << std::endl; } }\n',
      'p.py': b'import subprocess, hashlib, json, sqlite3, concurrent.futures as f, multiprocessing as m, tempfile, os\nprint("sub", subprocess.run(["./a"], capture_output=True, text=True).stdout.strip())\nwith f.ThreadPoolExecutor(4) as e: print("sum", sum(e.map(lambda x: x * x, range(100))))\ndef g(x): return x + 1\nif __name__ == "__main__":\n    c = sqlite3.connect("/tmp/x.db"); c.execute("create table t(a)"); c.execute("insert into t values (5)"); c.commit(); print("sql", c.execute("select a from t").fetchone()[0])\n    with m.Pool(3) as p: print("pool", p.map(g, [1, 2, 3]))\n    print("python is done")\n',
      'git.sh': b'set -e; cd /home/t; rm -rf r r2; mkdir r; cd r; git init -q; git config user.name T; git config user.email t@example.invalid; cp ../a.c ../b.c ../b.h .; git add .; git commit -qm one; echo more >> b.h; git diff --stat | cat; git commit -qam two; git checkout -qb other HEAD~1; echo x > new.txt; git add .; git commit -qm three; git merge -q -m merged main; git log --oneline | wc -l | sed "s/^/commits /"; git gc -q; git fsck; cd ..; git clone -q r r2; cd r2; git status --short | wc -l | sed "s/^/changed /"; git pull -q; git log -1 --format="last %s"; git grep -c twice | cat; echo git is done\n'}
-for n, b in T.items(): put('/home/t/' + n, b)
-v = VM('disk', '--mem', '4000'); v.wait('READY', 300); v.wait('$ ', 60); v.run('keymap us', '$ ', 120); v.run('cd /home/t', '$ ')
+for n, b in T.items(): put('/t/' + n, b)
+v = VM('disk', '--mem', '4000'); v.wait('READY', 300); v.wait('$ ', 60); v.run('keymap us', '$ ', 120); v.run('rm -r /home/t', '$ '); v.run('cp /t /home/t', '$ '); v.run('ls /home/t', 'git.sh'); v.wait('$ '); v.run('cd /home/t', '$ ')
 def check(cmd, *want, t=120):
     a = time.time(); m = len(v.text()); v.type(cmd + '\n'); e = time.time() + t; x = ''
     while time.time() < e:
