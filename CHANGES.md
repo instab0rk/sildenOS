@@ -1,5 +1,10 @@
 # What is new
 
+## 1.98
+- **Bluetooth works while a dock is plugged in.** On laptops where both share a USB controller, sildenOS asked you to unplug the dock. Now the chip is used beside the dock, whose keyboard, mouse, drives and network go on as before. On a Yoga 6 AirPods Max connect that way; sound beside a dock was only tried in virtual PCs so far.
+- **A dock may be plugged in later, too.** Bluetooth is away for some seconds then, and comes back by itself.
+- **If a USB controller does not allow that, nothing changes**, and sildenOS asks you to unplug the dock as before. `bluetooth report` says why.
+
 ## 1.97
 - **AirPods Max play.** They were connected, and their wheel worked, but nothing was heard: they take a little over a second to start, and sildenOS had stopped listening for their answer by then. Tried with real ones on a Yoga 6.
 - **Videos in Firefox no longer lag with Bluetooth headphones.** Too little sound was kept ready for them, so the clock that a video follows went at a third of its speed.

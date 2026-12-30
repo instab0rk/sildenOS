@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Bluetooth, with a chip and devices made of Python (btchip.py) at QEMU's USB: loading its program, pairing keyboards and mice of both kinds, typing and moving, going away and coming back, wrong numbers and strangers.
 Needs a QEMU with usb-redir (Debian's and Arch's have it). "old", "new", "rest", "phones", "wheel" (headphones with a volume of their own, and the command devices) and "program" (what a program for Linux plays) each do a part of it, and can run beside each other in trees of their own.
-"own" is for a build with -DBT_OWN=16 in src/build.lst: the chip hangs at a second USB controller, as if the firmware had left it out, and sildenOS' own driver (xhci.c) takes that one over."""
+"own" is for a build with -DBT_OWN=16 in src/build.lst: the chip hangs at a second USB controller, as if the firmware had left it out, and sildenOS' own driver (xhci.c) takes that one over.
+"dock" is for the same build: a hub with keyboard, mouse and a USB drive is at that controller too, as with a dock. The chip is used beside the firmware's driver, and nothing else may stop working, also when that goes wrong. "vain", also the same build: a controller without the chip is taken from the firmware only once."""
 import math, re
 from vm import *
 from btchip import *
 def ok(s): print('  ok  ', s, flush=True)
 def start(devs, **k):
     global v, c
-    p = str(B/'bt.sock'); pathlib.Path(p).unlink(missing_ok=True); c = Chip(p, devs, **k); VM.more = ['-chardev', f'socket,id=bt,path={p}', *(['-device', 'qemu-xhci,id=x2,addr=0x10', '-device', 'usb-mouse,bus=x2.0', '-device', 'usb-redir,chardev=bt,id=btdev,bus=x2.0'] if part == 'own' else ['-device', 'usb-redir,chardev=bt,id=btdev'])]; VM.more += ['-audiodev', f'wav,id=a,path={B/"room.wav"},out.frequency=48000', '-device', 'intel-hda,id=h0,addr=0x11', '-device', 'hda-output,audiodev=a'] if any(d.snd for d in devs) else []; v = VM('usb', '--full'); v.wait('READY', 150); v.wait('$ '); v.run('keymap us', '$ '); time.sleep(1)
+    x2 = ['-device', 'qemu-xhci,id=x2,addr=0x10']
+    p = str(B/'bt.sock'); pathlib.Path(p).unlink(missing_ok=True); c = Chip(p, devs, **k); VM.more = ['-chardev', f'socket,id=bt,path={p}', *(x2 + ['-device', 'usb-mouse,bus=x2.0', '-device', 'usb-redir,chardev=bt,id=btdev,bus=x2.0,port=4'] if part == 'own' else x2 + DOCK if part == 'dock' else x2 + CAM if part == 'vain' else ['-device', 'usb-redir,chardev=bt,id=btdev'])]; VM.more += ['-audiodev', f'wav,id=a,path={B/"room.wav"},out.frequency=48000', '-device', 'intel-hda,id=h0,addr=0x11', '-device', 'hda-output,audiodev=a'] if any(d.snd for d in devs) else []; v = VM('usb', '--full'); v.wait('READY', 150); v.wait('$ '); v.run('keymap us', '$ '); time.sleep(1)
 def said(cmd, end='$ ', t=60): n = len(v.text()); v.run(cmd); time.sleep(.6); v.mark = n + len(cmd); v.wait(end, t); return re.sub('\x01.', '', v.text()[n:])
 def until(f, what, t=20):
     e = time.time() + t
@@ -89,6 +91,41 @@ def own():
     t = said('bluetooth report', 'Nothing is paired'); v.wait('$ '); assert re.search(r'port \d 0627:0001, class 00', t) and '0e8d:7961, class e0/01/01, Bluetooth' in t and 'address   01:02' in t, t; ok('taken from the firmware: a mouse and the chip, and it has its program')
     pair(K); works(K); M.hide() if M.le else None; pair(M); works(M); n = len(v.text()); said('bluetooth off'); until(lambda: '(QEMU USB Mouse)' in v.text()[n:], 'the firmware has its controller back'); ok('off: the firmware has its controller back, and the mouse there works again')
     K.seen = M.seen = True; said('bluetooth on'); until(lambda: K.h is not None and K.enc, 'back', 30); time.sleep(1); works(K); v.run('reboot'); v.wait('READY', 150); v.wait('$ '); until(lambda: K.h is not None and K.enc, 'there after a restart', 60); time.sleep(1); works(K); ok('and after a restart')
+    # a dock is plugged in at the controller that is ours alone: the firmware gets it back at once, and the chip is then used beside it
+    n = len(v.text()); K.enc = False; assert 'return' in v.cmd('device_add', driver='usb-hub', id='h1', bus='x2.0', port='3'); assert 'return' in v.cmd('device_add', driver='usb-kbd', id='k3', bus='x2.0', port='3.1'); until(lambda: 'something new at port' in v.text()[n:], 'it is noticed'); until(lambda: 'usb: keyboard' in v.text()[n:], 'the keyboard at the dock', 30)
+    until(lambda: K.h is not None and K.enc, 'the chip again, beside the dock', 60); time.sleep(1); assert 'beside the firmware at' in v.text()[n:]; works(K); reports('typed at the dock'); ok('a dock plugged in while the controller was ours: its keyboard works, and Bluetooth is back by itself')
+    n = len(v.text()); v.cmd('device_del', id='h1'); until(lambda: 'is gone' in v.text()[n:], 'the dock is gone'); time.sleep(2); works(K); assert 'the chip is gone' not in v.text()[n:]; ok('the dock is pulled out: Bluetooth goes on')
+DOCK = ['-device', 'usb-hub,id=h1,bus=x2.0,port=1', '-device', 'usb-kbd,id=k1,bus=x2.0,port=1.1', '-device', 'usb-mouse,id=m1,bus=x2.0,port=1.2', '-drive', f'if=none,id=st,format=raw,file={B/"dock.img"}', '-device', 'usb-storage,drive=st,bus=x2.0,port=1.3', '-device', 'usb-redir,chardev=bt,id=btdev,bus=x2.0,port=4']
+def reports(word):                                                      # typing goes to the USB keyboard that was plugged in last: its own count of reports must go up
+    n = lambda: sum(int(x) for x in re.findall(r'(\d+) reports', said('keyboard'))); a = n(); v.run('echo ' + word, word); v.wait('$ '); b = n(); assert b > a + 2 * len(word), (a, b)
+CAM = ['-device', 'usb-hub,bus=x2.0,id=cam,port=1']      # stands for the camera, alone at its controller
+def vain():
+    start([]); n = lambda: v.text().count('usb: taking'); t = said('bluetooth report', 'Nothing is paired'); v.wait('$ '); assert n() == 1 and '0409:55aa' in t and 'no Bluetooth chip found' in t, t; time.sleep(2)
+    for i in range(3): t0 = time.time(); t = said('bluetooth report', 'Nothing is paired'); v.wait('$ '); assert n() == 1 and '0409:55aa' in t, t
+    print(t); ok('a controller without the chip is taken once, and remembered'); m = len(v.text()); assert 'return' in v.cmd('device_del', id='cam'); time.sleep(3); assert 'return' in v.cmd('device_add', driver='usb-hub', id='c2', bus='x2.0', port='2'); time.sleep(5); said('bluetooth report', 'Nothing is paired'); v.wait('$ '); assert n() == 2; ok('something else is plugged in: it is looked at again')
+def dock():
+    import hashlib, random
+    D = B/'dock.img'; big = random.Random(7).randbytes(6 << 20); (B/'big.bin').write_bytes(big)
+    def image(): D.unlink(missing_ok=True); f = open(D, 'wb'); f.truncate(64 << 20); f.close(); subprocess.run(['mkfs.vfat', '-n', 'DOCKSTICK', str(D)], check=True, capture_output=True); subprocess.run(['mcopy', '-i', str(D), str(B/'big.bin'), '::big.bin'], check=True)
+    turn = [0]
+    def all_work(when):                                                 # keyboard, mouse and drive at the dock
+        turn[0] += 1; n = f'b{turn[0]}.bin'; reports('dock ' + when.split()[0]); [v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': a, 'value': -100}} for a in 'xy']) for i in range(12)]; time.sleep(.5); a = where()
+        for i in range(60): v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': 'x', 'value': 4}}]); time.sleep(.02)
+        time.sleep(.5); b = where(); assert b[0] > a[0] + 5, (a, b); v.run(f'cp /usb/DOCKSTICK/big.bin /usb/DOCKSTICK/{n}', '$ ', 90); time.sleep(3)
+        r = subprocess.run(['mcopy', '-n', '-i', str(D), '::' + n, '-'], capture_output=True).stdout; assert hashlib.sha256(r).digest() == hashlib.sha256(big).digest(), (n, len(r)); ok(f'{when}: keyboard, mouse and drive at the dock work')
+    def plug(when):                                                     # needs the firmware's ring for orders
+        n = len(v.text()); assert 'return' in v.cmd('device_add', driver='usb-kbd', id='k2', bus='x2.0', port='2'); until(lambda: 'usb: keyboard' in v.text()[n:], 'the new keyboard', 30); time.sleep(1); reports('new'); n = len(v.text()); v.cmd('device_del', id='k2'); until(lambda: 'is gone' in v.text()[n:], 'gone'); time.sleep(1); ok(f'{when}: another keyboard plugged in, used and pulled out')
+    def up(): until(lambda: '(QEMU USB Mouse)' in v.text() and 'drives: DOCKSTICK' in v.text(), 'the mouse and the drive at the dock', 40); time.sleep(1)
+    K = Dev('Air Keys', 'd1 22 33 44 55 66', 1, 1, sc=1); image(); start([K]); up(); all_work('before'); t = said('bluetooth report', 'Nothing is paired'); print(t); v.wait('$ '); assert 'beside the firmware' in t and '0e8d:7961, class e0/01/01, Bluetooth' in t and 'address   01:02' in t, t; ok('the chip is started beside the firmware, and has its program')
+    all_work('while the chip runs'); pair(K); works(K); all_work('with a device on Bluetooth'); works(K); plug('with a device on Bluetooth'); works(K); K.seen = True; said('bluetooth off'); time.sleep(1); all_work('off again'); plug('off again'); n = len(v.text()); K.enc = False; said('bluetooth on'); until(lambda: K.h is not None and K.enc, 'back', 60); time.sleep(1); works(K); ok('off and on')
+    assert 'usb: taking' not in v.text() and 'firmware\'s again' not in v.text(); v.run('reboot'); v.wait('READY', 150); v.wait('$ '); until(lambda: K.h is not None and K.enc, 'there after a restart', 60); time.sleep(1); works(K); all_work('restarted'); K.seen = False
+    for k, what in ((1, 'refused at the first step'), (2, 'no answer to an order'), (3, 'the worst: the ring for orders is lost')):
+        said('bluetooth off'); said(f'echo {k} > /home/fault'); n = len(v.text()); t = said('bluetooth on'); t += said('bluetooth report'); print(t); assert 'left alone' in t, t; assert 'unplug dock' in t, t
+        if k == 3: until(lambda: 'is started anew by the firmware' in v.text()[n:], 'the firmware starts it anew'); until(lambda: '(QEMU USB Mouse)' in v.text()[n:] and 'drives: DOCKSTICK' in v.text()[n:], 'everything is back', 40); time.sleep(2)
+        else: assert 'is gone' not in v.text()[n:], v.text()[n:]
+        all_work(what); plug(what); said('rm -f /home/fault')
+        if k == 1: K.seen = True; K.enc = False; said('bluetooth on'); until(lambda: K.h is not None and K.enc, 'back', 60); time.sleep(1); works(K); ok('and without the fault it works again'); K.seen = False
+        elif k == 2: n = len(v.text()); v.run('reboot'); v.wait('READY', 150); v.wait('$ '); until(lambda: '(QEMU USB Mouse)' in v.text()[n:] and 'drives: DOCKSTICK' in v.text()[n:], 'the dock after a restart', 40); time.sleep(8)
 def decode(d):                                                          # (hertz, samples of both ears), by a program that is not ours
     import numpy as np, shutil
     f = B/'heard.sbc'; f.write_bytes(d.sbc); subprocess.run(['sbcdec', '-f', str(B/'heard.au'), str(f)] if shutil.which('sbcdec') else ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'sbc', '-i', str(f), '-c:a', 'pcm_s16be', '-f', 'au', str(B/'heard.au')], check=True, capture_output=True); b = (B/'heard.au').read_bytes()
@@ -149,6 +186,6 @@ def wheel():                                                          # headphon
     t = said('devices'); print(t); assert re.search('Air Max, microphone +OFF', t), t; m = re.search(r'(\d+)  Air Max, microphone', t)[1]; assert 'cannot use the microphone' in said('devices on ' + m); assert H.conf and H.state in ('open', 'plays'); ok('the microphone is off, and stays off: the sound stays in the good way')
     m = re.search(r'(\d+)  Air Max +ON +headphones', t)[1]; assert 'is switched off' in said('devices off ' + m); until(lambda: H.h is None, 'they are let go'); H.clear(); c.ev(4, H.addr + b'\x18\4\x24\1'); time.sleep(4); assert H.h is None and H.state == 'idle', 'let in'; assert 'switched off' in said('devices'); v.run('reboot'); v.wait('READY', 150); v.wait('$ '); time.sleep(12); assert H.h is None and H.state == 'idle'; ok('switched off: let go, turned away, not called, also after a restart')
     t = said('devices'); said('devices off ' + re.search(r'(\d+)  Second Pair +ON', t)[1]); until(lambda: P.h is None, 'the others are let go'); t = said('devices'); m = re.search(r'(\d+)  Air Max +OFF', t)[1]; assert 'is switched on' in said('devices on ' + m); until(lambda: H.h is not None and H.state in ('open', 'plays'), 'they are called', 60); ok('switched on: called at once'); print(said('bluetooth report'))
-part_ = {'phones': phones, 'wheel': wheel, 'window': window, 'new': new, 'old': old, 'rest': rest, 'own': own, 'program': program}
+part_ = {'phones': phones, 'wheel': wheel, 'window': window, 'new': new, 'old': old, 'rest': rest, 'own': own, 'program': program, 'dock': dock, 'vain': vain}
 for p in [part] if part else ('window', 'new', 'old', 'rest', 'phones', 'wheel', 'program'): part_[p]()
 assert not c.errors, c.errors; v.quit(); print('ALL PASSED')

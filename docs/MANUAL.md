@@ -630,8 +630,12 @@ Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the
   a device, Esc stops a pairing or closes the window. It may be closed while something is being paired; a notification says how it ended (`src/live/bluetooth.wren`).
 - What is paired comes back by itself, also after a restart. The chip starts a few seconds after the PC, and only when something is paired.
 - The firmware of some PCs never speaks to the chip. Then sildenOS takes the USB controller over with a driver of its own (`src/kernel/xhci.c`), and
-  gives it back when Bluetooth is switched off or the chip is not there. Meanwhile other things at that controller's ports do not work; if something is in use there already, it is left alone and you are
-  asked to unplug it.
+  gives it back when Bluetooth is switched off or the chip is not there. A controller where something is in use already, a dock with its
+  keyboard, mouse and drives for example, stays the firmware's: sildenOS then uses the chip beside it, with rings and memory of its own, and only for a few orders (a place, a number, the pipes) pauses the firmware's ring of orders and lets
+  the controller return to it. If anything there looks different from the xHCI standard, nothing is changed and you are asked to unplug the dock; if it goes wrong, the firmware starts the controller anew, which brings all of it back.
+  When a dock is plugged in at a controller that sildenOS has for itself, the firmware gets it back at once, and Bluetooth comes back beside it after some seconds. A controller without the chip is looked at once, and again when something
+  else is plugged in there. Tests, in a build with `-DBT_OWN=16`: `tests/vm/bluetooth.py own`, `dock` and `vain`.
+  Firmware may have AMD's IOMMU on (the Yoga 6 has): then the controller knows memory by other addresses, which are looked up in the IOMMU's tables, only reading (`dmawalk.h`, test `tests/host/dmawalk_test.c`). Memory of our own, both of whose addresses are known, is the proof that this works; without it nothing is touched.
 - Headphones and speakers (`sbc.c`, and AVDTP in `bluetooth.c`): AirPods are in pairing mode when their light blinks white (AirPods Max: hold the noise control button). While they are connected, all sound goes to them at 44.1 or 48 kHz in SBC, about 330 kbit/s, and
   the sound chip is left alone. They have their own volume, `headphones=` in `/system/sound.cfg`. sildenOS calls them when it starts, one pair after the other if there are several, twice, and four times after the line broke. If a phone holds them, disconnect them there first. After five seconds of silence the stream pauses, to
   save their battery. `bluetooth report` shows what was agreed on, packets sent, gaps (the PC was too slow), waits (the air was too full), and how often they were asked to start or refused.

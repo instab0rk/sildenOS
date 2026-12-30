@@ -363,8 +363,13 @@ static void work(void *a) {
 static void died(void *a) { cancel_ = asked_ = adding = wish_ = 0; job = starting = pumping = 0; pairing = 0; knocks = 0; want_op = 0; next_try = ticks_ms() + 60000; }
 static void begin(int j) { Fib *f; job_ok = 0; job = j; f = fib_go(work, 0); if (f) fib_dead(f, died); else work(0); }
 static int pairing_ends(void) { int i; job = pumping = 0; if (pairing) for (i = 0; i < CONS; i++) if (con[i].on && !con[i].ready) drop(&con[i], 0x13); pairing = 0; return 0; }
+#ifdef BT_OWN
+void xhci_watch(void);
+#else
+#define xhci_watch()
+#endif
 void bt_tick(void) {
-    static int read_, caps = -1; static u64 at; int i, want = 0; if (sys.safemode || sys.installer) return; if (!read_) { if (ticks_ms() < 2500) return; read_ = 1; load(); if (!strcmp(state_, "trying")) { state_[0] = 0; on_ = 0; save(); if (bonds()) printf(T_GW "Bluetooth: the last start stopped while starting the chip; type " T_HI "bluetooth on" T_GW " to try again." T_TEXT "\n"); return; } }
+    static int read_, caps = -1; static u64 at; int i, want = 0; xhci_watch(); if (sys.safemode || sys.installer) return; if (!read_) { if (ticks_ms() < 2500) return; read_ = 1; load(); if (!strcmp(state_, "trying")) { state_[0] = 0; on_ = 0; save(); if (bonds()) printf(T_GW "Bluetooth: the last start stopped while starting the chip; type " T_HI "bluetooth on" T_GW " to try again." T_TEXT "\n"); return; } }
     { static int was = -1; int s = bt_state(); if (s != was) { was = s; redraw(); } } if (!up) { if (!job && on_ && bonds() && ticks_ms() > next_try) begin(J_START); return; } pump(); bt_feed(); if (adding && ticks_ms() > alive + 5000) adding = pairing_ends();      /* the command was stopped with Ctrl+C */
     if (job || adding) return;
     if (btusb_lost()) { klog("bluetooth: the chip is gone\n"); for (i = 0; i < CONS; i++) if (con[i].on) gone(&con[i], 0x16); btusb_close(); up = scanning_ = 0; next_try = ticks_ms() + 5000; return; }

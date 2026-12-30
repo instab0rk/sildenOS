@@ -3,7 +3,7 @@
  * MediaTek's chips (MT7921, MT7922) come without a program of their own; loading it: Linux, drivers/bluetooth/btmtk.c (ISC licence). Test, with a chip made of Python: tests/vm/bluetooth.py */
 #include "kernel.h"
 #include "fiber.h"
-int xhci_find(int who, int (*is)(int speed, const u8 *dev), char *say, int n, int *busy), xhci_ctl(int who, int type, int req, int val, int idx, void *d, int len, int ms), xhci_out(int who, const u8 *d, int n, int ms), xhci_pipes(int who, const int *addr, const int *max, int every), xhci_hear(int who, int i, void (*fn)(const u8 *, int n, int bad)); void xhci_close(int who);
+int xhci_find(int who, int (*is)(int speed, const u8 *dev), char *say, int n, int *busy), xhci_ctl(int who, int type, int req, int val, int idx, void *d, int len, int ms), xhci_out(int who, const u8 *d, int n, int ms), xhci_pipes(int who, const int *addr, const int *max, int every), xhci_hear(int who, int i, void (*fn)(const u8 *, int n, int bad)); void xhci_close(int who); int xhci_there(int who);
 typedef struct { u8 Type, Req; u16 Value, Index, Len; } Req; typedef EFI_STATUS (*Heard)(void *data, u64 len, void *ctx, u32 status);
 typedef struct Hc { EFI_STATUS (*Can)(struct Hc *, u8 *speed, u8 *ports, u8 *wide); void *Reset, *GetState, *SetState;
     EFI_STATUS (*Control)(struct Hc *, u8 addr, u8 speed, u64 max, Req *, int dir, void *data, u64 *len, u64 ms, void *tt, u32 *res);
@@ -49,7 +49,7 @@ int btusb_open(char *say, int n, int *busy) {
     if (r) klog("bluetooth: %04x:%04x, revision %x, number %d, pipes %02x/%d %02x/%d %02x/%d\n", vid, pid, rel, addr, ev, evmax, in, inmax, out, outmax); return r;
 }
 void btusb_name(char *o, int n) { if (!hc) o[0] = 0; else snprintf(o, n, "%04x:%04x%s", vid, pid, bt_chip == 0x7961 ? ", MediaTek MT7921" : bt_chip == 0x7922 ? ", MediaTek MT7922" : bt_chip == 0x7902 ? ", MediaTek MT7902" : bt_chip ? ", MediaTek" : ""); }
-int btusb_lost(void) { return stumbled > 8; }
+int btusb_lost(void) { return stumbled > 8 || (hc && hc == &own && !xhci_there(0)); }
 static EFI_STATUS heard(void *data, u64 len, void *ctx, u32 status) { if (status || !data) { if (status) stumbled++; return 0; } if (len) { stumbled = 0; bt_heard((int)(u64)ctx, data, (int)len); } return 0; }
 int btusb_listen(int on) {
     int i; if (!hc) return 0; for (i = 0; i < 2; i++) { EFI_STATUS r = 0; if (listening >> i & 1) hc->Async(hc, (u8)addr, (u8)(i ? in : ev), (u8)speed, i ? inmax : evmax, 0, &tog[i], 1, 0, tt, 0, 0); listening &= ~(1 << i); if (!on) continue;
