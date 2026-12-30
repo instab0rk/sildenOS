@@ -36,7 +36,7 @@ if ((full)); then   # --full: this stick starts everything, not just the install
   printf 'lock=0\n' > $B/user.cfg; mcopy -o -i "$B/usb.img@@$off" $B/user.cfg ::/system/user.cfg    # nobody to log in
 fi
 
-accel=(-accel tcg -cpu "$cpu"); [[ -w /dev/kvm ]] && accel=(-accel kvm -cpu host)
+accel=(-accel tcg -cpu "$cpu"); [[ -w /dev/kvm ]] && accel=(-accel kvm -cpu "host${cpu#max}")
 machine=q35; [[ $mouse == usb-only ]] && { machine=q35,i8042=off; kbd=usb; mouse=usb; }   # a PC with no PS/2 at all
 q=(-name sildenOS -machine $machine "${accel[@]}" -m "$mem" -smp "$smp" -rtc base=localtime
    -drive if=pflash,format=raw,unit=0,readonly=on,file="$CODE" -drive if=pflash,format=raw,unit=1,file=$B/vars.fd
