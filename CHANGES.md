@@ -1,7 +1,7 @@
 # What is new
 
 ## 1.93
-- **Steam.** `steam install` fetches the Linux it runs in (about 330 MB, checksum compared), then `steam` opens it. Steam itself comes from Valve at the first start. Windows games run through Valve's Proton. Tried with Bloons TD 6 on a Yoga 6. It needs an AMD processor.
+- **Steam.** `steam install` fetches the Linux it runs in (about 310 MB, checksum compared), then `steam` opens it. Steam itself comes from Valve at the first start. Windows games run through Valve's Proton. Tried with Bloons TD 6 on a Yoga 6. It needs an AMD processor.
 - **The processor draws the games, not the graphics chip yet.** So this is for light games. A lower resolution in the game helps.
 - **A game gets the entire screen**, without bars and frames, and gives it back when it ends. Start+F switches between that and your windows. F1 to F12 go to the game.
 - **Ctrl+Q or Start+Q ends the game, and Steam stays open.** The game is asked first, so that it can save. If it hangs, the same keys once more end it at once.

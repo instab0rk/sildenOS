@@ -251,7 +251,7 @@ int c_steam(int c, char **v) {
     for (i = 3; i && strcmp(x, tests[i - 1]); i--); if (*x && !i && strcmp(x, "install")) { printf("usage: steam [install | close | remove | report | test]\n"); return 1; } if (steam_on) { go_tab("WEB"); redraw(); return 0; }
     if (sys.installer || sys.readonly) { printf("Steam needs an installed sildenOS.\n"); return 1; } if (!vm_able(why, sizeof why)) { printf("Steam cannot run on this PC: %s.\n", why); return 1; }
     if (*x == 'i') { if (!steam_get()) return 1; if (steam_there()) printf(T_OK "Steam is ready to start." T_TEXT " Type " T_HI "steam" T_TEXT ". The first time it is fetched from Valve, which takes a few minutes.\n"); return 0; }
-    if (!steam_there()) { printf("Steam is not installed. " T_HI "steam install" T_TEXT " fetches the Linux it runs in (about 330 MB). Steam itself comes from Valve at the first start.\n"); return 1; }
+    if (!steam_there()) { printf("Steam is not installed. " T_HI "steam install" T_TEXT " fetches the Linux it runs in (about 310 MB). Steam itself comes from Valve at the first start.\n"); return 1; }
     if (web_running()) { if (!yes(T_HI "Firefox has to be closed for Steam. Close it now? (y/n) ")) { printf("Nothing was changed.\n"); return 0; } web_goodbye(); web_halt(); }
     if (!firefox_) silden_ = 1, set_mode(1); web_how(0); steam_on = 1; doing[0] = 0; address[0] = 0; go_tab("WEB"); steam_test = i; begin(0); if (!web_running()) { steam_on = 0; web_how(1); if (silden_) silden_ = 0, set_mode(0); go_tab("TERMINAL"); printf("%s\n", note); return 1; } redraw(); return 0;
 }
