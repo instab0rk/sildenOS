@@ -39,7 +39,7 @@ The goal is an OS without a part that you cannot change. Do whatever you want wi
 - **Tested from afar**: `testlink on` lets another PC on your network type, look at the screen and install builds on a test machine. Off by default, encrypted, and only with a code.
 - **USB drives and zip files**, FAT32 and exFAT.
 - **Firefox**, the genuine one, as a program among the others: no Linux underneath and no virtual PC to start. With sound, and shut in a space of its own.
-- **Programs made for Linux**, run the same way, so far in the terminal: `lx` opens a shell.
+- **Programs made for Linux**, run the same way, so far in the terminal: `lx` opens a shell, `claude connect` lets you use the PC from claude.ai/code.
 - **STDfs**, the Silden Technology Drive file system, made for M.2 drives. Your files are on it: a power cut never leaves half a file, and damage is noticed. *It is new: keep copies.* The part the PC starts from stays on FAT32, because firmware reads nothing else.
 
 ## Which PCs
@@ -53,7 +53,7 @@ Any 64-bit PC with UEFI may start it. These are the ones it is made for:
 
 | Motherboard | How far |
 |---|---|
-| **Gigabyte B650E EAGLE WIFI6E** (Ryzen 7 9800X3D, GeForce RTX 5080) | Written for it, not tried on it yet: Wi-Fi, Bluetooth, temperatures, fans, two monitors |
+| **Gigabyte B650E EAGLE WIFI6E** (Ryzen 7 9800X3D, GeForce RTX 5080) | Starts, and Firefox works on it. Wi-Fi, Bluetooth, temperatures, fans and two monitors are written for it and still being tried |
 
 Wi-Fi works with MediaTek MT7921 (also sold as AMD RZ608) and, untested, MT7902.
 
