@@ -59,10 +59,11 @@ def end(root):
     for w in prop(root, '_NET_CLIENT_LIST'):
         if w in own and atom('WM_DELETE_WINDOW') in prop(w, 'WM_PROTOCOLS'): m = Message(type=33, window=w, message_type=atom('WM_PROTOCOLS'), format=32); m.l[0] = atom('WM_DELETE_WINDOW'); X.XSendEvent(D, w, 0, 0, C.byref(m)); X.XSync(D, 0); n += 1
     say(f'the game is asked to end, {n} windows'); n or kill(signal.SIGTERM)
-own = []; was = 0; done = set(); late = {}; D = X.XOpenDisplay(None); root = X.XDefaultRootWindow(D)
+own = []; was = gone = 0; done = set(); late = {}; D = X.XOpenDisplay(None); root = X.XDefaultRootWindow(D)
 while True:
     g = game()
-    if g != was: say(f'@game {g}'); was = g; done = set(); own = []; late.clear()
+    gone = 0 if g else gone + 1                                     # Steam prepares some games first, in the same way: the end of something without a window counts after 6 s
+    if g != was and (g or own or gone > 15): say(f'@game {g}'); was = g; done = set(); own = []; late.clear()
     if g: fill(root, done)
     s = wish()
     if g and s == 'endgame': end(root)
