@@ -450,6 +450,7 @@ int c_monitor(int c, char **v) {
     if (c > 1 && !strcmp(v[1], "dock")) { if (own_lit) printf("The monitor goes dark for a moment.\n"), redraw(), au_lost(); monitor_dock(); return 0; }
     if (c > 1 && !strcmp(v[1], "report")) monitor_report(), c = 1;
     if (c > 2 && !strcmp(v[1], "turn") && !strcmp(v[2], "auto")) { extern int fold_auto; void fold_set(int); void fold_line(char *, int); char b[400]; if (c > 3) fold_set(strcmp(v[3], "off") != 0); fold_line(b, sizeof b); printf("The picture %s when the laptop is folded.\n" T_SUB "%s" T_TEXT "\n", fold_auto ? "turns by itself" : "does not turn by itself", b); return 0; }
+    if (c > 2 && !strcmp(v[1], "turn") && !strcmp(v[2], "hub")) { void hub_report(void); hub_report(); return 0; }
     if (c > 2 && !strcmp(v[1], "turn") && !strcmp(v[2], "watch")) { void fold_watch(int); i = c > 3 ? atoi(v[3]) : 40; if (i < 5 || i > 300) i = 40; printf("For %d seconds: fold the laptop into a tent, wait 5 seconds, into a tablet, wait again, and open it again.\n", i); redraw(); fold_watch(i); return 0; }
     if (c > 2 && !strcmp(v[1], "turn") && !strcmp(v[2], "report")) { void fold_report(void); fold_report(); return 0; }
     if (c > 1 && !strcmp(v[1], "turn")) { int on = c < 3 ? -1 : !strcmp(v[2], "on") ? 1 : !strcmp(v[2], "off") ? 0 : -2; if (on == -2) { printf("usage: monitor turn [on | off | auto [on | off] | report | watch]\n"); return 1; } screen_turn(on); printf("The laptop's screen is %s.\n", screen_turned ? "turned upside down" : "the usual way up"); return 0; }
