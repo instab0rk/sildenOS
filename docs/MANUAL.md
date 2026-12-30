@@ -563,7 +563,7 @@ no Linux underneath and no virtual machine. sildenOS answers what it asks an ope
 | | |
 |---|---|
 | `steam install` | fetches the Linux that Steam runs in, from the release on GitHub (about 310 MB, checksum compared). Needs an AMD processor with virtualization switched on in the firmware |
-| `steam` | opens Steam in the WEB tab, or comes back to it. The first time it fetches Steam from Valve. Firefox has to be closed meanwhile; it asks |
+| `steam` | opens Steam in the WEB tab, or comes back to it. The first time it fetches Steam from Valve (about 500 MB). Firefox has to be closed meanwhile; it asks |
 | `steam close` | ends Steam. Start+Q only puts it out of sight, and downloads go on |
 | `steam report` | how it runs |
 | `steam remove` | deletes it from this PC, and asks separately whether the games go too |
