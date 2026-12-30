@@ -1,6 +1,9 @@
 /* "hardware": what this PC is made of and what sildenOS does with it, short enough for one photo. For PCs that it does not know yet.
  * Nothing in here is a secret: no serial numbers, no network addresses. */
 #include "kernel.h"
+#include "mst.h"
+#include "edid.h"
+#include "dcn.h"
 #include <lai/core.h>
 #include <lai/host.h>
 int acpi_ready(void); int acpi_call(lai_nsnode_t *dev, const char *name, lai_variable_t *out); extern uint64_t lai_deadline;
@@ -55,16 +58,27 @@ void monitor_lines(int *in, int *lit) { int i; static int none; *in = *lit = 0; 
 /* for monitor_rate() in board.c: the engine that draws a picture of this size, and how many it has drawn so far */
 int amd_pictures(int w, int h, u32 *n) { int i; static int none; if (!dcn && !none) dcn_open(0), none = !dcn; if (!dcn) return 0; for (i = 0; i < 4; i++) { u32 a = dc(0x1B2B + i * 0x80), b = dc(0x1B36 + i * 0x80); if (dc(0x1B41 + i * 0x80) & 0x10000 && (int)((a & 0x7FFF) - (a >> 16 & 0x7FFF)) == w && (int)((b & 0x7FFF) - (b >> 16 & 0x7FFF)) == h) { *n = dc(0x1B4C + i * 0x80); return 1; } } return 0; }
 int dock_wake(volatile u32 *regs, int i, char *o);
+int dock_hold(volatile u32 *r, int i); void dock_let(void);
+/* "monitor dock": what hangs behind a dock that can feed several. Nothing may be lit there: it takes the dock out of the mode for one */
+void monitor_dock(void) {
+    static MstPort p[8]; int c, i, k, n, w, h, any = 0; if (!dcn_open(0) || !dcn) { printf("That works on laptops with AMD Ryzen 4000 to 7030.\n"); return; }
+    for (c = 0; c < 5; c++) { if (!(dc(0x1F14 + c * 8) & 2)) continue; for (k = n = 0; k < 5; k++) n |= dc(0x20B0 + k * 0x100) & 1 && dc(0x210C + k * 0x100) & 1 && (int)(dc(0x20AF + k * 0x100) >> 28 & 7) == c; if (n) continue; any = 1;
+        if (!dock_hold(dcn, c)) { printf("connector %d: its side channel is in use\n", c); dock_let(); continue; } n = mst_find(p, 8); mst_end(); dock_let(); if (n < 0) { printf("connector %d: %s\n", c, mst_error()); continue; } printf("connector %d: %d monitors\n", c, n);
+        for (i = 0; i < n; i++) { char name[14] = "no name"; u8 *e = p[i].ed; int j; w = h = 0; if (p[i].size) { edid_native(e, p[i].size, &w, &h); for (k = 54; k < 126; k += 18) if (!e[k] && !e[k + 1] && e[k + 3] == 0xFC) { for (j = 0; j < 13 && e[k + 5 + j] > 31; j++) name[j] = e[k + 5 + j] < 127 ? (char)e[k + 5 + j] : '?'; name[j] = 0; } }
+            printf("  " T_HI "%-14s" T_TEXT "%d x %d   behind %d hubs, port", name, w, h, p[i].lct); for (k = 0; k < p[i].lct - 1; k++) printf(" %d", p[i].rad[k]); printf(" %d, %s, line %d of %d free%s\n", p[i].port, p[i].kind == 4 ? "HDMI, DVI or VGA" : "DisplayPort", p[i].free, p[i].full, p[i].size ? "" : ", it does not say what it is"); } }
+    if (!any) printf("Nothing is plugged in that is dark.\n");
+}
 int monitor_wake(int i, char *o) { return dcn ? dock_wake(dcn, i, o) : -1; }
-/* Lights the monitor at connector i without the firmware (dcn.c), with a picture of its own behind the laptop's in the chip's memory. fb, size: the laptop's picture. Back: its place, 0: it did not work, and why is in say */
-int dcn_light(volatile u32 *r, u32 nregs, u8 *bios, u32 nb, int c, u64 at, u8 *e, char *say, int n, int *w, int *h); void dcn_dark(void);
-static struct { int i, n, *w, *h, ok; u64 at; u8 *e, *v; u32 m; char *say; } li_;
-static int light_(void *a) { li_.ok = dcn_light(dcn, 0x20000, li_.v, li_.m, li_.i, li_.at, li_.e, li_.say, li_.n, li_.w, li_.h); return li_.ok; }
-u64 monitor_light(int i, u64 fb, u64 size, u8 *e, char *say, int n, int *w, int *h) {
-    u8 *t = laihost_scan("VFCT", 0); u32 at, len, m; u64 off = (size + 0x1FFFFF) & ~0xFFFFFULL, end = off + 1920 * 1200 * 4; volatile u32 *a = (void *)fb, *b = (void *)(fb + off); say[0] = 0;
+/* Lights what hangs on connector i without the firmware (dcn.c), with pictures of their own behind the laptop's in the chip's memory. fb, size: the laptop's picture. How many are on, o[] says which; o[0].off counts from fb then. 0: it did not work, and why is in say */
+int dcn_light(volatile u32 *r, u32 nregs, u8 *bios, u32 nb, int c, u64 at, u64 room, DcnPic *o, int max, char *say, int n); void dcn_dark(void);
+static struct { int i, n, max, ok; u64 at, room; DcnPic *o; u8 *v; u32 m; char *say; } li_;
+static int light_(void *a) { li_.ok = dcn_light(dcn, 0x20000, li_.v, li_.m, li_.i, li_.at, li_.room, li_.o, li_.max, li_.say, li_.n); return li_.ok; }
+int monitor_light(int i, u64 fb, u64 size, int pitch, DcnPic *o, int max, char *say, int n) {
+    u8 *t = laihost_scan("VFCT", 0); u32 at, len, m; int k; u64 off = (size + 0x1FFFFF) & ~0xFFFFFULL, room = 0; volatile u32 *a = (void *)fb, *b = (void *)(fb + off); say[0] = 0;
     if (!dcn || !fb || !mapped((u64)dcn + 0x7FFFC)) { snprintf(say, n, "not a graphics chip that sildenOS can drive itself\n"); return 0; } if (!t || (len = *(u32 *)(t + 4)) < 84 || (at = *(u32 *)(t + 52)) + 28 > len || (m = *(u32 *)(t + at + 24)) > len - at - 28 || m < 0x4A) { snprintf(say, n, "the graphics firmware is not to be found\n"); return 0; }
-    for (at = 0; at < end - off && mapped(fb + off + at); at += 4096); if (at < end - off || !mapped(fb + end)) { snprintf(say, n, "no room for a second picture\n"); return 0; } { u32 x = a[0]; b[0] = 0x123456; b[1] = 0x654321; if (b[0] != 0x123456 || b[1] != 0x654321 || a[0] != x) { snprintf(say, n, "the memory for a second picture does not hold it\n"); return 0; } } for (at = 0; at < 1920 * 1200; at++) b[at] = 0;
-    at = *(u32 *)(t + 52); li_.v = t + at + 28; li_.m = m; li_.i = i; li_.at = ((u64)dc(0x60B) << 32 | dc(0x60A)) + off; li_.e = e; li_.say = say; li_.n = n; li_.w = w; li_.h = h; li_.ok = 0; if (guarded(light_, 0, "lighting the monitor") == -1000) snprintf(say + strlen(say), n - strlen(say), "it stopped on the way\n"); return li_.ok ? fb + off : 0;
+    while (room < 48 << 20 && mapped(fb + off + room)) room += 4096; if (room < 1920 * 1200 * 4) { snprintf(say, n, "no room for a second picture\n"); return 0; } { u32 x = a[0]; b[0] = 0x123456; b[1] = 0x654321; if (b[0] != 0x123456 || b[1] != 0x654321 || a[0] != x) { snprintf(say, n, "the memory for a second picture does not hold it\n"); return 0; } } for (at = 0; at < 1920 * 1200; at++) b[at] = 0;
+    at = *(u32 *)(t + 52); li_.v = t + at + 28; li_.m = m; li_.i = i; li_.at = ((u64)dc(0x60B) << 32 | dc(0x60A)) + off; li_.room = room; li_.o = o; li_.max = max; li_.say = say; li_.n = n; li_.ok = 0; if (guarded(light_, 0, "lighting the monitor") == -1000) { li_.ok = 0; snprintf(say + strlen(say), n - strlen(say), "it stopped on the way\n"); }
+    for (k = 0; k < li_.ok; k++) { o[k].off += off; if (!o[k].pitch) o[k].pitch = pitch; else { u64 q = (u64)o[k].pitch * o[k].h; for (b = (void *)(fb + o[k].off); q--; ) *b++ = 0; } } return li_.ok;
 }
 /* what is needed to light a line without the firmware: which connector hangs on which transmitter (the display table of the graphics firmware), and how the chip is set up now */
 static void graphics_plan(void) {

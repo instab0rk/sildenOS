@@ -13,13 +13,17 @@ class Bar {
   }
 }
 
-// The picture of the screens: how they stand. One can be taken with the pointer or a finger and let go on another side of the other one.
+// The picture of the screens: how they stand. One can be taken with the pointer or a finger and let go on another side of another one.
 class Picture {
   construct new() {
     _hold = null
     _boxes = []
     _at = 0
+    _pick = 1
   }
+  // which one the arrow keys move
+  pick { _pick }
+  pick=(i) { _pick = i }
   one(i, r, bg) {
     var s = _screens[i]
     if (_hold == i) bg = Color.input
@@ -27,44 +31,33 @@ class Picture {
     var w = r.w - 4
     Screen.fill(r.x, r.y, r.w, r.h, " ", Color.text, bg)
     Screen.box(r.x, r.y, r.w, r.h, f, bg, null)
-    var lines = [s[0]]
+    var lines = [(_screens.count > 2 ? "%(i + 1) " : "") + s[0]]
     if (r.h > 3) lines.add("%(s[1])x%(s[2])")
-    if (r.h > 4) lines.add(!s[5] ? "dark" : (_screens.count < 2 ? "" : (Screens.shows == "beside" ? (s[3] ? "main screen" : "its own") : (Screens.shows == "both" ? "the same picture" : ""))))
+    if (r.h > 4) lines.add(!s[5] ? "dark" : (_screens.count < 2 ? "" : (Screens.split ? (s[3] ? "main screen" : "its own") : (Screens.shows == "both" ? "the same picture" : ""))))
     for (k in 0...lines.count) Screen.text(r.x + 2, r.y + 1 + k, k == 0 && f != Color.line ? f : (k == 2 ? (s[5] ? Color.ok : Color.line) : Color.sub), bg, Text.cut(lines[k], w))
-    if (r.h > 5 && Screens.split) {
-      var tab = s[4] ? Sys.tab : Screens.otherTab
-      Screen.text(r.x + 2, r.bottom - 2, Color.sub, bg, Text.cut(tab == "TERMINAL" ? "TERMINALS" : tab, w))
-    }
+    if (_screens.count > 2 && i == _pick) Screen.put(r.right - 2, r.y + 1, "◄", Color.hi, bg)
+    if (r.h > 5 && s[5] && Screens.split) Screen.text(r.x + 2, r.bottom - 2, Color.sub, bg, Text.cut(s[8] == "TERMINAL" ? "TERMINALS" : s[8], w))
   }
   draw(r, bg) {
     _r = r
     _at = Sys.ticks
-    _screens = [Screens.at(0), Screens.at(1)].where {|s| s != null }.toList
+    _screens = Screens.all
     _boxes = []
     Screen.fill(r.x, r.y, r.w, r.h, " ", Color.text, bg)
     if (r.w < 20 || r.h < 5 || _screens.count == 0) return
-    var two = _screens.count > 1
-    var side = Screens.side
-    var up = side == "above" || side == "below"
-    var a = _screens[0]
-    var b = _screens[-1]
-    var w = !two ? a[1] : (up ? a[1].max(b[1]) : a[1] + b[1])
-    var h = !two ? a[2] : (up ? a[2] + b[2] : a[2].max(b[2]))
+    if (_pick >= _screens.count) _pick = _screens.count - 1
+    var x0 = _screens.reduce(0) {|a, s| a.min(s[6]) }
+    var y0 = _screens.reduce(0) {|a, s| a.min(s[7]) }
+    var w = _screens.reduce(0) {|a, s| a.max(s[6] + s[1]) } - x0
+    var h = _screens.reduce(0) {|a, s| a.max(s[7] + s[2]) } - y0
     var s = (w / r.w).floor.max((h / 2 / r.h).floor) + 1   // pixels to a column; a letter is twice as high as wide
-    if (!two) s = s * 1.5
-    var size = _screens.map {|x| [(x[1] / s).floor.max(14), (x[2] / 2 / s).floor.max(3)] }.toList
-    var mid = Fn.new {|from, room, n| from + ((room - n) / 2).floor }
-    if (!two) {
-      _boxes = [Rect.new(mid.call(r.x, r.w, size[0][0]), mid.call(r.y, r.h, size[0][1]), size[0][0], size[0][1])]
-    } else {
-      var first = side == "right" || side == "below" ? 0 : 1        // the left or the upper one
-      var pos = up ? mid.call(r.y, r.h, size[0][1] + size[1][1]) : mid.call(r.x, r.w, size[0][0] + size[1][0])
-      _boxes = [null, null]
-      for (i in [first, 1 - first]) {
-        var z = size[i]
-        _boxes[i] = up ? Rect.new(mid.call(r.x, r.w, z[0]), pos, z[0], z[1]) : Rect.new(pos, mid.call(r.y, r.h, z[1]), z[0], z[1])
-        pos = pos + (up ? z[1] : z[0])
-      }
+    if (_screens.count < 2) s = s * 1.5
+    var dx = r.x + ((r.w - w / s) / 2).floor
+    var dy = r.y + ((r.h - h / 2 / s) / 2).floor
+    for (z in _screens) {
+      var x = ((z[6] - x0) / s).round
+      var y = ((z[7] - y0) / 2 / s).round
+      _boxes.add(Rect.new(dx + x, dy + y, (((z[6] - x0 + z[1]) / s).round - x).max(10), (((z[7] - y0 + z[2]) / 2 / s).round - y).max(3)))
     }
     if (_hold != null && _hold >= _boxes.count) _hold = null
     for (i in 0..._boxes.count) {
@@ -75,40 +68,70 @@ class Picture {
       one(_hold, Rect.new((Sys.mouseX - _dx).min(r.right - z.w).max(r.x), (Sys.mouseY - _dy).min(r.bottom - z.h).max(r.y), z.w, z.h), bg)
     }
   }
-  static move(side) {
-    if (side == Screens.side) return
-    Sys.log("screens: the monitor goes " + (side == "right" || side == "left" ? "to the " : "") + side)
-    Screens.place(side)
+  static say(i, side, j) {
+    var n = Screens.all.count
+    var where = (side == "right" || side == "left" ? "to the " : "") + side
+    Sys.log(n < 3 ? "screens: the monitor goes " + where : "screens: %(i + 1) goes " + where + (j == null ? "" : " of %(j + 1)"))
   }
-  // the keys "drag" and "drop". true: that was for the picture
+  push(side) {
+    say_(_pick, side)
+    Screens.push(_pick, side)
+  }
+  say_(i, side) { Picture.say(i, side, null) }
+  // the keys "drag" and "drop", and a click on one of them. true: that was for the picture
   key(k) {
     if (k.name == "drop") {
       if (_hold == null) return false
       var b = _boxes[_hold]
-      var o = _boxes[1 - _hold]
-      var x = ((Sys.mouseX - _dx + b.w / 2) * 2 - o.x * 2 - o.w) / (o.w + b.w)
-      var y = ((Sys.mouseY - _dy + b.h / 2) * 2 - o.y * 2 - o.h) / (o.h + b.h)
-      var side = x.abs >= y.abs ? (x < 0 ? "left" : "right") : (y < 0 ? "above" : "below")
-      if (_hold == 0) side = { "left": "right", "right": "left", "above": "below", "below": "above" }[side]
+      var x = Sys.mouseX - _dx
+      var y = Sys.mouseY - _dy
+      var far = null
+      var side = null
+      var to = null
+      // of all places beside another one, the nearest; a row counts like two columns
+      for (j in 0..._boxes.count) {
+        if (j == _hold) continue
+        var o = _boxes[j]
+        var mx = o.x + (o.w - b.w) / 2
+        var my = o.y + (o.h - b.h) / 2
+        for (p in [["right", o.right, my], ["left", o.x - b.w, my], ["above", mx, o.y - b.h], ["below", mx, o.bottom]]) {
+          var d = (p[1] - x).abs + (p[2] - y).abs * 2
+          if (far == null || d < far) {
+            far = d
+            side = p[0]
+            to = j
+          }
+        }
+      }
+      var i = _hold
       _hold = null
-      Picture.move(side)
+      if (_boxes.count == 2 && i == 0) {               // of two, it is the monitor that is spoken of
+        side = { "left": "right", "right": "left", "above": "below", "below": "above" }[side]
+        i = 1
+        to = 0
+      }
+      if (_boxes.count == 2 && side == Screens.side) return true
+      Picture.say(i, side, to)
+      Screens.place(i, side, to)
       return true
     }
     if (k.name != "drag") return false
     if (_hold != null) return true
     if (_boxes.count < 2 || Sys.ticks - _at > 1500) return false
-    var x = Sys.dragX
-    var y = Sys.dragY
-    for (i in 0..1) {
+    var i = under(Sys.dragX, Sys.dragY)
+    if (i == null) return true
+    _pick = i
+    _hold = i
+    _dx = Sys.dragX - _boxes[i].x
+    _dy = Sys.dragY - _boxes[i].y
+    return true
+  }
+  under(x, y) {
+    for (i in 0..._boxes.count) {
       var b = _boxes[i]
-      if (x >= b.x && y >= b.y && x < b.right && y < b.bottom) {
-        _hold = i
-        _dx = x - b.x
-        _dy = y - b.y
-        return true
-      }
+      if (x >= b.x && y >= b.y && x < b.right && y < b.bottom) return i
     }
-    return false
+    return null
   }
 }
 
@@ -539,13 +562,13 @@ class ScreensWindow is Window {
     _until = null                                     // a choice that goes back by itself when nobody says that it is good
     _undo = null                                      // how to go back
     _items = []
-    _pick = [null, null]                              // [width, height, rate] that is chosen for a screen, but not used yet
+    _pick = List.filled(5, null)                      // [width, height, rate] that is chosen for a screen, but not used yet
     _looks = false
   }
   open(text) {
     _sel = 0
     _note = ""
-    _pick = [null, null]
+    _pick = List.filled(5, null)
     Sys.log("menu: the screens")
     if (!_looks) look()
   }
@@ -557,10 +580,10 @@ class ScreensWindow is Window {
     if (Windows.current == "screens" && _until == null) Screen.later()
   }
   name(i) {
-    if (!Screens.desktop) return i == 0 ? "LAPTOP" : "MONITOR"
-    var n = Text.cut(Screens.at(i)[0], 12)
-    if (Screens.at(1) != null && Screens.at(0)[0] == Screens.at(1)[0]) n = Text.cut(n, 10) + " %(i + 1)"
-    return n
+    var all = Screens.all
+    if (!Screens.desktop && (i == 0 || all.count == 2)) return i == 0 ? "LAPTOP" : "MONITOR"
+    if (i >= all.count) return ""
+    return all.where {|s| s[0] == all[i][0] }.count > 1 || all.count > 2 ? "%(i + 1) " + Text.cut(all[i][0], 10) : Text.cut(all[i][0], 12)
   }
   static hertz(r) { r % 10 == 0 || r >= 1000 ? "%((r / 10).round) Hz" : "%((r / 10).floor).%(r % 10) Hz" }
   // what is counted is a little off: the rate that the monitor lists is meant
@@ -645,9 +668,11 @@ class ScreensWindow is Window {
   draw(view) {
     var node = Color.node
     var w = (Screen.cols - 2).min(66)
-    var two = Screens.at(1) != null
-    var high = 11.min(Screen.rows - 18).max(5)
-    var r = frame((Screen.cols - w) / 2, (Screen.rows - high - 16) / 2, w, high + (two ? 15 : 10), "SCREENS")
+    var count = Screens.all.count
+    var two = count > 1
+    var more = (count - 2).max(0)
+    var high = (11 + more * 3).min(Screen.rows - 18 - more).max(5)
+    var r = frame((Screen.cols - w) / 2, (Screen.rows - high - 16 - more) / 2, w, high + more + (two ? 15 : 10), "SCREENS")
     var x = r.x + 3
     var y = r.y + 2
     _items = []
@@ -668,34 +693,33 @@ class ScreensWindow is Window {
       var now = Screens.shows
       Screen.text(x, y, Color.sub, node, "Show")
       var e = x + 7
-      for (b in [["beside", "BESIDE EACH OTHER"], ["both", "THE SAME"], ["laptop", name(0)], ["only", name(1)]]) e = button(b[0], 1, e, y, b[1], now == b[0])
+      for (b in [["beside", "BESIDE EACH OTHER"], ["both", "THE SAME"], ["laptop", name(0)], ["only", count > 2 ? "MONITORS" : name(1)]]) e = button(b[0], 1, e, y, b[1], now == b[0])
       y = y + 2
       Screen.text(x, y, Color.sub, node, "Main")
-      e = button("main laptop", 2, x + 7, y, name(0), now == "beside" && !Screens.monitorIsMain)
-      e = button("main monitor", 2, e, y, name(1), now == "beside" && Screens.monitorIsMain)
-      if (now == "beside") button("swap", 2, e + 2, y, "CHANGE OVER", false)
+      e = x + 7
+      for (i in 0...count.min(4)) e = button("main %(i)", 2, e, y, name(i), Screens.split && Screens.first == i)
+      if (Screens.split && e < r.right - 17) button("swap", 2, e + (count > 2 ? 0 : 2), y, "CHANGE OVER", false)
       y = y + 2
     }
-    line(0, 3, x, y, w)
-    if (two) line(1, 4, x, y + 1, w)
-    y = y + (two ? 3 : 2)
+    for (i in 0...count) line(i, 3 + i, x, y + i, w)
+    y = y + count + 1
     var e = x
-    if (!Screens.desktop) e = button("turn", 5, x, y, Screens.turned ? "LAPTOP IS UPSIDE DOWN" : "TURN THE LAPTOP'S PICTURE", Screens.turned)
-    if (!two) button("find", 5, e, y, "LOOK FOR A MONITOR", false)
+    if (!Screens.desktop) e = button("turn", 9, x, y, Screens.turned ? "LAPTOP IS UPSIDE DOWN" : "TURN THE LAPTOP'S PICTURE", Screens.turned)
+    if (!two) button("find", 9, e, y, "LOOK FOR A MONITOR", false)
     if (_sel >= _items.count) _sel = 0
-    var help = two ? "Move a screen: pointer, finger or the arrow keys" : "There is one screen. Plug a monitor in, then look for it"
+    var help = two ? (count > 2 ? "Move them with the pointer or a finger; or its number, then arrows" : "Move a screen: pointer, finger or the arrow keys") : "There is one screen. Plug a monitor in, then look for it"
     if (_items[_sel][0].startsWith("size") || _items[_sel][0].startsWith("rate")) {
       var n = Screens.now(Num.fromString(_items[_sel][0][-1]))
       help = "←→ another one, then USE IT. Made for %(n[4])x%(n[5])"
     }
     Screen.text(x, y + 2, _note != "" ? Color.gw : Color.sub, node, Text.cut(_note != "" ? _note : help, w - 6))
-    Screen.text(x, y + 3, Color.sub, node, Text.cut(two && Screens.shows == "beside" ? "Start+Tab: the other screen   Start+O: changes them over" : "Tab: next   Enter: use it   Esc: close", w - 6))
+    Screen.text(x, y + 3, Color.sub, node, Text.cut(two && Screens.split ? "Start+Tab: the other screen   Start+O: changes them over" : "Tab: next   Enter: use it   Esc: close", w - 6))
   }
 
   back() {
     _until = null
     _undo.call()
-    _pick = [null, null]
+    _pick = List.filled(5, null)
     _note = "It is as it was before"
     _sel = 0
     Sys.log("screens: back")
@@ -713,9 +737,9 @@ class ScreensWindow is Window {
   }
   go(what) {
     _note = ""
-    if (what == "main laptop" || what == "main monitor") {
-      Screens.main(what == "main monitor")
-      if (Screens.shows != "beside") _note = "It counts when they are beside each other"
+    if (what.startsWith("main ")) {
+      Screens.main(Num.fromString(what[-1]))
+      if (!Screens.split) _note = "It counts when they are beside each other"
       Sys.log("screens: %(what)")
     } else if (what == "turn") {
       Screens.turn()
@@ -740,7 +764,7 @@ class ScreensWindow is Window {
       var i = Num.fromString(what[-1])
       var p = _pick[i]
       var now = Screens.now(i)
-      _pick = [null, null]
+      _pick = List.filled(5, null)
       Sys.log("screens: %(i) to %(p[0])x%(p[1]), %(p[2])")
       if (!Screens.use(i, p[0], p[1], p[2])) {
         _note = "This screen does not take %(p[0])x%(p[1])"
@@ -748,13 +772,13 @@ class ScreensWindow is Window {
       }
       ask(Fn.new { Screens.use(i, now[0], now[1], now[2]) })
     } else if (what != "picture" && what != Screens.shows) {
-      var was = [Screens.shows, Screens.monitorIsMain]
+      var was = [Screens.shows, Screens.first]
       Sys.log("screens: shows " + ({ "both": "the same", "only": "monitor" }[what] || what))
       if (!Screens.show(what)) {
         _note = "That screen does not take a picture"
         return
       }
-      _pick = [null, null]
+      _pick = List.filled(5, null)
       ask(Fn.new {
         Screens.main(was[1])
         Screens.show(was[0])
@@ -771,6 +795,10 @@ class ScreensWindow is Window {
       for (i in 1..._items.count) {
         if (Window.near(_items[i][2])) at = i
       }
+    }
+    if (at == 0 && _until == null) {
+      var i = _picture.under(Sys.mouseX, Sys.mouseY)
+      if (i != null) _picture.pick = i
     }
     if (at != null && !(_until != null && at == 0)) {
       _sel = at
@@ -795,6 +823,12 @@ class ScreensWindow is Window {
       return true
     }
     var n = _items.count
+    var digit = k.char == null || k.char == "" ? null : Num.fromString(k.char)
+    if (digit != null && digit > 0 && digit <= Screens.all.count && _until == null) {
+      _picture.pick = digit - 1
+      _sel = 0
+      return true
+    }
     var arrow = { "up": "above", "down": "below", "left": "left", "right": "right" }[k.name]
     if (k.name == "tab") {
       _sel = (_sel + (k.shift ? -1 : 1)) % n
@@ -805,7 +839,7 @@ class ScreensWindow is Window {
     } else if (arrow == null) {
       return false
     } else if (_sel == 0) {
-      if (Screens.at(1) != null) Picture.move(arrow) else if (k.name == "down") _sel = 1
+      if (Screens.at(1) != null) _picture.push(arrow) else if (k.name == "down") _sel = 1
     } else if ((k.name == "left" || k.name == "right") && (_items[_sel][0].startsWith("size") || _items[_sel][0].startsWith("rate"))) {
       turnOver(_items[_sel][0], k.name == "left" ? -1 : 1)
     } else if (k.name == "left" || k.name == "right") {
@@ -814,7 +848,7 @@ class ScreensWindow is Window {
     } else {
       var d = k.name == "up" ? -1 : 1
       var row = _items[_sel][1] + d
-      while (row >= 0 && row < 6) {
+      while (row >= 0 && row < 10) {
         for (i in 0...n) {
           if (_items[i][1] != row) continue
           if (!(_until != null && i == 0)) _sel = i

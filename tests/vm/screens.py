@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two screens beside each other, and the window for them (Start+Shift+M).   tests/vm/screens.py [window|desk|again|sizes]"""
+"""Two screens beside each other, and the window for them (Start+Shift+M).   tests/vm/screens.py [window|desk|carry|again|sizes|three]"""
 import re, sys
 from vm import *
 from PIL import Image, ImageChops
@@ -55,9 +55,20 @@ def again():
     start(); v.run('monitor beside left', '$ '); time.sleep(1); v.run('monitor main monitor', '$ '); time.sleep(1); m = v.mark = len(v.text()); v.type('reboot\n'); v.wait('READY', 60); v.wait('$ '); time.sleep(3); a, b = both('sc_main'); t = v.text()[m:]; assert t.count('beside each other') == 1, t
     assert lit(a) > 100 and lit(b) > 100 and differ(a, b) > 5000; v.run('monitor', 'to the left of the laptop; the main screen is the monitor'); ok('it stays after a restart, with the monitor as the main one')
     v.run('monitor laptop', '$ '); time.sleep(1); a, b = both('sc_one'); assert lit(a) > 100 and lit(b) == 0; v.run('monitor both', '$ '); time.sleep(1); a, b = both('sc_both'); assert differ(a, b) < 3000; ok('only one, and the same on both'); v.quit()
+def three():                                                         # the laptop and two monitors
+    global v
+    subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); VM.more = [x for n in ('mon', 'mon2') for x in ('-device', f'secondary-vga,id={n},edid=on,vgamem_mb=64')]; v = VM('usb', '--full', '--kbd', 'ps2'); v.wait('READY', 100); v.wait('$ '); v.run('keymap us', '$ '); time.sleep(4)
+    all3 = lambda n: (shot(n + '_a'), shot(n + '_b', 'mon'), shot(n + '_c', 'mon2')); t = log(lambda: v.run('monitor beside above', '$ ')); assert t.count('1920x1080') >= 3 and 'beside each other' in t, t; time.sleep(2); a, b, c = all3('s3_beside'); assert min(map(lit, (a, b, c))) > 60; ok('three screens, something of its own on each')
+    t = log(lambda: v.run('monitor 3 right of 2', '$ ')); t = log(lambda: v.run('monitor', '$ ')); assert '2 stands above 1' in t and '3 stands to the right of 2' in t and 'main screen is 1' in t, t; ok('told where they stand')
+    fast(-60, 60); fast(60, 0, 8); t = log(lambda: fast(0, -60)); assert re.search('screen: the monitor', t), t; t = log(lambda: fast(60, 0, 60)); assert t.count('screen: the monitor') == 1, t; t = log(lambda: fast(0, 60)); assert 'screen:' not in t, t; v.key('f2'); time.sleep(1); all3('s3_files'); ok('the pointer goes up to one, right to the other, and nothing is below that')
+    t = log(lambda: fast(-60, 0, 40)); assert 'screen: the monitor' in t, t; t = log(lambda: fast(0, 60)); assert "screen: the laptop's" in t, t; ok('and back')
+    n = [log(lambda: v.key('meta_l', 'tab')) for _ in range(3)]; assert ['laptop' in x for x in n] == [False, False, True], n; ok('Start+Tab goes round')
+    v.key('meta_l', 'shift', 'm'); time.sleep(.8); shot('s3_win'); v.key('3'); t = log(lambda: v.key('left')); assert '3 goes to the left' in t, t; time.sleep(.5); shot('s3_win2'); v.key('esc'); t = log(lambda: v.run('monitor', '$ ')); shot('s3_said'); assert '3 stands to the left of 2' in t or '2 stands to the right of 3' in t, t; ok('moved in the window')
+    v.run('monitor only', '$ '); time.sleep(2); a, b, c = all3('s3_only'); assert lit(a) == 0 and min(lit(b), lit(c)) > 60; ok('only the monitors: the laptop is dark, they stay beside each other'); v.run('monitor beside', '$ '); time.sleep(1); v.run('monitor main 3', '$ '); time.sleep(1.5); m = v.mark = len(v.text()); v.type('reboot\n'); v.wait('READY', 60); v.wait('$ '); time.sleep(3)
+    t = log(lambda: v.run('monitor', '$ ')); assert 'main screen is 3' in t and ('3 stands to the left of 2' in t or '2 stands to the right of 3' in t), t; all3('s3_again'); ok('all of it is there after a restart'); v.run('monitor both', '$ '); time.sleep(1.5); a, b, c = all3('s3_both'); assert differ(a, b) < 3000 and differ(a, c) < 3000; ok('the same on all'); v.quit()
 def sizes():
     start(4); v.run('monitor beside above', '$ '); time.sleep(2); a, b = both('sc_small'); print('      ', a.size, b.size); assert a.size != b.size and lit(b) > 100; ok('a smaller monitor, above')
     fast(-60, 60, 30); fast(60, 0, 3); t = log(lambda: fast(0, -60)); assert 'screen: the monitor' in t, t; v.key('f3'); time.sleep(1); both('sc_small2'); t = log(lambda: fast(0, 60)); assert "screen: the laptop's" in t, t; ok('over the upper edge, and back')
     v.run('snake') ; time.sleep(1.5); both('sc_small3'); v.key('meta_l', 'd'); time.sleep(.5); v.run('help', '$ '); time.sleep(1); both('sc_small4'); t = log(lambda: v.run('monitor find')); v.type('n'); v.quit()
-for f in ([globals()[sys.argv[1]]] if len(sys.argv) > 1 else [window, desk, carry, again, sizes]): f()
+for f in ([globals()[sys.argv[1]]] if len(sys.argv) > 1 else [window, desk, carry, again, sizes, three]): f()
 print('ALL PASSED')

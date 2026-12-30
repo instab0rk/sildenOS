@@ -801,18 +801,22 @@ class BluetoothState {
 
 // The laptop's screen and the monitor.
 class Screens {
-  foreign static at(i)                               // [name, width, height, main, the keys are here, lit], or null
+  foreign static at(i)                               // [name, width, height, main, the keys are here, lit, x, y (where it stands, in pixels), the tab it shows], or null. 0: the laptop's own
+  static all {
+    var o = []
+    while (o.count < 5 && at(o.count) != null) o.add(at(o.count))
+    return o
+  }
   foreign static state_
   static shows { state_[0] }                         // "beside", "both", "only" (the monitor), "laptop"
-  static side { state_[1] }                          // the monitor is "right", "left", "above" or "below"
-  static monitorIsMain { state_[2] }
+  static side { state_[1] }                          // the first monitor is "right", "left", "above" or "below" of the laptop
+  static first { state_[2] }                         // which one is the main screen
   static turned { state_[3] }
   static split { state_[4] }                         // each has something of its own
-  static otherTab { state_[5] }
   foreign static show(what)
-  foreign static place_(side, main)
-  static place(side) { place_(side, null) }
-  static main(monitor) { place_("", monitor) }
+  foreign static place(i, side, j)                   // screen i goes to that side of screen j
+  foreign static push(i, side)                       // one step to that side, past what is there
+  foreign static main(i)
   foreign static save()
   foreign static turn()
   foreign static swap()
@@ -823,7 +827,7 @@ class Screens {
   foreign static sizes(i)                            // [[width, height], ...], the largest first
   foreign static rates(i, w, h)                      // pictures a second * 10 that the monitor lists for a size
   foreign static use(i, w, h, rate)
-  foreign static desktop                             // no laptop: both screens are monitors
+  foreign static desktop                             // no laptop: all screens are monitors
 }
 
 // Interface.set(object): object.draw() paints the frame around the tabs and sets Screen.view.

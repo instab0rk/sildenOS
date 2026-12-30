@@ -99,6 +99,7 @@ kernel/btusb.c
 kernel/bluetooth.c
 kernel/sbc.c
 kernel/fold.c
+kernel/hub.c
 kernel/select.c
 kernel/pointer.c
 kernel/gesture.c
@@ -106,6 +107,7 @@ kernel/blackbox.c
 kernel/touchpad.c
 kernel/hardware.c
 kernel/dock.c
+kernel/mst.c
 kernel/atom.c
 kernel/dcn.c
 kernel/settings.c

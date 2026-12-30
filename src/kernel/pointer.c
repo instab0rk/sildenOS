@@ -29,7 +29,7 @@ static volatile int adx, ady, awh, cur_b, bh, bt, nin; static volatile u8 bq[32]
 static int px, py, have_pos, visible, last_b, wheel_left, started, enabled = 1, speed = 10, tp_started;
 static u64 reports, last_click; static int lcx = -1, lcy; static int ap_hover;       /* ap_hover: this device also moves without touching: a tablet or an emulator's mouse */
 
-static struct { Rect r; int key; } hs[200]; static int nhs; static Rect hs2[200]; static int hk2[200], nh2;
+static struct { Rect r; int key; } hs[200]; static int nhs; static Rect hs2[4][200]; static int hk2[4][200], nh2[4];
 
 /* ---------------------------------------------------------------- input from the drivers */
 static int src_b[3]; static u64 src_t[3]; static u32 src_n[3]; static int same_pad, fw_on = 1; static u64 tp_seen;
@@ -214,7 +214,7 @@ int pointer_pixel(int *x, int *y) { if (!visible || !enabled) return 0; *x = px 
 void pointer_typed(void) { gesture_typed(ticks_ms()); touch_stop(); ascroll = tscroll = wheel_go = 0; scroll_still(); if (zstate == 1) zstate = 2; if (visible) { visible = 0; sys.mouse = 0; flush(); } }     /* any key hides the arrow until it is moved again */
 static int nclick; static char lastclick[90];                                        /* for "mouse": where the last click went */
 void hotspot_clear(void) { nhs = 0; }
-void hotspot_swap(void) { int i, n = nhs > nh2 ? nhs : nh2; for (i = 0; i < n; i++) { Rect r = hs[i].r; int k = hs[i].key; hs[i].r = hs2[i]; hs[i].key = hk2[i]; hs2[i] = r; hk2[i] = k; } i = nhs; nhs = nh2; nh2 = i; }      /* those of the other screen (screen.c) */
+void hotspot_swap(int o) { int i, n = nhs > nh2[o] ? nhs : nh2[o]; for (i = 0; i < n; i++) { Rect r = hs[i].r; int k = hs[i].key; hs[i].r = hs2[o][i]; hs[i].key = hk2[o][i]; hs2[o][i] = r; hk2[o][i] = k; } i = nhs; nhs = nh2[o]; nh2[o] = i; }      /* those of another screen (screen.c) */
 void pointer_center(void) { px = sys.cols * sys.fw * 128; py = sys.rows * sys.fh * 128; have_pos = visible = 1; }
 void hotspot(Rect r, int key) {
     if (tile_on) { Rect c = tile_clip; int x = r.x + r.w, y = r.y + r.h; if (r.x < c.x) r.x = c.x; if (r.y < c.y) r.y = c.y; if (x > c.x + c.w) x = c.x + c.w; if (y > c.y + c.h) y = c.y + c.h; r.w = x - r.x; r.h = y - r.y; if (r.w < 1 || r.h < 1) return; }

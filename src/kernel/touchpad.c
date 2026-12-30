@@ -148,7 +148,8 @@ static int tell_os(void *arg) {
     acpi_wait(); limit(1500); r = !lai_eval(&v, h, &s); lai_deadline = 0; if (r) lai_obj_get_integer(&v, &x); lai_var_finalize(&v);
     tlog("told ACPI that a modern system is running (OSTP: %s, %x)\n", r ? "done" : "failed", (unsigned)x); return r;
 }
-static char seen_[200]; const char *touch_seen(void) { return seen_; }      /* which ones ACPI has, for "hardware" */
+static Dev hub_dev; int touch_hub(u64 *base, int *addr, int *reg, int *pin) { *base = hub_dev.i2c_base; *addr = hub_dev.addr; *reg = hub_dev.desc_reg; *pin = hub_dev.have_gpio ? hub_dev.pin : -1; return hub_dev.i2c_base != 0; }
+static char seen_[400]; const char *touch_seen(void) { return seen_; }      /* which ones ACPI has, for "hardware" */
 static int find_one(void *arg) {
     lai_nsnode_t *n = arg; lai_variable_t eisa = LAI_VAR_INITIALIZER;
     lai_eisaid(&eisa, "PNP0C50");
@@ -179,6 +180,7 @@ static int find_one(void *arg) {
           if (g) { id_string(g, hid, sizeof hid); parse_crs(g, 0, &d->gpio_base); }
           if (strncmp(hid, "AMDI0030", 8) && strncmp(hid, "AMD0030", 7)) { tlog("  GPIO controller %s (%s) is not an AMD one: polling instead\n", d->gpio_path, hid); d->have_gpio = 0; }
           else tlog("  GPIO controller %s at %x\n", hid, (unsigned)d->gpio_base); }
+        if (!strncmp(d->hid, "ENES6243", 8) || !strcmp(d->path + (strlen(d->path) > 4 ? strlen(d->path) - 4 : 0), "ECSH")) { hub_dev = *d; tlog("  a sensor hub, for hub.c\n"); continue; }      /* nothing to touch: it feels where down is */
         if (d->i2c_base) ndev++;
     } while (0);
     return 0;
@@ -294,6 +296,7 @@ static int amd_power(u64 base) {
     c[0] = (c[0] | 8) & ~3 | 1; for (i = 0; i < 200 && (c[1] & 3) != 3; i++) BS->Stall(100); BS->Stall(500); return (c[1] & 3) == 3;
 #endif
 }
+int touch_hub_power(void) { if (hub_dev.ctl) power_on(hub_dev.ctl); return amd_power(hub_dev.i2c_base) || 1; }
 static int i2c_init(Dev *d) {
     u32 t, p; int fast = d->speed >= 400000;
     icb = d->i2c_base; txd = rxd = 8;
