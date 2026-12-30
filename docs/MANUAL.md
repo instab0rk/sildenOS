@@ -577,9 +577,13 @@ In a game:
 What to expect: the processor does all the drawing, so light games work and large ones are too slow. A lower resolution in the game helps most. Windows games run through Proton, which Steam
 fetches by itself. Games with protection against cheating often refuse a virtual PC. Games in which the mouse turns the view are untested, and controllers do not work yet.
 
+**Games on a Windows drive in the same PC:** `drives` shows its number, `drives add <number>` adds it, and from its next start on Steam has the libraries on it (a folder with `steamapps` in it, at most three folders deep). The drive is only read. What Steam
+and the games change goes to the disk of sildenOS instead, so an update of a large game takes that room there, and Windows keeps its own version. Up to four drives with NTFS. Where Steam does not start a game at once, it wants to check it first.
+Games whose cheat protection refuses Linux, such as Valorant, do not run.
+
 How it works: `src/kernel/vm.c` starts a small virtual PC with a Linux of its own (`/system/linux/kernel-steam`, `linux/steam.config`) and the image that `linux/steam.sh` makes (`/system/linux/steam.img`,
 packages from Ubuntu, listed in `linux/steam-packages.txt`). Steam and the games are in `/home/.steam/disk.img`, which looks like 128 GB to Steam and grows with what is in it. Steam sees nothing of `/home`.
-`linux/steam/games` notices when Steam starts a game. `update` brings a newer image when there is one; after an upgrade from a USB stick, type `steam install` once more. Test: `tests/vm/steam.py`.
+`linux/steam/games` notices when Steam starts a game, `linux/steam/library` enters the libraries on other drives, and `linux/steam/init` puts the layer for changes over them (overlayfs). `update` brings a newer image when there is one; after an upgrade from a USB stick, type `steam install` once more. Test: `tests/vm/steam.py`.
 
 ## Wi-Fi
 
@@ -919,18 +923,25 @@ FILES shows what is in the selected file on the right: text, or the picture itse
 
 The right mouse button on a file, a folder or an empty place opens a menu with all that can be done there; a finger that rests, or M, does the same. Test: `tests/vm/filemenu.py`.
 
-### USB drives
+### USB drives, and the other drives in the PC
 
 A USB drive or SD card that is plugged in is a folder in `/usb` about a second later, with the name of the drive (spaces become `-`). In FILES, U goes there. FAT32 and exFAT can be read and written; FAT32 holds
-files up to 4 GB. NTFS, ext4 and encrypted drives are named in a message and left alone. The drive that sildenOS started from is not among them.
+files up to 4 GB. NTFS can only be read. ext4 and encrypted drives (BitLocker, LUKS) are named in a message and left alone. The drive that sildenOS started from is not among them.
 
 | Command | What it does |
 |---|---|
-| `drives` | the drives, their size and free space |
+| `drives` | the USB drives, their size and free space, and below them the drives inside this PC with a number each |
+| `drives add <number>` | makes a drive inside this PC a folder in `/drives`, now and after every start |
+| `drives remove <number>` | takes it away again. What is on it stays as it is |
 | `eject [<name> \| all]` | writes everything down and lets go: then pull it out. Eject is in the menu of FILES too |
 
 A drive that is pulled out without it loses at most the file that was being written. Should the PC's firmware hang on a drive, the next start leaves drives alone; `drives on` tries again.
-Code: `src/kernel/drives.c`, `exfat.c`. Test: `tests/vm/drives.py`.
+
+**Inside the PC** nothing is opened until you add it. The partitions that Windows starts from, small ones, and the disk of sildenOS are not in the list. NTFS is only read, on purpose: Windows often does not let go of its drives when it shuts
+down (fast startup), and writing to them then would do damage. FAT32 and exFAT are written to like USB drives; shut Windows down with `shutdown /s /t 0` before you do that. A drive is known by its number in the partition table,
+kept in `/system/drives.cfg`. What NTFS cannot show: files that Windows encrypted, or packed with `compact /exe`, and links to other folders. Games on such a drive: see Steam.
+
+Code: `src/kernel/drives.c`, `exfat.c`, `ntfs.c`. Tests: `tests/vm/drives.py`, and `tests/host/ntfs_test.sh`, which compares every file with what ntfs-3g reads and then tries damaged drives.
 
 ### Zip files
 

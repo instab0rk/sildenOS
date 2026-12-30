@@ -2,7 +2,7 @@
 # starts Steam; the first time it is fetched from Valve. "test" instead: says what there is to draw with
 S=~/.steampkg; say() { echo "$*" > /dev/ttyS0 2>/dev/null || echo "$*"; }
 if [ "$1" = test ]; then
-  { echo "display $DISPLAY $WAYLAND_DISPLAY"; glxinfo -B 2>&1 | grep -i "renderer\|version string" | head -4; vulkaninfo --summary 2>&1 | grep -i "deviceName\|apiVersion\|driverName\|error"; t=${EPOCHREALTIME/./}; timeout 30 vkcube --c 200 > /tmp/cube 2>&1; r=$?; tail -3 /tmp/cube; echo "vkcube: $r after $(((${EPOCHREALTIME/./} - t) / 1000)) ms for 200 pictures"; /lib/ld-linux.so.2 --version | head -1; bwrap --unshare-all --ro-bind / / /bin/echo "containers work"; } 2>&1 | sed 's/^/test: /' > /dev/ttyS0
+  { echo "display $DISPLAY $WAYLAND_DISPLAY"; glxinfo -B 2>&1 | grep -i "renderer\|version string" | head -4; vulkaninfo --summary 2>&1 | grep -i "deviceName\|apiVersion\|driverName\|error"; t=${EPOCHREALTIME/./}; timeout 30 vkcube --c 200 > /tmp/cube 2>&1; r=$?; tail -3 /tmp/cube; echo "vkcube: $r after $(((${EPOCHREALTIME/./} - t) / 1000)) ms for 200 pictures"; /lib/ld-linux.so.2 --version | head -1; python3 /silden/library; for d in ~/drives/*; do [ -e "$d/steamapps" ] || [ -e "$d/SteamLibrary" ] || continue; cd "$d"; find . -type f | sort | xargs -d "\n" md5sum | md5sum; echo changed >> SteamLibrary/steamapps/common/Try/a.txt; echo new > SteamLibrary/steamapps/common/Try/b.txt; rm SteamLibrary/steamapps/common/Try/gone.txt; mv SteamLibrary/steamapps/common/Try SteamLibrary/steamapps/common/Other; cat SteamLibrary/steamapps/common/Other/[ab].txt; ls SteamLibrary/steamapps/common/Other | xargs; cd; done; bwrap --unshare-all --ro-bind / / /bin/echo "containers work"; } 2>&1 | sed 's/^/test: /' > /dev/ttyS0
   sleep 2; pkill -x labwc; exit; fi
 python3 /silden/games 2>/dev/ttyS0 &
 # "game": something that looks like a game of Steam's, for tests: it opens a window of 500 x 500
@@ -18,5 +18,5 @@ if [ "$1" = proton ]; then
   sleep 2; pkill -x labwc; exit; fi
 if [ ! -x $S/usr/lib/steam/bin_steam.sh ]; then
   say "@progress 0 Fetching Steam from Valve"; mkdir -p $S; curl -fsSL --retry 3 -o /tmp/steam.deb https://repo.steampowered.com/steam/archive/stable/steam_latest.deb && dpkg-deb -x /tmp/steam.deb $S || { say "@failed Steam could not be fetched"; pkill -x labwc; exit 1; }; rm -f /tmp/steam.deb; fi
-export STEAM_FRAME_FORCE_CLOSE=0 LIBGL_ALWAYS_SOFTWARE=1
+python3 /silden/library > /dev/ttyS0 2>&1; export STEAM_FRAME_FORCE_CLOSE=0 LIBGL_ALWAYS_SOFTWARE=1
 $S/usr/lib/steam/bin_steam.sh > ~/steam.log 2>&1; r=$?; say "steam ended with $r"; tail -5 ~/steam.log | sed 's/^/steam: /' > /dev/ttyS0; pkill -x labwc; exit $r

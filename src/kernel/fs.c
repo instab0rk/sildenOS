@@ -55,15 +55,15 @@ static EFI_FILE *fopen_in(EFI_FILE *r, const char *path, u64 mode, u64 attr) {
 }
 #ifdef BOOTMGR
 static int drive_path(const char *a, EFI_FILE **r, const char **rest, int *ro) { return 0; }
-static int drive_get(int i, char *name, u64 *size, u64 *free_, int *ex, int *ro) { return 0; }
+static int drive_in(int in, int i, char *name, u64 *size, u64 *free_, int *ex, int *ro) { return 0; }
 static int home_path(const char **a) { return 0; } static EFI_FILE *home_root; static int stdfs_hold;
 static Clock today(void) { Clock c; memset(&c, 0, sizeof c); return c; }
 #else
 #define today now
 int home_path(const char **a); extern EFI_FILE *home_root; extern int stdfs_hold;      /* home.c, stdfs.c */
-int drive_path(const char *a, EFI_FILE **r, const char **rest, int *ro); int drive_get(int i, char *name, u64 *size, u64 *free_, int *ex, int *ro);
+int drive_path(const char *a, EFI_FILE **r, const char **rest, int *ro); int drive_in(int in, int i, char *name, u64 *size, u64 *free_, int *ex, int *ro);
 #endif
-/* which disk a whole path is on: ours, the one of /home (home.c), or one in /usb (drives.c); *a is then the path there. 0: on none */
+/* which disk a whole path is on: ours, the one of /home (home.c), or one in /usb or /drives (drives.c); *a is then the path there. 0: on none */
 static EFI_FILE *disk_of(const char **a) { EFI_FILE *r; const char *q; if (!drive_path(*a, &r, &q, 0)) return home_path(a) ? home_root : root; *a = q; return r; }
 int path_ro(const char *p) { char a[512]; EFI_FILE *r; const char *q; int ro; abs_path(a, p); return drive_path(a, &r, &q, &ro) ? !r || ro : sys.readonly; }
 static EFI_FILE *fo(const char *p, u64 mode, u64 attr) { char a[512]; const char *q = a; EFI_FILE *r; abs_path(a, p); r = disk_of(&q); return fopen_in(r, q, mode, attr); }
@@ -154,9 +154,9 @@ static int list_in(EFI_FILE *d, Entry **out) {
 }
 int list_dir(const char *path, Entry **out) {
     EFI_FILE *d; int n, i, k = 0, ex, ro; char a[512], name[40]; const char *q; u64 s, f; abs_path(a, path);
-    if (drive_path(a, &d, &q, 0) == 1) { Entry *e = calloc(16, sizeof *e); for (i = 0; k < 16 && (n = drive_get(i, name, &s, &f, &ex, &ro)); i++) if (n > 0) { Clock c = today(); e[k].dir = 1; strcpy(e[k].name, name); e[k].mod = c; k++; } *out = e; return k; }
+    if (drive_path(a, &d, &q, 0) == 1) { Entry *e = calloc(16, sizeof *e); for (i = 0; k < 16 && (n = drive_in(a[1] == 'd' || a[1] == 'D', i, name, &s, &f, &ex, &ro)); i++) if (n > 0) { Clock c = today(); e[k].dir = 1; strcpy(e[k].name, name); e[k].mod = c; k++; } *out = e; return k; }
     if (exists(a) != 2 || !(d = fo(a, 1, 0))) return -1; n = list_in(d, out); d->Close(d);
-    if (!strcmp(a, "/") && drive_get(0, name, &s, &f, &ex, &ro)) { for (i = 0; i < n && stricmp((*out)[i].name, "usb"); i++); if (i == n) { *out = realloc(*out, (n + 1) * sizeof **out); memset(&(*out)[n], 0, sizeof **out); strcpy((*out)[n].name, "usb"); (*out)[n].dir = 1; (*out)[n++].mod = today(); } }      /* the drives stand in the first folder too */
+    if (!strcmp(a, "/")) for (k = 0; k < 2; k++) if (drive_in(k, 0, name, &s, &f, &ex, &ro)) { static const char *const at_[] = { "usb", "drives" }; for (i = 0; i < n && stricmp((*out)[i].name, at_[k]); i++); if (i == n) { *out = realloc(*out, (n + 1) * sizeof **out); memset(&(*out)[n], 0, sizeof **out); strcpy((*out)[n].name, at_[k]); (*out)[n].dir = 1; (*out)[n++].mod = today(); } }      /* the drives stand in the first folder too */
     return n;
 }
 int remove_path(const char *path) {

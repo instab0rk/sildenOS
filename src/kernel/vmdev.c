@@ -5,16 +5,18 @@
  * functions (files, network) may only be called there. */
 #include "vm.h"
 #include "net.h"
-enum { BALLOON, ROOT, DATA, NET, KEYS, PTR, GPU, RNG, SHARE, SOUND, ND };
+enum { BALLOON, ROOT, DATA, NET, KEYS, PTR, GPU, RNG, SHARE, SOUND, GAMES, ND = GAMES + 4 };      /* GAMES: drives of this PC that Steam finds games on, only to read */
 u8 *share_in(void); u8 *share_ask(u32 n, u32 room, u32 *len); void share_end(void);
-static const u8 id_[ND] = { 5, 2, 2, 1, 18, 18, 16, 4, 9, 25 }, irq_[ND] = { 5, 9, 10, 11, 12, 14, 3, 6, 15, 7 }, nq_[ND] = { 3, 1, 1, 2, 2, 2, 2, 1, 1, 4 };
+static const u8 id_[ND] = { 5, 2, 2, 1, 18, 18, 16, 4, 9, 25, 2, 2, 2, 2 }, irq_[ND] = { 5, 9, 10, 11, 12, 14, 3, 6, 15, 7, 13, 13, 13, 13 }, nq_[ND] = { 3, 1, 1, 2, 2, 2, 2, 1, 1, 4, 1, 1, 1, 1 };
 typedef struct { u32 num, ready; u64 desc, avail, used; u16 last, done; } Q;
 typedef struct { u32 on, status, fsel, dsel, qsel, gen; volatile u32 isr, kick; u64 drv; Q q[4]; u8 cfg[256]; int sel, sub; } Dev;
 static Dev dev[ND]; static int running, scrw, scrh; volatile u32 vm_work; static volatile int ilock;
 typedef struct { u8 *p; u32 n; int w; } Seg;                                 /* a piece of a request; w: Linux wants something written there */
 int xchg_(volatile int *p, int v); void pause_(void); u64 rdtsc_(void); void or_(volatile u32 *p, u32 v);
 
-static u64 offered(int i) { u64 f = 1ull << 32; if (i == BALLOON) f |= 1 << 5; if (i == ROOT) f |= 1 << 5 | 1 << 6 | 1 << 2; if (i == DATA) f |= 1 << 6 | 1 << 9 | 1 << 2; if (i == NET) f |= 1 << 5 | 1 << 16; if (i == SHARE) f |= 1; return f; }
+static u64 offered(int i) { u64 f = 1ull << 32; if (i == BALLOON) f |= 1 << 5; if (i == ROOT) f |= 1 << 5 | 1 << 6 | 1 << 2; if (i == DATA) f |= 1 << 6 | 1 << 9 | 1 << 2; if (i == NET) f |= 1 << 5 | 1 << 16; if (i == SHARE) f |= 1; if (i >= GAMES) f |= 1 << 5 | 1 << 6 | 1 << 2; return f; }
+/* the line of a device; those that share one are quiet when none of them has anything to say. With ilock */
+static void line_off(int i) { int k; for (k = GAMES; i >= GAMES && k < ND; k++) if (dev[k].isr) return; vm_line(irq_[i], 0); }
 static void interrupt(int i, u32 why) { while (xchg_(&ilock, 1)) pause_(); dev[i].isr |= why; vm_line(irq_[i], 1); ilock = 0; }
 /* ---- the registers ---- */
 static void input_cfg(int i);
@@ -27,8 +29,8 @@ void vmdev_mmio(u64 a, int write, int size, u32 *v) {
     switch (r) {
     case 0x14: d->fsel = *v; return; case 0x24: d->dsel = *v; return; case 0x20: if (d->dsel < 2) d->drv = (d->drv & ~(0xffffffffULL << d->dsel * 32)) | (u64)*v << d->dsel * 32; return; case 0x30: d->qsel = *v; return;
     case 0x50: if (*v < 4) { or_(&d->kick, 1u << *v); or_(&vm_work, 0); { static volatile int l; while (xchg_(&l, 1)) pause_(); vm_work++; l = 0; } } return;
-    case 0x64: { int none; while (xchg_(&ilock, 1)) pause_(); d->isr &= ~*v; none = !d->isr; if (none) vm_line(irq_[i], 0); ilock = 0; return; }
-    case 0x70: d->status = *v; if (!*v) { u32 k; for (k = 0; k < 4; k++) memset(&d->q[k], 0, sizeof(Q)); d->isr = d->kick = 0; d->drv = 0; vm_line(irq_[i], 0); } return; }
+    case 0x64: { int none; while (xchg_(&ilock, 1)) pause_(); d->isr &= ~*v; none = !d->isr; if (none) line_off(i); ilock = 0; return; }
+    case 0x70: d->status = *v; if (!*v) { u32 k; for (k = 0; k < 4; k++) memset(&d->q[k], 0, sizeof(Q)); d->isr = d->kick = 0; d->drv = 0; line_off(i); } return; }
     if (!q) return;
     switch (r) { case 0x38: q->num = *v && *v <= 256 && !(*v & (*v - 1)) ? *v : 0; return; case 0x44: q->ready = q->num ? *v & 1 : 0; q->last = q->done = 0; return;
     case 0x80: *(u32 *)&q->desc = *v; return; case 0x84: ((u32 *)&q->desc)[1] = *v; return; case 0x90: *(u32 *)&q->avail = *v; return; case 0x94: ((u32 *)&q->avail)[1] = *v; return; case 0xA0: *(u32 *)&q->used = *v; return; case 0xA4: ((u32 *)&q->used)[1] = *v; return; }
@@ -142,6 +144,12 @@ static void disk_later(void) {
         for (i = 0; i < k; i++) *fl[i].st = wbad ? 1 : 0, done(DATA, 0, fl[i].head, 1); wbad = 0; for (i = k; i < nfl; i++) fl[i - k] = fl[i]; nfl -= k; return; }
     if (ndirty) { static u64 at; u64 t = ticks_ms(); int i, old = ndirty > 128; if (t - at < 20) return; at = t; for (i = 0; i < NCB && !old; i++) if (blk[i].hi && t - blk[i].at > 2000) old = 1; if (old) put_out(dseq, 2); }
 }
+/* a drive with games, as the firmware shows it: there is no way to write in here. Asked for by its handle each time, since a drive can go */
+int drive_raw(int i, EFI_HANDLE *h, EFI_BLK **b, char *name); static struct { EFI_HANDLE h; EFI_BLK *b; u32 mid; char name[24]; } raw_[4];
+static int raw_read(int i, u64 p, u8 *to, u64 n) {
+    static u8 *big; static const EFI_GUID g = G_BLK; EFI_BLK *b = raw_[i].b; u32 ss, al; if (proto(raw_[i].h, g) != (void *)b || !b->Media->Present || b->Media->MediaId != raw_[i].mid) return 0; ss = b->Media->BlockSize; al = b->Media->IoAlign; if (p % ss || p / ss > b->Media->LastBlock || (n + ss - 1) / ss > b->Media->LastBlock + 1 - p / ss) return 0; if (!big && !(big = page_alloc(PIECE))) return 0;
+    while (n) { u64 k = n > PIECE ? PIECE : n, w = (k + ss - 1) / ss * ss; int own_ = w == k && (al < 2 || !((u64)to % al)); if (EFI_ERR(b->Read(b, raw_[i].mid, p / ss, w, own_ ? to : big))) { klog("vm: %s: reading %d KB at %d MB failed\n", raw_[i].name, (int)(k >> 10), (int)(p >> 20)); return 0; } if (!own_) memcpy(to, big, k); p += k; to += k; n -= k; } return 1;
+}
 static void disk(int i) {
     static Seg s[300]; int n, head, j; u32 h[4]; u64 t0 = ticks_ms();
     for (;;) {
@@ -149,8 +157,8 @@ static void disk(int i) {
         if (ticks_ms() - t0 >= 5) { or_(&dev[i].kick, 1); return; }                  /* the rest next time: keys and the screen get their turn, however much Linux reads */
         if ((n = take(&dev[i].q[0], s, 300, &head)) < 0) return;
         u8 st = 0; u32 wrote = 0, last; u64 p; if (n < 2 || gather(s, n, 0, h, 0, 16) < 16) { done(i, 0, head, 0); continue; } p = *(u64 *)(h + 2) * 512; last = n - 1;
-        if (h[0] == 0 || h[0] == 1) { u32 skip = h[0] ? 16 : 0; for (j = 0; j < n && !st; j++) { u8 *b = s[j].p; u32 l = s[j].n; if (s[j].w != !h[0]) continue; if (skip) { u32 k = skip > l ? l : skip; b += k; l -= k; skip -= k; } if (j == (int)last && !h[0]) l--; if (!l) continue; if (h[0] && i == ROOT) st = 1; else if (!(i == ROOT ? rw(0, p, b, l, 0) : data_rw(p, b, l, h[0]))) st = 1; p += l; if (!h[0]) wrote += l; } }
-        else if (h[0] == 4) { if (i == DATA) { fl[nfl].st = &s[last].p[s[last].n - 1]; fl[nfl].head = head; fl[nfl++].upto = dseq; continue; } } else if (h[0] == 8) gather(s, n, 1, i == ROOT ? "silden-root\0\0\0\0\0\0\0\0" : "silden-data\0\0\0\0\0\0\0\0", 0, 20); else st = 2;
+        if (h[0] == 0 || h[0] == 1) { u32 skip = h[0] ? 16 : 0; for (j = 0; j < n && !st; j++) { u8 *b = s[j].p; u32 l = s[j].n; if (s[j].w != !h[0]) continue; if (skip) { u32 k = skip > l ? l : skip; b += k; l -= k; skip -= k; } if (j == (int)last && !h[0]) l--; if (!l) continue; if (h[0] && i != DATA) st = 1; else if (!(i == ROOT ? rw(0, p, b, l, 0) : i >= GAMES ? raw_read(i - GAMES, p, b, l) : data_rw(p, b, l, h[0]))) st = 1; p += l; if (!h[0]) wrote += l; } }
+        else if (h[0] == 4) { if (i == DATA) { fl[nfl].st = &s[last].p[s[last].n - 1]; fl[nfl].head = head; fl[nfl++].upto = dseq; continue; } } else if (h[0] == 8) gather(s, n, 1, i >= GAMES ? raw_[i - GAMES].name : i == ROOT ? "silden-root\0\0\0\0\0\0\0\0" : "silden-data\0\0\0\0\0\0\0\0", 0, 20); else st = 2;
         s[last].p[s[last].n - 1] = st; done(i, 0, head, wrote + 1); }
 }
 
@@ -271,7 +279,7 @@ static void gpu(void) {
 }
 static void gpu_shown(void) { static Seg s[300]; int i; Q *q = &dev[GPU].q[0]; for (i = 0; i < nlate; i++) { u8 *t = vm_mem(q->desc); u32 k = late_[i].head, hops = 0; if (!t) break; for (;;) { u8 *e = t + k * 16; if (*(u16 *)(e + 12) & 2) { u8 *p = vm_mem(*(u64 *)e); if (p) memcpy(p, late_[i].h, 24); break; } if (!(*(u16 *)(e + 12) & 1) || ++hops > 256) break; k = *(u16 *)(e + 14) & 255; } done(GPU, 0, late_[i].head, 24); } if (nlate >= 60) or_(&dev[GPU].kick, 1); nlate = 0; }                         /* 60: gpu() had to stop, there may be more */
 void vmdev_state(char *o, int n) {                                              /* for "browser report": what is waiting where */
-    static const char *nm[] = { "memory", "system", "disk", "network", "keys", "pointer", "screen", "random", "files", "sound" }; int i, k, l = 0; o[0] = 0; for (i = 0; i < ND; i++) for (k = 0; k < nq_[i]; k++) { Q *q = &dev[i].q[k]; u16 *av, *us; int asked, shown; if (!dev[i].on || !q->ready || !(av = (u16 *)vm_mem(q->avail)) || !(us = (u16 *)vm_mem(q->used))) continue; asked = (u16)(av[1] - q->last); shown = (u16)(q->last - us[1]); if (i == NET && !k || i == KEYS || i == PTR || i == BALLOON || (i == SOUND && k == 1)) asked = 0; if (asked || shown || dev[i].isr) l += snprintf(o + l, n - l, "%s %s: %d not looked at, %d not answered%s", l ? "," : "", nm[i], asked, shown, dev[i].isr ? ", interrupt open" : ""); if (l > n - 80) return; }
+    static const char *nm[] = { "memory", "system", "disk", "network", "keys", "pointer", "screen", "random", "files", "sound", "games", "games", "games", "games" }; int i, k, l = 0; o[0] = 0; for (i = 0; i < ND; i++) for (k = 0; k < nq_[i]; k++) { Q *q = &dev[i].q[k]; u16 *av, *us; int asked, shown; if (!dev[i].on || !q->ready || !(av = (u16 *)vm_mem(q->avail)) || !(us = (u16 *)vm_mem(q->used))) continue; asked = (u16)(av[1] - q->last); shown = (u16)(q->last - us[1]); if (i == NET && !k || i == KEYS || i == PTR || i == BALLOON || (i == SOUND && k == 1)) asked = 0; if (asked || shown || dev[i].isr) l += snprintf(o + l, n - l, "%s %s: %d not looked at, %d not answered%s", l ? "," : "", nm[i], asked, shown, dev[i].isr ? ", interrupt open" : ""); if (l > n - 80) return; }
 }
 /* The beat. New rows are shown at most once in vm_every microseconds (linux.c), counted from beat to beat and not from the end of the last picture: otherwise the
  * time for drawing comes on top, and a film with 60 pictures a second loses some. Linux waits for the answer (linux/silden.patch), so this is Firefox' beat too.
@@ -339,7 +347,7 @@ static void sound_main(void) { while (xchg_(&slock, 1)) pause_(); if (grab(&dev[
 int vmdev_busy(void) { int i; if (!running) return 0; if (nfl && !resting()) return 1; for (i = 0; i < ND; i++) if (dev[i].kick) return 1; return 0; }
 void vmdev_poll(void) {
     static int in; if (!running || in) return; in = 1;
-    if (grab(&dev[BALLOON].kick)) balloon(); if (grab(&dev[ROOT].kick)) disk(ROOT); if (grab(&dev[DATA].kick)) disk(DATA); disk_later(); if (grab(&dev[NET].kick)) net_out(); if (grab(&dev[RNG].kick)) rng(); if (grab(&dev[GPU].kick)) gpu(); if (grab(&dev[SHARE].kick)) share(); sound_main();
+    if (grab(&dev[BALLOON].kick)) balloon(); if (grab(&dev[ROOT].kick)) disk(ROOT); if (grab(&dev[DATA].kick)) disk(DATA); disk_later(); { int i; for (i = GAMES; i < ND; i++) if (grab(&dev[i].kick)) disk(i); } if (grab(&dev[NET].kick)) net_out(); if (grab(&dev[RNG].kick)) rng(); if (grab(&dev[GPU].kick)) gpu(); if (grab(&dev[SHARE].kick)) share(); sound_main();
     grab(&dev[KEYS].kick); grab(&dev[PTR].kick); if (dev[KEYS].on) input_go(KEYS), input_go(PTR); in = 0;
 }
 static void map_it(const char *path) { u64 t = ticks_ms(); if (!fat_map(0, path)) klog("vm: disk 0 goes through the firmware\n"); else if (!proof(0, *(u64 *)dev[ROOT].cfg * 512)) { fat_unmap(0); klog("vm: the map of disk 0 is not right, so the firmware reads\n"); } else klog("vm: disk 0 is read directly (%d ms to find out)\n", (int)(ticks_ms() - t)); }
@@ -353,6 +361,7 @@ void vmdev_start(char *cmd, int cn, const char *root, const char *data, int w, i
         else { if (fat_map(1, data) && fat_size(1) == size && (proved || proof(1, size))) own = proved = 1; else fat_unmap(1), ok = !proved; ok = ok && rw_file(1, 0, (u8 *)table, pieces_ * 4, 0); }      /* once it was written directly, the firmware may not know what is there */
         for (npiece = 0, i = 0; i < (int)pieces_; i++) if (table[i] > npiece) npiece = table[i]; fend = pieces_ * 4 + (u64)npiece * PIECE; if (size > pieces_ * 4 && npiece > size / PIECE + 1) ok = 0; if (ok) { *(u64 *)dev[DATA].cfg = (u64)pieces_ * PIECE / 512; dev[DATA].on = 1; roomy(); } else klog("vm: the disk of Linux cannot be used\n"); }
     if (dev[ROOT].on) map_it(root);
+    if (steam_on) for (i = 0; i < 4 && drive_raw(i, &raw_[i].h, &raw_[i].b, raw_[i].name); i++) { Dev *d = &dev[GAMES + i]; EFI_BLK *b = raw_[i].b; raw_[i].mid = b->Media->MediaId; *(u64 *)d->cfg = (b->Media->LastBlock + 1) * b->Media->BlockSize / 512; *(u32 *)(d->cfg + 12) = 126; *(u32 *)(d->cfg + 20) = b->Media->BlockSize; d->on = 1; klog("vm: %s goes to Steam, only to read\n", raw_[i].name); }
     for (i = ROOT; i <= DATA; i++) *(u32 *)(dev[i].cfg + 12) = 126, *(u32 *)(dev[i].cfg + 20) = 512;
     for (i = 0; i < ND; i++) if (dev[i].on) n += snprintf(cmd + n, cn - n, " virtio_mmio.device=512@0x%x:%d", (u32)VM_MMIO + i * 512, irq_[i]); running = 1;
 }
