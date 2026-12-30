@@ -43,11 +43,13 @@ int kbd_held(int code);
 static void held_check(void) { static const u8 m[] = { 29, 97, 42, 54, 56, 100 }; int i; for (i = 0; i < 6; i++) if (down[m[i]] && !kbd_held(m[i])) key(m[i], 0), klog("firefox: key %d was still down\n", m[i]); }
 static void all_up_to(int k) { int i; for (i = 1; i < 256; i++) if (downs[k][i]) key_to(k, i, 0); } static void all_up(void) { all_up_to(seat_); }
 void linux_quit(void) { if (!seen_it || seat_) { web_say("off\n"); return; } all_up(); key(29, 1); key(16, 1); key(16, 0); key(29, 0); }
-/* Ctrl+Q or Start+Q while a game runs: only the game ends, Steam stays. It is asked first, as with the cross of a window; the second time it has no choice */
+/* Start+Q while a game runs: only the game ends, Steam stays. It is asked first, as with the cross of a window; the second time it has no choice */
 static u64 quit_at; static int quit_said;
 int game_quit(void) {
     if (!steam_game || !steam_on) return 0; if (quit_at && ticks_ms() - quit_at < 800) return 1; vm_say(quit_at ? "killgame\n" : "endgame\n"); klog("steam: the game is to end%s\n", quit_at ? ", at once" : ""); quit_at = ticks_ms(); quit_said = 0; return 1; }
-static void quit_tick(void) { if (!steam_game) quit_at = 0; else if (quit_at && !quit_said && ticks_ms() - quit_at > 5000) quit_said = 1, notify(C_GW, "", "Steam", "The game has not closed yet. Perhaps it asks something. Ctrl+Q once more ends it at once"); }
+static void quit_tick(void) { if (!steam_game) quit_at = 0; else if (quit_at && !quit_said && ticks_ms() - quit_at > 5000) quit_said = 1, notify(C_GW, "", "Steam", "The game has not closed yet. Perhaps it asks something. Start+Q once more ends it at once"); }
+/* Ctrl+Q ends nothing: it is too close to Ctrl+W and Ctrl+Tab. A game gets it like any other key */
+static int no_quit(void) { set_status(C_SUB, "Start+Q closes a window. Ctrl+Q does nothing here"); return 1; }
 /* from the built-in keyboard: which keys go down and up. The numbers are nearly the same as Linux's. 1: sildenOS does not get this one */
 int linux_scan(int sc, int e0, int up) {
     static const u8 ext[][2] = { { 0x1C, 96 }, { 0x1D, 97 }, { 0x35, 98 }, { 0x38, 100 }, { 0x47, 102 }, { 0x48, 103 }, { 0x49, 104 }, { 0x4B, 105 }, { 0x4D, 106 }, { 0x4F, 107 }, { 0x50, 108 }, { 0x51, 109 }, { 0x52, 110 }, { 0x53, 111 }, { 0x5D, 127 } };
@@ -55,14 +57,14 @@ int linux_scan(int sc, int e0, int up) {
     if (up) { int l = 0; if (!e0) l = sc <= 0x58 ? sc : 0; else for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) l = ext[i][1]; if (l) for (i = 0; i < 2; i++) if (downs[i][l]) key_to(i, l, 0); }      /* let go: Linux hears it also when a window of sildenOS is in front by now, or the key would stay down there */
     if (!linux_focus() || screen_hold) return 0; game = steam_game && s == 1; if (sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45) ; else if (logo || (!e0 && ((sc >= 0x3B && sc <= 0x44) || sc == 0x57 || sc == 0x58) && !game)) return 0;      /* the Start key stays with sildenOS, and F1 to F12 when no game runs */
     if (e0) { if (sc == 0x2A || sc == 0x36) return 1; for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) c = ext[i][1]; } else if (sc <= 0x58) c = sc;
-    if (c == 16 && !up && game && (downs[s][29] || downs[s][97])) { game_quit(); return 1; }
+    if (c == 16 && !up && !game && (downs[s][29] || downs[s][97])) return no_quit();
     if (c && !up && c != 42 && c != 54 && c != 29 && c != 97 && c != 56 && c != 100 && c != 58 && c != 69 && !downs[s][29] && !downs[s][97] && !downs[s][56]) { void gesture_typed(u64 t); gesture_typed(ticks_ms()); }      /* hands on the touchpad while typing */
     if (c) key_to(s, c, !up); return !(sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45);                          /* sildenOS keeps an eye on Shift and Ctrl too */
 }
 /* from other keyboards sildenOS only hears characters: the key is pressed and let go for Linux */
 static void typed(Key k) {
     static const u8 sp[] = { [K_UP] = 103, [K_DOWN] = 108, [K_RIGHT] = 106, [K_LEFT] = 105, [K_HOME] = 102, [K_END] = 107, [K_INS] = 110, [K_DEL] = 111, [K_PGUP] = 104, [K_PGDN] = 109, [K_ESC] = 1 };
-    int m = 0, c = k.ch ? kbd_find(k.ch, &m) : k.key <= K_ESC ? sp[k.key] : 0, sh = k.shift || m == 1; if (!c) return; if (c == 16 && k.ctrl && !k.alt && steam_game && seat_) { game_quit(); return; }
+    int m = 0, c = k.ch ? kbd_find(k.ch, &m) : k.key <= K_ESC ? sp[k.key] : 0, sh = k.shift || m == 1; if (!c) return; if (c == 16 && k.ctrl && !k.alt && !(steam_game && seat_)) { no_quit(); return; }
     if (k.ctrl) key(29, 1); if (k.alt) key(56, 1); if (sh) key(42, 1); if (m == 2) key(100, 1); key(c, 1); key(c, 0); if (m == 2) key(100, 0); if (sh) key(42, 0); if (k.alt) key(56, 0); if (k.ctrl) key(29, 0);
 }
 /* ---- pointer ---- */

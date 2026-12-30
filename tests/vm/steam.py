@@ -39,11 +39,11 @@ if 'game' not in sys.argv:
     v.key('f1'); time.sleep(1); m = len(v.text()); v.run('steam report', '$ '); assert 'not running' in v.text()[m:]; ok('it has ended, and the tab is free')
 # a game gets the entire screen and its window fills it; afterwards everything is as before
 def corner(v, n): v.shot(n); i = Image.open(B/(n + '.png')).convert('RGB'); return i, len(set(i.crop((0, 6, i.width, 20)).getdata()))
-v.run('steam game'); v.wait('steam: game 77', 90); v.wait('window of the game: ', 40); time.sleep(5); i, top = corner(v, 'st_game'); v.wait('LINUX test: display', 30); time.sleep(1); v.key('ctrl', 'q'); v.wait('test: the game has ended', 15); v.wait('steam: game 0', 20); assert v.text().count('steam: game 77') == 1; time.sleep(3); j, bar = corner(v, 'st_after')
+v.run('steam game'); v.wait('steam: game 77', 90); v.wait('window of the game: ', 40); time.sleep(5); i, top = corner(v, 'st_game'); v.wait('LINUX test: display', 30); time.sleep(1); v.key('ctrl', 'q'); time.sleep(3); assert 'the game is to end' not in v.text(); v.key('meta_l', 'q'); v.wait('test: the game has ended', 15); v.wait('steam: game 0', 20); assert v.text().count('steam: game 77') == 1; time.sleep(3); j, bar = corner(v, 'st_after')
 t = clean(v.text()); size = re.findall(r'test: +0x\w+ (?!.*xterm|.*wlroots).*?\s(\d+)x(\d+)\+', t)[-1]; print('       window', size, 'colours in the first line', top, 'and afterwards', bar, *[l[:160] for l in t.split('\n') if 'its screen is' in l or 'window of the game' in l], sep='\n       ')
-assert int(size[0]) > 1900 and int(size[1]) > 1150 and top < 4 < bar; ok('a game has the entire screen; Ctrl+Q ends it, and Steam is there as before')
+assert int(size[0]) > 1900 and int(size[1]) > 1150 and top < 4 < bar; ok('a game has the entire screen; Start+Q ends it, Ctrl+Q does not, and Steam is there as before')
 assert '*STEAM' in [l for l in t.split('\n') if 'windows: ' in l][-1] and 'switched itself off' not in t[t.rindex('steam: game 0'):]
-v.wait('test: it hangs', 40); v.key('meta_l', 'q'); time.sleep(6); v.shot('st_hang'); assert 'second game has ended' not in v.text(); v.key('ctrl', 'q'); v.wait('test: the second game has ended', 15); ok('one that hangs: the second time ends it'); v.wait('switched itself off', 60); time.sleep(2); v.key('f1'); time.sleep(1)
+v.wait('test: it hangs', 40); v.key('meta_l', 'q'); time.sleep(6); v.shot('st_hang'); assert 'second game has ended' not in v.text(); v.key('meta_l', 'q'); v.wait('test: the second game has ended', 15); ok('one that hangs: the second time ends it'); v.wait('switched itself off', 60); time.sleep(2); v.key('f1'); time.sleep(1)
 if 'proton' in sys.argv:                                                # Windows programs, 64 bits and 32, and Direct3D 11 through Vulkan
     v.run('steam proton'); t0 = time.time()
     try: v.wait('proton done', 420)
