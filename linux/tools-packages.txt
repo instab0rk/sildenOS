@@ -393,6 +393,8 @@ perl_5.38.2-3.2ubuntu0.9_amd64.deb
 procps_2:4.0.4-4ubuntu3.3_amd64.deb
 pulseaudio-utils_1:16.1+dfsg1-2ubuntu10.1_amd64.deb
 pulseaudio_1:16.1+dfsg1-2ubuntu10.1_amd64.deb
+python3-cffi-backend_1.16.0-2build1_amd64.deb
+python3-cryptography_41.0.7-4ubuntu0.4_amd64.deb
 python3-minimal_3.12.3-0ubuntu2.1_amd64.deb
 python3.12-minimal_3.12.3-1ubuntu0.19_amd64.deb
 python3.12_3.12.3-1ubuntu0.19_amd64.deb
