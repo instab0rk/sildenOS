@@ -385,11 +385,12 @@ static int look_again(void) {
     BS->SetWatchdogTimer(60, 0x10001, 0, 0); for (i = 0; i < 3 && !(got && gop); i++) { BS->ConnectController(c, 0, 0, 1); screens_find(); if (gop) break; BS->Stall(500000); } if (!gop) reboot(0); say_found();
     if (wanted > 0 && ndisp > 1) monitor_show = wanted, lead = lead_for(wanted), gop = disp[lead].g; mode_known = 0; if (!use_mode(best_mode())) use_mode(gop->Mode->Mode); if (wc_on) video_wc(); redraw(); BS->SetWatchdogTimer(0, 0, 0, 0); klog("monitor: %d screens now, %dx%d before, %dx%d now\n", ndisp, w, h, sys.xres, sys.yres); return 1;
 }
-void monitor_report(void);
+void monitor_report(void), monitor_dock(void); static void au_lost(void);
 static int au_light(int dark); extern int monitor_auto; void monitor_auto_set(int on); static int au_was, au_hold, au_fails;
 int c_monitor(int c, char **v) {
     int i, r; char n[40];
     if (c > 1 && !strcmp(v[1], "auto")) { if (c > 2) { if (strcmp(v[2], "on") && strcmp(v[2], "off")) { printf("usage: monitor auto [on | off]\n"); return 1; } monitor_auto_set(v[2][1] == 'n'); } printf("A monitor that is plugged in %s.\n", !monitor_auto ? "waits for: monitor find" : au_hold ? "stays dark, because the PC stopped while one was lit. monitor find, or monitor auto on" : "is switched on by itself"); return 0; }
+    if (c > 1 && !strcmp(v[1], "dock")) { if (own_lit) printf("The monitor goes dark for a moment.\n"), redraw(), au_lost(); monitor_dock(); return 0; }
     if (c > 1 && !strcmp(v[1], "report")) monitor_report(), c = 1;
     if (c > 2 && !strcmp(v[1], "turn") && !strcmp(v[2], "auto")) { extern int fold_auto; void fold_set(int); void fold_line(char *, int); char b[400]; if (c > 3) fold_set(strcmp(v[3], "off") != 0); fold_line(b, sizeof b); printf("The picture %s when the laptop is folded.\n" T_SUB "%s" T_TEXT "\n", fold_auto ? "turns by itself" : "does not turn by itself", b); return 0; }
     if (c > 2 && !strcmp(v[1], "turn") && !strcmp(v[2], "report")) { void fold_report(void); fold_report(); return 0; }

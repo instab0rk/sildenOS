@@ -106,6 +106,7 @@ kernel/blackbox.c
 kernel/touchpad.c
 kernel/hardware.c
 kernel/dock.c
+kernel/mst.c
 kernel/atom.c
 kernel/dcn.c
 kernel/settings.c
