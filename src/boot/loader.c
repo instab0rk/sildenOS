@@ -51,7 +51,7 @@ u64 efi_main(EFI_HANDLE h, EFI_ST *st) {
     IH = h; ST = st; BS = st->BS; t0 = rdtsc_(); BS->Stall(20000); per = (rdtsc_() - t0) / 20; if (!per) per = 1;
     BS->SetWatchdogTimer(0, 0, 0, 0);
     li = proto(IH, (EFI_GUID)G_LOADED); input_init();
-    ST->ConOut->OutputString(ST->ConOut, L"\r\nsildenOS boot manager: version 1.94, starting graphics ...\r\n");
+    ST->ConOut->OutputString(ST->ConOut, L"\r\nsildenOS boot manager: version 1.95, starting graphics ...\r\n");
     screen_hold = 1;                                              /* nothing is drawn before the splash screen */
     if (!screen_init()) { ST->ConOut->OutputString(ST->ConOut, L"sildenOS: this machine has no UEFI graphics output.\r\n"); BS->Stall(10000000); return 1; }
     if (!fs_init(li->Device)) { menu_on(); text(2, 2, C_BAD, C_BACK, "sildenOS: cannot read the disk it was started from."); flush(); BS->Stall(10000000); return 1; }

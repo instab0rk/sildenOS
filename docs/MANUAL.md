@@ -381,7 +381,7 @@ only addresses of your own network are heard; without the right code nothing is 
 new keys (X25519, then ChaCha20-Poly1305); on the disk the code is sealed with the PC's own key. While the PC is locked, the link can only type, point
 and see the screen, like anybody in front of it.
 
-On the other computer (Linux, or Ubuntu inside Windows; needs `python3-cryptography`):
+On the other computer (sildenOS with `tools install`, Linux, or Ubuntu inside Windows; the last two need `python3-cryptography`). On sildenOS put `python3` before it:
 
 ```
 tools/testlink.py pair 192.168.1.20 ABCDE-FGHJK-LMNPQ-RSTUV
@@ -538,7 +538,7 @@ no Linux underneath and no virtual machine. sildenOS answers what it asks an ope
 - **It starts when you open it**, not with the PC, so that the PC is there quickly. `browser boot on` starts it with the PC instead: the splash screen then
   stays until Firefox shows itself, at most half a minute; any key ends that. `log` has a line `start:` that says how long it took.
 - **Start+Q puts it away**: Firefox works on unseen for 40 seconds, longer while something large is being downloaded, and then draws nothing more. Start+B, F5 or `web` brings it back
-  as it was. When less than a twelfth of the PC's memory is free, it is closed for good. Ctrl+Q in Firefox, or `browser close`, does that at once.
+  as it was. When less than a twelfth of the PC's memory is free, it is closed for good. `browser close` does that at once. Ctrl+Q does nothing in Firefox.
 - F1 to F12 and the Start key stay with sildenOS, so you can always leave the tab; every other key, the pointer, clicks and two
   fingers (to scroll and to zoom) go to Firefox. It goes on while you are in another tab. `web <address or words>` opens a page from the terminal.
 - **Files**: downloads go to `/home/downloads`. Firefox sees `/home` as it is; `browser share downloads` gives it only `/home/downloads`, `browser share off` nothing, `browser share home`
@@ -563,15 +563,15 @@ no Linux underneath and no virtual machine. sildenOS answers what it asks an ope
 | | |
 |---|---|
 | `steam install` | fetches the Linux that Steam runs in, from the release on GitHub (about 310 MB, checksum compared). Needs an AMD processor with virtualization switched on in the firmware |
-| `steam` | opens Steam in the WEB tab, or comes back to it. The first time it fetches Steam from Valve (about 500 MB). Firefox has to be closed meanwhile; it asks |
+| `steam` | opens Steam in the STEAM tab, or comes back to it. The first time it fetches Steam from Valve (about 500 MB). Firefox can stay open beside it, except after `browser how vm`: then both need the virtual machine, and it asks |
 | `steam close` | ends Steam. Start+Q only puts it out of sight, and downloads go on |
 | `steam report` | how it runs |
 | `steam remove` | deletes it from this PC, and asks separately whether the games go too |
 
 In a game:
 
-- It gets the entire screen. **Start+F** goes to your windows and back, F1 to F12 belong to the game.
-- **Ctrl+Q or Start+Q** asks the game to end, as the cross of a window does; Steam stays open. If it is still there after 5 seconds, sildenOS says so, and the same keys once more end it at once. What was not saved is lost then.
+- It gets the entire screen. **Start+F** goes to your windows and back. F1 to F12 belong to the game while it has the entire screen, and to sildenOS otherwise.
+- **Start+Q** asks the game to end, as the cross of a window does; Steam stays open. If it is still there after 5 seconds, sildenOS says so, and the same keys once more end it at once. Ctrl+Q goes to the game like any other key. What was not saved is lost then.
 - An old game whose window has only one size keeps that size.
 
 What to expect: the processor does all the drawing, so light games work and large ones are too slow. A lower resolution in the game helps most. Windows games run through Proton, which Steam
@@ -913,8 +913,9 @@ everything else. LIVE STATS at the right are there while a program is alone. All
 Programs and places come first, then `/home`, then `/src`. The list of files is made anew in the background each time the window opens. Text opens
 in the editor, a folder in FILES, web pages, pictures, PDF, music and film in Firefox, and anything else shows its folder in FILES.
 
-Every terminal has its own text, folder and line; the commands typed before (arrow up) are shared. One command runs at a time: while it
-does, the other terminals wait, but every other window can be used. The top bar shows the network, processor, memory, temperature, battery and time. It is drawn by `/src/live/ui.wren`,
+Every terminal has its own text, folder and line; the commands typed before (arrow up) are shared. A program for Linux (`claude`, `git`, `python3`, `lx ...`)
+belongs to its terminal, up to nine at once: while it works or waits for an answer, the other terminals can be used. Ctrl+C ends the one in front, and closing a terminal ends its program. Commands of sildenOS itself run one at a time, and the other
+terminals wait meanwhile; every other window can be used. Test: `tests/vm/terminals.py`. The top bar shows the network, processor, memory, temperature, battery and time. It is drawn by `/src/live/ui.wren`,
 the text in the terminals by `src/kernel/term.c`.
 
 ### The trash
