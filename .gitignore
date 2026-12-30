@@ -1,4 +1,6 @@
 /build/
 /linux/system.img
 /linux/system.img.new
+/linux/tools.img
+/linux/tools.img.new
 __pycache__/

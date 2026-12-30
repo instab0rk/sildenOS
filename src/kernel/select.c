@@ -58,7 +58,7 @@ static int word(int x, int y) {
 }
 
 /* ---- the menu ---- */
-int tab_find(const char *n), app_at(int x, int y);
+int tab_find(const char *n);
 static int in(Rect r, int x, int y) { return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h; }
 static int editor(void) { return !strcmp(sys.tabs[sys.tab].name, "EDITOR"); }
 static char *selected(void) { char *t; return on ? grid_text() : canvas_shown() && sys.tab == tab_find("WEB") ? page_selected() : (t = sys.tab == 0 ? term_selected() : editor() ? ed_selected() : 0) ? t : 0; }
@@ -107,7 +107,7 @@ int select_key(Key k) {
     if (k.key == K_DRAG || k.key == K_HOLD) {
         int x = k.key == K_DRAG ? sys.sx : sys.mx, y = k.key == K_DRAG ? sys.sy : sys.my;
         if (k.key == K_HOLD || !target) {                                     /* it begins */
-            on = 0; target = canvas_at(x, y) ? 4 : app_at(x, y) ? 5 : sys.tab == 0 && in(sys.view, x, y) ? 1 : editor() && ed_text_at(x, y) ? 2 : 3;
+            on = 0; target = canvas_at(x, y) ? 4 : sys.tab == 0 && in(sys.view, x, y) ? 1 : editor() && ed_text_at(x, y) ? 2 : 3;
             if (target != 1) term_unselect();
             if (target == 3 && k.key == K_DRAG) { pane(x, y); x0 = x; y0 = y; on = 1; }
             if (target == 3 && k.key == K_HOLD) word(x, y);

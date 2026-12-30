@@ -84,9 +84,9 @@ static int addr_put(u64 a, u64 an, int dom, const char *path, u32 ip, int port) 
 static int whole(const char *p, char *o) { if (p[0] == '@') { snprintf(o, 300, "%s", p); return 1; } if (p[0] == '/') snprintf(o, 300, "%s", p); else snprintf(o, 300, "%s/%s", cur->f->cwd, p); return 0; }
 
 /* ---- the windows ---- */
-static struct { Wl *c; Chan *in, *out; } wls[32]; static u64 wl_no; static int wl_up[WL_DESKS];
+static struct { Wl *c; Chan *in, *out; } wls[32]; static u64 wl_no; static int wl_up;
 volatile u64 lx_joined;
-static int wl_join(Sock *s) { int i, d = cur->job == J_DISCORD; if (!lx_joined && !d) lx_joined = ticks_ms(); for (i = 0; i < 32 && wls[i].c; i++); if (i == 32 || !wl_up[d] || !(wls[i].c = wl_new(d))) return 0; wls[i].in = s->out = chan_new(); wls[i].out = s->in = chan_new(); return 1; }
+static int wl_join(Sock *s) { int i; if (!lx_joined) lx_joined = ticks_ms(); for (i = 0; i < 32 && wls[i].c; i++); if (i == 32 || !wl_up || !(wls[i].c = wl_new())) return 0; wls[i].in = s->out = chan_new(); wls[i].out = s->in = chan_new(); return 1; }
 static void wl_pump(void) {
     int i, k, n, nf; static u8 b[65536]; for (i = 0; i < 32; i++) { void *o[28]; Chan *in = wls[i].in, *out = wls[i].out; if (!wls[i].c) continue;
         while (in->first) { Msg *m = in->first; File *w[MAXF]; k = m->nf; memcpy(w, m->f, k * 8); memset(m->f, 0, k * 8); wl_in(wls[i].c, bytes(m) + m->at, m->n - m->at, (void **)w, k); drop_msg(in); in->moved++; lx_poke(&in->at); }
@@ -156,17 +156,15 @@ i64 sk_call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e, u64 g) {
 
 /* ---- with the main core: keys, the picture, the clipboard ---- */
 #include "fox.h"
-FoxEv fox_ev[DESKS][FOXEV]; volatile u32 fox_ew[DESKS], fox_er[DESKS]; FoxPic *volatile fox_pic[DESKS]; static FoxPic pics[DESKS][2]; volatile int fox_y0[DESKS], fox_y1[DESKS], fox_lock, fox_windows[DESKS], fox_every[DESKS]; volatile u32 fox_drawn[DESKS], fox_titles[DESKS]; char fox_title[DESKS][80]; static u64 beat[DESKS]; static u32 *old_[DESKS][2]; int xchg_(volatile int *p, int v); void pause_(void); void kbd_keymap(char *o, int n);
-volatile int fox_clip; FoxClip fox_in[DESKS], fox_out[DESKS];                              /* fox_in: copied in sildenOS; fox_out: in a program. Whose turn it is, is in .n */
-void wlx_copied(const char *mime, const void *d, u32 n) { FoxClip *o = &fox_out[wl_on]; u8 *p; if (o->n || !(p = malloc(n + 1))) return; memcpy(p, d, n); p[n] = 0; snprintf(o->mime, sizeof o->mime, "%s", mime); o->d = p; o->n = n; lx_work++; }
-static void show(void) { FoxPic *q = pics[wl_on], *p = fox_pic[wl_on] == q ? q + 1 : q; p->px = wl_pic; p->w = wl_w; p->h = wl_h; fox_pic[wl_on] = p; }
+FoxEv fox_ev[FOXEV]; volatile u32 fox_ew, fox_er; FoxPic *volatile fox_pic; static FoxPic pics[2]; volatile int fox_y0, fox_y1, fox_lock, fox_windows, fox_every; volatile u32 fox_drawn; static u64 beat; static u32 *old_[2]; int xchg_(volatile int *p, int v); void pause_(void); void kbd_keymap(char *o, int n);
+volatile int fox_clip; FoxClip fox_in, fox_out;                              /* fox_in: copied in sildenOS; fox_out: in a program. Whose turn it is, is in .n */
+void wlx_copied(const char *mime, const void *d, u32 n) { u8 *p; if (fox_out.n || !(p = malloc(n + 1))) return; memcpy(p, d, n); p[n] = 0; snprintf(fox_out.mime, sizeof fox_out.mime, "%s", mime); fox_out.d = p; fox_out.n = n; lx_work++; }
+static void show(void) { FoxPic *p = fox_pic == &pics[0] ? &pics[1] : &pics[0]; p->px = wl_pic; p->w = wl_w; p->h = wl_h; fox_pic = p; }
 /* the old picture stays a while when the size changes: the main core may be reading it */
-static void size_(int w, int h) { u32 *o = wl_pic, *k = malloc((size_t)wl_w * wl_h * 4); int ow = wl_w, oh = wl_h; FoxPic *q = pics[wl_on]; u32 **old = old_[wl_on]; if (!k || (w == wl_w && h == wl_h)) { free(k); return; } memcpy(k, o, (size_t)ow * oh * 4); q[0].px = q[1].px = k; q[0].w = q[1].w = ow; q[0].h = q[1].h = oh; free(old[1]); old[1] = old[0]; old[0] = k; wl_resize(w, h); show(); }
-/* somebody wants pictures there: from now on programs can connect */
-static void desk_up(void) { char km[300]; int d = wl_on; if (wl_up[d] || !fox_w[d]) return; kbd_keymap(km, sizeof km); wl_start(fox_w[d], fox_h[d], 60000, km); wl_up[d] = 1; show(); fox_er[d] = fox_ew[d]; }
-void sk_start(void) { int d; memset(wl_up, 0, sizeof wl_up); if (lx_sock("/run/user/1000/wayland-0", &wl_no)) wl_no = 0; if (wl_no) for (d = 0; d < DESKS; d++) wl_use(d), desk_up(); wl_use(0); }
-void sk_end(void) { int i; for (i = 0; i < 32; i++) if (wls[i].c) { wl_gone(wls[i].c); wls[i].c = 0; chan_put(wls[i].in, 1); chan_put(wls[i].out, 0); } for (i = 0; i < DESKS; i++) fox_pic[i] = 0, fox_windows[i] = 0; wl_stop(); memset(wl_up, 0, sizeof wl_up); for (i = 0; i < NNET; i++) if (nets[i]) nets[i]->want = W_CLOSE; named = 0; }
-static void event(FoxEv *v) { switch (v->what) { case FE_KEY: wl_key(v->a, v->b); break; case FE_MOVE: wl_motion(v->a, v->b); break; case FE_BUTTON: wl_button(v->a, v->b); break; case FE_WHEEL: wl_wheel(0, v->a, v->b); break; case FE_FINGER: wl_finger(v->a, v->b, v->c, v->d); break; case FE_FOCUS: wl_focus(v->a); break; case FE_LEAVE: wl_leave(); break; case FE_SIZE: size_(v->a, v->b); break; case FE_CLOSE: wl_close_top(); break; case FE_CLIP: { FoxClip *c = &fox_in[wl_on]; if (c->n) wl_copy(c->mime, c->d, c->n), free(c->d), c->d = 0, c->n = 0; break; } } }
+static void size_(int w, int h) { u32 *o = wl_pic, *k = malloc((size_t)wl_w * wl_h * 4); int ow = wl_w, oh = wl_h; if (!k || (w == wl_w && h == wl_h)) { free(k); return; } memcpy(k, o, (size_t)ow * oh * 4); pics[0].px = pics[1].px = k; pics[0].w = pics[1].w = ow; pics[0].h = pics[1].h = oh; free(old_[1]); old_[1] = old_[0]; old_[0] = k; wl_resize(w, h); show(); }
+void sk_start(void) { char km[300]; wl_up = 0; if (lx_sock("/run/user/1000/wayland-0", &wl_no)) wl_no = 0; if (!wl_no || !fox_w) return; kbd_keymap(km, sizeof km); wl_start(fox_w, fox_h, 60000, km); wl_up = 1; show(); fox_er = fox_ew; }
+void sk_end(void) { int i; for (i = 0; i < 32; i++) if (wls[i].c) { wl_gone(wls[i].c); wls[i].c = 0; chan_put(wls[i].in, 1); chan_put(wls[i].out, 0); } fox_pic = 0; fox_windows = 0; if (wl_up) wl_stop(); wl_up = 0; for (i = 0; i < NNET; i++) if (nets[i]) nets[i]->want = W_CLOSE; named = 0; }
+static void event(FoxEv *v) { switch (v->what) { case FE_KEY: wl_key(v->a, v->b); break; case FE_MOVE: wl_motion(v->a, v->b); break; case FE_BUTTON: wl_button(v->a, v->b); break; case FE_WHEEL: wl_wheel(0, v->a, v->b); break; case FE_FINGER: wl_finger(v->a, v->b, v->c, v->d); break; case FE_FOCUS: wl_focus(v->a); break; case FE_LEAVE: wl_leave(); break; case FE_SIZE: size_(v->a, v->b); break; case FE_CLOSE: wl_close_top(); break; case FE_CLIP: if (fox_in.n) wl_copy(fox_in.mime, fox_in.d, fox_in.n), free(fox_in.d), fox_in.d = 0, fox_in.n = 0; break; } }
 /* how evenly the pictures come, for "browser report" (all under the lock but fm_shown): how long after the one before, how long Firefox needs from the moment it may draw, and how long until it is on the screen */
 static u32 fm_n, fm_gap[6], fm_ndraw; static u64 fm_last, fm_long, fm_ask, fm_draw, fm_drawtop; volatile u64 fm_at; volatile u32 fm_shows; volatile u64 fm_show, fm_showtop;
 static void fm_news(void) { u64 t = now_ns(), g = (t - fm_last) / 1000000; if (fm_last && g < 1000) { fm_gap[g < 12 ? 0 : g < 21 ? 1 : g < 29 ? 2 : g < 45 ? 3 : g < 70 ? 4 : 5]++; if (t - fm_last > fm_long) fm_long = t - fm_last; } fm_last = t; fm_n++; if (fm_ask) { g = t - fm_ask; fm_ask = 0; if (g < 1000000000) { fm_draw += g; fm_ndraw++; if (g > fm_drawtop) fm_drawtop = g; } } if (!fm_at) fm_at = t; }
@@ -178,15 +176,10 @@ int lx_film(char *o, int n) {
 static void sk_chores_(u64 now, u64 *next);
 void sk_chores(u64 now, u64 *next) { static int in; if (in) { u64 t = now + 1000000; if (!*next || t < *next) *next = t; return; } in = 1; sk_chores_(now, next); in = 0; }      /* the lock may be open in there for a while, but only one helper does it at a time */
 static void sk_chores_(u64 now, u64 *next) {
-    static u32 seen; extern u32 lx_gen(void); int y0, y1, any = 0, d; if (!wl_no) return;
-    for (d = 0; d < DESKS; d++) { wl_use(d); desk_up(); if (wl_up[d]) while (fox_er[d] != fox_ew[d]) { event(&fox_ev[d][fox_er[d] % FOXEV]); fox_er[d]++; any = 1; } } if (lx_gen() != seen || any) { wl_pump(); seen = lx_gen(); }
-    for (d = 0; d < DESKS; d++) {
-        const char *t; if (!wl_up[d]) continue; wl_use(d);
-        if (now >= beat[d]) { u64 per = (u64)(fox_every[d] > 0 ? fox_every[d] : 16667) * 1000; beat[d] = now - beat[d] < per ? beat[d] + per : now + per; if (wl_tick()) { if (!d && !fm_ask) fm_ask = now_ns(); wl_pump(); wl_use(d); seen = lx_gen(); } }
-        if (fox_windows[d] != wl_windows()) fox_windows[d] = wl_windows(), lx_work++; if (fox_windows[d] && (!*next || beat[d] < *next)) *next = beat[d]; t = wl_title();
-        if (strcmp(t, fox_title[d])) { while (xchg_(&fox_lock, 1)) pause_(); snprintf(fox_title[d], sizeof fox_title[d], "%s", t); fox_titles[d]++; xchg_(&fox_lock, 0); lx_work++; }
-        if (wl_news(&y0, &y1)) { while (xchg_(&fox_lock, 1)) pause_(); if (fox_y0[d] >= fox_y1[d]) fox_y0[d] = y0, fox_y1[d] = y1; else { if (y0 < fox_y0[d]) fox_y0[d] = y0; if (y1 > fox_y1[d]) fox_y1[d] = y1; } fox_drawn[d]++; if (!d) fm_news(); xchg_(&fox_lock, 0); lx_work++; }
-    } wl_use(0);
+    static u32 seen; extern u32 lx_gen(void); int y0, y1, any = 0; if (!wl_no) return; if (!wl_up) { if (fox_w) { char km[300]; kbd_keymap(km, sizeof km); wl_start(fox_w, fox_h, 60000, km); wl_up = 1; show(); fox_er = fox_ew; } else return; }
+    while (fox_er != fox_ew) { event(&fox_ev[fox_er % FOXEV]); fox_er++; any = 1; } if (lx_gen() != seen || any) { wl_pump(); seen = lx_gen(); }
+    if (now >= beat) { u64 per = (u64)(fox_every > 0 ? fox_every : 16667) * 1000; beat = now - beat < per ? beat + per : now + per; if (wl_tick()) { if (!fm_ask) fm_ask = now_ns(); wl_pump(); seen = lx_gen(); } } if (fox_windows != wl_windows()) fox_windows = wl_windows(), lx_work++; if (fox_windows && (!*next || beat < *next)) *next = beat;
+    if (wl_news(&y0, &y1)) { while (xchg_(&fox_lock, 1)) pause_(); if (fox_y0 >= fox_y1) fox_y0 = y0, fox_y1 = y1; else { if (y0 < fox_y0) fox_y0 = y0; if (y1 > fox_y1) fox_y1 = y1; } fox_drawn++; fm_news(); xchg_(&fox_lock, 0); lx_work++; }
 }
 
 /* ---- the internet, from the main core ---- */

@@ -42,7 +42,7 @@ int main(int argc, char **v) {
     wl_start(atoi(v[2]), atoi(v[3]), 60000, "xkb_keymap { xkb_keycodes { include \"evdev+aliases(qwerty)\" }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { include \"pc+us+inet(evdev)\" }; };"); printf("READY\n");
     for (;;) {
         struct pollfd p[40]; int n = 2, y0, y1; p[0] = (struct pollfd){ l, POLLIN }; p[1] = (struct pollfd){ wlx_ms() >= until ? 0 : -1, POLLIN }; for (i = 0; i < 32; i++) if (cs[i].c) p[n++] = (struct pollfd){ cs[i].fd, POLLIN }; poll(p, n, 4);
-        if (p[0].revents) { int f = accept(l, 0, 0); for (i = 0; i < 32 && cs[i].c; i++); if (i < 32 && (cs[i].c = wl_new(0))) cs[i].fd = f; else close(f); }
+        if (p[0].revents) { int f = accept(l, 0, 0); for (i = 0; i < 32 && cs[i].c; i++); if (i < 32 && (cs[i].c = wl_new())) cs[i].fd = f; else close(f); }
         while (wlx_ms() >= until) { struct pollfd q = { 0, POLLIN }; char ch; if (poll(&q, 1, 0) <= 0) break; if (read(0, &ch, 1) != 1) goto end; line[nl++] = ch; if (ch == '\n') { line[nl] = 0; nl = 0; if (!command(line)) goto end; } }
         for (i = 0; i < 32; i++) if (cs[i].c && !in(i)) { out(i); wl_gone(cs[i].c); close(cs[i].fd); cs[i].c = 0; printf("GONE %d\n", i); } if (wlx_ms() - last >= 16) last = wlx_ms(), wl_tick(), wl_news(&y0, &y1); for (i = 0; i < 32; i++) if (cs[i].c) out(i);
     }

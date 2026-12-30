@@ -43,7 +43,7 @@ static void stats(Rect r) {
 static int at; static int part(int w, int key) { if (at < os()->cols) put(at - 2, 0, 0x2502, C_LINE, C_NODE); at -= 3 + w; hotspot(rect(at - 1, 0, w + 2, 1), key); return at; }
 
 static void chrome(void) {
-    Sys *s = os(); int i, x, W = s->cols, H = s->rows, many = tiles_count() != 1, side = W >= 120 && s->tab && !many && strcmp(s->tabs[s->tab].name, "EDITOR") && strcmp(s->tabs[s->tab].name, "WEB") && strcmp(s->tabs[s->tab].name, "DISCORD") ? s->tabs[s->tab].panel ? s->tabs[s->tab].panel : 36 : 0; Clock c = now(); Rect r;
+    Sys *s = os(); int i, x, W = s->cols, H = s->rows, many = tiles_count() != 1, side = W >= 120 && s->tab && !many && strcmp(s->tabs[s->tab].name, "EDITOR") && strcmp(s->tabs[s->tab].name, "WEB")  ? s->tabs[s->tab].panel ? s->tabs[s->tab].panel : 36 : 0; Clock c = now(); Rect r;
     fill(rect(0, 0, W, 1), ' ', C_TEXT, C_NODE);
     hotspot(rect(0, 0, W, 1), K_BAR);                              /* right-click, click or tap: windows.c; what comes later lies on top */
     at = W + 2; text(part(1, K_POWER), 0, C_HI, C_NODE, "\xe2\x8f\xbb"); text(part(1, K_BARQUICK), 0, C_HI, C_NODE, "\xe2\x89\xa1");

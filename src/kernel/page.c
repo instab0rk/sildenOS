@@ -42,8 +42,8 @@ static int maxx(void) { int m = V.p ? (int)(V.p->width * V.p->zoom + .5f) - V.w 
 /* The page's own size: uz times that of the text around it. While two fingers go apart or together, a picture of the page is
  * stretched around the place between them; when they let go it is laid out for the new size, with that place where it was. */
 static float uz = 1; static struct { u32 *px; int ax, ay, sig; double k; } Z;
-int linux_tab(void); u32 *fox_row(int y);
-int firefox_tab(void); u32 *page_row(int y) { if (firefox_tab()) return fox_row(y); if (!V.px || !V.p || y < 0 || y >= V.h) return 0; y += V.top; if (y >= V.h) y -= V.h; return V.px + (u64)y * V.w; }
+int linux_tab(void); u32 *web_row(int y);
+int firefox_tab(void); u32 *page_row(int y) { if (firefox_tab()) return web_row(y); if (!V.px || !V.p || y < 0 || y >= V.h) return 0; y += V.top; if (y >= V.h) y -= V.h; return V.px + (u64)y * V.w; }
 static void strip(int x0, int y0, int x1, int y1) {                   /* draws this part of the window anew */
     if (Z.px) return;
     Canvas c; int cut = V.h - V.top, k; if (!V.p || !V.px) return; if (y0 < 0) y0 = 0; if (y1 > V.h) y1 = V.h; if (x0 < 0) x0 = 0; if (x1 > V.w) x1 = V.w; if (y0 >= y1 || x0 >= x1) return;
