@@ -1,4 +1,5 @@
-/* How the laptop is folded, so that its picture turns by itself: upside down when it stands like a tent, and back again. Two parts of the laptop know something about it:
+/* How the laptop is folded, so that its picture turns by itself: upside down when it stands like a tent, and back again. Three parts of a laptop may know something about it:
+ *   a sensor hub in the keyboard controller (hub.c), as in the Yoga 6: where down is, and the angle of the lid
  *   the sensor of the processor (AMD Sensor Fusion Hub, PCI 1022:15e4): where down is, from a small chip behind the screen. Written after Linux' amd-sfh-hid
  *   the hinge: Lenovo's firmware says 1 laptop, 2 tablet, 3 lying on its keyboard, 4 tent (ACPI "WMI" method 09B0EE6E-..., as Linux' lenovo-ymc asks it)
  * As an ordinary laptop the picture is always the usual way up. Folded further, the sensor decides; it also does when the hinge never says anything but laptop. Without one, the tent is upside down and lying on the keyboard is not.
@@ -62,19 +63,22 @@ void fold_bye(void) { if (chip != 1 || thread_id()) return; chip = 2; R(0x10500)
 
 /* ---- what to do about it ---- */
 static int usual = -1;                                        /* the sign of y with the picture the usual way up. -1 as others have it; the laptop on a table shows whether that is true here */
-static int down(void) { double x, y, z, m; if (chip != 1) return 0; x = xyz[0]; y = xyz[1]; z = xyz[2]; m = sqrt(x * x + y * y + z * z); if (m < 1) return 0; y /= m; return y > .45 ? 1 : y < -.45 ? -1 : 0; }      /* 0: lies flat, or stands on its side */
+static volatile int felt[4] = { 0, 0, 0, -1 }; static int angle_moved, open_far; int hub_start(void), hub_read(int *o); const char *hub_why(void);      /* chip 3: the hub. felt: x, y, z, angle of the lid */
+#define FEELS (chip == 1 || chip == 3)
+static int down(void) { double x, y, z, m; if (!FEELS) return 0; x = xyz[0]; y = xyz[1]; z = xyz[2]; m = sqrt(x * x + y * y + z * z); if (m < 1) return 0; y /= m; return y > .45 ? 1 : y < -.45 ? -1 : 0; }      /* 0: lies flat, or stands on its side */
 static int learned;      /* what the sensor said at the start, taken for the usual way up: for a hinge that says nothing, or never anything else than laptop */
 static int wish(void) {
-    int d = down(); if (!hinge_moved && learned) return d ? d != usual : -1; if (mode == 1) return 0; if (d) return d != usual; if (chip == 1 && (xyz[0] | xyz[1] | xyz[2])) return -1; return mode == 4 ? 1 : mode == 3 ? 0 : -1;
+    int d = down(); if (chip == 3) { if (angle_moved && !open_far) return 0; return d ? d != usual : -1; }      /* the angle counts once it has shown that it changes */
+    if (!hinge_moved && learned) return d ? d != usual : -1; if (mode == 1) return 0; if (d) return d != usual; if (chip == 1 && (xyz[0] | xyz[1] | xyz[2])) return -1; return mode == 4 ? 1 : mode == 3 ? 0 : -1;
 }
 void fold_load(void) { char *t = read_file("/system/fold.cfg", 0); if (t) fold_auto = strncmp(t, "off", 3) != 0; free(t); }
 static int last = -1;
 /* the last changes, for 'monitor turn report': folded, nobody can type */
-static struct { int at, hinge, x, y, z, up; } was[30]; static int nwas;
+static struct { int at, hinge, x, y, z, up, lid; } was[30]; static int nwas;
 static void note_fold(u64 t) {
-    static u64 at; int x = 0, y = 0, z = 0, i = (nwas + 29) % 30, far; if (t < at) return; at = t + 400; if (chip == 1) x = xyz[0], y = xyz[1], z = xyz[2];
-    far = (abs(x) + abs(y) + abs(z)) / 5; if (nwas && was[i].hinge == hinge_raw && was[i].up == screen_turned && abs(x - was[i].x) <= far && abs(y - was[i].y) <= far && abs(z - was[i].z) <= far) return;
-    i = nwas++ % 30; was[i].at = (int)(t / 1000); was[i].hinge = hinge_raw; was[i].x = x; was[i].y = y; was[i].z = z; was[i].up = screen_turned;
+    static u64 at; int x = 0, y = 0, z = 0, i = (nwas + 29) % 30, far; if (t < at) return; at = t + 400; if (FEELS) x = xyz[0], y = xyz[1], z = xyz[2];
+    far = (abs(x) + abs(y) + abs(z)) / 5; if (nwas && was[i].hinge == hinge_raw && was[i].up == screen_turned && abs(felt[3] - was[i].lid) < 25 && abs(x - was[i].x) <= far && abs(y - was[i].y) <= far && abs(z - was[i].z) <= far) return;
+    i = nwas++ % 30; was[i].at = (int)(t / 1000); was[i].hinge = hinge_raw; was[i].x = x; was[i].y = y; was[i].z = z; was[i].up = screen_turned; was[i].lid = felt[3];
 }
 static int wmi_list(void *a) {      /* what Lenovo's firmware offers, by the first number of each name: a method for the hinge may have another one here */
     struct lai_ns_iterator it = LAI_NS_ITERATOR_INITIALIZER; lai_nsnode_t *n, *w; int k = 0;
@@ -97,7 +101,7 @@ void fold_report(void) {
         if (!f && !(laihost_pci_readd(0, bus, d, 0, 0x0C) >> 16 & 0x80)) break; }
     if (reg) { printf("chip"); for (i = 0; i < 6; i++) printf(" %08x", R(0x10500 + i * 4)); printf(" |"); for (i = 0; i < 6; i++) printf(" %08x", R(0x10680 + i * 4)); if (mem) { printf("\nnumbers"); for (i = 0; i < 8; i++) printf(" %08x", ((volatile u32 *)mem)[i]); printf(" at %llx", (unsigned long long)seen_at); } printf("\n"); }
     { int acpi_ready(void); if (acpi_ready()) { printf("firmware "); guarded(wmi_list, 0, "the list of names"); lai_deadline = 0; } }
-    printf("second  hinge       x       y       z  picture\n"); for (i = nwas > 30 ? nwas - 30 : 0; i < nwas; i++) printf("%6d %6d %7d %7d %7d  %s\n", was[i % 30].at, was[i % 30].hinge, was[i % 30].x, was[i % 30].y, was[i % 30].z, was[i % 30].up ? "turned" : "usual");
+    printf("second  hinge  angle       x       y       z  picture\n"); for (i = nwas > 30 ? nwas - 30 : 0; i < nwas; i++) printf("%6d %6d %6d %7d %7d %7d  %s\n", was[i % 30].at, was[i % 30].hinge, was[i % 30].lid, was[i % 30].x, was[i % 30].y, was[i % 30].z, was[i % 30].up ? "turned" : "usual");
 }
 /* 'monitor turn watch': what changes while the laptop is folded. The hinge, the bytes of the keyboard controller, and the pins of the chip (AMD's GPIO block, FED81500: 4 bytes each, bit 16 what is there). Only reads */
 void acpi_wait(void); int acpi_ec(int a); void check_break(void);
@@ -113,15 +117,18 @@ void fold_watch(int secs) {
 void fold_tick(void) {
     static int seen = -1, sign, told; static u64 since, sign_at, at; u64 t = ticks_ms(); int w; if (sys.safemode || sys.installer || !fold_auto || t < 7000 || t - at < 100) return; at = t;
     if (!chip) { chip = guarded(chip_start, 0, "the sensor for turning") == 1 ? 1 : 2; if (chip == 2 && mem) chip_why[0] = 0; klog("turning: sensor %s\n", chip_why); return; }
-    note_fold(t);
+    if (chip == 2) { static u64 look; if (t >= look) { look = t + 1000; if (hub_start()) { chip = 3; xyz = felt; usual = -1; klog("turning: sensor %s\n", hub_why()); } } }      /* touchpad.c finds it a little later */
+    if (chip == 3) { static u64 next; int v[4]; if (t >= next) { next = t + 250; v[3] = -1; if (hub_read(v)) { felt[0] = v[0]; felt[1] = v[1]; felt[2] = v[2]; felt[3] = v[3]; if (v[3] > 200 && v[3] <= 360) angle_moved = open_far = 1; else if (v[3] < 185) open_far = 0; } else if (strcmp(hub_why(), "in the keyboard controller")) chip = 4, last = -1; } }
+    note_fold(t); if (chip == 3) goto decide;
     if (!hinge_moved && !learned) { int d = down(); if (d != sign) sign = d, sign_at = t; else if (d && t - sign_at > 1500) learned = 1, usual = d, klog("turning: this way up is the usual one, says the sensor (%d)\n", d); }
     else if (hinge_moved && mode == 1) { int d = down(); if (d != sign) sign = d, sign_at = t; else if (d && d != usual && t - sign_at > 2000) usual = d, klog("turning: the sensor counts the other way round here\n"); }
+decide:
     w = wish(); if (w != seen) { seen = w; since = t; return; } if (w < 0 || w == last || t - since < 600 || screen_hold) return;      /* only a change counts: Start+T holds until the laptop is folded again */
     last = w; if (w == screen_turned) return; klog("turning: %s (hinge %d, sensor %d)\n", w ? "upside down" : "the usual way up", mode, down()); screen_turn(w); if (!told++) set_status(C_TEXT, "The picture turned with the laptop. In SETTINGS, Screens, this can be switched off");
 }
-int fold_known(void) { return hinge_state == 1 || chip == 1; }
+int fold_known(void) { return hinge_state == 1 || FEELS; }
 void fold_set(int on) { fold_auto = on; last = -1; if (!sys.readonly) write_file("/system/fold.cfg", on ? "on" : "off", on ? 2 : 3); }
 void fold_line(char *o, int n) {
     static const char *const m[] = { "says nothing yet", "laptop", "tablet", "lies on its keyboard", "tent" }; int k = snprintf(o, n, "hinge: %s", hinge_state == 1 ? m[mode] : hinge_why);
-    k += snprintf(o + k, n - k, "; sensor: %s", chip_why); if (chip == 1 && k < n) snprintf(o + k, n - k, ", %d %d %d, answer %08x%s", xyz[0], xyz[1], xyz[2], R(0x10680), fold_auto ? "" : "; turning by itself is off");
+    k += snprintf(o + k, n - k, "; sensor: %s", chip == 3 ? hub_why() : chip_why); if (chip == 3 && k < n) snprintf(o + k, n - k, ", %d %d %d, lid at %d degrees%s", felt[0], felt[1], felt[2], felt[3], fold_auto ? "" : "; turning by itself is off"); if (chip == 1 && k < n) snprintf(o + k, n - k, ", %d %d %d, answer %08x%s", xyz[0], xyz[1], xyz[2], R(0x10680), fold_auto ? "" : "; turning by itself is off");
 }

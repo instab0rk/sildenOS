@@ -22,6 +22,7 @@ static int xfer(const u8 *w, int wl, u8 *r, int rl) {
 static int cmd(int op, int arg) { u8 b[4]; b[0] = (u8)cmd_reg; b[1] = cmd_reg >> 8; b[2] = arg; b[3] = op; return xfer(b, 4, 0, 0); }
 /* type 1 input, 3 feature. The answer: two bytes of length, the number, what it says */
 int hub_get(int type, int id, u8 *o, int n) { u8 b[7]; int k = 0; b[k++] = (u8)cmd_reg; b[k++] = cmd_reg >> 8; b[k++] = type << 4 | (id < 15 ? id : 15); b[k++] = 2; if (id >= 15) b[k++] = id; b[k++] = (u8)data_reg; b[k++] = data_reg >> 8; return xfer(b, k, o, n); }
+#include "hub_parse.h"
 static int start(void *a) {
     u8 b[2], d[30]; u32 p; int i; if (!touch_hub(&bus, &addr, &desc_reg, &pin)) { strcpy(why, "none"); return 0; } if (!mapped(bus)) { strcpy(why, "its bus is not in the map"); return 0; }
     if (rd(TYPE) != 0x44570140 && (!touch_hub_power() || rd(TYPE) != 0x44570140)) { sprintf(why, "its bus does not answer (%08x)", rd(TYPE)); return 0; }
@@ -33,9 +34,13 @@ static int start(void *a) {
     klog("hub: HID device %02x%02x:%02x%02x, description %d bytes, input up to %d\n", d[21], d[20], d[23], d[22], desc_len, max_in); if (!desc_len || desc_len > 8192 || max_in > 512) { strcpy(why, "its description makes no sense"); return 0; }
     cmd(8, 0); sleep_ms(5); cmd(1, 0); sleep_ms(60); { u8 r[2]; xfer(0, 0, r, 2); }
     desc = calloc(1, desc_len + 1); b[0] = (u8)rep_reg; b[1] = rep_reg >> 8; if (!desc || !xfer(b, 2, desc, desc_len)) { strcpy(why, "it does not describe itself"); return 0; }
-    strcpy(why, "answers"); return 1;
+    if (!hub_parse(desc, desc_len)) { strcpy(why, "it feels no motion"); return 0; } strcpy(why, "in the keyboard controller"); return 1;
 }
-int hub_start(void) { if (!state) state = guarded(start, 0, "the sensor hub") == 1 ? 1 : 2; return state == 1; }
+static int ask(void *o) { u8 r[64]; int ok; memset(r, 0, sizeof r); ok = hub_get(1, spot[0].id, r, 64) && hub_take(r, 64, o); if (ok && spot[3].size && spot[3].id != spot[0].id) { memset(r, 0, sizeof r); if (hub_get(1, spot[3].id, r, 64)) hub_take(r, 64, o); } return ok; }
+const char *hub_why(void) { return why; }
+/* x, y, z in thousandths of what pulls down, and the angle of the lid, or -1. About a millisecond */
+int hub_read(int *o) { static int bad; int r; if (state != 1) return 0; r = guarded(ask, o, "the sensor hub"); if (r == 1) { bad = 0; return 1; } if (r == -1000 || ++bad >= 20) state = 2, strcpy(why, "it stopped answering"), klog("hub: it stopped answering\n"); return 0; }
+int hub_start(void) { u64 b; int x, y, z; if (!state && !touch_hub(&b, &x, &y, &z)) return 0; if (!state) state = guarded(start, 0, "the sensor hub") == 1 ? 1 : 2; return state == 1; }
 /* 'monitor turn hub': all it says, for writing the part that understands it */
 static int report(void *a) {
     int i, k, n, id, seen[256]; u8 r[512]; memset(seen, 0, sizeof seen); printf("description, %d bytes:", desc_len); for (i = 0; i < desc_len; i++) printf(i % 64 ? "%02x" : "\n%02x", desc[i]); printf("\n");
