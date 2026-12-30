@@ -1,5 +1,12 @@
 # What is new
 
+## 1.96
+- **Choose where the sound comes out.** `sound output`, quick settings and SETTINGS list the loudspeakers, the headphone socket and Bluetooth headphones. It changes while something plays, and is kept after a restart. HDMI and DisplayPort are listed, but cannot play yet.
+- **DEVICES, a program for everything in and on the PC.** Switch sound outputs, Bluetooth, Wi-Fi, keyboards, mice, the touchpad, screens and drives on and off as you like. It is remembered. Type `devices`, or find it with Start+Space.
+- **You cannot lock yourself out.** The disk of sildenOS and the only screen have no switch, it asks before the only keyboard goes, and safe mode takes no notice of what is off.
+- **Bluetooth headphones get their volume from sildenOS**, and their wheel and play button work. `bluetooth connect` and `bluetooth disconnect` are new. Tried with pretend headphones only.
+- **The microphone of a Bluetooth headset stays off**, so the sound keeps its good quality. Talking through one is not possible yet.
+
 ## 1.95
 - **Steam has a window of its own, STEAM, beside Firefox.** Both run at the same time and both are heard. Closing one leaves the other alone.
 - **A program that waits no longer holds up the other terminals.** Every terminal runs its own program for Linux: while one waits for a code or works for long, open another and go on there. Commands of sildenOS itself, such as `update`, still go one at a time.
