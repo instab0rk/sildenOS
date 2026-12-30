@@ -18,7 +18,7 @@ Job job[NJOB];
 int xchg_(volatile int *p, int v); int thread_id(void); void smp_ipi(int id, u32 cmd); u64 rdtsc_(void);
 
 /* ---- the lock, the queue, and the helpers ---- */
-extern volatile u32 lx_work; static volatile int lock_, nhelp, napping[65], closing; static volatile int nnap; static Th *qhead, *qtail, *qfast; static int nq; static u32 evgen, seen_gen, seen_ext; volatile u32 lx_ext; static u64 next_dead;
+static volatile int lock_, nhelp, napping[65], closing; static volatile int nnap; static Th *qhead, *qtail, *qfast; static int nq; static u32 evgen, seen_gen, seen_ext; volatile u32 lx_ext; static u64 next_dead;
 u64 tsc_ms(void); static u64 k_wait, k_held, k_at, k_long, k_ns[512], k_top[512], k_chore, k_fault, k_sk; static u64 k_late[2], k_from; static u32 k_n, k_hit; static int k_sys, k_longsys; u64 lx_mainwait, lx_mainlong;      /* for the report: who had the lock, for how long */
 void lx_lock(void) { int main_ = !thread_id(); u64 a = rdtsc_(), b; int hit = 0; while (xchg_(&lock_, 1)) { hit = 1; while (lock_) { if (main_) smp_serve(); pause_(); } } b = rdtsc_(); if (hit) k_hit++, k_wait += b - a; k_n++; k_at = b; k_sys = -1; }      /* the main core goes on serving: whoever has the lock may be waiting for it */ void lx_unlock(void) { u64 n = rdtsc_() - k_at; k_held += n; if (n > k_long) k_long = n, k_longsys = k_sys; lock_ = 0; }
 static u32 any_at, net_at; static int yield_; void lx_poke(u32 *what) { evgen++; if (what) *what = evgen; else any_at = evgen; }
@@ -128,11 +128,11 @@ static i64 open_(const char *p, int fl, int mode, File **o) {
 /* what could be done with it now: 1 read, 4 write, 16 the other side is gone (the numbers of poll) */
 /* What Firefox plays: PulseAudio mixes it and writes 48 kHz, 16 bits, two channels to /dev/sound, a pipe that empties as fast as it is heard. FIONREAD says how much is still to be heard, so
  * picture and sound stay together. A fifth of a second is in reserve. Starting and stopping is the main core's (snd_main) */
-void audio_pump(void); void live_reset(void); void live_play(int on); int live_on(void); void live_put(const i16 *p, int n); i64 live_heard(void); i64 live_written(void); enum { SND = 9600 * 4 }; static volatile int snd_wants; static u64 snd_at, snd_next;
-static int snd_left(void) { i64 d = live_written() - live_heard(); return d < 0 ? 0 : (int)d * 4; } static int snd_room(void) { return SND - snd_left(); }
-static i64 snd_write(File *f, u64 a, u64 n) { static i16 b[8192]; int k = snd_room(); if (n & 3) return -EINVAL; if (k < 4096) return WAITS(f); if (n > (u64)k) n = k; if (n > sizeof b) n = sizeof b; if (!uget(cur->m, b, a, n)) return -EFAULT; snd_at = now_ns(); if (!snd_wants) snd_wants = 1, lx_work++; live_put(b, (int)(n / 4)); return (i64)n; }
+void audio_pump(void); void live_reset(int k); void live_play(int k, int on); int live_on(void); void live_put(int k, const i16 *p, int n); i64 live_heard(int k), live_written(int k); enum { SND = 9600 * 4 }; static volatile int snd_wants; static u64 snd_at, snd_next;
+static int snd_left(void) { i64 d = live_written(0) - live_heard(0); return d < 0 ? 0 : (int)d * 4; } static int snd_room(void) { return SND - snd_left(); }
+static i64 snd_write(File *f, u64 a, u64 n) { static i16 b[8192]; int k = snd_room(); if (n & 3) return -EINVAL; if (k < 4096) return WAITS(f); if (n > (u64)k) n = k; if (n > sizeof b) n = sizeof b; if (!uget(cur->m, b, a, n)) return -EFAULT; snd_at = now_ns(); if (!snd_wants) snd_wants = 1, lx_work++; live_put(0, b, (int)(n / 4)); return (i64)n; }
 static void snd_chores(u64 n, u64 *next) { if (!snd_wants) return; if (n >= snd_next) snd_next = n + 4000000, audio_pump(); if (!*next || snd_next < *next) *next = snd_next; }
-void snd_main(int up) { static int mine; if (snd_wants && !mine) mine = 1, live_play(1); else if (mine && (!up || (now_ns() - snd_at > 600000000 && !snd_left()))) { live_play(0); live_reset(); mine = 0; snd_wants = 0; } }
+void snd_main(int up) { static int mine; if (snd_wants && !mine) mine = 1, live_play(0, 1); else if (mine && (!up || (now_ns() - snd_at > 600000000 && !snd_left()))) { live_play(0, 0); live_reset(0); mine = 0; snd_wants = 0; } }
 static int ready(File *f) {
     switch (f->kind) {
     case F_TTY: return (T.iw != T.ir || T.eof ? 1 : 0) | (T.ow - T.or_ < OUT - 512 ? 4 : 0);

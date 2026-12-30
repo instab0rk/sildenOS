@@ -10,7 +10,7 @@ EFI_FILE *file_open(const char *path, int write); int file_rename(const char *fr
 enum { FILE_, CLIPDIR, CLIP, IMAGE, TOP }; enum { MAXF = 1024, MSIZE = 262144 };
 enum { E_PERM = 1, E_NOENT = 2, E_IO = 5, E_BADF = 9, E_EXIST = 17, E_NOTDIR = 20, E_ISDIR = 21, E_INVAL = 22, E_NOSPC = 28, E_ROFS = 30, E_NOTEMPTY = 39, E_NODATA = 61, E_NOSUP = 95 };
 typedef struct { u32 id; u8 used, kind, open, dir, wrote, append; u64 flushed; char *path; EFI_FILE *f; u64 pos; Entry *e; int n; char *buf; u32 len, room; } Fid;
-static Fid fid[MAXF]; static char shared[200] = "/home"; static u8 *tb, *rb; u32 clip_linux;                          /* the state of the clipboard that Linux knows */
+static Fid fid[MAXF]; static char shared[200] = "/home"; static u8 *tb, *rb; u32 clip_linux; void linux_clipped(void);                          /* the state of the clipboard that Linux knows */
 /* reading and writing messages */
 typedef struct { u8 *p, *e; int bad; } Msg;
 static u64 get(Msg *m, int n) { u64 x = 0; if (m->e - m->p < n) { m->bad = 1; return 0; } memcpy(&x, m->p, n); m->p += n; return x; }
@@ -19,8 +19,8 @@ static void put_(Msg *m, u64 x, int n) { memcpy(m->p, &x, n); m->p += n; }
 static void qid(Msg *m, const char *path, int dir) { u64 h = 14695981039346656037ULL; for (; *path; path++) h = (h ^ (u8)tolower((u8)*path)) * 1099511628211ULL; put_(m, dir ? 0x80 : 0, 1); put_(m, 0, 4); put_(m, h, 8); }
 static Fid *find(u32 id) { int i; for (i = 0; i < MAXF; i++) if (fid[i].used && fid[i].id == id) return &fid[i]; return 0; }
 static void drop(Fid *f) {
-    if (f->kind == IMAGE && f->wrote) { int n; const u8 *d = clip_image(&n); if (is_png((u8 *)f->buf, (int)f->len) && !(n == (int)f->len && !memcmp(d, f->buf, n))) { klog("Linux: copied a picture, %d KB\n", (int)(f->len >> 10)); set_clip_image((u8 *)f->buf, (int)f->len); f->buf = 0; } clip_linux = clip_count; }
-    if (f->kind == CLIP && f->wrote) { f->buf[f->len] = 0; if (strcmp(f->buf, clipboard())) set_clipboard(f->buf); clip_linux = clip_count; }
+    if (f->kind == IMAGE && f->wrote) { int n; const u8 *d = clip_image(&n); if (is_png((u8 *)f->buf, (int)f->len) && !(n == (int)f->len && !memcmp(d, f->buf, n))) { klog("Linux: copied a picture, %d KB\n", (int)(f->len >> 10)); set_clip_image((u8 *)f->buf, (int)f->len); f->buf = 0; } linux_clipped(); }
+    if (f->kind == CLIP && f->wrote) { f->buf[f->len] = 0; if (strcmp(f->buf, clipboard())) set_clipboard(f->buf); linux_clipped(); }
     if (f->f) f->f->Close(f->f); free(f->path); free(f->e); free(f->buf); memset(f, 0, sizeof *f);
 }
 static Fid *make(u32 id, int kind, const char *path) { int i; Fid *f = find(id); if (f) drop(f); for (i = 0; i < MAXF && fid[i].used; i++); if (i == MAXF) return 0; f = &fid[i]; f->used = 1; f->id = id; f->kind = kind; f->path = strdup(path); return f; }

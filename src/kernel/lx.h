@@ -19,7 +19,12 @@ typedef struct Job { volatile int state, sig, first, code, view; u8 out[OUT], in
 extern Job job[NJOB]; void lx_idle(void), lx_disk(int all); int lx_queued(void); int job_start(int j), job_over(int j);                 /* main */
 int lx_line(int j, char *o, int cap);                                       /* main: the next whole line it has written */
 u64 now_ns(void); void lx_poke(u32 *what);                              /* something has changed that a waiting thread may wait for. what: the "at" of the pipe, socket, ... that it is; 0: anything */
-extern volatile u32 lx_ext, lx_work; void lx_wake(void);                              /* main: the same */
+extern volatile u32 lx_ext;
+#ifndef lx_work
+extern volatile u32 works_[16];                                 /* one line of the cache: whoever sleeps until lx_work changes wakes up for vm_work (vm.h) as well */
+#define lx_work works_[0]
+#endif
+ void lx_wake(void);                              /* main: the same */
 File *fd_of(int fd); int fd_put(File *f, int from, int cloexec), fd_close(int fd); int path_at(int fd, u64 up, char *o, int cap, int empty); void sig_to(Th *t, int s);
 #define PUT(a, x) (uput(cur->m, (a), &(x), sizeof(x)))
 #define GET(x, a) (uget(cur->m, &(x), (a), sizeof(x)))

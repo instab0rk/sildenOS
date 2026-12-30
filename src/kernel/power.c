@@ -47,8 +47,8 @@ u32 power_gen(void) { return gen; }
 static int here_(void *a) { power_here((u32 *)&mine); return 1; }
 /* Moving pictures: each one is a few milliseconds of work with a pause after it. A processor that chooses by itself sees mostly pauses and slows down, and then the picture comes too late
  * although there is hardly anything to do. So while Firefox plays or draws all the time there is a lowest speed too, never above the limit. Between two pictures the cores sleep as before */
-static int film; static u64 film_to; u32 web_frames(void);
-static void film_look(u64 t, int raw) { static u32 was; u32 n = web_frames(), d = n - was; was = n; if (live_on() || FILM_LIVE || (d >= 8 && d < 1000)) film_to = t + 3000; film = t < film_to && mode != QUIET && raw < 85; }
+static int film; static u64 film_to; u32 web_pictures(void);
+static void film_look(u64 t, int raw) { static u32 was; u32 n = web_pictures(), d = n - was; was = n; if (live_on() || FILM_LIVE || (d >= 8 && d < 1000)) film_to = t + 3000; film = t < film_to && mode != QUIET && raw < 85; }
 int power_film(void) { return film; }
 /* how fast this core really was while it worked, for "browser report": lx.c asks under its lock */
 u64 power_a, power_m; void power_count(void) { static u64 a_[65], m_[65]; int i = thread_id(); u64 a, m; if (!have_f) return; a = rdmsr_(M_APERF); m = rdmsr_(M_MPERF); if (m_[i] && m > m_[i] && a > a_[i]) power_a += a - a_[i], power_m += m - m_[i]; a_[i] = a; m_[i] = m; }

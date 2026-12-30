@@ -79,7 +79,8 @@ static void heap_hold(int on) {
 static void heap_drop(void) { if (hlock && howner == thread_id()) { howner = -1; hlock = 0; } }
 
 /* ---- requests to the main core ---- */
-volatile u32 lx_work;                                                        /* counts what the main core should look at soon (fox.c sleeps until it changes) */
+volatile u32 works_[16] __attribute__((aligned(64)));
+#define lx_work works_[0]                                                        /* counts what the main core should look at soon (fox.c sleeps until it changes) */
 int on_main(int (*fn)(void *), void *arg) {
     Thr *t = me(); int r;
     if (!t) return fn(arg);
