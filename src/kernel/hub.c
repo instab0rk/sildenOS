@@ -23,6 +23,13 @@ static int cmd(int op, int arg) { u8 b[4]; b[0] = (u8)cmd_reg; b[1] = cmd_reg >>
 /* type 1 input, 3 feature. The answer: two bytes of length, the number, what it says */
 int hub_get(int type, int id, u8 *o, int n) { u8 b[7]; int k = 0; b[k++] = (u8)cmd_reg; b[k++] = cmd_reg >> 8; b[k++] = type << 4 | (id < 15 ? id : 15); b[k++] = 2; if (id >= 15) b[k++] = id; b[k++] = (u8)data_reg; b[k++] = data_reg >> 8; return xfer(b, k, o, n); }
 #include "hub_parse.h"
+/* a feature back to it: r as hub_get() gave it, with the length and the number in front */
+static int hub_set(int id, const u8 *r) { u8 b[80]; int k = 0, n = r[0] | r[1] << 8; if (n < 3 || n > 64) return 0; b[k++] = (u8)cmd_reg; b[k++] = cmd_reg >> 8; b[k++] = 0x30 | (id < 15 ? id : 15); b[k++] = 3; if (id >= 15) b[k++] = id; b[k++] = (u8)data_reg; b[k++] = data_reg >> 8; memcpy(b + k, r, n); return xfer(b, k + n, 0, 0); }
+static int try_set[2];
+static int trial(void *a) {      /* 'monitor turn hub 2 2': another reporting and power state, and whether the numbers live then */
+    u8 r[64], q[64]; int i, k, o[4]; for (i = 0; i < 2; i++) { int id = i ? spot[3].id : spot[0].id; if (!hub_get(3, id, r, 64)) { printf("%d: no\n", id); continue; } printf("%d was %02x %02x %02x %02x", id, r[3], r[4], r[5], r[6]); r[4] = try_set[0]; r[5] = try_set[1]; k = hub_set(id, r); sleep_ms(30); memset(q, 0, 64); hub_get(3, id, q, 64); printf(", written %d, is %02x %02x %02x %02x\n", k, q[3], q[4], q[5], q[6]); }
+    for (i = 0; i < 16; i++) { sleep_ms(150); o[0] = o[1] = o[2] = o[3] = -9999; hub_get(1, spot[0].id, r, 64); hub_take(r, 64, o); k = hub_get(1, spot[3].id, q, 64); hub_take(q, 64, o); printf("%d %d %d, %d  (state %02x %02x, %02x %02x %02x %02x %02x %02x %02x %02x)\n", o[0], o[1], o[2], o[3], r[3], r[4], q[5], q[6], q[7], q[8], q[9], q[10], q[11], q[12]); } return 1;
+}
 static int start(void *a) {
     u8 b[2], d[30]; u32 p; int i; if (!touch_hub(&bus, &addr, &desc_reg, &pin)) { strcpy(why, "none"); return 0; } if (!mapped(bus)) { strcpy(why, "its bus is not in the map"); return 0; }
     if (rd(TYPE) != 0x44570140 && (!touch_hub_power() || rd(TYPE) != 0x44570140)) { sprintf(why, "its bus does not answer (%08x)", rd(TYPE)); return 0; }
@@ -49,4 +56,4 @@ static int report(void *a) {
     for (k = 0; k < 12; k++) { if (!xfer(0, 0, r, max_in < 64 ? max_in : 64)) { printf("nothing read\n"); break; } n = r[0] | r[1] << 8; printf("said by itself %d:", n); for (i = 2; i < n && i < 40; i++) printf(" %02x", r[i]); printf("\n"); sleep_ms(80); }
     return 1;
 }
-void hub_report(void) { hub_start(); printf("sensor hub: %s (bus %llx, address %02x, register %d, pin %d)\n", why, (unsigned long long)bus, addr, desc_reg, pin); if (state == 1) guarded(report, 0, "the sensor hub"); }
+void hub_report(int rep, int pow) { hub_start(); if (rep >= 0 && state == 1) { try_set[0] = rep; try_set[1] = pow; guarded(trial, 0, "the sensor hub"); return; } printf("sensor hub: %s (bus %llx, address %02x, register %d, pin %d)\n", why, (unsigned long long)bus, addr, desc_reg, pin); if (state == 1) guarded(report, 0, "the sensor hub"); }
