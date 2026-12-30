@@ -53,7 +53,7 @@ subprocess.run(['mcopy', '-o', '-i', disk(), str(D/'hello'), str(D/'hellod'), ':
 v = VM('disk', '--mem', '2000'); v.wait('READY', 300); v.wait('$ ', 60); v.run('keymap us', '$ ', 120)
 def check(cmd, *want, t=90):
     a = time.time(); m = len(v.text()); v.run(cmd, want[-1], t); v.wait('$ ', 60)
-    x = re.sub(r'programs: \w+ \(\d+\): exception[^\n]*\n', '', v.text()[m:]); at = 0      # the log shares the line to here, and may come in the middle of a word
+    x = re.sub(r'(programs: \w+ \(\d+\): exception|temperature: |tick: was|disk: \d+ MB in|programs: the image)[^\n]*\n', '', v.text()[m:]); at = 0      # the log shares the line to here, and may come in the middle of a word
     for w in want: assert w in x[at:], (w, x[-2500:]); at = x.index(w, at) + len(w)
     print(f'  ok   {cmd}  {time.time() - a:.1f} s', flush=True)
 every = ('root 1.414214', 'signal 1', 'caught 2', 'waits: 0 wrong', 'timers: 40', 'threads 4000', 'from the child, 7, 2', 'memory shared', 'outside: not visible', 'forbidden 0: signal 11', 'forbidden 1: signal 11', 'forbidden 2: signal 11', 'forbidden 3: signal 11', 'ended with 42')
