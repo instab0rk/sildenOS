@@ -73,12 +73,13 @@ static int wish(void) {
 }
 void fold_load(void) { char *t = read_file("/system/fold.cfg", 0); if (t) fold_auto = strncmp(t, "off", 3) != 0; free(t); }
 static int last = -1;
-/* the last changes, for 'monitor turn report': folded, nobody can type */
-static struct { int at, hinge, x, y, z, up, lid; } was[30]; static int nwas;
+/* the last changes, for 'monitor turn report': folded, nobody can type. pin: signal 42 of the chip, which goes down in a folded Yoga 6 */
+static int fold_pin(void) { volatile u32 *p = (void *)(0xFED81500ULL + 42 * 4); u32 v; if (chip != 3 || !mapped((u64)p)) return -1; v = *p; return v == 0xffffffff ? -1 : (int)(v >> 16 & 1); }
+static struct { int at, hinge, x, y, z, up, lid, pin; } was[60]; static int nwas;
 static void note_fold(u64 t) {
-    static u64 at; int x = 0, y = 0, z = 0, i = (nwas + 29) % 30, far; if (t < at) return; at = t + 400; if (FEELS) x = xyz[0], y = xyz[1], z = xyz[2];
-    far = (abs(x) + abs(y) + abs(z)) / 5; if (nwas && was[i].hinge == hinge_raw && was[i].up == screen_turned && abs(felt[3] - was[i].lid) < 25 && abs(x - was[i].x) <= far && abs(y - was[i].y) <= far && abs(z - was[i].z) <= far) return;
-    i = nwas++ % 30; was[i].at = (int)(t / 1000); was[i].hinge = hinge_raw; was[i].x = x; was[i].y = y; was[i].z = z; was[i].up = screen_turned; was[i].lid = felt[3];
+    static u64 at; int x = 0, y = 0, z = 0, i = (nwas + 59) % 60, far, pin; if (t < at) return; at = t + 400; if (FEELS) x = xyz[0], y = xyz[1], z = xyz[2];
+    pin = fold_pin(); far = (abs(x) + abs(y) + abs(z)) / 5; if (nwas && was[i].hinge == hinge_raw && was[i].up == screen_turned && pin == was[i].pin && abs(felt[3] - was[i].lid) < 25 && abs(x - was[i].x) <= far && abs(y - was[i].y) <= far && abs(z - was[i].z) <= far) return;
+    i = nwas++ % 60; was[i].pin = pin; was[i].at = (int)(t / 1000); was[i].hinge = hinge_raw; was[i].x = x; was[i].y = y; was[i].z = z; was[i].up = screen_turned; was[i].lid = felt[3];
 }
 static int wmi_list(void *a) {      /* what Lenovo's firmware offers, by the first number of each name: a method for the hinge may have another one here */
     struct lai_ns_iterator it = LAI_NS_ITERATOR_INITIALIZER; lai_nsnode_t *n, *w; int k = 0;
@@ -101,7 +102,7 @@ void fold_report(void) {
         if (!f && !(laihost_pci_readd(0, bus, d, 0, 0x0C) >> 16 & 0x80)) break; }
     if (reg) { printf("chip"); for (i = 0; i < 6; i++) printf(" %08x", R(0x10500 + i * 4)); printf(" |"); for (i = 0; i < 6; i++) printf(" %08x", R(0x10680 + i * 4)); if (mem) { printf("\nnumbers"); for (i = 0; i < 8; i++) printf(" %08x", ((volatile u32 *)mem)[i]); printf(" at %llx", (unsigned long long)seen_at); } printf("\n"); }
     { int acpi_ready(void); if (acpi_ready()) { printf("firmware "); guarded(wmi_list, 0, "the list of names"); lai_deadline = 0; } }
-    printf("second  hinge  angle       x       y       z  picture\n"); for (i = nwas > 30 ? nwas - 30 : 0; i < nwas; i++) printf("%6d %6d %6d %7d %7d %7d  %s\n", was[i % 30].at, was[i % 30].hinge, was[i % 30].lid, was[i % 30].x, was[i % 30].y, was[i % 30].z, was[i % 30].up ? "turned" : "usual");
+    printf("second  hinge  angle  pin       x       y       z  picture\n"); for (i = nwas > 60 ? nwas - 60 : 0; i < nwas; i++) printf("%6d %6d %6d %4d %7d %7d %7d  %s\n", was[i % 60].at, was[i % 60].hinge, was[i % 60].lid, was[i % 60].pin, was[i % 60].x, was[i % 60].y, was[i % 60].z, was[i % 60].up ? "turned" : "usual");
 }
 /* 'monitor turn watch': what changes while the laptop is folded. The hinge, the bytes of the keyboard controller, and the pins of the chip (AMD's GPIO block, FED81500: 4 bytes each, bit 16 what is there). Only reads */
 void acpi_wait(void); int acpi_ec(int a); void check_break(void);

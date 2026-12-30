@@ -30,6 +30,7 @@ static int trial(void *a) {      /* 'monitor turn hub 2 2': another reporting an
     u8 r[64], q[64]; int i, k, o[4]; for (i = 0; i < 2; i++) { int id = i ? spot[3].id : spot[0].id; if (!hub_get(3, id, r, 64)) { printf("%d: no\n", id); continue; } printf("%d was %02x %02x %02x %02x", id, r[3], r[4], r[5], r[6]); r[4] = try_set[0]; r[5] = try_set[1]; k = hub_set(id, r); sleep_ms(30); memset(q, 0, 64); hub_get(3, id, q, 64); printf(", written %d, is %02x %02x %02x %02x\n", k, q[3], q[4], q[5], q[6]); }
     for (i = 0; i < 16; i++) { sleep_ms(150); o[0] = o[1] = o[2] = o[3] = -9999; hub_get(1, spot[0].id, r, 64); hub_take(r, 64, o); k = hub_get(1, spot[3].id, q, 64); hub_take(q, 64, o); printf("%d %d %d, %d  (state %02x %02x, %02x %02x %02x %02x %02x %02x %02x %02x)\n", o[0], o[1], o[2], o[3], r[3], r[4], q[5], q[6], q[7], q[8], q[9], q[10], q[11], q[12]); } return 1;
 }
+static void wake(int id) { u8 r[64]; memset(r, 0, sizeof r); if (hub_get(3, id, r, 64) && r[2] == id) { r[4] = r[5] = 2; hub_set(id, r); } }      /* everything that happens, at full power */
 static int start(void *a) {
     u8 b[2], d[30]; u32 p; int i; if (!touch_hub(&bus, &addr, &desc_reg, &pin)) { strcpy(why, "none"); return 0; } if (!mapped(bus)) { strcpy(why, "its bus is not in the map"); return 0; }
     if (rd(TYPE) != 0x44570140 && (!touch_hub_power() || rd(TYPE) != 0x44570140)) { sprintf(why, "its bus does not answer (%08x)", rd(TYPE)); return 0; }
@@ -41,7 +42,7 @@ static int start(void *a) {
     klog("hub: HID device %02x%02x:%02x%02x, description %d bytes, input up to %d\n", d[21], d[20], d[23], d[22], desc_len, max_in); if (!desc_len || desc_len > 8192 || max_in > 512) { strcpy(why, "its description makes no sense"); return 0; }
     cmd(8, 0); sleep_ms(5); cmd(1, 0); sleep_ms(60); { u8 r[2]; xfer(0, 0, r, 2); }
     desc = calloc(1, desc_len + 1); b[0] = (u8)rep_reg; b[1] = rep_reg >> 8; if (!desc || !xfer(b, 2, desc, desc_len)) { strcpy(why, "it does not describe itself"); return 0; }
-    if (!hub_parse(desc, desc_len)) { strcpy(why, "it feels no motion"); return 0; } strcpy(why, "in the keyboard controller"); return 1;
+    if (!hub_parse(desc, desc_len)) { strcpy(why, "it feels no motion"); return 0; } wake(spot[0].id); if (spot[3].size) wake(spot[3].id); strcpy(why, "in the keyboard controller"); return 1;
 }
 static int ask(void *o) { u8 r[64]; int ok; memset(r, 0, sizeof r); ok = hub_get(1, spot[0].id, r, 64) && hub_take(r, 64, o); if (ok && spot[3].size && spot[3].id != spot[0].id) { memset(r, 0, sizeof r); if (hub_get(1, spot[3].id, r, 64)) hub_take(r, 64, o); } return ok; }
 const char *hub_why(void) { return why; }
