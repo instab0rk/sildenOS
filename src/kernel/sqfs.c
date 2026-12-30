@@ -80,7 +80,7 @@ static u8 *block_at(u64 at_, u32 word, u32 *n) {                              /*
     slot_[h] = (u16)b; kept[b].at = at; kept[b].n = *n = (u32)r; kept[b].used = ++clock_; return kept[b].d;
 }
 i64 sq_read(const SqNode *f, u64 at, void *to, u64 len) {
-    u8 *o = to, *d; u64 done = 0, whole, pos = 0, disk = f->start; u32 *w = (u32 *)(mi.d + f->list), n; if (f->type != 2) return -1; now_(f->im); if (at >= f->size) return 0; if (len > f->size - at) len = f->size - at; whole = f->size / bsize + (f->frag == ~0u && f->size % bsize != 0);
+    u8 *o = to, *d; u64 done = 0, whole, pos = 0, disk = f->start; u32 *w, n; if (f->type != 2) return -1; now_(f->im); w = (u32 *)(mi.d + f->list); if (at >= f->size) return 0; if (len > f->size - at) len = f->size - at; whole = f->size / bsize + (f->frag == ~0u && f->size % bsize != 0);
     { u64 i, k = at / bsize; for (i = 0; i < k && i < whole; i++) disk += w[i] & 0xFFFFFF; pos = k; }
     while (done < len) { u64 off = (at + done) % bsize, k = bsize - off; if (k > len - done) k = len - done;
         if (pos < whole) { u32 x = w[pos++]; if (!(x & 0xFFFFFF)) memset(o + done, 0, k); else { if (!(d = block_at(disk, x, &n)) || off + k > n) return -1; memcpy(o + done, d + off, k); disk += x & 0xFFFFFF; } }
