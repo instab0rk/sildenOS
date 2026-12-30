@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Steam in the WEB tab, in the Linux of src/kernel/vm.c. Needs KVM with virtualization inside, linux/kernel-steam and linux/steam.img (linux/steam.sh).
-SIZE=60G tests/vm/steam.py [again [image]] [proton] [real <seconds>]       without "real" only what it needs is tried: windows, drawing, 32-bit programs, containers. "real" fetches Steam from Valve"""
+SIZE=60G tests/vm/steam.py [again [image]] [game] [proton] [real <seconds>]       without "real" only what it needs is tried: windows, drawing, 32-bit programs, containers. "real" fetches Steam from Valve, "game" leaves the first part out"""
 from ffdisk import *
 from PIL import Image
 K = ROOT/'linux/kernel-steam'; I = ROOT/'linux/steam.img'
@@ -11,11 +11,12 @@ if 'again' not in sys.argv or 'image' in sys.argv:
 def bring(v): v.run('mkdir /home/.steam', '$ '); [(v.run(f'cp /system/linux/st_{n} /home/.steam/{n}', '$ ', 200), v.run(f'rm /system/linux/st_{n}', '$ ')) for n in ('kernel', 'steam.img')]; ok('its files are in /home/.steam')
 v = VM('disk', '--mem', '7000', '--kbd', 'ps2', '--res', '1920x1200'); v.wait('READY', 250); v.wait('$ '); v.run('keymap us', '$ ')
 if 'again' not in sys.argv or 'image' in sys.argv: bring(v)
-v.run('steam test')
-try: v.wait('containers work', 150); v.wait('vm: Linux has', 60)
-finally: t = clean(v.text()); print('\n'.join('       ' + l[:200] for l in t.split('\n') if 'test: ' in l or 'vm: ' in l or 'steam' in l.lower() or 'PANIC' in l or 'CRASH' in l), flush=True); look(v, 'st_test')
-assert 'llvmpipe' in t and 'ld.so' in t and 'vkcube: 0' in t; ok('windows, drawing, 32-bit programs, containers'); time.sleep(3)
-v.key('f1'); time.sleep(1); m = len(v.text()); v.run('steam report', '$ '); assert 'not running' in v.text()[m:]; ok('it has ended, and the tab is free')
+if 'game' not in sys.argv:
+    v.run('steam test')
+    try: v.wait('containers work', 150); v.wait('vm: Linux has', 60)
+    finally: t = clean(v.text()); print('\n'.join('       ' + l[:200] for l in t.split('\n') if 'test: ' in l or 'vm: ' in l or 'steam' in l.lower() or 'PANIC' in l or 'CRASH' in l), flush=True); look(v, 'st_test')
+    assert 'llvmpipe' in t and 'ld.so' in t and 'vkcube: 0' in t; ok('windows, drawing, 32-bit programs, containers'); time.sleep(3)
+    v.key('f1'); time.sleep(1); m = len(v.text()); v.run('steam report', '$ '); assert 'not running' in v.text()[m:]; ok('it has ended, and the tab is free')
 # a game gets the entire screen and its window fills it; afterwards everything is as before
 def corner(v, n): v.shot(n); i = Image.open(B/(n + '.png')).convert('RGB'); return i, len(set(i.crop((0, 6, i.width, 20)).getdata()))
 v.run('steam game'); v.wait('steam: game 77', 90); v.wait('window of the game: vkcube', 40); time.sleep(5); i, top = corner(v, 'st_game'); v.wait('test: the game has ended', 60); v.wait('steam: game 0', 20); time.sleep(4); j, bar = corner(v, 'st_after')
