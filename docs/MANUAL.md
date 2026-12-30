@@ -619,7 +619,8 @@ Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the
 |---|---|
 | `bluetooth add` | looks around for ten seconds and lists keyboards, mice and headphones in pairing mode; a digit chooses one. For most keyboards a number appears, to be typed there, then Enter |
 | `bluetooth` | what is paired, and whether it is there |
-| `bluetooth connect` | calls the headphones that are paired |
+| `bluetooth connect`, `connect 2` | calls the headphones that are paired, or number 2 of the list; others that are connected are let go first |
+| `bluetooth disconnect` | lets the headphones go, until you call them or they come by themselves |
 | `bluetooth remove 1` | forgets one |
 | `bluetooth off`, `on` | nothing is started until it is on again |
 | `bluetooth window` | the window, as Start+K |
@@ -632,12 +633,16 @@ Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the
   gives it back when Bluetooth is switched off or the chip is not there. Meanwhile other things at that controller's ports do not work; if something is in use there already, it is left alone and you are
   asked to unplug it.
 - Headphones and speakers (`sbc.c`, and AVDTP in `bluetooth.c`): AirPods are in pairing mode when their light blinks white (AirPods Max: hold the noise control button). While they are connected, all sound goes to them at 44.1 or 48 kHz in SBC, about 330 kbit/s, and
-  the sound chip is left alone. They have their own volume, `headphones=` in `/system/sound.cfg`. sildenOS calls the first ones in the list when it starts, twice, and four times after the line broke. If a phone holds them, disconnect them there first. After five seconds of silence the stream pauses, to
-  save their battery. `bluetooth report` shows what was agreed on, packets sent, gaps (the PC was too slow) and waits (the air was too full). Their microphone and buttons are not used.
+  the sound chip is left alone. They have their own volume, `headphones=` in `/system/sound.cfg`. sildenOS calls them when it starts, one pair after the other if there are several, twice, and four times after the line broke. If a phone holds them, disconnect them there first. After five seconds of silence the stream pauses, to
+  save their battery. `bluetooth report` shows what was agreed on, packets sent, gaps (the PC was too slow) and waits (the air was too full). 
+- Volume and buttons of headphones (AVRCP 1.6 in `bluetooth.c`): if they set their volume themselves, sildenOS tells them how loud, and turning the wheel on them moves the volume here. The sound goes to them at full level
+  only after they have said yes to a volume from here, so nothing is suddenly loud; all others get it made quieter here, as before. Play, pause, stop, louder and quieter on them work for what `play` plays. Tested with headphones written
+  in Python only: real ones, AirPods Max among them, may do some of it differently.
+- Their microphone is always off: sildenOS does not have the way for calls (HFP). That is also why the sound stays in the good quality; other systems switch to a worse one as soon as a program listens.
 - Only what is paired gets in, and nothing counts as a key before the line is encrypted. Keys for that stand in `/system/bluetooth.cfg`; like Wi-Fi's they are readable for whoever has the disk.
-- Not there yet: sound. A few media keys work: louder, quieter, mute.
+- Keyboards: a few media keys work: louder, quieter, mute.
 - Test: `tests/vm/bluetooth.py`, with a chip, keyboards, mice and headphones written in Python (what these hear is decoded by `sbcdec`, from sbc-tools) (needs python-cryptography and a QEMU with usb-redir), `tests/host/btcrypt_test.c` with the examples of the standard, and
-  `tests/host/bluetooth_fuzz.sh`, where chip and devices say anything at all.
+  `tests/host/bluetooth_fuzz.sh`, where chip, devices and headphones say anything at all.
 
 ## Mouse and touchpad
 
@@ -1051,8 +1056,15 @@ sildenOS has its own driver for HD Audio, the kind of sound controller that near
 | `sound facts` | how the sound chip is set up. Plays and changes nothing |
 | `sound on`, `sound off` | switches chips by Realtek off, also after a restart. `sound on` then tries them out first, a quarter of a second at a time |
 | `sound test chip` | a tone from the sound chip alone, which nothing else touches for three seconds. If this is harsh too, the reason is the chip's settings or the amplifier |
+| `sound output` | where the sound can go, and where it goes now |
+| `sound output 2`, `sound output speakers` | it goes there from now on, also in the middle of a song and after a restart |
+| `sound output auto` | sildenOS chooses, as it comes: headphones that are plugged in or connected, otherwise the speakers |
 | `sound jingle on` | four seconds of the eighties at every start (`src/kernel/jingle.c`); `sound jingle` plays them once, `off` is how it comes |
 | `sound blips off` | notifications make no tone |
+
+**Where it comes out** is also in quick settings (Start+A, "Comes out of"), in SETTINGS under Sound, and in the window DEVICES. With a way out that you chose, nothing changes when something is plugged in. Headphones over Bluetooth get the
+sound when they connect, whatever was chosen; choosing another one sends it there, and they stay connected. HDMI and DisplayPort are listed, but sildenOS cannot play over them yet, and it does not listen to microphones yet. The choice is
+`output=` in `/system/sound.cfg`. Tests: `tests/vm/output.py`, with two sound chips; with `-DAUDIO_PAIR` in `src/build.lst` and the argument `pair` one chip pretends to have speakers and a socket.
 
 Firefox is heard too, with the same volume: PulseAudio mixes what it plays and writes it to `/dev/sound` (`src/kernel/lx.c`). In the virtual machine Linux sees a sound card that is
 made up by `src/kernel/vmdev.c`; without a sound chip that sildenOS knows there is no such card. Some laptops have an amplifier for the speakers that needs a driver of its own; then the headphones work and the speakers stay
@@ -1064,6 +1076,24 @@ If Linux "crashed so badly" in the emulator, that is QEMU (seen in 11.1.2): it g
 `helper_vmrun`, add `cs->exception_index = -1;` after `do_interrupt_x86_hardirq(env, vector, 1);`. Real processors do not have this.
 QEMU also gives all cores one clock, which laptops may not. To pretend otherwise, take `skew * env_cpu(env)->cpu_index` off what `cpu_get_tsc` in `hw/i386/x86-cpu.c` returns:
 with a skew of 200000 the video in `tests/vm/ffvideo.py` ran at half speed up to 1.43.
+
+## Devices
+`devices` lists everything in and on this PC, sorted: sound out and in, Bluetooth, network, keyboard and mouse, screens, camera, drives, and what else is on USB, each with how it is. `devices window` opens the same as a window (also "devices" in
+the search, and SETTINGS under Sound).
+
+| | |
+|---|---|
+| `devices off 4`, `devices on 4` | the switch of number 4, also after a restart |
+| `devices use 2` | the sound goes there |
+| `devices window` | Up and Down choose, Enter or a click on ON does it, Space for sound (there Enter means: the sound goes here), A leaves the sound to sildenOS |
+
+- **What has a switch**: ways out for sound, the Bluetooth chip and everything that is paired, Wi-Fi, the network cable, keyboards, mice, the touchpad, touch on the screen, each of two screens, and the other drives (off: no longer in `/drives`; a USB
+  drive is ejected). Nothing on a drive is changed. Paired headphones that are switched off are let go, turned away and not called.
+- **What has none**: the disk of sildenOS, the only screen, and what nothing uses anyway: cameras, microphones, HDMI sound. The microphone of Bluetooth headphones is listed as off and stays off, see Bluetooth.
+- It asks first when it is the only keyboard, or when the test link runs over that network. When the other keyboard goes away, one that was switched off works again until there is another, unless you had said yes to that question.
+- Two USB keyboards of the same model count as one, also two mice.
+- **Safe mode and the installer take no notice** of what was switched off: press S at the splash screen, then everything is on. The list is `/system/devices.cfg`; deleting it switches all of that on again.
+- Files: `src/kernel/devices.c`, `src/live/devices.wren`. Test: `tests/vm/devices.py`, and for headphones `tests/vm/bluetooth.py wheel`.
 
 ## Settings
 

@@ -13,16 +13,16 @@ int air_open(const u8 *map, int len, const char *name); void air_report(int i, i
 static int r16(const u8 *p) { return p[0] | p[1] << 8; } static void w16(u8 *p, int v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); }
 
 /* ---- what is paired. le: 0 the older kind, 1 Low Energy with a fixed address, 2 with one of its own making ---- */
-enum { BONDS = 8, CONS = 5, CHS = 5, MAPS = 1024, REPS = 16 };
-typedef struct { int have, le, snd; u8 addr[6], key[16], rnd[8], irk[16]; int ktype, ediv, id; char name[40]; u8 map[MAPS]; int nmap; struct { int handle, id; } rep[REPS]; int nrep, led, ledid; u64 not_before; } Bond;
+enum { BONDS = 8, CONS = 5, CHS = 9, MAPS = 1024, REPS = 16 };
+typedef struct { int have, le, snd; u8 addr[6], key[16], rnd[8], irk[16]; int ktype, ediv, id; char name[40]; int off; u8 map[MAPS]; int nmap; struct { int handle, id; } rep[REPS]; int nrep, led, ledid; u64 not_before; } Bond;
 typedef struct { int st, psm, lcid, rcid, id, cin, cout, asked, mtu; } Ch;      /* st: 1 asked for, 2 being agreed on, 3 open; 4 they ask, and wait for the encryption */
-typedef struct { int on, h, le; u8 addr[6]; int at; Bond *b; int enc, hid, ready, interval; Ch ch[CHS]; u8 in[1100]; int need, got; u32 keys_then; int asig, amed; } Con;      /* asig, amed: headphones: what is agreed on, and the sound */
+typedef struct { int on, h, le; u8 addr[6]; int at; Bond *b; int enc, hid, ready, interval; Ch ch[CHS]; u8 in[1100]; int need, got; u32 keys_then; int asig, amed, actl; } Con;      /* headphones: what is agreed on, the sound, and the buttons and the volume */
 static Bond bond[BONDS]; static Con con[CONS]; static int on_ = 1, up, job, quit_, starting, percent; static char why[200], seen_[2400], state_[16]; static u8 me[6]; static u64 next_try;
 static void hexs(const u8 *p, int n, char *o) { int i; for (i = 0; i < n; i++) sprintf(o + 2 * i, "%02x", p[i]); o[2 * n] = 0; }
 static int unhex(const char *h, u8 *o, int max) { int n = 0; while (h && h[0] > 32 && h[1] > 32 && n < max) { char t[3] = { h[0], h[1], 0 }; o[n++] = (u8)strtoul(t, 0, 16); h += 2; } return n; }
 static void save(void) {
     char *o = malloc(BONDS * 3200 + 100), *p = o; int i, k; if (sys.readonly || !o) { free(o); return; } p += sprintf(p, "state=%s\n", state_[0] ? state_ : on_ ? "ok" : "off");
-    for (i = 0; i < BONDS; i++) { Bond *b = &bond[i]; if (!b->have) continue; p += sprintf(p, "device=%d ", b->le); hexs(b->addr, 6, p); p += 12; *p++ = ' '; hexs(b->key, 16, p); p += 32; *p++ = ' '; hexs(b->rnd, 8, p); p += 16; p += sprintf(p, " %d %d %d ", b->ediv, b->ktype, b->id); hexs(b->irk, 16, p); p += 32; p += sprintf(p, " %d %d %d", b->led, b->ledid, b->nrep); for (k = 0; k < b->nrep; k++) p += sprintf(p, " %d %d", b->rep[k].handle, b->rep[k].id); p += sprintf(p, "\nname=%s\nmap=", b->name); hexs(b->map, b->nmap, p); p += b->nmap * 2; *p++ = '\n'; if (b->snd) p += sprintf(p, "sound=1\n"); }
+    for (i = 0; i < BONDS; i++) { Bond *b = &bond[i]; if (!b->have) continue; p += sprintf(p, "device=%d ", b->le); hexs(b->addr, 6, p); p += 12; *p++ = ' '; hexs(b->key, 16, p); p += 32; *p++ = ' '; hexs(b->rnd, 8, p); p += 16; p += sprintf(p, " %d %d %d ", b->ediv, b->ktype, b->id); hexs(b->irk, 16, p); p += 32; p += sprintf(p, " %d %d %d", b->led, b->ledid, b->nrep); for (k = 0; k < b->nrep; k++) p += sprintf(p, " %d %d", b->rep[k].handle, b->rep[k].id); p += sprintf(p, "\nname=%s\nmap=", b->name); hexs(b->map, b->nmap, p); p += b->nmap * 2; *p++ = '\n'; if (b->snd) p += sprintf(p, "sound=1\n"); if (b->off) p += sprintf(p, "off=1\n"); }
     *p = 0; write_note("/system/bluetooth.cfg", o); free(o);
 }
 static int num(char **p) { while (**p == ' ') (*p)++; { int v = atoi(*p); while (**p > ' ') (*p)++; return v; } }
@@ -32,7 +32,7 @@ static void load(void) {
     for (; *p; p = e) { e = strchr(p, '\n'); if (e) *e++ = 0; else e = p + strlen(p);
         if (!strncmp(p, "state=", 6)) { on_ = strcmp(p + 6, "off") != 0; if (!strcmp(p + 6, "trying")) strcpy(state_, "trying"); }
         else if (!strncmp(p, "device=", 7) && n < BONDS) { b = &bond[n]; p += 7; b->le = num(&p); if (hexf(&p, b->addr, 6) != 6 || hexf(&p, b->key, 16) != 16) { memset(b, 0, sizeof *b); b = 0; continue; } n++; b->have = 1; hexf(&p, b->rnd, 8); b->ediv = num(&p); b->ktype = num(&p); b->id = num(&p); hexf(&p, b->irk, 16); b->led = num(&p); b->ledid = num(&p); b->nrep = num(&p); if (b->nrep < 0 || b->nrep > REPS) b->nrep = 0; for (k = 0; k < b->nrep; k++) b->rep[k].handle = num(&p), b->rep[k].id = num(&p); }
-        else if (b && !strncmp(p, "name=", 5)) snprintf(b->name, 40, "%s", p + 5); else if (b && !strncmp(p, "sound=", 6)) b->snd = atoi(p + 6); else if (b && !strncmp(p, "map=", 4)) b->nmap = unhex(p + 4, b->map, MAPS); }
+        else if (b && !strncmp(p, "name=", 5)) snprintf(b->name, 40, "%s", p + 5); else if (b && !strncmp(p, "sound=", 6)) b->snd = atoi(p + 6); else if (b && !strncmp(p, "off=", 4)) b->off = atoi(p + 4); else if (b && !strncmp(p, "map=", 4)) b->nmap = unhex(p + 4, b->map, MAPS); }
     free(t);
 }
 static int bonds(void) { int i, n = 0; for (i = 0; i < BONDS; i++) n += bond[i].have; return n; }
@@ -85,7 +85,7 @@ static void ch_shut(Con *c, Ch *h) { u8 b[4]; w16(b, h->rcid); w16(b + 2, h->lci
 static void ch_answer(Con *c, Ch *h, int res) { u8 b[8]; w16(b, res > 1 ? 0 : h->lcid); w16(b + 2, h->rcid); w16(b + 4, res); w16(b + 6, res == 1 ? 1 : 0); sig(c, 3, h->id, b, 8); if (!res) ch_agree(c, h); else if (res > 1) h->st = 0; }
 static void signals(Con *c, const u8 *p, int n) {
     while (n >= 4) { int code = p[0], id = p[1], l = r16(p + 2); const u8 *d = p + 4; u8 b[16]; Ch *h; if (l > n - 4) return;
-        if (code == 2 && l >= 4) { int psm = r16(d); if ((h = c->b && (c->b->snd ? psm == 0x19 || psm == 1 : psm == 0x11 || psm == 0x13) ? ch_new(c, psm) : 0)) { h->rcid = r16(d + 2); h->id = id; if (psm == 0x19) { if (!ch_l(c, c->asig)) c->asig = h->lcid; else c->amed = h->lcid; } if (c->enc || psm == 1) ch_answer(c, h, 0); else { h->st = 4; ch_answer(c, h, 1); } } else { w16(b, 0); w16(b + 2, r16(d + 2)); w16(b + 4, 2); w16(b + 6, 0); sig(c, 3, id, b, 8); } }
+        if (code == 2 && l >= 4) { int psm = r16(d); if ((h = c->b && (c->b->snd ? psm == 0x19 || psm == 1 || psm == 0x17 : psm == 0x11 || psm == 0x13) ? ch_new(c, psm) : 0)) { h->rcid = r16(d + 2); h->id = id; if (psm == 0x19) { if (!ch_l(c, c->asig)) c->asig = h->lcid; else c->amed = h->lcid; } if (psm == 0x17) c->actl = h->lcid; if (c->enc || psm == 1) ch_answer(c, h, 0); else { h->st = 4; ch_answer(c, h, 1); } } else { w16(b, 0); w16(b + 2, r16(d + 2)); w16(b + 4, 2); w16(b + 6, 0); sig(c, 3, id, b, 8); } }
         else if (code == 3 && l >= 8) { int i; for (i = 0; i < CHS; i++) if (c->ch[i].st == 1 && c->ch[i].id == id) { h = &c->ch[i]; if (!r16(d + 4)) { h->rcid = r16(d); ch_agree(c, h); } else if (r16(d + 4) != 1) { klog("bluetooth: channel %x refused, %d\n", h->psm, r16(d + 4)); h->st = 0; } } }
         else if (code == 4 && l >= 4) { if ((h = ch_l(c, r16(d)))) { { int o = 4; while (o + 2 <= l && o + 2 + d[o + 1] <= l) { if ((d[o] & 127) == 1 && d[o + 1] == 2) h->mtu = r16(d + o + 2); o += 2 + d[o + 1]; } } w16(b, h->rcid); w16(b + 2, r16(d + 2) & 1); w16(b + 4, 0); sig(c, 5, id, b, 6); if (!(r16(d + 2) & 1)) h->cin = 1; if (!h->asked) ch_agree(c, h); if (h->cin && h->cout) h->st = 3; } }
         else if (code == 5 && l >= 6) { if ((h = ch_l(c, r16(d)))) { if (!r16(d + 4)) { h->cout = 1; if (h->cin) h->st = 3; } else { u8 e[4]; w16(e, h->rcid); w16(e + 2, 0); if (h->cout != -1) { h->cout = -1; sig(c, 4, next_id(), e, 4); } } } }      /* it wants none of that: then without any wishes */
@@ -103,10 +103,10 @@ static void att_in(Con *c, const u8 *p, int n) {
     if (!(p[0] & 1) && p[0] < 0x40 && p[0] != 0x1E) { b[0] = 1; b[1] = p[0]; w16(b + 2, n > 2 ? r16(p + 1) : 0); b[4] = 0x0A; frame(c, 4, b, 5); return; } if (p[0] & 1 && p[0] < 0x40) { if (n > (int)sizeof att) n = sizeof att; memcpy(att, p, n); natt = n; }
 }
 static int ask(Con *c, const u8 *p, int n) { int h = c->h; natt = 0; frame(c, 4, p, n); WAIT(natt || !c->on || c->h != h, 8000) return c->on && natt && att[0] == p[0] + 1 ? natt : 0; }
-static void sdp_serve(Con *c, Ch *h, const u8 *d, int n), avdtp_in(Con *c, Ch *h, const u8 *p, int n);
+static void sdp_serve(Con *c, Ch *h, const u8 *d, int n), avctp_in(Con *c, Ch *h, const u8 *p, int n), avdtp_in(Con *c, Ch *h, const u8 *p, int n);
 static int whole(Con *c, const u8 *p, int n) {                            /* p: what came for connection c, a whole frame */
     int cid = r16(p + 2); const u8 *d = p + 4; Ch *h; n -= 4; if (cid == 1 || cid == 5) signals(c, d, n); else if (c->le && cid == 4) { if (!fast(c, p, n + 4)) att_in(c, d, n); } else if (c->le && cid == 6) { if (n > 0 && n <= 71 && nsmp < 8) { smpb[nsmp][0] = (u8)n; memcpy(smpb[nsmp++] + 1, d, n); } }
-    else if (!c->le && (h = ch_l(c, cid))) { if (c->b && c->b->snd) { if (h->psm == 1) sdp_serve(c, h, d, n); else if (h->psm == 0x19 && h->lcid == c->asig) avdtp_in(c, h, d, n); } else if (h->psm == 1 && n <= (int)sizeof sdpb) { memcpy(sdpb, d, n); nsdp = n; } else fast(c, p, n + 4); } return 0;
+    else if (!c->le && (h = ch_l(c, cid))) { if (c->b && c->b->snd) { if (h->psm == 1) sdp_serve(c, h, d, n); else if (h->psm == 0x17) avctp_in(c, h, d, n); else if (h->psm == 0x19 && h->lcid == c->asig) avdtp_in(c, h, d, n); } else if (h->psm == 1 && n <= (int)sizeof sdpb) { memcpy(sdpb, d, n); nsdp = n; } else fast(c, p, n + 4); } return 0;
 }
 static void chunk(const u8 *p, int n) {
     Con *c = of(r16(p) & 0xfff); int part = r16(p) >> 12 & 3; if (!c || n < 5) return; p += 4; n -= 4; if (part != 1) { if (n < 4) return; c->need = r16(p) + 4; c->got = 0; if (c->need > (int)sizeof c->in) { c->need = 0; return; } } else if (!c->need) return;
@@ -131,7 +131,7 @@ static void drop(Con *c, int reason) { u8 b[3]; w16(b, c->h); b[2] = (u8)reason;
 static Con *con_a(const u8 *a, int le) { int i; for (i = 0; i < CONS; i++) if (con[i].on && !con[i].le == !le && !memcmp(con[i].addr, a, 6)) return &con[i]; return 0; }
 static void adverts(const u8 *p, int n) {
     int k = p[0]; p++; n--; while (k-- > 0 && n >= 9) { int l = p[8], t = p[0]; u8 a[6]; Bond *b; Near *f; if (l + 10 > n) return; memcpy(a, p + 2, 6);
-        if ((b = bond_of(a, 1)) && !adding && (t == 0 || t == 1) && !knocks && !job && ticks_ms() > b->not_before) { int i; for (i = 0; i < CONS && !(con[i].on && con[i].b == b); i++); if (i == CONS) { knocks = b; memcpy(knock_at, a, 6); knock_at[6] = p[1] & 1; } }
+        if ((b = bond_of(a, 1)) && !b->off && !adding && (t == 0 || t == 1) && !knocks && !job && ticks_ms() > b->not_before) { int i; for (i = 0; i < CONS && !(con[i].on && con[i].b == b); i++); if (i == CONS) { knocks = b; memcpy(knock_at, a, 6); knock_at[6] = p[1] & 1; } }
         if (adding && (f = near_of(a, 1 + (p[1] & 1)))) { eir(f, p + 9, l); f->rssi = (signed char)p[9 + l]; } p += l + 10; n -= l + 10; }
 }
 static void event(const u8 *p, int n) {
@@ -141,7 +141,7 @@ static void event(const u8 *p, int n) {
     else if (e == 0x02 || e == 0x22) { int k = d[0]; for (i = 0; i < k && 1 + (i + 1) * 14 <= l; i++) { const u8 *q = d + 1 + i * 14; if (adding && (f = near_of(q, 0))) { f->psr = q[6]; if (e == 2) cod(f, q + 9), f->clk = r16(q + 12); else cod(f, q + 8), f->clk = r16(q + 11), f->rssi = (signed char)q[13]; } } }
     else if (e == 0x2F && l > 14) { if (adding && (f = near_of(d + 1, 0))) { f->psr = d[7]; cod(f, d + 9); f->clk = r16(d + 12); f->rssi = (signed char)d[14]; eir(f, d + 15, l - 15); } }
     else if (e == 0x07 && l > 7) { if ((f = near_of(d + 1, 0)) && !d[0]) { for (i = 0; i < 39 && i < l - 7 && d[7 + i]; i++) f->name[i] = d[7 + i] > 31 ? (char)d[7 + i] : '?'; f->name[i] = 0; } auth_done |= 4; }
-    else if (e == 0x04 && l >= 10) { b = bond_of(d, 0); memcpy(o, d, 6); if (b) { o[6] = 1; post(0x0409, o, 7); } else { o[6] = 0x0F; post(0x040A, o, 7); klog("bluetooth: a stranger was turned away\n"); } }
+    else if (e == 0x04 && l >= 10) { b = bond_of(d, 0); if (b && b->off) b = 0; memcpy(o, d, 6); if (b) { o[6] = 1; post(0x0409, o, 7); } else { o[6] = 0x0F; post(0x040A, o, 7); klog("bluetooth: a stranger was turned away\n"); } }
     else if (e == 0x03 && l >= 11) { con_st = d[0]; if (!d[0] && d[9] == 1 && !con_a(d + 3, 0) && (c = con_new(r16(d + 1) & 0xfff, d + 3, 0, 0))) c->b = bond_of(d + 3, 0); auth_done |= 1; }
     else if (e == 0x05 && l >= 4) { if ((c = of(r16(d + 1) & 0xfff))) gone(c, d[3]); }
     else if (e == 0x06 && l >= 3) { auth_st = d[0]; auth_done |= 2; }
@@ -212,7 +212,7 @@ static int lock_old(Con *c, int ms) {                                      /* pr
 
 /* ---- headphones. First what they can do is asked for and agreed on (AVDTP: volume "Audio/Video Distribution Transport", chapter 8), over a channel of its own; the sound goes over a second one, in packets like
  * those of internet telephony (RTP). Everything is in SBC, which all of them know. They may also be the ones who ask ---- */
-void audio_air(int on); int audio_take(i64 *at, i16 *o, int n), audio_busy(void); void sbc_reset(void); int sbc_frame(const i16 *pcm, int hz, int bitpool, u8 *out), sbc_length(int bitpool);
+void audio_air(int on); int audio_take(i64 *at, i16 *o, int n), audio_aired(void); void sbc_reset(void); int sbc_frame(const i16 *pcm, int hz, int bitpool, u8 *out), sbc_length(int bitpool);
 enum { H_NONE, H_AGREED, H_OPEN, H_PLAYS }; static struct { Con *c; int state, seid, label, id, ans, hz, pool, per, theirs; u8 conf[4], r[200]; volatile int nr; int seq, late, skipped, refused; u32 stamp, sent; i64 at; u64 quiet, asked; double part; } hs;
 static void hs_say(Con *c, int id, const u8 *d, int n) { u8 b[40]; Ch *h = ch_l(c, c->asig); if (!h || h->st != 3 || n > 38) return; hs.label = (hs.label + 1) & 15; hs.id = id; hs.nr = 0; b[0] = (u8)(hs.label << 4); b[1] = (u8)id; if (n) memcpy(b + 2, d, n); frame(c, h->rcid, b, n + 2); }
 static int hs_ask(Con *c, int id, const u8 *d, int n) { hs_say(c, id, d, n); WAIT(hs.nr || !c->on, 6000) return c->on && hs.nr >= 2 && (hs.r[0] & 3) == 2; }
@@ -228,19 +228,55 @@ static void avdtp_in(Con *c, Ch *h, const u8 *p, int n) {
     else if (id == 8 || id == 10) hs.state = H_NONE; else if (id != 13) { b[0] = (u8)((p[0] & 0xF0) | 1); }      /* 13: how long they need, which nobody asked for */
     frame(c, h->rcid, b, k);
 }
-/* what they may ask about us (SDP): that here is a source of sound */
-static void sdp_serve(Con *c, Ch *h, const u8 *d, int n) {
-    static const u8 rec[] = { 0x09,0,0, 0x0A,0,1,0,1,  0x09,0,1, 0x35,3, 0x19,0x11,0x0A,  0x09,0,4, 0x35,16, 0x35,6, 0x19,1,0, 9,0,0x19, 0x35,6, 0x19,0,0x19, 9,1,3,  0x09,0,5, 0x35,3, 0x19,0x10,2,  0x09,0,9, 0x35,8, 0x35,6, 0x19,0x11,0x0D, 9,1,3,  0x09,3,0x11, 9,0,1 };
-    static const u8 at[] = { 0, 8, 16, 37, 45, 58, 64 }, ids[][2] = { {0,0}, {0,1}, {0,4}, {0,5}, {0,9}, {3,0x11} }; u8 b[140]; int k, i, o = 5, e, ours = 1, m = 5; if (n < 6) return; b[1] = d[1]; b[2] = d[2];
-    if (d[0] == 2 || d[0] == 6) { if (d[5] == 0x35) e = 7 + d[6], o = 7; else if (d[5] == 0x36 && n > 8) e = 8 + (d[6] << 8 | d[7]), o = 8; else return; if (e > n) return; while (o < e) { int l = d[o] == 0x19 ? 2 : d[o] == 0x1A ? 4 : d[o] == 0x1C ? 16 : 0, u; if (!l || o + 1 + l > e) return; u = l == 2 ? d[o + 1] << 8 | d[o + 2] : d[o + 3] << 8 | d[o + 4]; if (u != 0x110A && u != 0x110D && u != 0x1002 && u != 0x100 && u != 0x19) ours = 0; o += 1 + l; } }
-    else if (d[0] == 4 && n > 11) ours = !d[5] && d[6] == 1 && !d[7] && d[8] == 1, o = 9; else { b[0] = 1; b[3] = 0; b[4] = 2; b[5] = 0; b[6] = 3; frame(c, h->rcid, b, 7); return; }
-    if (d[0] == 2) { b[m++] = 0; b[m++] = (u8)ours; b[m++] = 0; b[m++] = (u8)ours; if (ours) b[m] = 0, b[m + 1] = 1, b[m + 2] = 0, b[m + 3] = 1, m += 4; }
-    else { int s, wide = d[0] == 6; o += 2; if (o + 2 > n) return; if (d[o] == 0x35) e = o + 2 + d[o + 1], o += 2; else if (d[o] == 0x36 && o + 3 <= n) e = o + 3 + (d[o + 1] << 8 | d[o + 2]), o += 3; else return; if (e > n) return; m += 2; if (wide) b[m] = 0x35, m += 2; s = m; if (ours) { b[m] = 0x35; m += 2; for (i = 0; i < 6; i++) { int id = ids[i][0] << 8 | ids[i][1], yes = 0, x; for (x = o; x < e; ) { if (d[x] == 9 && x + 3 <= e) { yes |= (d[x + 1] << 8 | d[x + 2]) == id; x += 3; } else if (d[x] == 0x0A && x + 5 <= e) { yes |= id >= (d[x + 1] << 8 | d[x + 2]) && id <= (d[x + 3] << 8 | d[x + 4]); x += 5; } else break; } if (yes) { memcpy(b + m, rec + at[i], at[i + 1] - at[i]); m += at[i + 1] - at[i]; } } b[s + 1] = (u8)(m - s - 2); } else if (!wide) b[m] = 0x35, b[m + 1] = 0, m += 2; if (wide) b[s - 1] = (u8)(m - s); b[5] = 0; b[6] = (u8)(m - 7); }
-    b[m++] = 0; b[0] = (u8)(d[0] + 1); k = m - 5; b[3] = 0; b[4] = (u8)k; frame(c, h->rcid, b, m);
+/* what they may ask about us (SDP): that here is a source of sound, and that it has buttons and a volume (AVRCP 1.6, chapter 8) */
+#define AV 0x35,6, 0x19,1,0, 9,0,0x17, 0x35,6, 0x19,0,0x17, 9,1,4
+static const struct { int uuid[7], n; u8 d[90]; } rec_[3] = {
+    { { 0x110A, 0x110D, 0x1002, 0x100, 0x19 }, 64, { 9,0,0, 0x0A,0,1,0,1,  9,0,1, 0x35,3, 0x19,0x11,0x0A,  9,0,4, 0x35,16, 0x35,6, 0x19,1,0, 9,0,0x19, 0x35,6, 0x19,0,0x19, 9,1,3,  9,0,5, 0x35,3, 0x19,0x10,2,  9,0,9, 0x35,8, 0x35,6, 0x19,0x11,0x0D, 9,1,3,  9,3,0x11, 9,0,1 } },
+    { { 0x110C, 0x110E, 0x1002, 0x100, 0x17 }, 64, { 9,0,0, 0x0A,0,1,0,2,  9,0,1, 0x35,3, 0x19,0x11,0x0C,  9,0,4, 0x35,16, AV,  9,0,5, 0x35,3, 0x19,0x10,2,  9,0,9, 0x35,8, 0x35,6, 0x19,0x11,0x0E, 9,1,5,  9,3,0x11, 9,0,1 } },      /* what can be played and stopped */
+    { { 0x110E, 0x110F, 0x1002, 0x100, 0x17 }, 67, { 9,0,0, 0x0A,0,1,0,3,  9,0,1, 0x35,6, 0x19,0x11,0x0E, 0x19,0x11,0x0F,  9,0,4, 0x35,16, AV,  9,0,5, 0x35,3, 0x19,0x10,2,  9,0,9, 0x35,8, 0x35,6, 0x19,0x11,0x0E, 9,1,5,  9,3,0x11, 9,0,2 } } };      /* what sets their volume */
+static int sdp_size(const u8 *p) { return p[0] == 0x35 ? 2 + p[1] : p[0] == 0x19 || p[0] == 9 ? 3 : p[0] == 0x0A ? 5 : 1; }
+static int sdp_attrs(int k, const u8 *o, const u8 *e, u8 *out) {     /* those of record k that o to e asks for, as a list */
+    const u8 *p = rec_[k].d, *end = p + rec_[k].n, *x; int m = 2; while (p + 3 < end) { int id = p[1] << 8 | p[2], l = 3 + sdp_size(p + 3), yes = 0; for (x = o; x < e; ) { if (*x == 9 && x + 3 <= e) { yes |= (x[1] << 8 | x[2]) == id; x += 3; } else if (*x == 0x0A && x + 5 <= e) { yes |= id >= (x[1] << 8 | x[2]) && id <= (x[3] << 8 | x[4]); x += 5; } else break; } if (yes) memcpy(out + m, p, l), m += l; p += l; } out[0] = 0x35; out[1] = (u8)(m - 2); return m;
 }
+static void sdp_serve(Con *c, Ch *h, const u8 *d, int n) {
+    u8 b[340], all[320]; int ours[3], k, i, o, e, m, was = 0, most, left; if (n < 7) return; b[1] = d[1]; b[2] = d[2]; for (k = 0; k < 3; k++) ours[k] = 1;
+    if (d[0] == 2 || d[0] == 6) { if (d[5] == 0x35) e = 7 + d[6], o = 7; else if (d[5] == 0x36 && n > 8) e = 8 + (d[6] << 8 | d[7]), o = 8; else return; if (e > n) return;
+        while (o < e) { int l = d[o] == 0x19 ? 2 : d[o] == 0x1A ? 4 : d[o] == 0x1C ? 16 : 0, u; if (!l || o + 1 + l > e) return; u = l == 2 ? d[o + 1] << 8 | d[o + 2] : d[o + 3] << 8 | d[o + 4]; for (k = 0; k < 3; k++) { for (i = 0; i < 7 && rec_[k].uuid[i] != u; i++); if (i == 7 || !u) ours[k] = 0; } o += 1 + l; } }
+    else if (d[0] == 4 && n > 11) { for (k = 0; k < 3; k++) ours[k] = !d[5] && d[6] == 1 && !d[7] && d[8] == k + 1; o = 9; } else { b[0] = 1; b[3] = 0; b[4] = 2; b[5] = 0; b[6] = 3; frame(c, h->rcid, b, 7); return; }
+    if (d[0] == 2) { m = 9; for (k = i = 0; k < 3; k++) if (ours[k]) b[m] = 0, b[m + 1] = 1, b[m + 2] = 0, b[m + 3] = (u8)(k + 1), m += 4, i++; b[5] = b[7] = 0; b[6] = b[8] = (u8)i; }
+    else {      /* the answer may be longer than they take at once: then they ask for the rest, with the number that stands at the end */
+        if (o + 4 > n) return; most = d[o] << 8 | d[o + 1]; o += 2; if (d[o] == 0x35) e = o + 2 + d[o + 1], o += 2; else if (d[o] == 0x36 && o + 3 <= n) e = o + 3 + (d[o + 1] << 8 | d[o + 2]), o += 3; else return; if (e >= n) return; if (d[e] == 1 && e + 1 < n) was = d[e + 1];
+        if (d[0] == 6) { m = 3; for (k = 0; k < 3; k++) if (ours[k]) m += sdp_attrs(k, d + o, d + e, all + m); all[0] = 0x36; all[1] = (u8)((m - 3) >> 8); all[2] = (u8)(m - 3); if (m < 259) { memmove(all + 2, all + 3, m - 3); all[0] = 0x35; all[1] = (u8)(m - 3); m--; } } else { all[0] = 0x35; all[1] = 0; m = 2; for (k = 0; k < 3; k++) if (ours[k]) m = sdp_attrs(k, d + o, d + e, all); }
+        if (was > m) return; left = m - was; if (most > h->mtu - 12) most = h->mtu - 12; if (most > 250) most = 250; if (most < 7) most = 7; i = left > most ? most : left; b[5] = 0; b[6] = (u8)i; memcpy(b + 7, all + was, i); m = 7 + i; if (i < left) { b[m++] = 1; b[m++] = (u8)(was + i); b[0] = (u8)(d[0] + 1); b[3] = 0; b[4] = (u8)(m - 5); frame(c, h->rcid, b, m); return; } }
+    b[m++] = 0; b[0] = (u8)(d[0] + 1); b[3] = 0; b[4] = (u8)(m - 5); frame(c, h->rcid, b, m);
+}
+
+/* ---- the buttons on the headphones and their volume: AVRCP 1.6 over AVCTP 1.4 (channel 0x17). They say how loud they are when somebody turns the wheel, and we tell them when it is changed here. Only after they have
+ * said yes to a volume of ours do they get the sound at full level: until then it is made quieter here, so nothing can be suddenly loud ---- */
+void audio_far(int on), audio_far_now(int v), audio_button(int b); int audio_far_want(void); static struct { int label, asked, open, vol, can, buttons; u64 at; } av;      /* open: volumes that they have not answered yet */
+static Ch *av_ch(Con *c) { Ch *h = c->actl ? ch_l(c, c->actl) : 0; return h && h->psm == 0x17 ? h : 0; }
+static void av_out(Con *c, int answer, int label, const u8 *d, int n) { u8 b[40]; Ch *h = av_ch(c); if (!h || h->st != 3 || n > 36) return; b[0] = (u8)(label << 4 | (answer ? 2 : 0)); b[1] = 0x11; b[2] = 0x0E; memcpy(b + 3, d, n); frame(c, h->rcid, b, n + 3); }
+static void av_say(Con *c, int type, int pdu, const u8 *d, int n) { u8 b[20]; static const u8 hd[] = { 0, 0x48, 0, 0, 0x19, 0x58, 0, 0, 0, 0 }; memcpy(b, hd, 10); b[0] = (u8)type; b[6] = (u8)pdu; b[9] = (u8)n; if (n) memcpy(b + 10, d, n); av.label = (av.label + 1) & 15; av_out(c, 0, av.label, b, 10 + n); }
+static void av_watch(Con *c) { static const u8 d[] = { 0x0D, 0, 0, 0, 0 }; av_say(c, 3, 0x31, d, 5); }      /* tell us when the volume changes */
+static void av_send(Con *c, int v) { u8 b = (u8)((v * 127 + 50) / 100); av.open++; av_say(c, 0, 0x50, &b, 1); }
+void bt_volume(int v) { if (hs.c && av.can) av_send(hs.c, v); }
+static void av_heard(int v) { v = ((v & 127) * 100 + 63) / 127; av.vol = v; if (av.open <= 0) audio_far_now(v); }
+static void avctp_in(Con *c, Ch *h, const u8 *p, int n) {
+    u8 b[36]; int l, pdu; (void)h; if (n < 6 || p[0] >> 2 & 3) return; l = p[0] >> 4; if (p[1] != 0x11 || p[2] != 0x0E) { if (!(p[0] & 2)) { b[0] = (u8)(p[0] | 3); b[1] = p[1]; b[2] = p[2]; if ((h = av_ch(c))) frame(c, h->rcid, b, 3); } return; }
+    { int answer = p[0] >> 1 & 1; p += 3; n -= 3; if (n > 30) n = 30; memcpy(b, p, n);
+    if (answer) { if (n < 10 || p[2] || p[3] || p[4] != 0x19 || p[5] != 0x58) return; pdu = p[6]; if (pdu == 0x31 && n > 11 && p[10] == 0x0D && (p[0] == 0x0F || p[0] == 0x0D)) { if (p[0] == 0x0D) { av_heard(p[11]); av_watch(c); } else if (!av.can) { av.can = 1; av_send(c, audio_far_want()); } } else if (pdu == 0x50) { if (av.open > 0) av.open--; if (n <= 10 || p[0] != 9) return; if (av.can == 1) audio_far(1), klog("bluetooth: the headphones set the volume themselves\n"), av.can = 2; av_heard(p[10]); } return; }
+    if (n >= 5 && p[2] == 0x7C) { int k = p[3] & 127, down = !(p[3] & 128), ok = k == 0x44 || k == 0x46 || k == 0x45 || k == 0x41 || k == 0x42; b[0] = ok ? 9 : 8; av_out(c, 1, l, b, n); if (ok && down) { av.buttons++; klog("bluetooth: button %02x\n", k); if (k == 0x41 || k == 0x42) { Key q; int audio_key(Key); memset(&q, 0, sizeof q); q.key = k == 0x41 ? K_VOLUP : K_VOLDOWN; audio_key(q); } else audio_button(k == 0x44 ? 2 : k == 0x46 ? 3 : 4); } return; }
+    if (p[2] == 0x30 && n >= 5) { static const u8 u[] = { 0x0C, 0xFF, 0x30, 7, 0x48, 0, 0x19, 0x58 }; av_out(c, 1, l, u, 8); return; } if (p[2] == 0x31 && n >= 5) { static const u8 u[] = { 0x0C, 0xFF, 0x31, 7, 0x48, 0xFF, 0xFF, 0xFF }; av_out(c, 1, l, u, 8); return; }
+    if (p[2] || n < 10 || p[3] || p[4] != 0x19 || p[5] != 0x58) { b[0] = 8; av_out(c, 1, l, b, n); return; } pdu = p[6]; b[7] = b[8] = 0;
+    if (pdu == 0x10 && n > 10 && p[10] == 2) { b[0] = 0x0C; b[9] = 5; b[10] = 2; b[11] = 1; b[12] = 0; b[13] = 0x19; b[14] = 0x58; n = 15; } else if (pdu == 0x10 && n > 10 && p[10] == 3) { b[0] = 0x0C; b[9] = 3; b[10] = 3; b[11] = 1; b[12] = 1; n = 13; }      /* only: does it play */
+    else if (pdu == 0x31 && n > 10 && p[10] == 1) { b[0] = 0x0F; b[9] = 2; b[10] = 1; b[11] = (u8)(audio_aired() ? 1 : 2); n = 12; } else if (pdu == 0x30) { b[0] = 0x0C; b[9] = 9; memset(b + 10, 0xFF, 8); b[18] = (u8)(audio_aired() ? 1 : 2); n = 19; }
+    else { b[0] = 0x0A; b[9] = 1; b[10] = 0; n = 11; } av_out(c, 1, l, b, n); }
+}
+/* from bt_feed(): the channel, when they have not opened it themselves within a second */
+static void av_tick(Con *c) { Ch *h = av_ch(c); if (av.asked == 2) { if (!h) { audio_far(0); memset(&av, 0, sizeof av); av.asked = 1; c->actl = 0; } return; } if (!av.at) av.at = ticks_ms() + 1200; if (!h) c->actl = 0; if (h && h->st == 3) { av.asked = 2; av_watch(c); return; } if (!av.asked && ticks_ms() > av.at && !job) { av.asked = 1; if (!h && (h = ch_ask(c, 0x17))) c->actl = h->lcid; } }
 /* wait: they have called us, and may want to do all of it themselves */
 static int hs_join(Con *c, int wait) {
-    Ch *h; u8 b[16]; int i, n; const u8 *q; if (hs.c && hs.c != c) { strcpy(why, "other headphones are connected"); return 0; } if (hs.c != c) memset(&hs, 0, sizeof hs), hs.c = c;
+    Ch *h; u8 b[16]; int i, n; const u8 *q; if (hs.c && hs.c != c) { strcpy(why, "other headphones are connected"); return 0; } if (hs.c != c) memset(&hs, 0, sizeof hs), memset(&av, 0, sizeof av), hs.c = c;
     WAIT(!c->on || hs.state, wait ? 2500 : 300) if (c->on && !ch_l(c, c->asig)) { if ((h = ch_ask(c, 0x19))) c->asig = h->lcid; } WAIT(!c->on || !(h = ch_l(c, c->asig)) || h->st == 3, 8000) h = ch_l(c, c->asig); if (!c->on || !h || h->st != 3) { strcpy(why, "it does not open its channel for sound"); return 0; }
     if (!hs.state) {
         u8 seps[40]; int ns; if (!hs_ask(c, 1, 0, 0)) { strcpy(why, "it does not say what it can play"); return 0; } ns = hs.nr - 2; if (ns > 40) ns = 40; memcpy(seps, hs.r + 2, ns);
@@ -253,11 +289,11 @@ static int hs_join(Con *c, int wait) {
     n = (h->mtu < 900 ? h->mtu : 900) - 13; hs.per = n / sbc_length(hs.pool); if (hs.per > 5) hs.per = 5; if (hs.per < 1) { strcpy(why, "its packets are too small"); return 0; } sbc_reset(); klog("bluetooth: sound at %d Hz, bitpool %d, %d in a packet\n", hs.hz, hs.pool, hs.per); audio_air(1); return 1;
 }
 static void bt_call(int n);
-static void hs_gone(Con *c, int reason) { if (hs.c != c) return; hs.c = 0; hs.state = H_NONE; audio_air(0); if (c->b && reason == 8) bt_call(4); }
+static void hs_gone(Con *c, int reason) { if (hs.c != c) return; hs.c = 0; hs.state = H_NONE; audio_air(0); audio_far(0); memset(&av, 0, sizeof av); if (c->b && reason == 8) bt_call(4); }
 /* as often as anything happens: what is to be heard now goes on its way */
 void bt_feed(void) {
-    static i16 pcm[5 * 160 * 2 + 8], one[256]; static u8 b[1000]; static int in; Con *c = hs.c; Ch *h; int i, k, r, n, fill, went = 0; u8 s[1]; if (!c || in || thread_id() || !c->ready || hs.state < H_OPEN || !(h = ch_l(c, c->amed)) || h->st != 3) return; in = 1; s[0] = (u8)(hs.seid << 2);
-    if (audio_busy()) { hs.quiet = 0; if (hs.state == H_OPEN && ticks_ms() - hs.asked > (hs.refused ? 3000 : 1000)) { hs.asked = ticks_ms(); hs.at = -1; hs_say(c, 7, s, 1); went = 1; } } else if (hs.state == H_PLAYS) { if (!hs.quiet) hs.quiet = ticks_ms(); if (ticks_ms() - hs.quiet > 5000 && ticks_ms() - hs.asked > 1000) { hs.asked = ticks_ms(); hs_say(c, 9, s, 1); went = 1; } }
+    static i16 pcm[5 * 160 * 2 + 8], one[256]; static u8 b[1000]; static int in; Con *c = hs.c; Ch *h; int i, k, r, n, fill, went = 0; u8 s[1]; if (!c || in || thread_id() || !c->ready || hs.state < H_OPEN || !(h = ch_l(c, c->amed)) || h->st != 3) return; in = 1; av_tick(c); s[0] = (u8)(hs.seid << 2);
+    if (audio_aired()) { hs.quiet = 0; if (hs.state == H_OPEN && ticks_ms() - hs.asked > (hs.refused ? 3000 : 1000)) { hs.asked = ticks_ms(); hs.at = -1; hs_say(c, 7, s, 1); went = 1; } } else if (hs.state == H_PLAYS) { if (!hs.quiet) hs.quiet = ticks_ms(); if (ticks_ms() - hs.quiet > 5000 && ticks_ms() - hs.asked > 1000) { hs.asked = ticks_ms(); hs_say(c, 9, s, 1); went = 1; } }
     if (hs.state == H_PLAYS) for (;;) {
         fill = (qa_w - qa_r + QOUT) % QOUT; if (fill > 6) { hs.late++; break; } n = 128 * hs.per; if (hs.hz == 48000) k = n; else k = n * 160 / 147 + 2; r = audio_take(&hs.at, pcm, k); if (r < 0) { hs.skipped++; continue; } if (!r) break;
         b[0] = 0x80; b[1] = 0x60; b[2] = (u8)(hs.seq >> 8); b[3] = (u8)hs.seq++; b[4] = (u8)(hs.stamp >> 24); b[5] = (u8)(hs.stamp >> 16); b[6] = (u8)(hs.stamp >> 8); b[7] = (u8)hs.stamp; b[8] = b[9] = b[10] = 0; b[11] = 1; b[12] = (u8)hs.per; hs.stamp += n; k = 13;
@@ -265,7 +301,7 @@ void bt_feed(void) {
         if (hs.hz == 48000) hs.at += n; else { int w = (int)hs.part; hs.at += w; hs.part -= w; } frame(c, h->rcid, b, k); hs.sent++; went = 1; if (hs.sent % 64 == 0 && !pumping) pump(); }
     if (went) pump(); in = 0;
 }
-static void hs_line(void) { printf(", sound at %d Hz, bitpool %d, %d in a packet, %u sent, %d gaps, %d waits%s", hs.hz, hs.pool, hs.per, hs.sent, hs.skipped, hs.late, hs.state == H_PLAYS ? ", plays" : ""); }
+static void hs_line(void) { printf(", sound at %d Hz, bitpool %d, %d in a packet, %u sent, %d gaps, %d waits%s", hs.hz, hs.pool, hs.per, hs.sent, hs.skipped, hs.late, hs.state == H_PLAYS ? ", plays" : ""); if (av.can == 2) printf(", volume %d set by them", av.vol); if (av.buttons) printf(", %d buttons", av.buttons); }
 
 /* ---- jobs: things that take a while, one after the other ---- */
 enum { J_START = 1, J_PAIR, J_KNOCK, J_IN, J_LOOK, J_OFF, J_JOIN }; static Con *jc; static Near target; static int scanning_, job_ok;
@@ -325,8 +361,8 @@ void bt_tick(void) {
     if (btusb_lost()) { klog("bluetooth: the chip is gone\n"); for (i = 0; i < CONS; i++) if (con[i].on) gone(&con[i], 0x16); btusb_close(); up = scanning_ = 0; next_try = ticks_ms() + 5000; return; }
     if (knocks) { begin(J_KNOCK); return; } for (i = 0; i < CONS; i++) if (con[i].on && !con[i].b && con[i].interval >= 0) { con[i].interval = -1; drop(&con[i], 0x13); }      /* came after we had given up */
     for (i = 0; i < CONS; i++) if (con[i].on && !con[i].le && con[i].b && !con[i].ready) { jc = &con[i]; begin(J_IN); return; }
-    if (calls_ > 0 && ticks_ms() > call_at) { calls_--; call_at = ticks_ms() + 25000; for (i = 0; i < BONDS && !(bond[i].have && bond[i].snd); i++); if (i < BONDS && !hs.c) { jb = &bond[i]; windowed = 0; begin(J_JOIN); return; } calls_ = 0; }
-    for (i = 0; i < BONDS; i++) if (bond[i].have && bond[i].le) { int k; for (k = 0; k < CONS && !(con[k].on && con[k].b == &bond[i]); k++); if (k == CONS) want = 1; }
+    if (calls_ > 0 && ticks_ms() > call_at) { calls_--; call_at = ticks_ms() + 25000; { static int from; for (i = 0; i < BONDS; i++) { Bond *q = &bond[(from + i) % BONDS]; if (q->have && q->snd && !q->off) break; } if (i < BONDS) i = (from + i) % BONDS, from = i + 1; } if (i < BONDS && !hs.c) { jb = &bond[i]; windowed = 0; begin(J_JOIN); return; } calls_ = 0; }
+    for (i = 0; i < BONDS; i++) if (bond[i].have && bond[i].le && !bond[i].off) { int k; for (k = 0; k < CONS && !(con[k].on && con[k].b == &bond[i]); k++); if (k == CONS) want = 1; }
     if (caps != (kbd_caps != 0)) { caps = kbd_caps != 0; for (i = 0; i < CONS; i++) if (con[i].ready && con[i].hid >= 0 && air_kind(con[i].hid) & 1) { u8 b[4]; if (con[i].le && con[i].b->led) { b[0] = 0x52; w16(b + 1, con[i].b->led); b[3] = caps ? 2 : 0; frame(&con[i], 4, b, 4); } } }
     if (want != scanning_ && ticks_ms() - at > 1000) { at = ticks_ms(); scan(want); }
 }
@@ -367,16 +403,21 @@ int bt_do(int what, int i) {                                              /* 0: 
     if (job || adding) return 0; result_ = 0; windowed = 1; if (what == BT_LOOK || what == BT_ON) { on_ = 1; next_try = 0; nnear = 0; begin(what == BT_LOOK ? J_LOOK : J_START); } else if (what == BT_OFF) nnear = 0, begin(J_OFF);
     else if (what == BT_PAIR) { Near *f = near_i(i); if (f) { target = *f; show_ = 0; begin(J_PAIR); return 1; } return 0; } else if (what == BT_JOIN) { for (j = 0; j < BONDS; j++) if (bond[j].have && !i--) { if (!bond[j].snd) return 0; jb = &bond[j]; begin(J_JOIN); return 1; } return 0; } else if (what == BT_FORGET) { for (j = 0; j < BONDS; j++) if (bond[j].have && !i--) { forget(j); return 1; } return 0; } return 1;
 }
+/* for devices.c: number i of what is paired: its name, what it is (kind_c), and a name that stays. Bits: 1 paired, 2 connected, 4 headphones, 8 switched off */
+int bt_device(int i, char *name, char *id, int *kind) { int j, k, r; for (j = 0; j < BONDS; j++) if (bond[j].have && !i--) { Bond *b = &bond[j]; snprintf(name, 40, "%s", b->name); strcpy(id, "bt:"); hexs(b->addr, 6, id + 3); r = 1 | (b->snd ? 4 : 0) | (b->off ? 8 : 0); *kind = b->snd ? 4 : 0; for (k = 0; k < CONS; k++) if (con[k].ready && con[k].b == b) r |= 2, *kind = kind_c(&con[k]); return r; } return 0; }
+int bt_switch(int i, int on) { int j, k; for (j = 0; j < BONDS; j++) if (bond[j].have && !i--) { Bond *b = &bond[j]; b->off = !on; b->not_before = 0; save(); klog("bluetooth: %s is switched %s\n", b->name, on ? "on" : "off"); if (on) { if (b->snd) bt_call(1), call_at = ticks_ms(); } else for (k = 0; k < CONS; k++) if (con[k].on && con[k].b == b) drop(&con[k], 0x13); return 1; } return 0; }
+int bt_sound(char *name, int n) { if (!hs.c || !hs.c->b) return 0; snprintf(name, n, "%s", hs.c->b->name); return 1; }
 int bt_wanted(char *o) { if (strstr(why, "no Bluetooth chip")) { strcpy(o, "no Bluetooth chip that sildenOS knows"); return -1; } return on_; }
 int c_bluetooth(int n, char **v) {
     const char *a = n > 1 ? v[1] : ""; int i, k; char s[60]; void usb_ports(void); if (sys.safemode || sys.installer) { printf("Not in safe mode, and not in the installer.\n"); return 1; } bt_tick();
     if (!strcmp(a, "add")) return c_add(); if (!strcmp(a, "window")) { win_open("bluetooth", 0); return 0; }
     if (!strcmp(a, "on")) { on_ = 1; next_try = 0; state_[0] = 0; save(); if (!ready_()) return 1; printf(T_OK "Bluetooth is on." T_TEXT " Pair a keyboard, a mouse or headphones with " T_HI "bluetooth add" T_TEXT "\n"); return 0; }
-    if (!strcmp(a, "connect")) { for (i = 0; i < BONDS && !(bond[i].have && bond[i].snd); i++); if (i == BONDS) { printf("No headphones are paired: " T_HI "bluetooth add" T_TEXT "\n"); return 1; } if (!ready_()) return 1; jb = &bond[i]; printf("Calling %s ...\n", jb->name); redraw(); windowed = 0; begin(J_JOIN); settle(); if (job_ok) printf(T_OK "%s: connected." T_TEXT "\n", jb->name); else printf(T_BAD "%s: %s" T_TEXT "\n", jb->name, why); return !job_ok; }
+    if (!strcmp(a, "disconnect")) { k = n > 2 ? atoi(v[2]) : 0; for (i = 0; i < BONDS; i++) { Con *c = 0; int j; if (!bond[i].have || (k && --k)) continue; for (j = 0; j < CONS; j++) if (con[j].ready && con[j].b == &bond[i]) c = &con[j]; if (c && (n > 2 || bond[i].snd)) { calls_ = 0; drop(c, 0x13); printf("%s: disconnected\n", bond[i].name); return 0; } if (n > 2) break; } printf("That one is not connected.\n"); return 1; }
+    if (!strcmp(a, "connect")) { k = n > 2 ? atoi(v[2]) : 0; for (i = 0; i < BONDS && !(bond[i].have && (k ? !--k : bond[i].snd)); i++); if (i < BONDS && !bond[i].snd) { printf("%s comes by itself when it is used.\n", bond[i].name); return 1; } if (i < BONDS && bond[i].off) { printf("%s is switched off: " T_HI "devices" T_TEXT "\n", bond[i].name); return 1; } if (i < BONDS && hs.c && hs.c->b != &bond[i]) { drop(hs.c, 0x13); calls_ = 0; WAIT(!hs.c, 3000) } if (i == BONDS) { printf("No headphones are paired: " T_HI "bluetooth add" T_TEXT "\n"); return 1; } if (!ready_()) return 1; jb = &bond[i]; printf("Calling %s ...\n", jb->name); redraw(); windowed = 0; begin(J_JOIN); settle(); if (job_ok) printf(T_OK "%s: connected." T_TEXT "\n", jb->name); else printf(T_BAD "%s: %s" T_TEXT "\n", jb->name, why); return !job_ok; }
     if (!strcmp(a, "off")) { settle(); stop_(); on_ = 0; save(); printf("Bluetooth is off.\n"); return 0; }
     if (!strcmp(a, "remove")) { k = n > 2 ? atoi(v[2]) : 0; for (i = 0; i < BONDS && !(bond[i].have && !--k); i++); if (i == BONDS || n < 3) { printf("usage: bluetooth remove <number>   (the number that \"bluetooth\" shows)\n"); return 1; } settle(); printf("%s is forgotten.\n", bond[i].name); forget(i); return 0; }
-    if (*a && strcmp(a, "report")) { printf("usage: bluetooth [add | connect | remove <number> | on | off | window | report]\n"); return 1; } btusb_name(s, sizeof s); if (!strcmp(a, "report") && !up) { settle(); if (!up) { printf(T_SUB "Starting the chip ..." T_TEXT "\n"); redraw(); begin(J_START); settle(); } } btusb_name(s, sizeof s);
+    if (*a && strcmp(a, "report")) { printf("usage: bluetooth [add | connect [number] | disconnect [number] | remove <number> | on | off | window | report]\n"); return 1; } btusb_name(s, sizeof s); if (!strcmp(a, "report") && !up) { settle(); if (!up) { printf(T_SUB "Starting the chip ..." T_TEXT "\n"); redraw(); begin(J_START); settle(); } } btusb_name(s, sizeof s);
     printf(T_SUB "chip      " T_TEXT "%s\n", up ? s[0] ? s : "?" : job ? "starting ..." : why[0] ? why : on_ ? "not started: nothing is paired" : "off"); if (up) printf(T_SUB "address   " T_TEXT "%02x:%02x:%02x:%02x:%02x:%02x\n", me[5], me[4], me[3], me[2], me[1], me[0]); if (*a) printf(T_SUB "ports     " T_TEXT "%s\n" T_SUB "lost      " T_TEXT "%u packets, data %d x %d, low energy %d x %d\n", seen_[0] ? seen_ : "not looked at", lost_, len_, room, lelen, leroom); if (*a) usb_ports();
     for (i = k = 0; i < BONDS; i++) if (bond[i].have) { Con *c = 0; int j; for (j = 0; j < CONS; j++) if (con[j].ready && con[j].b == &bond[i]) c = &con[j]; printf(T_HI "%d" T_TEXT "  %-32s %s%s", ++k, bond[i].name, c ? T_OK "connected" T_TEXT ", " : "not there", c ? kind_of(kind_c(c)) : ""); if (*a && c && bond[i].snd) hs_line(); else if (*a) printf("%s, %d reports%s", bond[i].le ? ", low energy" : "", c && c->hid >= 0 ? air_count(c->hid) : 0, bond[i].le ? bond[i].ktype ? ", newer pairing" : ", older pairing" : ""); printf("\n"); } if (!k) printf("Nothing is paired.\n");
-    printf(T_SUB "bluetooth add | connect | remove <number> | on | off | report" T_TEXT "\n"); return 0;
+    printf(T_SUB "bluetooth add | connect | disconnect | remove <number> | on | off | report" T_TEXT "\n"); return 0;
 }

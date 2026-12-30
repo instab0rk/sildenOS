@@ -54,6 +54,9 @@ static void kput(Key k) {
     ((EFI_STATUS (*)(EFI_EVENT))BS->SignalEvent)(ready);
 }
 static void leds(void) { if (!(inb_(0x64) & 2)) { outb_(0x60, 0xED); led = 1; } }
+int kbd_mute;                                                       /* devices.c: the built-in keyboard is switched off. Keys that are let go still count, so that none stays down */
+static void scan(int b);
+static void port_scan(int b) { if (kbd_mute && b < 0x80 && !e1) { e0 = 0; if (!led) return; } scan(b); }
 static void scan(int b) {
     int up = b & 0x80, sc = b & 0x7f, x = e0, i, sh, c = 0; Key k;
     bytes++;
@@ -148,13 +151,13 @@ static int pump(void *arg) {
 }
 static void kpoll(EFI_EVENT e, void *ctx) {
     int i, s, aux = 0; u64 t0 = rdtsc_(), ms = tsc_ms(); port_take();
-    while (pqt != pqh) { s = pq[pqt & 511]; pqt++; if (s & 0x100) aux_byte(s & 255), aux = 1; else scan(s & 255); }
+    while (pqt != pqh) { s = pq[pqt & 511]; pqt++; if (s & 0x100) aux_byte(s & 255), aux = 1; else port_scan(s & 255); }
     for (i = 0; i < 32; i++) {
         s = inb_(0x64);
         if (s != 0xFF && !(s & 1) && aux && !pumping && ((syn_on() ? aux_mid : aux_n) != 0) && rdtsc_() - t0 < ms * 6) { u64 t = rdtsc_(); while (!((s = inb_(0x64)) & 1) && rdtsc_() - t < ms * 3 / 2) pause_(); }
         if (s == 0xFF || !(s & 1)) break;
         if (s & 0x20) { aux_byte(inb_(0x60)); aux = 1; continue; }   /* from the mouse or touchpad */
-        scan(inb_(0x60));
+        port_scan(inb_(0x60));
     }
     port_ = 0; if (!aux && (aux_n || aux_mid) && ++aux_stale > 5) aux_n = aux_mid = 0, syn_late();            /* half a packet, then nothing: start again */
 }

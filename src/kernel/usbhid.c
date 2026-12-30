@@ -11,7 +11,7 @@ typedef EFI_STATUS (*Heard)(void *data, u64 len, void *ctx, u32 status);
 typedef struct { EFI_STATUS (*Control)(void *, Req *, int dir, u32 ms, void *data, u64 len, u32 *st); void *Bulk; EFI_STATUS (*Async)(void *, u8 ep, u8 on, u64 ms, u64 len, Heard fn, void *ctx); void *SyncInt, *Iso, *AsyncIso;
     EFI_STATUS (*GetDev)(void *, Desc *), (*GetCfg)(void *, u8 *), (*GetIf)(void *, Iface *), (*GetEp)(void *, u8 i, End *); EFI_STATUS (*GetStr)(void *, u16 lang, u8 id, u16 **s); } Io;
 typedef struct { int id, off, size, sign; } Part; typedef struct { int id, off, size, count, var, lo, n; u32 use[12]; } Run;      /* Run: keys in a report: one bit for each, or numbers of those that are down */
-enum { KEYS = 1, MOUSE }; typedef struct { EFI_HANDLE h; Io *u; int kind, ep, ifn, ids, vid, pid; volatile int broken; volatile u32 n; u8 was[8]; Part x, y, wheel, btn[5]; int lit; char name[40]; Run run[16]; int nrun; struct { int id; u8 b[8]; } part[4]; u8 media[4]; } Hid; enum { MOST = 12, AIR = 4 };      /* the last AIR ones are on Bluetooth */
+enum { KEYS = 1, MOUSE }; typedef struct { EFI_HANDLE h; Io *u; int kind, ep, ifn, ids, vid, pid, off; volatile int broken; volatile u32 n; u8 was[8]; Part x, y, wheel, btn[5]; int lit; char name[40]; Run run[16]; int nrun; struct { int id; u8 b[8]; } part[4]; u8 media[4]; } Hid; enum { MOST = 12, AIR = 4 };      /* the last AIR ones are on Bluetooth */
 static Hid hid[MOST + AIR]; static EFI_HANDLE no[24]; static int nno; static int off_, repeat_, held; static u64 repeat_at; static EFI_EVENT rep; extern int kbd_caps;      /* no: not for us */
 void kbd_feed(int b); int kbd_ready(void); void mouse_input(int dx, int dy, int wheel, int b);
 static int ctl(Io *u, int type, int req, int val, int idx, void *d, int len) { Req r; u32 st = 0; r.Type = type; r.Req = req; r.Value = val; r.Index = idx; r.Len = len; return !EFI_ERR(u->Control(u, &r, !len ? 2 : type & 0x80 ? 0 : 1, 300, d, len, &st)); }
@@ -61,12 +61,17 @@ static void moves(Hid *d, const u8 *r, int n) {
     mouse_input(id == d->x.id ? value(&d->x, r, n) : 0, id == d->y.id ? value(&d->y, r, n) : 0, d->wheel.size && id == d->wheel.id ? value(&d->wheel, r, n) : 0, all);
 }
 static EFI_STATUS heard(void *data, u64 len, void *ctx, u32 status) {
-    Hid *d = ctx; if (status || !data || !d->u) { if (status) d->broken = 1; return 0; } d->n++;
+    Hid *d = ctx; if (status || !data || !d->u) { if (status) d->broken = 1; return 0; } d->n++; if (d->off) return 0;      /* devices.c */
     { u64 t = BS->RaiseTPL(16); if (d->kind == KEYS) { if (len >= 8) keys(d, data); } else if (len) moves(d, data, (int)len); BS->RestoreTPL(t); } return 0;      /* the built-in keyboard does not come in between */
 }
 
 /* ---- plugged in and out ---- */
 static void let_up(Hid *d) { static const u8 none[8]; if (d->kind == KEYS) { u64 t = BS->RaiseTPL(16); keys(d, none); held = 0; BS->RestoreTPL(t); } else if (down_[d - hid]) { int i, all = 0; down_[d - hid] = 0; for (i = 0; i < MOST + AIR; i++) all |= down_[i]; mouse_input(0, 0, 0, all); } }
+
+/* for devices.c: number i of those on USB; and the switch for it */
+static Hid *nth(int i) { int k; for (k = 0; k < MOST; k++) if (hid[k].u && !i--) return &hid[k]; return 0; }
+int usbhid_at(int i, EFI_HANDLE *h, int *vid, int *pid, int *mouse) { Hid *d = nth(i); if (!d) return 0; *h = d->h; *vid = d->vid; *pid = d->pid; *mouse = d->kind != KEYS; return 1; }
+void usbhid_off(int i, int off) { Hid *d = nth(i); if (!d || d->off == off) return; if (off) let_up(d); d->off = off; }
 
 /* ---- the same on Bluetooth (bluetooth.c): keys are found by the description too, for there is no simple report on every one of them ---- */
 static int usage(const Run *k, int i) { return k->n ? (int)k->use[i < k->n ? i : k->n - 1] : (int)(k->use[0] + i) <= (int)k->use[1] ? (int)k->use[0] + i : 0; }

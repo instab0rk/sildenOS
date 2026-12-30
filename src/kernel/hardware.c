@@ -116,6 +116,15 @@ void usb_ports(void) {
                 c = (void *)bar; p = (void *)(bar + (c[0] & 255)); n = c[1] >> 24; printf(", %d ports, %s:", n, p[1] & 1 ? "stopped" : "runs"); for (i = 0; i < n && i < 32; i++) { s = p[0x100 + i * 4]; if (s & 1) printf(" %d %s%s", i + 1, fast[(s >> 10 & 15) < 6 ? s >> 10 & 15 : 0], s & 2 ? "" : " (not in use)"); } printf(" | power"); for (i = 0; i < n && i < 32; i++) printf(" %x", p[0x100 + i * 4]); printf("\n"); } }
         if (!f && !(laihost_pci_readd(0, b, d, 0, 0x0C) >> 16 & 0x80)) break; }
 }
+/* for devices.c: device number i, asked from the devices themselves only when something was plugged in or out. what: a bit for each class of its parts; 14 a camera, 30 Bluetooth */
+static struct { int vid, pid; u32 what; char name[48]; EFI_HANDLE h[8]; int nh; } on_usb[32]; static int nusb;
+static int usb_look(void *a_) {
+    EFI_GUID g = { 0x2B2F68D6, 0x0CD2, 0x44CF, { 0x8E, 0x8B, 0xBB, 0xA2, 0x0B, 0x1B, 0x5B, 0x75 } }; static u8 was[18]; u64 n = 0, i, sum; static u64 last; EFI_HANDLE *h = 0; u8 *d = usb_d, *f = usb_f; int lastif = 99; memset(was, 0, 18);
+    if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h)) || !h) n = 0, h = 0; for (i = 0, sum = n + 1; i < n; i++) sum = sum * 1000003 + (u64)h[i]; if (sum != last) { last = sum; nusb = 0; for (i = 0; i < n && nusb < 32; i++) { UsbIo *u = usb_at(h[i], g); if (!u) continue; if (memcmp(was, d, 18) || f[2] <= lastif || !nusb) { memcpy(was, d, 18); on_usb[nusb].vid = d[8] | d[9] << 8; on_usb[nusb].pid = d[10] | d[11] << 8; on_usb[nusb].what = 0; on_usb[nusb].nh = 0; on_usb[nusb].name[0] = 0; if (leads((void *)u->String)) usb_name(u, was[15], on_usb[nusb].name, 40); nusb++; } lastif = f[2]; if (on_usb[nusb - 1].nh < 8) on_usb[nusb - 1].h[on_usb[nusb - 1].nh++] = h[i]; on_usb[nusb - 1].what |= f[5] == 0xE0 ? f[6] == 1 && f[7] == 1 ? 1u << 30 : 1 << 10 : f[5] < 16 ? 1u << f[5] : 0; } }
+    if (h) BS->FreePool(h); return 1;
+}
+int usb_each(int i, int *vid, int *pid, u32 *what, char *name) { if (!i) guarded(usb_look, 0, "the list of USB devices"); if (i >= nusb) return 0; *vid = on_usb[i].vid; *pid = on_usb[i].pid; *what = on_usb[i].what; strcpy(name, on_usb[i].name); return 1; }
+int usb_group(EFI_HANDLE h) { int i, k; for (i = 0; i < nusb; i++) for (k = 0; k < on_usb[i].nh; k++) if (on_usb[i].h[k] == h) return i; return -1; }      /* the device that this part belongs to */
 static int bluetooth(void *a_) {
     static const EFI_GUID g = { 0x2B2F68D6, 0x0CD2, 0x44CF, { 0x8E, 0x8B, 0xBB, 0xA2, 0x0B, 0x1B, 0x5B, 0x75 } }; static u8 was[18]; static char s[60]; u64 n = 0, i; EFI_HANDLE *h = 0; int found = 0, k, x, first = 1, dumb = 0; EFI_GUID a = g; u8 *d = usb_d, *f = usb_f, *e = usb_e;
     if (EFI_ERR(BS->LocateHandleBuffer(2, &a, 0, &n, &h)) || !h) n = 0, h = 0;

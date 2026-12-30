@@ -119,6 +119,7 @@ kernel/notify.c
 kernel/shot.c
 kernel/sound.c
 kernel/audio.c
+kernel/devices.c
 kernel/jingle.c
 kernel/wpa.c
 kernel/wifi.c

@@ -241,6 +241,7 @@ Nic *nic_find(void) {
 #ifdef NET_TESTWIFI
     wifi_nic();
 #endif
+    { int device_off(const char *); if (device_off("cable")) { snp_drop(); return nic_wifi(); } }
     for (again = 0; again < 2; again++) {
         if (!EFI_ERR(BS->LocateHandleBuffer(2, &gu, 0, &n, &h))) {
             for (i = 0; i < (int)n; i++) { memset(&one, 0, sizeof one); if (usb_open(h, (int)n, i, &one)) { BS->FreePool(h); return &one; } }
