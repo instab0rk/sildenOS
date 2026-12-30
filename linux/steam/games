@@ -28,15 +28,17 @@ def fill(root, done):
     for w in prop(root, '_NET_CLIENT_LIST'):
         if w in done: continue
         c = bytes(prop(w, 'WM_CLASS') or b'').lower().split(b'\0')
-        if not c[0]: continue
+        if not c[0]:                                                # not said yet, or never
+            late[w] = late.get(w, 0) + 1
+            if late[w] < 4: continue
         done.add(w); kind = prop(w, '_NET_WM_WINDOW_TYPE'); h = prop(w, 'WM_NORMAL_HINTS')
-        if c[0] in (b'steam', b'steamwebhelper', b'zenity', b'xterm') or c[-2] == b'steam' or (kind and kind[0] != atom('_NET_WM_WINDOW_TYPE_NORMAL')) or prop(w, 'WM_TRANSIENT_FOR'): continue
-        fixed = len(h) > 8 and h[0] & 48 == 48 and h[5:7] == h[7:9]; full = atom('_NET_WM_STATE_FULLSCREEN') in prop(w, '_NET_WM_STATE'); say(f'window of the game: {c[0].decode("utf8", "replace")[:60]}{", one size only" if fixed else ""}{", fills the screen" if full else ""}')
+        if c[0] in (b'steam', b'steamwebhelper', b'zenity', b'xterm') or c[1:2] == [b'steam'] or (kind and kind[0] != atom('_NET_WM_WINDOW_TYPE_NORMAL')) or prop(w, 'WM_TRANSIENT_FOR'): continue
+        fixed = len(h) > 8 and h[0] & 48 == 48 and h[5:7] == h[7:9]; full = atom('_NET_WM_STATE_FULLSCREEN') in prop(w, '_NET_WM_STATE'); say(f'window of the game: {c[0].decode("utf8", "replace")[:60] or "without a name"}{", one size only" if fixed else ""}{", fills the screen" if full else ""}')
         if fixed or full: continue
         m = Message(type=33, window=w, message_type=atom('_NET_WM_STATE'), format=32); m.l[0] = 1; m.l[1] = atom('_NET_WM_STATE_FULLSCREEN'); m.l[3] = 1; X.XSendEvent(D, root, 0, 0x180000, C.byref(m)); X.XSync(D, 0)
-was = 0; done = set(); D = X.XOpenDisplay(None); root = X.XDefaultRootWindow(D)
+was = 0; done = set(); late = {}; D = X.XOpenDisplay(None); root = X.XDefaultRootWindow(D)
 while True:
     g = game()
-    if g != was: say(f'@game {g}'); was = g; done = set()
+    if g != was: say(f'@game {g}'); was = g; done = set(); late.clear()
     if g: fill(root, done)
     time.sleep(.4)

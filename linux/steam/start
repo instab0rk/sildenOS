@@ -7,7 +7,7 @@ if [ "$1" = test ]; then
 python3 /silden/games 2>/dev/ttyS0 &
 # "game": something that looks like a game of Steam's, for tests: it opens a window of 500 x 500
 if [ "$1" = game ]; then
-  xterm -class steam -e sleep 60 & sleep 5; bash -c 'sleep 3; env -u WAYLAND_DISPLAY vkcube --wsi xcb >/tmp/cube 2>&1 & sleep 8; { echo display $DISPLAY; xwininfo -tree -root | tail -20; cat /tmp/cube; xwininfo -id $(xwininfo -tree -root | grep -i -m1 cube | grep -o "0x[0-9a-f]*" | head -1); } 2>&1 | head -40 | sed "s/^/test: /" > /dev/ttyS0; sleep 6; kill %1; true' reaper SteamLaunch AppId=77 --
+  xterm -class steam -e sleep 60 & sleep 5; bash -c 'sleep 3; env -u WAYLAND_DISPLAY vkcube >/tmp/cube 2>&1 & sleep 9; { echo display $DISPLAY; xwininfo -tree -root | tail -20; cat /tmp/cube;  } 2>&1 | grep "640x\|500x\|19[0-9][0-9]x\|display" | sed "s/^/test: /" > /dev/ttyS0; sleep 6; kill %1; true' reaper SteamLaunch AppId=77 --
   echo "test: the game has ended" > /dev/ttyS0; sleep 12; pkill -x labwc; exit; fi
 # "proton": is Windows' side of it in order? With a Proton that needs no account (GE-Proton, from GitHub), only for trials
 if [ "$1" = proton ]; then
