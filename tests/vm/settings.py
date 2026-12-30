@@ -9,7 +9,9 @@ def out(cmd): m = len(v.text()); v.run(cmd, '$ '); time.sleep(.3); return re.sub
 def keys(*k):
     m = len(v.text())
     for x in k: v.key(*x) if isinstance(x, tuple) else v.key(x); time.sleep(.12)
-    time.sleep(.5); return re.findall(r'settings: (.+)', v.text()[m:])
+    time.sleep(.5); e = time.time() + 2.5                       # taking the keyboard over takes a moment
+    while 'settings: ' not in v.text()[m:] and time.time() < e: time.sleep(.1)
+    time.sleep(.1); return re.findall(r'settings: (.+)', v.text()[m:])
 def is_(got, *want): assert got == list(want), (got, want); print('  ok  ', '; '.join(want), flush=True)
 def rel(dx, dy):
     while dx or dy: a = max(-6, min(6, dx)); b = max(-6, min(6, dy)); v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': x, 'value': n}} for x, n in (('x', a), ('y', b))]); dx -= a; dy -= b; time.sleep(.03)
