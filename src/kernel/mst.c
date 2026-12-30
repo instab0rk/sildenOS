@@ -16,7 +16,7 @@ static void noted(void) { u8 x = 16, b = 0; dock_get(0x2003, &b, 1); dock_put(b 
 static int talk_mst(int lct, const u8 *rad, int all, const u8 *q, int n, u8 *o, int max) {
     u8 m[48], h; int i, k = 0, got = 0, on = 0, wait; if (n > 32 || lct < 1 || lct > 8) return -1; for (i = 0; i < 4 && ready(); i++) noted();      /* left over from somebody else */
     m[k++] = (u8)(lct << 4 | (all ? 6 : lct - 1)); for (i = 0; i < lct / 2; i++) m[k++] = (u8)(rad[i * 2] << 4 | (i * 2 + 1 < lct - 1 ? rad[i * 2 + 1] : 0));
-    m[k++] = (u8)((all ? 0xC0 : 0) | (n + 1)); m[k] = 0xC0; m[k] |= crc4(m, k * 2 + 1); k++; memcpy(m + k, q, n); m[k + n] = crc8(q, n); if (!put_all(0x1000, m, k + n + 1)) { strcpy(mst_why, "it does not take messages"); return -1; }
+    m[k++] = (u8)((all ? 0xC0 : q[0] == 0x10 || q[0] == 0x11 ? 0x40 : 0) | (n + 1));      /* for every hub; for those on the way */ m[k] = 0xC0; m[k] |= crc4(m, k * 2 + 1); k++; memcpy(m + k, q, n); m[k + n] = crc8(q, n); if (!put_all(0x1000, m, k + n + 1)) { strcpy(mst_why, "it does not take messages"); return -1; }
     for (wait = 0; wait < 1500; wait++) {
         int len, b; if (!ready()) { udelay(1000); continue; } if (dock_get(0x1400, m, 48) < 48) { strcpy(mst_why, "its answer cannot be read"); return -1; }
         h = (u8)(3 + (m[0] >> 4) / 2); len = m[h - 2] & 63; b = m[h - 1]; if (h > 10 || len < 2 || h + len > 48 || (b & 15) != crc4(m, h * 2 - 1) || crc8(m + h, len - 1) != m[h + len - 1]) { noted(); strcpy(mst_why, "its answer is damaged"); return -1; }
@@ -48,4 +48,8 @@ int mst_find(MstPort *o, int max) {
     for (i = 0; i < n; i++) { MstPort *p = &o[i]; p->size = block(p, 0, p->ed) ? p->ed[126] && block(p, 128, p->ed + 128) ? 256 : 128 : 0; q[0] = 0x10; q[1] = (u8)(p->port << 4); if ((g = talk_mst(p->lct, p->rad, 0, q, 2, a, sizeof a)) >= 6) p->full = a[2] << 8 | a[3], p->free = a[4] << 8 | a[5]; }
     return n;
 }
+/* Which of the 64 places of the line belong to picture id: into the dock's table. Then the graphics chip changes over (dcn.c), the dock says that it saw that, and the hubs on the way hear how much it is */
+int mst_payload(MstPort *p, int id, int start, int slots) { u8 b[3], x = 1; int i; dock_put(0x2C0, &x, 1); b[0] = (u8)id; b[1] = (u8)start; b[2] = (u8)slots; if (dock_put(0x1C0, b, 3) < 0) return 0; for (i = 0; i < 40; i++) { if (dock_get(0x2C0, &x, 1) == 1 && x & 1) return 1; udelay(5000); } return 0; }
+int mst_act(void) { u8 x; int i; for (i = 0; i < 100; i++) { if (dock_get(0x2C0, &x, 1) == 1 && x & 2) return 1; udelay(5000); } return 0; }
+int mst_allocate(MstPort *p, int id, int pbn) { u8 q[5], a[64]; int i; q[0] = 0x11; q[1] = (u8)(p->port << 4); q[2] = (u8)id; q[3] = (u8)(pbn >> 8); q[4] = (u8)pbn; for (i = 0; i < 3; i++) if (talk_mst(p->lct, p->rad, 0, q, 5, a, sizeof a) >= 4) return 1; return 0; }
 void mst_end(void) { u8 x = 0; dock_put(0x111, &x, 1); udelay(20000); }

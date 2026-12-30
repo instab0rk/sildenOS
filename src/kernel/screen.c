@@ -2,6 +2,7 @@
 #include "kernel.h"
 #include "../font/fontdata.h"
 #include "edid.h"
+#include "dcn.h"
 
 typedef struct { u16 ch; u8 fg, bg; } Cell;
 static GOP *gop; static int mode_known;
@@ -229,7 +230,7 @@ static int common_mode(void) {
     for (m = 0; m < mode_count(); m++) { if (!size_of(&disp[lead], m, &w, &h) || w * h <= area || w * h < nw * nh / 4 * 3 || w > nw || h > nh) continue; for (i = 0; i < ndisp && (i == lead || mode_of(disp[i].g, w, h) >= 0); i++); if (i == ndisp) best = m, area = w * h; } return best;
 }
 /* While a monitor is lit that the firmware knows nothing of, the firmware must not change the laptop's resolution: it would set up the chip as if it were alone. The picture is made to fit instead */
-static int own_lit; static GOP own_g; static int fixed(GOP *g) { return own_lit && g != &own_g; }
+static int own_lit; static GOP own_g[DCN_PICS]; static int own_at(GOP *g) { int i; for (i = 0; i < own_lit; i++) if (g == &own_g[i]) return i; return -1; } static int fixed(GOP *g) { return own_lit && own_at(g) < 0; }      /* own_lit: how many of those there are */
 static EFI_STATUS set_mode(GOP *g, int m) { return fixed(g) && mode_known ? 1ULL << 63 | 3 : g->SetMode(g, m); }
 int mode_fixed(void) { return fixed(gop); }
 static int use_mode(int i) {
@@ -332,26 +333,27 @@ static int light(EFI_HANDLE c, u32 *a, int n, int dark) {
       note(n ? "asked for" : "asked for nothing special"); for (i = 0; i < n; i++) note(" %08x", a[i]); note(" (%d ms): %s\n", (int)(ticks_ms() - t), now_); }
     return gop ? lit & dark : 0;
 }
-/* A monitor that sildenOS lights itself: a screen like those of the firmware, with one resolution */
-u64 monitor_light(int i, u64 fb, u64 size, u8 *e, char *say, int n, int *w, int *h); void dcn_dark(void); extern int dcn_hz; static int own_con;
-static GOP_INFO own_i; static int own_i_hz; static EFI_EDID own_e; static u8 own_ed[256];
-static EFI_STATUS own_query(void *g, u32 m, u64 *n, GOP_INFO **f) { if (m || EFI_ERR(BS->AllocatePool(4, sizeof own_i, (void **)f))) return 1ULL << 63 | 2; **f = own_i; *n = sizeof own_i; return 0; }
+/* The monitors that sildenOS lights itself: screens like those of the firmware, with one resolution each */
+int monitor_light(int i, u64 fb, u64 size, int pitch, DcnPic *o, int max, char *say, int n); void dcn_dark(void); static int own_con;
+static GOP_INFO own_i[DCN_PICS]; static EFI_EDID own_e[DCN_PICS]; static DcnPic pics[DCN_PICS]; typedef struct { u32 MaxMode, Mode; GOP_INFO *Info; u64 InfoSize, FbBase, FbSize; } OwnMode; static OwnMode own_m[DCN_PICS];
+static EFI_STATUS own_query(void *g, u32 m, u64 *n, GOP_INFO **f) { if (m || EFI_ERR(BS->AllocatePool(4, sizeof **f, (void **)f))) return 1ULL << 63 | 2; **f = *((GOP *)g)->Mode->Info; *n = sizeof **f; return 0; }
 static EFI_STATUS own_blt(void *g, u32 *b, int op, u64 sx, u64 sy, u64 dx, u64 dy, u64 w, u64 h, u64 delta) { return 1ULL << 63 | 3; }
 static EFI_STATUS own_set(void *g, u32 m) { return m ? 1ULL << 63 | 3 : 0; }
 static int light_self(int dark) {
-    static struct { u32 MaxMode, Mode; GOP_INFO *Info; u64 InfoSize, FbBase, FbSize; } m; GOP_INFO *f; Disp *d; int i, w, h; u64 at = 0; if (own_lit || ndisp != 1 || !(f = gop->Mode->Info) || f->PixelFormat > 1 || f->PixelsPerScanLine < 1920) return 0;
-    for (i = 0; i < 5 && !at; i++) if (dark >> i & 1) { static char say[1200]; at = monitor_light(i, gop->Mode->FbBase, (u64)f->PixelsPerScanLine * f->VRes * 4, own_ed, say, sizeof say, &w, &h); own_con = i; note("%s", say); } if (!at) return 0;
-    own_i = *f; own_i_hz = dcn_hz; own_i.HRes = w; own_i.VRes = h; m.MaxMode = 1; m.Mode = 0; m.Info = &own_i; m.InfoSize = sizeof own_i; m.FbBase = at; m.FbSize = (u64)f->PixelsPerScanLine * h * 4; own_g = *gop; own_g.QueryMode = own_query; own_g.SetMode = own_set; *(void **)&own_g.Mode = &m; own_g.Blt = own_blt;
-    own_e.Size = own_ed[126] ? 256 : 128; own_e.Edid = own_ed; d = &disp[ndisp++]; memset(d, 0, sizeof *d); d->g = &own_g; d->e = &own_e; own_lit = 1; mode_known = 1; disp[0].in = 1; if (wanted > 0) { side_end(); monitor_show = wanted; lead = lead_for(wanted); gop = disp[lead].g; } if (!use_mode(best_mode())) use_mode(gop->Mode->Mode); if (wc_on && !video_wc()) klog("monitor: not all of its memory is fast\n"); redraw(); return 1;
+    GOP_INFO *f; Disp *d; int i, k, n = 0; u64 fb; pics[0].want = own_want; if (own_lit || ndisp != 1 || !(f = gop->Mode->Info) || f->PixelFormat > 1 || f->PixelsPerScanLine < 1920) return 0; fb = gop->Mode->FbBase;
+    for (i = 0; i < 5 && !n; i++) if (dark >> i & 1) { static char say[2400]; n = monitor_light(i, fb, (u64)f->PixelsPerScanLine * f->VRes * 4, f->PixelsPerScanLine, pics, DCN_PICS, say, sizeof say); own_con = i; note("%s", say); } if (!n) return 0;
+    for (k = 0; k < n; k++) { OwnMode *m = &own_m[k]; GOP *g = &own_g[k]; own_i[k] = *f; own_i[k].HRes = pics[k].w; own_i[k].VRes = pics[k].h; own_i[k].PixelsPerScanLine = pics[k].pitch; m->MaxMode = 1; m->Mode = 0; m->Info = &own_i[k]; m->InfoSize = sizeof *f; m->FbBase = fb + pics[k].off; m->FbSize = (u64)pics[k].pitch * pics[k].h * 4;
+        *g = *gop; g->QueryMode = own_query; g->SetMode = own_set; *(void **)&g->Mode = m; g->Blt = own_blt; own_e[k].Size = pics[k].size; own_e[k].Edid = pics[k].ed; d = &disp[ndisp++]; memset(d, 0, sizeof *d); d->g = g; d->e = &own_e[k]; }
+    own_lit = n; mode_known = 1; disp[0].in = 1; if (wanted > 0) { side_end(); monitor_show = wanted; lead = lead_for(wanted); gop = disp[lead].g; } if (!use_mode(best_mode())) use_mode(gop->Mode->Mode); if (wc_on && !video_wc()) klog("monitor: not all of its memory is fast\n"); redraw(); return 1;
 }
 /* ---- the sizes and rates of a screen, for the window and for "monitor size" ----
  * Sizes come from the firmware of the graphics chip, and it runs each of them at a rate of its own: UEFI has no way to ask for another one. The monitor's description says what would be possible.
  * Only a monitor that sildenOS lights itself (dcn.c) has rates to choose from. i: 0 the first screen (the laptop's), 1 the other one */
-int dcn_modes(const u8 *e, int size, MonMode *o, int max); static void au_mark(void), say_found(void); static MonMode sm_[64];
-static Disp *nth(int i) { int k = i ? far_disp() : own_disp(); return i < 0 || i > 1 || k < 0 || k >= ndisp ? 0 : &disp[k]; }
-static int modes_of(Disp *d) { return !d->e ? 0 : d->g == &own_g ? dcn_modes(d->e->Edid, d->e->Size, sm_, 64) : edid_modes(d->e->Edid, d->e->Size, sm_, 64); }
+static void au_mark(void), say_found(void); static MonMode sm_[64];
+static Disp *nth(int i) { int k, o = own_disp(); if (!i) return &disp[o]; for (k = 0; k < ndisp; k++) if (k != o && !--i) return &disp[k]; return 0; }
+static int modes_of(Disp *d) { return !d->e ? 0 : own_at(d->g) >= 0 ? dcn_modes(d->e->Edid, d->e->Size, sm_, 64, own_lit > 1) : edid_modes(d->e->Edid, d->e->Size, sm_, 64); }
 int screen_sizes(int i, int *o, int max) {
-    Disp *d = nth(i); int n = 0, k, m, w, h, own; if (!d) return 0; own = d->g == &own_g; k = own ? modes_of(d) : (int)d->g->Mode->MaxMode;
+    Disp *d = nth(i); int n = 0, k, m, w, h, own; if (!d) return 0; own = own_at(d->g) >= 0; k = own ? modes_of(d) : (int)d->g->Mode->MaxMode;
     for (m = 0; m < k; m++) { int j, at; if (own) w = sm_[m].w, h = sm_[m].h; else if (!size_of(d, m, &w, &h) || w < 800 || h < 600 || (fixed(d->g) && m != (int)d->g->Mode->Mode)) continue; for (j = 0; j < n && (o[j * 2] != w || o[j * 2 + 1] != h); j++); if (j < n || n == max) continue;
         for (at = n; at && (i64)o[at * 2 - 2] * o[at * 2 - 1] < (i64)w * h; at--) o[at * 2] = o[at * 2 - 2], o[at * 2 + 1] = o[at * 2 - 1]; o[at * 2] = w; o[at * 2 + 1] = h; n++; } return n;
 }
@@ -359,14 +361,14 @@ int screen_rates(int i, int w, int h, int *o, int max) { Disp *d = nth(i); int n
 /* what it shows now, what it is made for, and the fastest rate that it lists. hz: a second * 10, 0 not known. Back: 1 its size can be changed, 2 its rate too */
 int screen_now(int i, int *w, int *h, int *hz, int *nw, int *nh, int *most) {
     Disp *d = nth(i); int k, m; *w = *h = *hz = *nw = *nh = *most = 0; if (!d || !d->g->Mode->Info) return 0; *w = d->g->Mode->Info->HRes; *h = d->g->Mode->Info->VRes; if (!d->e || !edid_native(d->e->Edid, d->e->Size, nw, nh)) size_of(d, native_of(d), nw, nh);
-    m = modes_of(d); for (k = 0; k < m; k++) if (sm_[k].hz > *most) *most = sm_[k].hz; if (d->e && (k = edid_fastest(d->e->Edid, d->e->Size) * 10) > *most && k <= 5400) *most = k; *hz = d->g == &own_g ? own_i_hz : monitor_rate(*w, *h); return d->g == &own_g ? 2 : !fixed(d->g) && (side_on || d == &disp[lead]);
+    m = modes_of(d); for (k = 0; k < m; k++) if (sm_[k].hz > *most) *most = sm_[k].hz; if (d->e && (k = edid_fastest(d->e->Edid, d->e->Size) * 10) > *most && k <= 5400) *most = k; *hz = own_at(d->g) >= 0 ? pics[own_at(d->g)].hz : monitor_rate(*w, *h); return own_at(d->g) >= 0 ? 2 : !fixed(d->g) && (side_on || d == &disp[lead]);
 }
-static int own_again(int w, int h, int hz) {                          /* the monitor that is lit here goes dark, and comes back with another mode; if that does not work with the one from before */
-    int show = monitor_show, was = wanted, r; MonMode old = own_want; klog("monitor: %dx%d, %d.%d a second\n", w, h, hz / 10, hz % 10); au_mark(); side_end(); dcn_dark(); own_lit = 0; ndisp = 1; lead = 0; monitor_show = 0; gop = disp[0].g; if (!use_mode(best_mode())) use_mode(gop->Mode->Mode);
-    wanted = show; memset(&own_want, 0, sizeof own_want); own_want.w = w; own_want.h = h; own_want.hz = hz; found_[0] = 0; r = light_self(1 << own_con); if (!r) { own_want = old; light_self(1 << own_con); } wanted = was; say_found(); return r;
+static int own_again(int j, int w, int h, int hz) {                          /* the monitor that is lit here goes dark, and comes back with another mode; if that does not work with the one from before */
+    int show = monitor_show, was = wanted, r; MonMode old = pics[j].want; klog("monitor: %dx%d, %d.%d a second\n", w, h, hz / 10, hz % 10); au_mark(); side_end(); dcn_dark(); own_lit = 0; ndisp = 1; lead = 0; monitor_show = 0; gop = disp[0].g; if (!use_mode(best_mode())) use_mode(gop->Mode->Mode);
+    wanted = show; memset(&pics[j].want, 0, sizeof old); pics[j].want.w = w; pics[j].want.h = h; pics[j].want.hz = hz; if (!j) own_want = pics[0].want; found_[0] = 0; r = light_self(1 << own_con); if (!r) { pics[j].want = old; if (!j) own_want = old; light_self(1 << own_con); } wanted = was; say_found(); return r;
 }
 int screen_use(int i, int w, int h, int hz) {
-    Disp *d = nth(i); int m, a, b, ok; if (!d) return 0; if (d->g == &own_g) return own_again(w, h, hz); if (fixed(d->g)) return 0; if (d == &disp[lead]) return set_resolution(w, h); if (!side_on || in_other) return 0;
+    Disp *d = nth(i); int m, a, b, ok; if (!d) return 0; if (own_at(d->g) >= 0) return own_again(own_at(d->g), w, h, hz); if (fixed(d->g)) return 0; if (d == &disp[lead]) return set_resolution(w, h); if (!side_on || in_other) return 0;
     if ((m = mode_of(d->g, w, h)) < 0) return 0; ok = m == (int)d->g->Mode->Mode || !EFI_ERR(set_mode(d->g, m)); if (!ok) return 0; if (d->e && m == native_of(d)) w = h = 0; if (side_second) want_w = w, want_h = h; else far_w = w, far_h = h;
     size_of(d, m, &a, &b); in_other = 1; side_swap(); sys.xres = a; sys.yres = b; set_font(font_choice); side_swap(); in_other = 0; redraw(); return 1;
 }
@@ -403,10 +405,10 @@ int c_monitor(int c, char **v) {
         printf("%s" T_HI "Can you read this? Press Enter within 20 seconds." T_TEXT "\n", found_); redraw(); { u64 e = ticks_ms() + 20000; for (;;) { Key k = getkey(1000); if (k.ch == '\n') break; if (ticks_ms() > e) reboot(0); } }
     } else if (c > 1 && !strcmp(v[1], "window")) { win_open("screens", 0); return 0;
     } else if (c > 1 && !strcmp(v[1], "size")) {                      /* monitor size [1 | 2] [2560x1440[@60]] */
-        int at = c > 2 && (v[2][0] == '1' || v[2][0] == '2') && !v[2][1] ? v[2][0] - '1' : -1, j, s[80], q[32], w, h, hz, nw, nh, most, can, m; char *p = c > 3 && at >= 0 ? v[3] : c > 2 && at < 0 ? v[2] : 0, *z;
+        int at = c > 2 && v[2][0] >= '1' && v[2][0] <= '5' && !v[2][1] ? v[2][0] - '1' : -1, j, s[80], q[32], w, h, hz, nw, nh, most, can, m; char *p = c > 3 && at >= 0 ? v[3] : c > 2 && at < 0 ? v[2] : 0, *z;
         if (p) { if (at < 0) at = &disp[lead] == nth(1); w = strtoul(p, &z, 10); h = *z == 'x' ? strtoul(z + 1, &z, 10) : 0; hz = *z == '@' ? strtoul(z + 1, 0, 10) * 10 : 0; m = screen_rates(at, w, h, q, 32); for (j = 0; j < m && abs(q[j] - hz) > 9; j++); hz = j < m ? q[j] : m && !hz ? q[0] : hz;
             if (!screen_use(at, w, h, hz)) { printf(T_BAD "This screen does not take %s here." T_TEXT " What it has: monitor size\n", p); return 1; } monitor_save(); settings_save(); }
-        for (i = 0; i < 2; i++) if (nth(i)) { can = screen_now(i, &w, &h, &hz, &nw, &nh, &most); if (!hz && can < 2 && monitor_rate(w, h) == 0) { u64 e = ticks_ms() + 1100; while (ticks_ms() < e) { check_break(); BS->Stall(20000); } can = screen_now(i, &w, &h, &hz, &nw, &nh, &most); } screen_name(nth(i), n);
+        for (i = 0; i < ndisp; i++) if (nth(i)) { can = screen_now(i, &w, &h, &hz, &nw, &nh, &most); if (!hz && can < 2 && monitor_rate(w, h) == 0) { u64 e = ticks_ms() + 1100; while (ticks_ms() < e) { check_break(); BS->Stall(20000); } can = screen_now(i, &w, &h, &hz, &nw, &nh, &most); } screen_name(nth(i), n);
             printf("%d  %s" T_TEXT "  %dx%d", i + 1, n, w, h); if (hz) printf(", %d.%d pictures a second", hz / 10, hz % 10); printf(T_SUB "   made for %dx%d", nw, nh); if (most) printf(", up to %d a second", (most + 5) / 10); printf(T_TEXT "\n   "); m = screen_sizes(i, s, 40); for (j = 0; j < m; j++) { printf(" %dx%d", s[j * 2], s[j * 2 + 1]); if (can == 2) { int k, r = screen_rates(i, s[j * 2], s[j * 2 + 1], q, 32); for (k = 0; k < r; k++) printf("%c%d", k ? ',' : '@', (q[k] + 5) / 10); } } printf("\n");
             if (can < 2 && (m = nth(i)->e ? modes_of(nth(i)) : 0)) { printf(T_SUB "    the monitor itself lists:"); for (j = 0; j < m; j++) { if (!j || sm_[j].w != sm_[j - 1].w || sm_[j].h != sm_[j - 1].h) printf(" %dx%d@", sm_[j].w, sm_[j].h); else printf(","); printf("%d", (sm_[j].hz + 5) / 10); } printf(T_TEXT "\n"); } }
         printf(T_SUB "monitor size 1 1920x1080, or 1920x1080@60 where a rate can be chosen. Otherwise the graphics card's firmware sets the rate." T_TEXT "\n"); return 0;
