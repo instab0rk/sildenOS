@@ -789,8 +789,8 @@ snapshots stay, and the old source is copied to `/home/before-upgrade`.
 | `tools` | which there are |
 | `tools remove` | deletes them; what you made with them stays |
 
-Then these are commands like any other: `git`, `gcc`, `g++`, `make`, `python3`, `ld`, `objdump`, `patch`, `ssh`, `scp`, `less`, `xorriso`, `sgdisk` and more. `lx` opens a shell in which all of them are there, with pipes (`git log | less` does
-not work yet: it needs the whole screen). They see `/home`, not `/src`. `python` is still the small MicroPython with sildenOS' own functions, `python3` is the usual one, without pip.
+Then these are commands like any other: `git`, `gcc`, `g++`, `make`, `python3`, `ld`, `objdump`, `patch`, `ssh`, `scp`, `less`, `xorriso`, `sgdisk` and more. `lx` opens a shell in which all of them are there, with pipes.
+They see `/home`, not `/src`. `python` is still the small MicroPython with sildenOS' own functions, `python3` is the usual one, without pip.
 
 **Building sildenOS on sildenOS:**
 
