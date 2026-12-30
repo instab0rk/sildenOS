@@ -10,7 +10,8 @@ u64 mem_used(void); extern int ev_x, ev_y, screen_hold; extern u32 clip_count, c
 int web_running(void), web_frozen(void), web_able(char *why, int n), web_screen(int *w, int *h), web_news(int *a, int *b), web_begin(int w, int h, const char *x, char *why, int n), web_direct(void), web_how(int d); u32 *web_row(int y); void web_say(const char *s), web_painted(int seen), web_link(int on), web_size_tick(void), web_resize(int w, int h), web_freeze(int on), web_halt(void), web_goodbye(void), web_input(int dev, int t, int c, int v), web_every(int us); const char *web_ended(void); u32 web_frames(void); u64 web_rx(void);
 static const char CFG[] = "/system/browser.cfg", HAVE[] = "/system/linux/firefox.txt";
 static u8 down[256]; static char shares[20] = "home"; static int firefox_, at_boot, patience, buttons, wheel_rest, percent, installing, seen_it; static char note[300], version[40], doing[120], address[400];
-static void ldraw(Rect v); static void lkey(Key k);
+static void ldraw(Rect v); static void lkey(Key k); extern int steam_on; int steam_there(void);      /* steam_on: the tab shows Steam, in the Linux of vm.c, for as long as that runs */
+int steam_test;
 extern int locked; int linux_tab(void) { return !locked && firefox_ && sys.tabs[tile_front()].draw == ldraw; }      /* it has the keys */
 int tab_find(const char *n);
 static int there_(void) { return !locked && firefox_ && tile_shown(tab_find("WEB"), 0); }      /* on one of the screens */
@@ -34,7 +35,7 @@ static void none_held(void) { static const u8 m[] = { 29, 97, 42, 54, 56, 100, 1
 int kbd_held(int code);
 static void held_check(void) { static const u8 m[] = { 29, 97, 42, 54, 56, 100 }; int i; for (i = 0; i < 6; i++) if (down[m[i]] && !kbd_held(m[i])) key(m[i], 0), klog("firefox: key %d was still down\n", m[i]); }
 static void all_up(void) { int i; for (i = 1; i < 256; i++) if (down[i]) key(i, 0); }
-void linux_quit(void) { if (!seen_it) { web_say("off\n"); return; } all_up(); key(29, 1); key(16, 1); key(16, 0); key(29, 0); }
+void linux_quit(void) { if (!seen_it || steam_on) { web_say("off\n"); return; } all_up(); key(29, 1); key(16, 1); key(16, 0); key(29, 0); }
 /* from the built-in keyboard: which keys go down and up. The numbers are nearly the same as Linux's. 1: sildenOS does not get this one */
 int linux_scan(int sc, int e0, int up) {
     static const u8 ext[][2] = { { 0x1C, 96 }, { 0x1D, 97 }, { 0x35, 98 }, { 0x38, 100 }, { 0x47, 102 }, { 0x48, 103 }, { 0x49, 104 }, { 0x4B, 105 }, { 0x4D, 106 }, { 0x4F, 107 }, { 0x50, 108 }, { 0x51, 109 }, { 0x52, 110 }, { 0x53, 111 }, { 0x5D, 127 } };
@@ -77,10 +78,10 @@ static void step(const char *what) { if (nstage < 12) snprintf(stage[nstage].wha
 int linux_launch(char *o, int n) { int i, k, was = 0; if (!st_all) return 0; k = snprintf(o, n, "The start took %d.%d s:", st_all / 1000, st_all / 100 % 10); for (i = 0; i < nstage; i++) k += snprintf(o + k, n - k, "%s %s %d ms", i ? "," : "", stage[i].what, stage[i].ms - was), was = stage[i].ms; return k + snprintf(o + k, n - k, ". The programs worked %d ms, the disk %d ms for %d MB, the firmware %d ms for memory, asked %d times\n", st_cpu, st_disk, st_mb, st_mem, st_memn); }
 static void begin(int install) {
     begun = ticks_ms(); nstage = st_all = 0; lx_diskt = lx_diskn = lx_joined = lx_memt = lx_memn = 0;
-    share_folder(!strcmp(shares, "off") ? "" : !strcmp(shares, "downloads") ? "/home/downloads" : "/home"); clip_linux = clip_count - 1;
+    share_folder(steam_on || !strcmp(shares, "off") ? "" : !strcmp(shares, "downloads") ? "/home/downloads" : "/home"); clip_linux = clip_count - 1;
     char w[300], x[600]; Rect v = sys.view; note[0] = 0; if (web_running()) return; if (linux_tab()) tiles_sync(), v = sys.view; seen_it = 0; percent = 0; installing = install; strcpy(doing, install ? "starting" : "");
     if (install && sys.readonly) { strcpy(note, "This disk is read-only, so there is no place to keep Firefox. Install sildenOS on a disk first (install)."); return; }
-    snprintf(x, sizeof x, "tz=%s share=%s%s", kbd_layout_no() ? "Europe/Oslo" : "UTC", shares, install ? " install=1" : ""); if (!web_begin(v.w * sys.fw, v.h * sys.fh, x, w, sizeof w)) snprintf(note, sizeof note, "%s", w); if (sys.tabs[sys.tab].draw == ldraw) redraw();
+    snprintf(x, sizeof x, "tz=%s share=%s%s%s", kbd_layout_no() ? "Europe/Oslo" : "UTC", shares, install ? " install=1" : "", !steam_on ? "" : steam_test == 1 ? " app=test" : steam_test ? " app=proton" : ""); if (!web_begin(v.w * sys.fw, v.h * sys.fh, x, w, sizeof w)) snprintf(note, sizeof note, "%s", w); if (sys.tabs[sys.tab].draw == ldraw) redraw();
 }
 static void safe_address(const char *s, char *o, int n) { int k = 0; static const char hex[] = "0123456789ABCDEF"; if (!strstr(s, "://") && strncmp(s, "about:", 6)) k = snprintf(o, n, strchr(s, ' ') || !strchr(s, '.') ? "https://duckduckgo.com/?q=" : "https://"); for (; *s && k < n - 4; s++) if ((u8)*s <= 32 || (u8)*s > 126 || strchr("\"'\\`$;&|<>(){}*", *s) && *s != '&') o[k++] = '%', o[k++] = hex[(u8)*s >> 4], o[k++] = hex[*s & 15]; else o[k++] = *s; o[k] = 0; }
 /* a file of sildenOS, as Firefox sees it through the shared folder; 0 when it is not in there or the name is too long */
@@ -95,7 +96,7 @@ static u64 bye; static int again;
 /* Start+Q: Firefox is put away. It goes on for a while where nobody sees it, so that it and its Linux write everything to the disk, and so that a download
  * comes to its end; then Linux is held (vm_freeze) and costs memory, nothing else. Whoever looks at the tab again gets it back as it was */
 void disk_report(const char *when); static u64 rest_at, rest_from, rest_rx;
-void firefox_rest(void) { if (!web_running() || bye || rest_at) return; rest_at = rest_from = ticks_ms(); rest_rx = web_rx(); set_status(C_TEXT, installing ? "Firefox is still being installed; it goes on" : "Firefox is put away. Start+B brings it back"); }
+void firefox_rest(void) { if (!web_running() || bye || rest_at) return; if (steam_on) { set_status(C_TEXT, "Steam goes on. steam close ends it"); return; } rest_at = rest_from = ticks_ms(); rest_rx = web_rx(); set_status(C_TEXT, installing ? "Firefox is still being installed; it goes on" : "Firefox is put away. Start+B brings it back"); }
 static void wake(void) { if (!rest_at) return; if (web_frozen()) klog("firefox: goes on after %d s\n", (int)((ticks_ms() - rest_from) / 1000)); rest_at = 0; web_freeze(0); }
 void firefox_close(void);
 static void rest_tick(void) {
@@ -116,7 +117,7 @@ void linux_said(const char *s) {
     if (!strcmp(s, "up")) { web_say(net_online() ? "online\n" : "offline\n"); if (address[0]) { char m[420]; snprintf(m, sizeof m, "open %s\n", address); web_say(m); address[0] = 0; } }
     else if (!strncmp(s, "firefox ", 8)) { installing = 0; if (strcmp(version, s + 8)) { snprintf(version, sizeof version, "%s", s + 8); if (!sys.readonly) write_file(HAVE, version, strlen(version)); } }
     else if (!strcmp(s, "missing")) { version[0] = 0; if (!sys.readonly) remove_path(HAVE); }
-    else if (!strncmp(s, "progress ", 9)) { char *e; installing = 1; percent = (int)strtoul(s + 9, &e, 10); while (*e == ' ') e++; snprintf(doing, sizeof doing, "%s", e); }
+    else if (!strncmp(s, "progress ", 9)) { char *e; installing = !steam_on; percent = (int)strtoul(s + 9, &e, 10); while (*e == ' ') e++; snprintf(doing, sizeof doing, "%s", e); }
     else if (!strncmp(s, "report ", 7)) { if (!strcmp(s + 7, "end")) reporting = 0; else if (reporting) printf(T_TEXT "%s\n", s + 7); }
     else if (!strncmp(s, "at ", 3)) step(s + 3);
     else if (!strncmp(s, "failed ", 7)) snprintf(note, sizeof note, "%s", s + 7);
@@ -132,7 +133,7 @@ static void ldraw(Rect v) {
     fill(v, ' ', C_TEXT, C_BACK);
     if (web_running()) {
         if (installing) { int bw = v.w < 90 ? v.w - 10 : 72, x = v.x + (v.w - bw) / 2, i; center(v, y, C_HI, "INSTALLING FIREFOX"); for (i = 0; i < bw; i++) put(x + i, y + 3, i < bw * percent / 100 ? 0x2588 : 0x2591, i < bw * percent / 100 ? C_TEXT : C_LINE, C_BACK); snprintf(t, sizeof t, "%d%%  %s", percent, doing); center(v, y + 5, C_TEXT, t); center(v, y + 7, C_SUB, "It goes on while you use other tabs. Firefox opens here when it is done."); }
-        else center(v, y, C_TEXT, "Firefox is starting ..."); return; }
+        else center(v, y, C_TEXT, steam_on ? doing[0] ? doing : "Steam is starting ..." : "Firefox is starting ..."); return; }
     if (!web_able(why, sizeof why)) { center(v, y, C_HI, "FIREFOX CANNOT RUN YET"); center(v, y + 2, C_TEXT, why); if (strstr(why, "setup")) center(v, y + 4, C_TEXT, "Restart, press F2 when the Lenovo logo appears, look for \"AMD V(TM)\", \"SVM Mode\" or \"Virtualization\","), center(v, y + 5, C_TEXT, "set it to Enabled, and save with F10."); button(v, y + 8, "USE SILDENWEB, THE SMALL BUILT-IN BROWSER", -'b'); return; }
     center(v, y, C_HI, version[0] ? "FIREFOX IS CLOSED" : "FIREFOX IS NOT INSTALLED YET"); button(v, y + 3, version[0] ? "OPEN FIREFOX" : "INSTALL FIREFOX", -'\n');
     center(v, y + 7, C_SUB, version[0] ? "Enter does the same." : "Enter does the same. About 80 MB come from Mozilla; it needs an internet connection and takes a minute or two.");
@@ -153,10 +154,11 @@ static void note_tick(void) { if (note_at && (seen_it || !web_running() || ticks
 static int visible(void) { int w, h, i, x; if (!web_screen(&w, &h)) return 0; for (i = 1; i < 8; i++) { u32 *r = web_row(h * i / 8); if (r) for (x = 8; x < w; x += 16) if (r[x] & 0xffffff) return 1; } return 0; }      /* more than an empty screen */
 /* from the main loop: new pictures, and what has changed */
 void linux_tick(void) {
-    static int was, there, linked = -1; int y0, y1, run = web_running(), here = linux_tab(), shown = there_(); web_size_tick(); if (!firefox_ && !run) return; note_tick(); if (shown) wake(); else rest_tick();
-    if (bye && (!run || ticks_ms() - bye > 14000)) { if (run) web_halt(), run = 0; bye = 0; set_status(C_TEXT, "Firefox is closed"); if (again) { again = 0; begin(0); run = web_running(); was = 0; } redraw(); }
+    static int was, there, linked = -1; int y0, y1, run = web_running(), here = linux_tab(), shown = there_(); web_size_tick(); if (!firefox_ && !run) return; note_tick(); if (shown) wake(); else if (!steam_on) rest_tick();      /* Steam goes on out of sight: it may be fetching a game */
+    if (bye && (!run || ticks_ms() - bye > (steam_on ? 25000 : 14000))) { if (run) web_halt(), run = 0; bye = 0; set_status(C_TEXT, steam_on ? "Steam is closed" : "Firefox is closed"); if (again) { again = 0; begin(0); run = web_running(); was = 0; } redraw(); }
     if (web_frozen()) { if (there) all_up(), buttons = 0; there = 0; return; }
     if (there && !here && run && !bye) { all_up(); if (buttons) press(0), web_input(1, 0, 0, 0); } if (here && !there && run) none_held(); there = here; if (here && run) held_check();
+    if (steam_on && !run && was) { steam_on = 0; web_how(1); installing = 0; percent = 0; if (web_ended()[0]) klog("steam: %s\n", web_ended()); }
     if (run != was) { was = run; memset(down, 0, sizeof down); buttons = 0; linked = -1; if (!run) seen_it = 0; if (shown) redraw(); }
     if (run) { int on = net_online(); if (on != linked) { if (linked >= 0) web_say(on ? "online\n" : "offline\n"); linked = on; web_link(on); } }
     if (run && seen_it && clip_linux != clip_count) { clip_linux = clip_count; { int n; if (*clipboard() || clip_image(&n)) web_say("clip\n"); } }                /* copied in sildenOS: Firefox may paste it */
@@ -206,13 +208,14 @@ void boot_wait(void) {
 void linux_hint(void) { if (skipped) set_status(C_GW, "The last start stopped while Firefox was starting, so it was left out now. F5 opens it; log last shows what happened"); if (!sys.installer && !sys.safemode && !chosen && exists("/system/linux/system.img") != 1) set_status(C_GW, "Firefox is not on this disk: start from the USB stick and type upgrade"); }
 int c_web(int c, char **v) { char b[400] = ""; int i, n = 0; for (i = 1; i < c && n < 380; i++) n += snprintf(b + n, sizeof b - n, i > 1 ? " %s" : "%s", v[i]); firefox_open(b); return 0; }
 static int report(void) {
-    char t[400]; u32 f; u64 t0; int vm = !web_direct(); if (!web_running()) { printf("Firefox is not running. %s\n", web_ended()); return 0; } printf("Firefox %s, a picture so far: %s\n", version, seen_it ? "yes" : "no"); f = web_frames(); if (vm) vm_cores(0); t0 = ticks_ms(); while (ticks_ms() - t0 < 1000) getkey(20);
+    char t[400]; u32 f; u64 t0; int vm = !web_direct(); if (!web_running()) { printf("Firefox is not running. %s\n", web_ended()); return 0; } printf("%s %s, a picture so far: %s\n", steam_on ? "Steam" : "Firefox", steam_on ? "in its virtual machine" : version, seen_it ? "yes" : "no"); f = web_frames(); if (vm) vm_cores(0); t0 = ticks_ms(); while (ticks_ms() - t0 < 1000) getkey(20);
     t[0] = 0; if (vm) vmdev_state(t, sizeof t); printf("pictures: %u, %u in the last second;%s\n", web_frames(), web_frames() - f, *t ? t : " nothing waits"); if (vm) { void vm_late(char *, int); char u[600]; vm_cores(1); vm_pace(t, sizeof t); printf("when you last looked: %s\n", t); vm_late(u, sizeof u); printf("sleeping cores: %s\n", u); } { char u[600]; linux_keys(u, 300); printf("last keys, ms down + until Linux took it + until the next picture: %s\n", u); } { void steps_line(char *o, int n), clocks_line(char *o, int n), audio_line(char *o, int n), power_show(void); char u[600]; steps_line(u, sizeof u); printf("longest steps of the main core: %s\n", u); audio_line(u, sizeof u); printf("sound: %s\n", u); clocks_line(u, sizeof u); printf("clocks of the cores: %s\n", u); printf("%d\xc2\xb0""C\n", temperature(0)); power_show(); } reporting = 1; web_say("report\n"); t0 = ticks_ms(); while (reporting && web_running() && ticks_ms() - t0 < 12000) getkey(20);
     if (reporting) { reporting = 0; printf(T_BAD "It does not answer: it stands still." T_TEXT "\n"); if (vm) vm_cores(1); } printf("A photo of this helps to find out why something hangs.\n"); return 0;
 }
 const char *browser_get(int what) { static u64 at; static int there; if (!at || ticks_ms() - at > 2000) there = exists("/system/linux/system.img") == 1, at = ticks_ms(); return !there ? 0 : what == 0 ? firefox_ ? "firefox" : "silden" : what == 1 ? at_boot ? "on" : "off" : shares; }
 int c_browser(int c, char **v) {
     char why[300]; const char *x = c > 1 ? v[1] : "";
+    if (steam_on && c > 1 && strcmp(x, "close") && strcmp(x, "report")) { printf("Steam has the WEB tab. Close it first: steam close\n"); return 1; }
     if (!strcmp(x, "firefox") || !strcmp(x, "silden")) { if (*x == 'f' && exists("/system/linux/system.img") != 1) { printf("%s\n", missing); return 1; } set_mode(*x == 'f'); }
     else if (!strcmp(x, "boot") && c > 2) at_boot = strcmp(v[2], "off") != 0, save();
     else if (!strcmp(x, "share") && c > 2 && (!strcmp(v[2], "home") || !strcmp(v[2], "downloads") || !strcmp(v[2], "off"))) { strcpy(shares, v[2]); save(); if (web_running()) printf("This counts from the next start of Firefox (browser close, browser open).\n"); }
@@ -224,4 +227,14 @@ int c_browser(int c, char **v) {
     else if (c > 1) { printf("usage: browser [firefox | silden]   which one the WEB tab is\n       browser boot on | off       start Firefox with the PC, behind the splash screen\n       browser share home | downloads | off   which folder of sildenOS Firefox may use\n       browser how direct | vm     as a program of sildenOS, or in a virtual machine as before 1.82\n       browser tidy                removes the disk of that virtual machine, once Firefox has moved\n       browser install | open | close\n       browser report              what Firefox is doing (when something hangs)\n"); return 1; }
     if (exists("/system/linux/system.img") != 1) { printf("The WEB tab is sildenWEB. %s\n", missing); return 0; }
     printf("The WEB tab is " T_HI "%s" T_TEXT ".\n", firefox_ ? "Firefox" : "sildenWEB"); if (firefox_) printf("It runs %s. Shared folder: %s\n", web_direct() ? "as a program of sildenOS" : "in a virtual machine (browser how direct changes that)", !strcmp(shares, "off") ? "none" : !strcmp(shares, "downloads") ? "/home/downloads" : "/home, downloads go to /home/downloads"); if (version[0]) printf("Firefox %s is installed, %s, and %s with the PC.\n", version, web_running() ? "running" : "closed", at_boot ? "starts" : "does not start"); else printf("Firefox is not installed%s\n", web_able(why, sizeof why) ? "." : ", and cannot run:"); if (!web_able(why, sizeof why)) printf("%s\n", why); return 0;
+}
+
+/* ---- Steam: a first try. In the Linux of vm.c, in the place of Firefox, which has to be closed meanwhile. Everything of it is in /home/.steam ---- */
+int c_steam(int c, char **v) {
+    const char *x = c > 1 ? v[1] : ""; char why[300];
+    if (!strcmp(x, "close")) { if (!steam_on) { printf("Steam is not running.\n"); return 1; } firefox_close(); set_status(C_TEXT, "Steam is being closed"); return 0; }
+    if (!strcmp(x, "report")) { if (!steam_on) { printf("Steam is not running. %s\n", linux_ended()); return 0; } return report(); }
+    if (*x && strcmp(x, "test") && strcmp(x, "proton")) { printf("usage: steam [close | report | test]\n"); return 1; } if (steam_on) { go_tab("WEB"); redraw(); return 0; }
+    if (!steam_there()) { printf("Steam is not part of a release yet: its Linux is not in /home/.steam.\n"); return 1; } if (web_running()) { printf("Firefox is running. Close it first: browser close\n"); return 1; } if (!vm_able(why, sizeof why)) { printf("%s\n", why); return 1; }
+    if (!firefox_) set_mode(1); web_how(0); steam_on = 1; doing[0] = 0; address[0] = 0; go_tab("WEB"); steam_test = *x == 't' ? 1 : *x == 'p' ? 2 : 0; begin(0); if (!web_running()) { steam_on = 0; web_how(1); go_tab("TERMINAL"); printf("%s\n", note); return 1; } redraw(); return 0;
 }

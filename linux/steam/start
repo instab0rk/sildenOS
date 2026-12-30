@@ -1,0 +1,16 @@
+#!/bin/bash
+# starts Steam; the first time it is fetched from Valve. "test" instead: says what there is to draw with
+S=~/.steampkg; say() { echo "$*" > /dev/ttyS0 2>/dev/null || echo "$*"; }
+if [ "$1" = test ]; then
+  { echo "display $DISPLAY $WAYLAND_DISPLAY"; glxinfo -B 2>&1 | grep -i "renderer\|version string" | head -4; vulkaninfo --summary 2>&1 | grep -i "deviceName\|apiVersion\|driverName\|error"; t=${EPOCHREALTIME/./}; timeout 30 vkcube --c 200 > /tmp/cube 2>&1; r=$?; tail -3 /tmp/cube; echo "vkcube: $r after $(((${EPOCHREALTIME/./} - t) / 1000)) ms for 200 pictures"; /lib/ld-linux.so.2 --version | head -1; bwrap --unshare-all --ro-bind / / /bin/echo "containers work"; } 2>&1 | sed 's/^/test: /' > /dev/ttyS0
+  sleep 2; pkill -x labwc; exit; fi
+# "proton": is Windows' side of it in order? With a Proton that needs no account (GE-Proton, from GitHub), only for trials
+if [ "$1" = proton ]; then
+  { cd ~; if [ ! -d ge ]; then u=$(curl -fsSL https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases/latest | grep -o 'https://[^"]*x86_64[^"]*tar.gz\|https://[^"]*GE-Proton[0-9-]*.tar.gz' | head -1); echo "fetching $u"; mkdir ge; curl -fsSL "$u" | tar xz -C ge --strip-components=1; fi
+    cat ge/version; mkdir -p gepfx .local/share/Steam; export STEAM_COMPAT_DATA_PATH=~/gepfx STEAM_COMPAT_CLIENT_INSTALL_PATH=~/.local/share/Steam WINEDEBUG=err+all,fixme-all DXVK_LOG_LEVEL=info
+    for b in 64 32; do [ -e /silden/d3d$b.exe ] || continue; t=$SECONDS; timeout 200 python3 ge/proton run /silden/d3d$b.exe > d3d.txt 2>&1; echo "d3d$b.exe: $? after $((SECONDS - t)) s"; grep -v "^fsync\|^$" d3d.txt | grep "^[36][24] bits\|pictures in\|no Direct3D\|nothing to read\|DXVK:\|Traceback\|not found" | sort -u | head; done; cat /tmp/d3d.txt; echo "proton done"; } 2>&1 | sed 's/^/test: /' > /dev/ttyS0
+  sleep 2; pkill -x labwc; exit; fi
+if [ ! -x $S/usr/lib/steam/bin_steam.sh ]; then
+  say "@progress 0 Fetching Steam from Valve"; mkdir -p $S; curl -fsSL --retry 3 -o /tmp/steam.deb https://repo.steampowered.com/steam/archive/stable/steam_latest.deb && dpkg-deb -x /tmp/steam.deb $S || { say "@failed Steam could not be fetched"; pkill -x labwc; exit 1; }; rm -f /tmp/steam.deb; fi
+export STEAM_FRAME_FORCE_CLOSE=0 LIBGL_ALWAYS_SOFTWARE=1
+$S/usr/lib/steam/bin_steam.sh > ~/steam.log 2>&1; r=$?; say "steam ended with $r"; tail -5 ~/steam.log | sed 's/^/steam: /' > /dev/ttyS0; pkill -x labwc; exit $r

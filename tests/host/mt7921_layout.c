@@ -47,6 +47,14 @@ struct ps_req { struct { u8 bss_idx, pad[3]; } P hdr; struct { __le16 tag, len; 
 struct bl_event { u8 bss_idx, reason, pad[2]; } P;
 struct dbg_msg { __le16 id; u8 type, flag; __le32 value; __le16 len; u8 content[512]; } P;
 struct hw_txp { __le16 msdu_id[4]; struct { __le32 buf0; __le16 len0, len1; __le32 buf1; } P ptr[2]; } P;
+struct sta_rec_ba { __le16 tag, len; u8 tid, ba_type, amsdu, ba_en; __le16 ssn, winsize; } P;
+struct wtbl_ba { __le16 tag, len; u8 tid, ba_type, rsv0[2]; __le16 sn; u8 ba_en, ba_winsize_idx; __le16 ba_winsize; u8 peer_addr[6], rst_ba_tid, rst_ba_sel, rst_ba_sb, band_idx, rsv1[4]; } P;
+struct sta_rec_vht { __le16 tag, len; __le32 vht_cap; __le16 vht_rx_mcs_map, vht_tx_mcs_map; u8 rts_bw_sig, rsv[3]; } P;
+struct sta_rec_he { __le16 tag, len; __le32 he_cap; u8 t_frame_dur, max_ampdu_exp, bw_set, device_class, dcm_tx_mode, dcm_tx_max_nss, dcm_rx_mode, dcm_rx_max_nss, dcm_max_ru, punc_pream_rx, pkt_ext, rsv1; __le16 max_nss_mcs[3]; u8 rsv2[2]; } P;
+struct sta_rec_he_v2 { __le16 tag, len; u8 he_mac_cap[6], he_phy_cap[11], pkt_ext; __le16 max_nss_mcs[3]; } P;
+struct wtbl_vht { __le16 tag, len; u8 ldpc, dyn_bw, vht, txop_ps, rsv[4]; } P;
+struct bss_he { __le16 tag, len, he_rts_thres; u8 he_pe_duration, su_disable; __le16 max_nss_mcs[3]; u8 rsv[2]; } P;
+struct bss_color { __le16 tag, len; u8 enable, bss_color, rsv[2]; } P;
 static int bad;
 #define CHECK(expr, want) do { long g = (long)(expr); if (g != (want)) { printf("FAIL %-60s is %ld, wifi.c uses %d\n", #expr, g, want); bad++; } else n++; } while (0)
 int main(void) {
@@ -87,5 +95,9 @@ int main(void) {
     CHECK(sizeof(struct bcnft_req), 12); CHECK(offsetof(struct bcnft_req, bcnft.bcn_interval), 8); CHECK(offsetof(struct bcnft_req, bcnft.dtim_period), 10);
     CHECK(sizeof(struct ps_req), 12); CHECK(offsetof(struct ps_req, ps.ps_state), 8); CHECK(offsetof(struct rxfilter, bit_map), 12); CHECK(offsetof(struct rxfilter, bit_op), 16);
     CHECK(36 + offsetof(struct bl_event, reason), 37);
+    CHECK(sizeof(struct sta_rec_ba), 12); CHECK(offsetof(struct sta_rec_ba, ssn), 8); CHECK(sizeof(struct wtbl_ba), 28); CHECK(offsetof(struct wtbl_ba, ba_en), 10); CHECK(offsetof(struct wtbl_ba, ba_winsize), 12); CHECK(offsetof(struct wtbl_ba, peer_addr), 14); CHECK(offsetof(struct wtbl_ba, rst_ba_tid), 20); CHECK(offsetof(struct wtbl_ba, rst_ba_sb), 22);
+    CHECK(sizeof(struct sta_rec_vht), 16); CHECK(sizeof(struct sta_rec_he), 28); CHECK(offsetof(struct sta_rec_he, dcm_max_ru), 16); CHECK(offsetof(struct sta_rec_he, dcm_rx_max_nss), 15); CHECK(offsetof(struct sta_rec_he, pkt_ext), 18); CHECK(offsetof(struct sta_rec_he, max_nss_mcs), 20);
+    CHECK(sizeof(struct sta_rec_he_v2), 28); CHECK(offsetof(struct sta_rec_he_v2, he_phy_cap), 10); CHECK(offsetof(struct sta_rec_he_v2, pkt_ext), 21); CHECK(offsetof(struct sta_rec_he_v2, max_nss_mcs), 22); CHECK(sizeof(struct wtbl_vht), 12); CHECK(offsetof(struct wtbl_vht, vht), 6);
+    CHECK(sizeof(struct bss_he), 16); CHECK(offsetof(struct bss_he, he_pe_duration), 6); CHECK(offsetof(struct bss_he, max_nss_mcs), 8); CHECK(sizeof(struct bss_color), 8); CHECK(offsetof(struct rlm, center_chan), 5); CHECK(offsetof(struct rlm, bw), 7); CHECK(offsetof(struct sta_rec_state, vht_opmode), 9);
     printf("%d layout checks, %s\n", n + bad, bad ? "FAILED" : "ALL PASSED"); return bad != 0;
 }

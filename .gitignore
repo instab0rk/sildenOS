@@ -2,5 +2,7 @@
 /linux/system.img
 /linux/system.img.new
 /linux/tools.img
+/linux/steam.img
+/linux/steam.img.new
 /linux/tools.img.new
 __pycache__/

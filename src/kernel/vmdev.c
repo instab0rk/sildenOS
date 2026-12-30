@@ -48,7 +48,7 @@ static void done(int i, int k, int head, u32 len) { Q *q = &dev[i].q[k]; u8 *u =
 static u32 gather(Seg *s, int n, int w, void *d, u32 at, u32 len) { u32 got = 0; int i; for (i = 0; i < n && got < len; i++) { u32 k; if (s[i].w != w) continue; if (at >= s[i].n) { at -= s[i].n; continue; } k = s[i].n - at; if (k > len - got) k = len - got; if (w) memcpy(s[i].p + at, (u8 *)d + got, k); else memcpy((u8 *)d + got, s[i].p + at, k); got += k; at = 0; } return got; }
 
 /* ---- disks: files of ours. The second one only takes the room that is used: pieces of 1 MB, found through a table at its start ---- */
-enum { PIECE = 1 << 20, PIECES = 4096 };
+enum { PIECE = 1 << 20 }; extern int steam_on; static u32 pieces_ = 4096;      /* how large it looks to Linux: 4 GB, for Steam 128 GB (steam_on) */
 static EFI_FILE *file[2]; static u32 *table; static u32 npiece; static u64 pos[2];
 EFI_FILE *file_open(const char *path, int write);
 static int at(int k, u64 p) { if (pos[k] == p) return 1; pos[k] = ~0ULL; if (EFI_ERR(file[k]->SetPosition(file[k], p))) return 0; pos[k] = p; return 1; }
@@ -112,9 +112,9 @@ static void file_same(int k, int closing) {
     if (f->FileSize && same[k].size == f->FileSize && !memcmp(&same[k].mod, &f->Modify, 16)) return; for (i = 0; i < NCB; i++) if (blk[i].m && blk[i].k == k) blk_void(&blk[i]);
 }
 static int data_rw(u64 p, u8 *b, u64 n, int write) {
-    while (n) { u32 i = (u32)(p / PIECE), o = (u32)(p % PIECE); u64 k = PIECE - o; if (k > n) k = n; if (i >= PIECES) return 0;
-        if (!table[i]) { if (!write) { memset(b, 0, k); goto on; } { static u8 *z; u64 np = PIECES * 4 + (u64)npiece * PIECE; if (!z) z = calloc(1, PIECE); if (!z || !rw(1, np, z, PIECE, 1)) return 0; table[i] = ++npiece; if (!rw(1, i * 4, (u8 *)&table[i], 4, 1)) return 0; } }
-        if (!rw(1, PIECES * 4 + (u64)(table[i] - 1) * PIECE + o, b, k, write)) return 0;
+    while (n) { u32 i = (u32)(p / PIECE), o = (u32)(p % PIECE); u64 k = PIECE - o; if (k > n) k = n; if (i >= pieces_) return 0;
+        if (!table[i]) { if (!write) { memset(b, 0, k); goto on; } { static u8 *z; u64 np = pieces_ * 4 + (u64)npiece * PIECE; if (!z) z = calloc(1, PIECE); if (!z || !rw(1, np, z, PIECE, 1)) return 0; table[i] = ++npiece; if (!rw(1, i * 4, (u8 *)&table[i], 4, 1)) return 0; } }
+        if (!rw(1, pieces_ * 4 + (u64)(table[i] - 1) * PIECE + o, b, k, write)) return 0;
     on: p += k; b += k; n -= k; } return 1;
 }
 /* a map counts only when it shows the same as the firmware: at the start, in the middle and at the end of the file. For the disk that is written once is
@@ -164,9 +164,10 @@ static struct { u32 dst; u16 port, dport; u8 proto, us; u64 t; } nat[NNAT]; stat
 static u16 be(u16 x) { return x << 8 | x >> 8; }
 static u32 sum(const void *p, int n, u32 s) { const u8 *b = p; for (; n > 1; n -= 2, b += 2) s += b[0] << 8 | b[1]; if (n) s += b[0] << 8; return s; }
 static u16 fold(u32 s) { while (s >> 16) s = (s & 0xffff) + (s >> 16); return (u16)~s; }
+void lxnet_moved(void);      /* something is being fetched: the main core looks after the network all the time */
 static void to_linux(const u8 *f, int n) {
     static Seg s[20]; static u8 h[12 + 1600]; int k, head; if (n > 1600) return; memset(h, 0, 12); h[10] = 1; memcpy(h + 12, f, n); if ((k = take(&dev[NET].q[0], s, 20, &head)) < 0) return;
-    done(NET, 0, head, gather(s, k, 1, h, 0, 12 + n)); vm_rx += n;
+    done(NET, 0, head, gather(s, k, 1, h, 0, 12 + n)); vm_rx += n; lxnet_moved();
 }
 /* an IP packet to Linux: f has 34 free bytes in front of the n */
 static void ip_linux(u32 src, int pr, u8 *f, int n) { static u16 id; u8 *ip = f + 14; memcpy(f, mac_vm, 6); memcpy(f + 6, mac_us, 6); f[12] = 8; f[13] = 0; memset(ip, 0, 20); ip[0] = 0x45; *(u16 *)(ip + 2) = be(20 + n); *(u16 *)(ip + 4) = be(++id); ip[8] = 63; ip[9] = pr; *(u32 *)(ip + 12) = src; *(u32 *)(ip + 16) = IP_VM; *(u16 *)(ip + 10) = be(fold(sum(ip, 20, 0))); to_linux(f, n + 34); }
@@ -346,10 +347,11 @@ void vmdev_start(char *cmd, int cn, const char *root, const char *data, int w, i
     int i, n = (int)strlen(cmd); u64 b[80]; memset(dev, 0, sizeof dev); memset(nat, 0, sizeof nat); memset(res, 0, sizeof res); shown_ = 0; nlate = 0; st_n[0] = st_n[1] = st_miss = st_direct = 0; st_us = 0; own = by_fw = full_ = held = 0; calm = st_wus = st_fus = st_worst = st_fworst = 0; st_w = st_f = st_g = 0; st_gworst = 0; fat_unmap(0); fat_unmap(1); st_b = st_ms = 0; evh[0] = evh[1] = evt[0] = evt[1] = 0; vm_y0 = vm_y1 = 0; vm_rx = vm_tx = 0; vm_frames = 0; slot = 0; asked_ = 0; memset(&pace, 0, sizeof pace); last_ = pace; scrw = w &= ~7; scrh = h; pos[0] = pos[1] = ~0ULL;
     dev[BALLOON].on = dev[NET].on = dev[RNG].on = 1; if (w) dev[SHARE].on = 1, *(u16 *)dev[SHARE].cfg = 6, memcpy(dev[SHARE].cfg + 2, "silden", 6); if (w) dev[GPU].on = dev[KEYS].on = dev[PTR].on = 1, rowbuf = calloc(w + 16, 4); dev[GPU].cfg[8] = 1; memcpy(dev[NET].cfg, mac_vm, 6); dev[NET].cfg[6] = 1; npend = 0; if (w && audio_volume(0) >= 0) dev[SOUND].on = 1, *(u32 *)(dev[SOUND].cfg + 4) = 1;      /* one stream */
     if (root && (file[0] = file_open(root, 0))) { file_same(0, 0); EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; u64 l = sizeof b; if (!EFI_ERR(file[0]->GetInfo(file[0], &g, &l, f))) { *(u64 *)dev[ROOT].cfg = f->FileSize / 512; dev[ROOT].on = 1; } }
-    if (data && (table = calloc(PIECES, 4)) && (file[1] = file_open(data, 1))) { EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; u64 l = sizeof b, size = EFI_ERR(file[1]->GetInfo(file[1], &g, &l, f)) ? 0 : f->FileSize; int ok = 1; dataname = data; snprintf(file_locked[0], 64, "%s", data); ndirty = nfl = wbad = 0; file_same(1, 0);
-        if (size < PIECES * 4) ok = rw1(1, 0, (u8 *)table, PIECES * 4, 1) && !EFI_ERR(file[1]->Flush(file[1]));      /* a new one: an empty table, before anything else */
-        else { if (fat_map(1, data) && fat_size(1) == size && (proved || proof(1, size))) own = proved = 1; else fat_unmap(1), ok = !proved; ok = ok && rw_file(1, 0, (u8 *)table, PIECES * 4, 0); }      /* once it was written directly, the firmware may not know what is there */
-        for (npiece = 0, i = 0; i < PIECES; i++) if (table[i] > npiece) npiece = table[i]; fend = PIECES * 4 + (u64)npiece * PIECE; if (size > PIECES * 4 && npiece > size / PIECE + 1) ok = 0; if (ok) { *(u64 *)dev[DATA].cfg = (u64)PIECES * PIECE / 512; dev[DATA].on = 1; roomy(); } else klog("vm: the disk of Linux cannot be used\n"); }
+    pieces_ = steam_on ? 131072 : 4096; if (steam_on) full_ = 1, proved = 0;
+    if (data && (table = calloc(pieces_, 4)) && (file[1] = file_open(data, 1))) { EFI_FILE_INFO *f = (void *)b; EFI_GUID g = G_FINFO; u64 l = sizeof b, size = EFI_ERR(file[1]->GetInfo(file[1], &g, &l, f)) ? 0 : f->FileSize; int ok = 1; dataname = data; snprintf(file_locked[0], 64, "%s", data); ndirty = nfl = wbad = 0; file_same(1, 0);
+        if (size < pieces_ * 4) ok = rw1(1, 0, (u8 *)table, pieces_ * 4, 1) && !EFI_ERR(file[1]->Flush(file[1]));      /* a new one: an empty table, before anything else */
+        else { if (fat_map(1, data) && fat_size(1) == size && (proved || proof(1, size))) own = proved = 1; else fat_unmap(1), ok = !proved; ok = ok && rw_file(1, 0, (u8 *)table, pieces_ * 4, 0); }      /* once it was written directly, the firmware may not know what is there */
+        for (npiece = 0, i = 0; i < (int)pieces_; i++) if (table[i] > npiece) npiece = table[i]; fend = pieces_ * 4 + (u64)npiece * PIECE; if (size > pieces_ * 4 && npiece > size / PIECE + 1) ok = 0; if (ok) { *(u64 *)dev[DATA].cfg = (u64)pieces_ * PIECE / 512; dev[DATA].on = 1; roomy(); } else klog("vm: the disk of Linux cannot be used\n"); }
     if (dev[ROOT].on) map_it(root);
     for (i = ROOT; i <= DATA; i++) *(u32 *)(dev[i].cfg + 12) = 126, *(u32 *)(dev[i].cfg + 20) = 512;
     for (i = 0; i < ND; i++) if (dev[i].on) n += snprintf(cmd + n, cn - n, " virtio_mmio.device=512@0x%x:%d", (u32)VM_MMIO + i * 512, irq_[i]); running = 1;
