@@ -1,5 +1,11 @@
 # What is new
 
+## 1.92
+- **Wi-Fi 6, and downloads many times as fast.** The driver for MediaTek cards now speaks 802.11ax and ac, uses channels of up to 80 MHz, and sends and takes many packets at once (block ack). Before, it was 802.11n on 20 MHz, one packet at a time. On a Yoga 6 a download went from about 14 to between 85 and 121 Mbit/s, which was all that the internet line gave.
+- **When an access point does not get along with the newest standard, the next older one is tried by itself**, also when it joins but nothing gets through. `wifi standard ax`, `ac`, `n` or `old` says what is the newest to use.
+- **`wifi` shows the standard, the speed of the link and lost packets.**
+- **A command `steam` is there, but Steam is not part of a release yet.** It needs files that are still being made.
+
 ## 1.91
 - **Several monitors at a docking station.** On laptops with AMD Ryzen 4000 to 7030, sildenOS lights up to three monitors behind one cable, before the login page or when they are plugged in. An ultrawide one gets its full 3840x1080. Tried on a Yoga 6 with an HP USB-C Dock G5.
 - **Every screen can stand where you want it**: left, right, above or below any other. Drag them in the window (Start+Shift+M), or type `monitor 3 right of 2`. It is remembered for each monitor, so home and work can differ.

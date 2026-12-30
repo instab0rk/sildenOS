@@ -8,6 +8,7 @@
  * timer), the old interrupt controller for devices (two 8259), a clock, and a serial port that carries text.
  * AMD's manual, volume 2, chapter 15 and appendix B, describes what the numbers in here mean. */
 #include "vm.h"
+extern int steam_on;
 u64 rdmsr_(u32 m); void wrmsr_(u32 m, u64 v); u64 rdtsc_(void); extern i64 tsc_off[]; int thread_id(void); u64 cr4_(void); void cr4_set(u64); void sidt_(void *p); void lidt_(void *p); u64 cs_(void); void pause_(void); void fpu_(void); int xchg_(volatile int *p, int v); long long js_wall_ms(void);
 void vm_doze(volatile u32 *p, u32 seen); void vm_enter(u64 vmcb, u64 *regs, u64 host); void vm_hlt(void); void vm_window(void); void vm_irq(void); void cpuid2(u32 leaf, u32 sub, u32 *out); void or_(volatile u32 *p, u32 bits); void clr_(volatile u32 *p, u32 bits); u64 xgetbv_(void); void xsetbv_(u64 v); int smp_threads(void); extern int *nobreak; extern volatile int brk_flag; extern u32 vm_frames; void vm_rest(int ms);
 void power_here(u32 *seen);                                                  /* power.c: how fast this core may run */
@@ -347,16 +348,19 @@ void vm_halt(void) { if (M.on) { vm_stop(); vm_free(); } }
 /* asks Linux to close Firefox and write everything to its disk (linux/system/init listens on the serial port), and waits a while for that */
 void vm_say(const char *q) { if (!M.on || M.stop || M.quiet) return; lock(&M.plock); while (*q) { int n = (M.rxh + 1) & 1023; if (n == M.rxt) break; M.rx[M.rxh] = *q++; M.rxh = n; } unlock(&M.plock); uart_line(); }
 void linux_quit(void);
-void vm_goodbye(void) { int said = 0; u64 t = ticks_ms(); if (!M.on || M.stop || M.quiet || !vm_frames) return; vm_freeze(0); set_status(C_TEXT, "Firefox is being closed ..."); redraw(); linux_quit(); while (M.on && !M.stop && ticks_ms() - t < 14000) { vm_poll(); vm_rest(2); if (!said && ticks_ms() - t > 9000) said = 1, vm_say("off\n"); }      /* first as if somebody pressed Ctrl+Q, so that Firefox remembers its pages */ set_status(C_TEXT, "Ready"); }
+void vm_goodbye(void) { int said = 0; u64 t = ticks_ms(); if (!M.on || M.stop || M.quiet || !vm_frames) return; vm_freeze(0); set_status(C_TEXT, steam_on ? "Steam is being closed ..." : "Firefox is being closed ..."); redraw(); linux_quit(); while (M.on && !M.stop && ticks_ms() - t < 14000) { vm_poll(); vm_rest(2); if (!said && ticks_ms() - t > 9000) said = 1, vm_say("off\n"); }      /* first as if somebody pressed Ctrl+Q, so that Firefox remembers its pages */ set_status(C_TEXT, "Ready"); }
 static char ended_[300]; void linux_said(const char *s); void firefox_open(const char *what);
 const char *linux_ended(void) { return ended_; }
 int vm_task(int job) { int i; if (M.on) for (i = 0; i < M.n; i++) if (M.v[i].task == job) return 1; return 0; }
 int vm_load(u64 *ms) { int i, n = 0; u64 one; *ms = 0; if (M.on) for (i = 0; i < M.n; i++) n += task_load(M.v[i].task, &one) * 10, *ms += one; return n; }
 int linux_memory(void) { return M.on ? (int)M.given * 2 : 0; }
+/* Steam: its own kernel, image and disk, in /home/.steam */
+int steam_on; static const char STK[] = "/home/.steam/kernel", STI[] = "/home/.steam/steam.img", STD_[] = "/home/.steam/disk.img"; int steam_there(void) { return exists(STK) == 1 && exists(STI) == 1; }
 int linux_begin(int w, int h, const char *extra, char *why, int n) {
-    u64 mb = sys.mem_total >> 20; ended_[0] = 0; if (M.on) return 1; mb = mb > 4096 ? mb - 2048 : mb / 2; if (mb < 256) mb = 256; if (exists("/system/linux/system.img") != 1) { snprintf(why, n, "/system/linux/system.img is not on this disk: start from the USB stick and type upgrade"); return 0; }
+    u64 mb = sys.mem_total >> 20; ended_[0] = 0; if (M.on) return 1; mb = mb > 4096 ? mb - 2048 : mb / 2; if (mb < 256) mb = 256; if (steam_on && !steam_there()) { snprintf(why, n, "Steam's Linux is not in /home/.steam"); return 0; } if (!steam_on && exists("/system/linux/system.img") != 1) { snprintf(why, n, "/system/linux/system.img is not on this disk: start from the USB stick and type upgrade"); return 0; }
     { char *t = read_file("/system/linux/linux.cfg", 0), v[40], cmd[600]; int cores = 0, r; if (t) { if (cfg_get(t, "mb", v, 40)) mb = atoi(v); if (cfg_get(t, "cores", v, 40)) cores = atoi(v); }
       snprintf(cmd, sizeof cmd, "quiet root=/dev/vda ro rootfstype=squashfs init=/silden/init keymap=%s %s", sys.keymap, extra); if (!cores) { cores = smp_threads() * 2 / 3; if (cores < 1) cores = 1; } if (t) { char *a = strstr(t, "append="); if (a) { int l = 0; a += 7; while (a[l] && a[l] != 13 && a[l] != 10) l++; snprintf(cmd + strlen(cmd), sizeof cmd - strlen(cmd), " %.*s", l > 300 ? 300 : l, a); } } free(t);
+      if (steam_on) { if (sys.readonly) { snprintf(why, n, "this disk is read-only"); return 0; } return vm_start(STK, 0, mb, cores, cmd, STI, STD_, w, h, why, n); }
       r = vm_start("/system/linux/kernel", 0, mb, cores, cmd, "/system/linux/system.img", sys.readonly ? 0 : "/system/linux/data.img", w, h, why, n); return r; }
 }
 /* did it end by itself? Then everything back. The last lines it wrote go to the log */

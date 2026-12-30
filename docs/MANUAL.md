@@ -565,16 +565,20 @@ no Linux underneath and no virtual machine. sildenOS answers what it asks an ope
 the password) and joined at every start. `wifi` shows the state, `wifi scan` lists networks, `wifi off` / `wifi on`,
 `wifi forget`, `wifi country XX` (radio rules, default NO). Wired and USB connections are used first when present.
 
+**Speed:** up to Wi-Fi 6 (802.11ax) with two streams on 80 MHz, 1200 Mbit/s on the link; ac and n where the access point has no more. Frames come and go in
+bundles (block ack, up to 256), and are put in order again (`src/kernel/wifi_fast.h`). `wifi` shows what is in use. A network that refuses the newest standard,
+or where nothing gets through within 20 seconds, is tried with the next older one. `wifi standard ax | ac | n | old` sets the newest to use (`old`: 802.11n on
+20 MHz without block ack, as before 1.92); it is kept in `/system/wifi.cfg`. 160 MHz, 6 GHz and WPA3 are not there yet.
+
 **Hidden networks:** `wifi connect <name>`, or `wifi connect` and then `h` (or the number of a `(hidden)` line) and the
 name. The name must be exact, also capital letters. The card then asks for that name on every channel. On radar channels
 (52-144) it may only listen, so there the name is tried on the hidden networks heard. A hidden network is saved as
 hidden; from then on the laptop sends its name out whenever it looks for it, as every system does.
 
-- Works with WPA2-Personal (CCMP) and open networks, with 802.11n at 20 MHz (two streams). No 802.11ac/ax speeds or
-  frame aggregation yet. 5 GHz channels 36-165 (149-165 at 25 mW, as Norway allows).
+- Works with WPA2-Personal (CCMP) and open networks, with two streams. 5 GHz channels 36-165 (149-165 at 25 mW, as Norway allows).
   WPA2/WPA3 mixed networks work through their WPA2 side. WPA3-only, protected-management-frames-required,
   enterprise (802.1X), WEP and WPA1 networks are refused with a message.
-- The driver is new and was written without the card at hand. Every step goes to `/system/wifi.log` on the boot disk
+- Every step goes to `/system/wifi.log` on the boot disk
   (`wifi log` shows it). If the card stops the start, the next start skips Wi-Fi; `wifi on` tries again.
   Starting the card and joining go on in the background. `log` has a line "slow: ..." for whatever held up keys and the screen for a tenth of a second.
 - The card runs MediaTek's firmware from `/system/firmware` (`assets/firmware/mediatek`, redistributable, see its licence).

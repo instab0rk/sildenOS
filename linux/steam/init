@@ -1,0 +1,32 @@
+#!/bin/bash
+# The first program of the Linux that Steam runs in: prepares what Steam needs, fetches it from Valve the first time, starts it, and switches off when it is closed.
+# It talks with sildenOS over the serial port, as linux/system/init does: @up, @progress <percent> <text>, @failed <text>; from there: online, offline, off
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t devtmpfs dev /dev 2>/dev/null; mkdir -p /dev/pts /dev/shm; mount -t devpts devpts /dev/pts -o gid=5,mode=620,ptmxmode=666; mount -t tmpfs tmpfs /dev/shm -o mode=1777
+mount -t tmpfs tmpfs /run -o mode=755; mount -t tmpfs tmpfs /var -o mode=755; mkdir -p /var/tmp /var/lib /var/log /var/cache /sys/fs/cgroup; chmod 1777 /var/tmp; mount -t cgroup2 cgroup2 /sys/fs/cgroup
+exec > /dev/ttyS0 2>&1; stty -echo < /dev/ttyS0; chmod 666 /dev/ttyS0
+opt() { sed -n "s/.*\\b$1=\\([^ ]*\\).*/\\1/p" /proc/cmdline; }
+off() { sync; umount /home 2>/dev/null || mount -o remount,ro /home; printf "\\$(printf %o "$1")" | dd of=/dev/port bs=1 seek=1488 2>/dev/null; sleep 5; }
+trap '' INT TERM
+user() { setpriv --reuid=1000 --regid=1000 --init-groups --inh-caps=-all "$@"; }
+hostname sildenOS; mkdir -p /run/user/1000 /run/dbus /run/udev /run/lock; chown 1000:1000 /run/user/1000; chmod 700 /run/user/1000; chmod 1777 /run/lock
+ulimit -n 524288; echo 1048576 > /proc/sys/vm/max_map_count
+( while read -r word rest; do case $word in
+    online) : > /run/online ;; offline) rm -f /run/online ;;
+    off) : > /run/ending; pkill -TERM -u 1000 -x steam; ( sleep 8; pkill -TERM -x labwc ) & ;;
+  esac; done < /dev/ttyS0 ) &
+echo "@up"
+ip link set lo up; ip addr add 10.77.0.2/24 dev eth0; ip link set eth0 up; ip route add default via 10.77.0.1
+$(command -v systemd-udevd || ls /usr/lib/systemd/systemd-udevd) --daemon; udevadm trigger --action=add &
+if [ -b /dev/vdb ]; then blkid /dev/vdb >/dev/null 2>&1 || { echo "making the file system"; mkfs.ext4 -q -m 0 -E lazy_itable_init=1,lazy_journal_init=1,nodiscard -J size=64 /dev/vdb; }
+  e2fsck -p /dev/vdb >/dev/null 2>&1; mount /dev/vdb /home -o noatime,commit=15 || { echo "@failed the disk for Steam cannot be used"; off 1; }
+else echo "no disk: nothing stays"; mount -t tmpfs tmpfs /home; fi
+mkdir -p /home/silden /home/tmp; chown 1000:1000 /home/silden; chmod 1777 /home/tmp; rm -rf /home/tmp/* 2>/dev/null; mount --bind /home/tmp /tmp
+for i in $(seq 100); do [ -e /run/online ] && break; sleep .2; done
+udevadm settle -t 5; chmod 666 /dev/ttyS0; SEATD_VTBOUND=0 seatd -u silden -g silden -l error & sleep .1
+cat > /run/env <<END
+export HOME=/home/silden USER=silden LOGNAME=silden SHELL=/bin/bash XDG_RUNTIME_DIR=/run/user/1000 LIBSEAT_BACKEND=seatd LANG=C.UTF-8 TZ=$(opt tz) PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 XKB_DEFAULT_LAYOUT=$(k=$(opt keymap); echo ${k:-us}) XDG_CURRENT_DESKTOP=sildenOS
+END
+echo "ready after $(cut -d' ' -f1 /proc/uptime) s"
+user /bin/bash /silden/session $(opt app); r=$?; echo "Steam ended ($r)"; [ -e /run/ending ] && r=0; off $((r ? 1 : 42))

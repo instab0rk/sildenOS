@@ -187,7 +187,7 @@ Tcp *tcp_begin(u32 ip, int port); int tcp_state(Tcp *t), tcp_push(Tcp *t, const 
 /* an answer of the name server to one of ours (net.c) */
 int lxnet_udp(int port, const u8 *p, int len) { int i; for (i = 0; i < NNET; i++) { Net_ *n = nets[i]; if (n && n->udp && n->want == W_OPEN && n->lport == port) { u16 h = (u16)len; u8 b[1502]; if (len > 1500 || NRX - (n->rw - n->rr) < (u32)len + 2) return 1; memcpy(b, &h, 2); memcpy(b + 2, p, len); ring_in(n->rx, NRX, &n->rw, n->rr, b, len + 2); lx_wake(); return 1; } } return 0; }
 int lxnet_open(void) { int i, n = 0; for (i = 0; i < NNET; i++) n += nets[i] != 0; return n; }
-u64 lxnet_in, lxnet_out; static u64 moved_at; int lxnet_busy(void) { return moved_at && ticks_ms() - moved_at < 300; }      /* pages are coming: the main core looks after the network every millisecond */
+u64 lxnet_in, lxnet_out; static u64 moved_at; void lxnet_moved(void) { moved_at = ticks_ms(); } int lxnet_busy(void) { return moved_at && ticks_ms() - moved_at < 300; }      /* pages are coming: the main core looks after the network every millisecond */
 void lxnet_pump(void) {
     static u8 b[16384]; static int in; int i, k, woke = 0; if (in) return; in = 1;
     for (i = 0; i < NNET; i++) {

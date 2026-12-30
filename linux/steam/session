@@ -1,0 +1,5 @@
+#!/bin/bash
+# as the ordinary user: sound, a window manager with X11 (labwc and Xwayland), and Steam in it
+. /run/env; cd; exec > ~/session.log 2>&1; [ -e /dev/snd/pcmC0D0p ] && pulseaudio -n --daemonize=yes --exit-idle-time=-1 --log-level=error -L module-native-protocol-unix -L "module-alsa-sink device=hw:0 sink_name=sildenOS rate=48000 channels=2 tsched=0"
+mkdir -p ~/.config/labwc; printf '<?xml version="1.0"?>\n<labwc_config><core><decoration>server</decoration></core><windowRules><windowRule identifier="*"><action name="Maximize"/></windowRule></windowRules></labwc_config>\n' > ~/.config/labwc/rc.xml
+exec dbus-run-session -- labwc -s "/silden/start $*"

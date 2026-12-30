@@ -56,7 +56,7 @@ Any 64-bit PC with UEFI may start it. These are the ones it is made for:
 |---|---|
 | **Gigabyte B650E EAGLE WIFI6E** (Ryzen 7 9800X3D, GeForce RTX 5080) | Starts, and Firefox works on it. Wi-Fi, Bluetooth, temperatures, fans and two monitors are written for it and still being tried |
 
-Wi-Fi works with MediaTek MT7921 (also sold as AMD RZ608) and, untested, MT7902.
+Wi-Fi works with MediaTek MT7921 (also sold as AMD RZ608), up to Wi-Fi 6 on 80 MHz, and, untested, MT7902.
 
 ## Try it
 
