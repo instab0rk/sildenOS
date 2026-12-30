@@ -70,5 +70,5 @@ def sizes():
     start(4); v.run('monitor beside above', '$ '); time.sleep(2); a, b = both('sc_small'); print('      ', a.size, b.size); assert a.size != b.size and lit(b) > 100; ok('a smaller monitor, above')
     fast(-60, 60, 30); fast(60, 0, 3); t = log(lambda: fast(0, -60)); assert 'screen: the monitor' in t, t; v.key('f3'); time.sleep(1); both('sc_small2'); t = log(lambda: fast(0, 60)); assert "screen: the laptop's" in t, t; ok('over the upper edge, and back')
     v.run('snake') ; time.sleep(1.5); both('sc_small3'); v.key('meta_l', 'd'); time.sleep(.5); v.run('help', '$ '); time.sleep(1); both('sc_small4'); t = log(lambda: v.run('monitor find')); v.type('n'); v.quit()
-for f in ([globals()[sys.argv[1]]] if len(sys.argv) > 1 else [window, desk, carry, again, sizes]): f()
+for f in ([globals()[sys.argv[1]]] if len(sys.argv) > 1 else [window, desk, carry, again, sizes, three]): f()
 print('ALL PASSED')

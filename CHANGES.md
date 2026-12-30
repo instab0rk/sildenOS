@@ -5,7 +5,7 @@
 - **Every screen can stand where you want it**: left, right, above or below any other. Drag them in the window (Start+Shift+M), or type `monitor 3 right of 2`. It is remembered for each monitor, so home and work can differ.
 - **The pointer, Start+Tab and Start+O go through all of the screens.** `monitor only` keeps several monitors beside each other, with the laptop dark.
 - **The monitor is lit before the login page again.** Since the PC starts faster, it waited until after the login.
-- **The hinge of some Yogas is asked in another way** so that the picture turns when the laptop is folded. `monitor turn watch` records what changes when it still does not.
+- **The picture turns by itself when a Yoga 6 is folded into a tent, and back.** Its motion sensor sits in the keyboard controller, where sildenOS had not looked. `monitor turn report` shows what it felt lately, also the angle of the lid.
 
 ## 1.90
 - **git, gcc, Python and more, straight on sildenOS.** `tools install` fetches them once (58 MB, checksum compared). Then `git clone`, `gcc`, `g++`, `make`, `python3`, `ssh` and others are commands like any other. They run directly on sildenOS, without a virtual machine, and see `/home`, nothing else.
