@@ -3,6 +3,7 @@
    tests/vm/tools.py          tests/vm/tools.py again    on the disk from last time          tests/vm/tools.py [again] self    also builds sildenOS on sildenOS"""
 import re, sys
 from ffdisk import *
+def done(x): return re.search(r'root@\S+ \[\w+\]\$ ', clean(x))      # the prompt is back; the log may write behind it
 if 'again' not in sys.argv: prepare('none')
 else: [put('/system/snap/fresh/' + n, subprocess.run(['mtype', '-i', str(B/'esp.img'), '::/system/snap/fresh/' + n], capture_output=True, check=True).stdout) for n in ('kernel.efi', 'meta.txt')]
 subprocess.run(['mdel', '-i', disk(), '::/system/linux/tools.img'], capture_output=True); subprocess.run(['mmd', '-D', 's', '-i', disk(), '::/home/t'], capture_output=True)
@@ -16,7 +17,7 @@ def check(cmd, *want, t=120):
     a = time.time(); m = len(v.text()); v.type(cmd + '\n'); e = time.time() + t; x = ''
     while time.time() < e:
         time.sleep(.3); x = clean(v.text()[m:])
-        if re.search(r'\]\$ $', x): break
+        if done(x): break
     at = 0
     for w in want:
         if w not in x[at:]: v.shot('failed'); print(x[-5000:]); v.quit(); raise SystemExit(f'MISSING after {cmd}: {w}')
