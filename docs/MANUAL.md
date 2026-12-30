@@ -634,10 +634,11 @@ Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the
   asked to unplug it.
 - Headphones and speakers (`sbc.c`, and AVDTP in `bluetooth.c`): AirPods are in pairing mode when their light blinks white (AirPods Max: hold the noise control button). While they are connected, all sound goes to them at 44.1 or 48 kHz in SBC, about 330 kbit/s, and
   the sound chip is left alone. They have their own volume, `headphones=` in `/system/sound.cfg`. sildenOS calls them when it starts, one pair after the other if there are several, twice, and four times after the line broke. If a phone holds them, disconnect them there first. After five seconds of silence the stream pauses, to
-  save their battery. `bluetooth report` shows what was agreed on, packets sent, gaps (the PC was too slow) and waits (the air was too full). 
+  save their battery. `bluetooth report` shows what was agreed on, packets sent, gaps (the PC was too slow), waits (the air was too full), and how often they were asked to start or refused.
+  They may take their time to start: a late yes counts, and after three refusals or three questions without an answer the channel for the sound is made anew, once per connection. What is heard is about 0.2 s behind what is sent, so programs for Linux may be that much further ahead (`live_late()` in `audio.c`).
 - Volume and buttons of headphones (AVRCP 1.6 in `bluetooth.c`): if they set their volume themselves, sildenOS tells them how loud, and turning the wheel on them moves the volume here. The sound goes to them at full level
   only after they have said yes to a volume from here, so nothing is suddenly loud; all others get it made quieter here, as before. Play, pause, stop, louder and quieter on them work for what `play` plays. Tested with headphones written
-  in Python only: real ones, AirPods Max among them, may do some of it differently.
+  in Python, and sound and wheel with real AirPods Max; other real ones may do some of it differently.
 - Their microphone is always off: sildenOS does not have the way for calls (HFP). That is also why the sound stays in the good quality; other systems switch to a worse one as soon as a program listens.
 - Only what is paired gets in, and nothing counts as a key before the line is encrypted. Keys for that stand in `/system/bluetooth.cfg`; like Wi-Fi's they are readable for whoever has the disk.
 - Keyboards: a few media keys work: louder, quieter, mute.

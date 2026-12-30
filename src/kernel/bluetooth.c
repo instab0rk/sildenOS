@@ -213,14 +213,19 @@ static int lock_old(Con *c, int ms) {                                      /* pr
 /* ---- headphones. First what they can do is asked for and agreed on (AVDTP: volume "Audio/Video Distribution Transport", chapter 8), over a channel of its own; the sound goes over a second one, in packets like
  * those of internet telephony (RTP). Everything is in SBC, which all of them know. They may also be the ones who ask ---- */
 void audio_air(int on); int audio_take(i64 *at, i16 *o, int n), audio_aired(void); void sbc_reset(void); int sbc_frame(const i16 *pcm, int hz, int bitpool, u8 *out), sbc_length(int bitpool);
-enum { H_NONE, H_AGREED, H_OPEN, H_PLAYS }; static struct { Con *c; int state, seid, label, id, ans, hz, pool, per, theirs; u8 conf[4], r[200]; volatile int nr; int seq, late, skipped, refused; u32 stamp, sent; i64 at; u64 quiet, asked; double part; } hs;
+enum { H_NONE, H_AGREED, H_OPEN, H_PLAYS }; static struct { Con *c; int state, seid, label, id, ans, hz, pool, per, theirs; u8 conf[4], r[200]; volatile int nr; int seq, late, skipped, refused, starts, code, renewed, slow; u32 stamp, sent; i64 at; u64 quiet, asked; double part; } hs;
 static void hs_say(Con *c, int id, const u8 *d, int n) { u8 b[40]; Ch *h = ch_l(c, c->asig); if (!h || h->st != 3 || n > 38) return; hs.label = (hs.label + 1) & 15; hs.id = id; hs.nr = 0; b[0] = (u8)(hs.label << 4); b[1] = (u8)id; if (n) memcpy(b + 2, d, n); frame(c, h->rcid, b, n + 2); }
 static int hs_ask(Con *c, int id, const u8 *d, int n) { hs_say(c, id, d, n); WAIT(hs.nr || !c->on, 6000) return c->on && hs.nr >= 2 && (hs.r[0] & 3) == 2; }
 static int hs_conf(const u8 *q) { int hz = q[0] & 0x10 ? 48000 : q[0] & 0x20 ? 44100 : 0; if (!hz || !(q[0] & 1) || !(q[1] & 0x10) || !(q[1] & 4) || !(q[1] & 1)) return 0; hs.hz = hz; hs.pool = hz == 48000 ? 51 : 53; if (hs.pool > q[3]) hs.pool = q[3]; if (hs.pool < q[2]) hs.pool = q[2]; if (hs.pool < 2 || hs.pool > 128) return 0;
     hs.conf[0] = hz == 48000 ? 0x11 : 0x21; hs.conf[1] = 0x15; hs.conf[2] = q[2]; hs.conf[3] = (u8)(hs.pool > q[2] ? hs.pool : q[2]); return 1; }
 static const u8 *codec_of(const u8 *p, int n) { while (n >= 2 && p[1] + 2 <= n) { if (p[0] == 7 && p[1] >= 6 && !(p[2] >> 4) && !p[3]) return p + 4; n -= p[1] + 2; p += p[1] + 2; } return 0; }
 static void avdtp_in(Con *c, Ch *h, const u8 *p, int n) {
-    u8 b[24]; int id, k = 2; const u8 *q; if (n < 2 || p[0] >> 2 & 3) return; if (p[0] & 3) { if (p[0] >> 4 != hs.label || hs.nr) return; if (n > (int)sizeof hs.r) n = sizeof hs.r; memcpy(hs.r, p, n); id = hs.id; if ((p[0] & 3) == 2) { if (id == 7 && hs.state == H_OPEN) hs.state = H_PLAYS; if (id == 9 && hs.state == H_PLAYS) hs.state = H_OPEN; } else if (id == 7) hs.refused++, hs.quiet = 0; hs.nr = n; return; }
+    u8 b[24]; int id, k = 2; const u8 *q; if (n < 2 || p[0] >> 2 & 3) return; if (p[0] & 3) {
+        if ((p[1] & 63) == 7) {                                               /* the answer to "start" counts however late it is, and to whichever of our questions */
+            if ((p[0] & 3) == 2) { if (hs.state == H_OPEN) hs.state = H_PLAYS, hs.refused = 0, klog("bluetooth: the sound starts, after %d ms, question %d\n", (int)(ticks_ms() - hs.asked), hs.starts), hs.starts = hs.slow = 0; }
+            else { hs.code = n > 2 ? p[2] : 0; if (hs.refused++ < 5) klog("bluetooth: they do not start the sound: %02x, question %d\n", hs.code, hs.starts); }
+            if (hs.id == 7) hs.nr = n; return; }
+        if (p[0] >> 4 != hs.label || hs.nr) return; if (n > (int)sizeof hs.r) n = sizeof hs.r; memcpy(hs.r, p, n); id = hs.id; if ((p[0] & 3) == 2) { if (id == 9 && hs.state == H_PLAYS) hs.state = H_OPEN; } hs.nr = n; return; }
     id = p[1] & 63; b[0] = (u8)((p[0] & 0xF0) | 2); b[1] = (u8)id;
     if (id == 1) { b[2] = (u8)(1 << 2 | (hs.state > H_NONE) << 1); b[3] = 0; k = 4; } else if (id == 2 || id == 12) { static const u8 can[] = { 1, 0, 7, 6, 0, 0, 0x31, 0x15, 2, 53 }; memcpy(b + 2, can, 10); k = 12; }
     else if (id == 3) { if (n >= 4 && !hs.state && (q = codec_of(p + 4, n - 4)) && hs_conf(q)) hs.seid = p[3] >> 2, hs.state = H_AGREED, hs.theirs = 1; else { b[0] ^= 1; b[2] = 7; b[3] = hs.state ? 0x13 : 0x29; k = 4; } }
@@ -291,9 +296,13 @@ static int hs_join(Con *c, int wait) {
 static void bt_call(int n);
 static void hs_gone(Con *c, int reason) { if (hs.c != c) return; hs.c = 0; hs.state = H_NONE; audio_air(0); audio_far(0); memset(&av, 0, sizeof av); if (c->b && reason == 8) bt_call(4); }
 /* as often as anything happens: what is to be heard now goes on its way */
+enum { J_START = 1, J_PAIR, J_KNOCK, J_IN, J_LOOK, J_OFF, J_JOIN, J_RENEW }; static Con *jc; static void begin(int j);
 void bt_feed(void) {
     static i16 pcm[5 * 160 * 2 + 8], one[256]; static u8 b[1000]; static int in; Con *c = hs.c; Ch *h; int i, k, r, n, fill, went = 0; u8 s[1]; if (!c || in || thread_id() || !c->ready || hs.state < H_OPEN || !(h = ch_l(c, c->amed)) || h->st != 3) return; in = 1; av_tick(c); s[0] = (u8)(hs.seid << 2);
-    if (audio_aired()) { hs.quiet = 0; if (hs.state == H_OPEN && ticks_ms() - hs.asked > (hs.refused ? 3000 : 1000)) { hs.asked = ticks_ms(); hs.at = -1; hs_say(c, 7, s, 1); went = 1; } } else if (hs.state == H_PLAYS) { if (!hs.quiet) hs.quiet = ticks_ms(); if (ticks_ms() - hs.quiet > 5000 && ticks_ms() - hs.asked > 1000) { hs.asked = ticks_ms(); hs_say(c, 9, s, 1); went = 1; } }
+    if (audio_aired()) { hs.quiet = 0; if (hs.state == H_OPEN && ticks_ms() - hs.asked > (!hs.starts ? 300 : hs.refused ? 2000 : 4000)) {
+            if (hs.starts && !hs.refused && hs.slow++ < 3) klog("bluetooth: no answer to \"start\", question %d\n", hs.starts);
+            if ((hs.refused >= 3 || hs.slow >= 3) && !hs.renewed && !job) { hs.renewed = 1; hs_say(c, 10, s, 1); if ((h = ch_l(c, c->amed))) ch_shut(c, h); c->amed = 0; hs.state = H_NONE; hs.theirs = hs.refused = hs.slow = 0; klog("bluetooth: the way for the sound is made anew\n"); jc = c; begin(J_RENEW); pump(); in = 0; return; }
+            hs.asked = ticks_ms(); hs.at = -1; hs.starts++; hs_say(c, 7, s, 1); went = 1; } } else if (hs.state == H_PLAYS) { if (!hs.quiet) hs.quiet = ticks_ms(); if (ticks_ms() - hs.quiet > 5000 && ticks_ms() - hs.asked > 1000) { hs.asked = ticks_ms(); hs_say(c, 9, s, 1); went = 1; } }
     if (hs.state == H_PLAYS) for (;;) {
         fill = (qa_w - qa_r + QOUT) % QOUT; if (fill > 6) { hs.late++; break; } n = 128 * hs.per; if (hs.hz == 48000) k = n; else k = n * 160 / 147 + 2; r = audio_take(&hs.at, pcm, k); if (r < 0) { hs.skipped++; continue; } if (!r) break;
         b[0] = 0x80; b[1] = 0x60; b[2] = (u8)(hs.seq >> 8); b[3] = (u8)hs.seq++; b[4] = (u8)(hs.stamp >> 24); b[5] = (u8)(hs.stamp >> 16); b[6] = (u8)(hs.stamp >> 8); b[7] = (u8)hs.stamp; b[8] = b[9] = b[10] = 0; b[11] = 1; b[12] = (u8)hs.per; hs.stamp += n; k = 13;
@@ -301,10 +310,10 @@ void bt_feed(void) {
         if (hs.hz == 48000) hs.at += n; else { int w = (int)hs.part; hs.at += w; hs.part -= w; } frame(c, h->rcid, b, k); hs.sent++; went = 1; if (hs.sent % 64 == 0 && !pumping) pump(); }
     if (went) pump(); in = 0;
 }
-static void hs_line(void) { printf(", sound at %d Hz, bitpool %d, %d in a packet, %u sent, %d gaps, %d waits%s", hs.hz, hs.pool, hs.per, hs.sent, hs.skipped, hs.late, hs.state == H_PLAYS ? ", plays" : ""); if (av.can == 2) printf(", volume %d set by them", av.vol); if (av.buttons) printf(", %d buttons", av.buttons); }
+static void hs_line(void) { printf(", sound at %d Hz, bitpool %d, %d in a packet, %u sent, %d gaps, %d waits%s", hs.hz, hs.pool, hs.per, hs.sent, hs.skipped, hs.late, hs.state == H_PLAYS ? ", plays" : audio_aired() ? ", asked to start" : ", rests"); if (hs.starts) printf(", asked %d times", hs.starts); if (hs.refused || hs.code) printf(", %d refusals (%02x)", hs.refused, hs.code); if (av.can == 2) printf(", volume %d set by them", av.vol); if (av.buttons) printf(", %d buttons", av.buttons); }
 
 /* ---- jobs: things that take a while, one after the other ---- */
-enum { J_START = 1, J_PAIR, J_KNOCK, J_IN, J_LOOK, J_OFF, J_JOIN }; static Con *jc; static Near target; static int scanning_, job_ok;
+/* J_... are above bt_feed() */ static Near target; static int scanning_, job_ok;
 static void scan(int how) {                                                /* 0 off, 1 for what is paired, now and then, 2 for everything */
     u8 b[7]; if (scanning_ == how) return; b[0] = 0; b[1] = 0; if (scanning_) cmd(0x200C, b, 2); scanning_ = 0; if (!how) return; memset(b, 0, 7); b[0] = how == 2; w16(b + 1, how == 2 ? 96 : 240); w16(b + 3, how == 2 ? 48 : 48); if (cmd(0x200B, b, 7)) return; b[0] = 1; b[1] = 0; if (!cmd(0x200C, b, 2)) scanning_ = how;
 }
@@ -349,7 +358,7 @@ static void work(void *a) {
     const char *n;
     if (job == J_LOOK) { if (!up) first(); if (up) { look_(0); if (!cancel_ && !nnear) result(0, "Nothing found. Is the light on the device blinking?"); } if (wish_) wish_ = cancel_ = show_ = 0, job = J_PAIR; } n = target.name[0] ? target.name : "It";
     if (job == J_START) first(); else if (job == J_PAIR) { number_ = 0; job_ok = pair_(); number_ = asked_ = 0; if (job_ok) result(1, "%s is connected. It comes back by itself from now on", n); else if (cancel_) result(0, "Stopped"), result_ = 3; else result(0, "%s: %s", target.name[0] ? n : "That did not work", why[0] ? why : "no reason given"); }
-    else if (job == J_OFF) { stop_(); on_ = 0; save(); } else if (job == J_KNOCK) { knock(); knocks = 0; } else if (job == J_IN) in_(); else if (job == J_JOIN) { job_ok = join_(); if (windowed) result(job_ok, job_ok ? "%s: connected" : "%s: %s", jb->name, why[0] ? why : "that did not work"); } job = 0; cancel_ = 0;
+    else if (job == J_OFF) { stop_(); on_ = 0; save(); } else if (job == J_KNOCK) { knock(); knocks = 0; } else if (job == J_IN) in_(); else if (job == J_RENEW) { if (jc && jc->on && hs.c == jc && !hs_join(jc, 0)) klog("bluetooth: that did not work: %s\n", why); hs.asked = 0; hs.starts = 0; } else if (job == J_JOIN) { job_ok = join_(); if (windowed) result(job_ok, job_ok ? "%s: connected" : "%s: %s", jb->name, why[0] ? why : "that did not work"); } job = 0; cancel_ = 0;
 }
 static void died(void *a) { cancel_ = asked_ = adding = wish_ = 0; job = starting = pumping = 0; pairing = 0; knocks = 0; want_op = 0; next_try = ticks_ms() + 60000; }
 static void begin(int j) { Fib *f; job_ok = 0; job = j; f = fib_go(work, 0); if (f) fib_dead(f, died); else work(0); }

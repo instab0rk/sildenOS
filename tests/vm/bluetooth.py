@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Bluetooth, with a chip and devices made of Python (btchip.py) at QEMU's USB: loading its program, pairing keyboards and mice of both kinds, typing and moving, going away and coming back, wrong numbers and strangers.
-Needs a QEMU with usb-redir (Debian's and Arch's have it). "old", "new", "rest", "phones" and "wheel" (headphones with a volume of their own, and the command devices) each do a part of it, and can run beside each other in trees of their own.
+Needs a QEMU with usb-redir (Debian's and Arch's have it). "old", "new", "rest", "phones", "wheel" (headphones with a volume of their own, and the command devices) and "program" (what a program for Linux plays) each do a part of it, and can run beside each other in trees of their own.
 "own" is for a build with -DBT_OWN=16 in src/build.lst: the chip hangs at a second USB controller, as if the firmware had left it out, and sildenOS' own driver (xhci.c) takes that one over."""
 import math, re
 from vm import *
@@ -36,6 +36,22 @@ def works(d):
     ok(f'{d.name}: ' + ('typing' if d.keys else f'the pointer moves, {a} to {b}'))
 def away(d): c.cut(d, 0x13); d.seen = False; time.sleep(.5)
 subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); part = sys.argv[1] if len(sys.argv) > 1 else ''
+BEEP = r'''
+#include <fcntl.h>
+#include <math.h>
+#include <poll.h>
+#include <stdio.h>
+#include <sys/ioctl.h>
+#include <time.h>
+#include <unistd.h>
+static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+int main(void) {                                                      /* 8 s, and how evenly it goes on: a video follows this clock */
+    static short b[8 * 48000][2]; int h = open("/dev/sound", O_WRONLY), i, n, left, all = sizeof b, at = 0; double t0, step, worst = 0; long heard, was = 0; if (h < 0) { puts("beep: no /dev/sound"); return 1; }
+    for (i = 0; i < 8 * 48000; i++) b[i][0] = 9000 * sin(i * 440 * 6.283185307 / 48000), b[i][1] = 9000 * sin(i * 660 * 6.283185307 / 48000);
+    t0 = step = ms(); while (was < all) { struct pollfd p = { h, POLLOUT, 0 }; if (at < all && poll(&p, 1, 5) == 1) { n = write(h, (char *)b + at, all - at < 8192 ? all - at : 8192); if (n > 0) at += n; } else if (at >= all) usleep(5000);
+        ioctl(h, FIONREAD, &left); heard = at - left; if (heard > was) { if (ms() - step > worst && was) worst = ms() - step; was = heard; step = ms(); } else if (ms() - step > 5000) break; }
+    printf("beep: %d ms, longest wait %d\n", (int)(ms() - t0), (int)worst); return 0;
+}'''
 def new():
     K = Dev('Air Keys', 'd1 22 33 44 55 66', 1, 1, sc=1); M = Dev('Air Mouse', '41 22 33 44 55 67', 1, 0, sc=1, rpa=1); start([K, M])
     t = said('bluetooth'); assert 'not started' in t and not c.commands, t; ok('nothing paired: the chip is left alone')
@@ -95,6 +111,18 @@ def phones():                                                         # headphon
     away(H); t = said('bluetooth connect'); assert 'does not answer' in t, t; ok('not there: it says so'); H.clear(); H.seen = True; H.leads = True; c.ev(4, H.addr + b'\x18\4\x24\1'); until(lambda: H.h is not None and H.ch.get('media', [0, 0, 0])[2] == 3, 'they come and lead'); assert H.found and b'\x19\x11\x0a' in H.found and b'\x09\x01\x03' in H.found, H.found; assert H.conf == bytes([0x21, 0x15, 2, 40]), H.conf
     time.sleep(1); said('sound test'); time.sleep(1); assert listen(H, [(440, 0), (660, 1)], 'they lead, 44.1 kHz') == 44100; ok('they come by themselves, ask what is here, and choose 44.1 kHz')
     c.cut(H, 8); H.leads = False; H.clear(); until(lambda: H.state in ('open', 'plays'), 'called again after the line broke', 40); ok('out of reach and back: called again'); time.sleep(1); H.clear(); v.run('reboot'); v.wait('READY', 150); v.wait('$ '); until(lambda: H.state in ('open', 'plays'), 'there after a restart', 60); ok('and after a restart'); print(said('bluetooth report'))
+def program():                                                        # what a program for Linux plays, as Firefox does, comes over the air; headphones that are slow to start, or refuse at first
+    import http.server, threading; H = Phones('Air Max', '00 22 33 44 55 70', wheel=100); (B/'beep.c').write_text(BEEP); subprocess.run(['gcc', '-O2', '-static', '-o', str(B/'beep'), str(B/'beep.c'), '-lm'], check=True); data = (B/'beep').read_bytes(); start([H])
+    class Web(http.server.BaseHTTPRequestHandler):
+        def do_GET(s): s.send_response(200); s.send_header('Content-Length', len(data)); s.end_headers(); s.wfile.write(data)
+        def log_message(s, *a): pass
+    web = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Web); threading.Thread(target=web.serve_forever, daemon=True).start(); said(f'firewall allow tcp {web.server_port}'); said(f'get http://10.0.2.2:{web.server_port}/beep /home/beep'); pair(H)
+    def plays(what):
+        H.packets = []; H.sbc = b''; t = said('run /home/beep', 'beep: '); time.sleep(1); v.wait('ended with', 20); t = re.sub('\x01.', '', v.text()); took, worst = map(int, re.findall(r'beep: (\d+) ms, longest wait (\d+)', t)[-1]); print('      ', what, took, 'ms, longest step of the clock', worst)
+        assert 7300 < took < 9200, took; assert worst < 120, worst; listen(H, [(440, 0), (660, 1)], what); assert not H.chip.errors, H.chip.errors; ok(what)
+    plays('a program is heard, and its clock is even')
+    until(lambda: H.stops, 'they rest', 15); H.slow = 1.7; plays('headphones that take 1.7 s to start'); until(lambda: H.stops > 1, 'they rest again', 15); H.refuse = 1; plays('refused once')
+    until(lambda: H.stops > 2, 'and again', 15); H.refuse = 3; H.packets = []; H.sbc = b''; said('run /home/beep', 'ended with'); assert H.refused == 4 and getattr(H, 'renewed', 0), H.refused; until(lambda: H.state == 'open', 'made anew'); plays('refused three times: the way is made anew'); print(said('bluetooth report'))
 def wheel():                                                          # headphones as Apple's: a wheel for the volume, a button, a microphone that nobody uses
     H = Phones('Air Max', '00 22 33 44 55 70', wheel=100); P = Phones('Second Pair', '00 22 33 44 55 71'); start([H, P])
     def loud(f=440):
@@ -121,6 +149,6 @@ def wheel():                                                          # headphon
     t = said('devices'); print(t); assert re.search('Air Max, microphone +OFF', t), t; m = re.search(r'(\d+)  Air Max, microphone', t)[1]; assert 'cannot use the microphone' in said('devices on ' + m); assert H.conf and H.state in ('open', 'plays'); ok('the microphone is off, and stays off: the sound stays in the good way')
     m = re.search(r'(\d+)  Air Max +ON +headphones', t)[1]; assert 'is switched off' in said('devices off ' + m); until(lambda: H.h is None, 'they are let go'); H.clear(); c.ev(4, H.addr + b'\x18\4\x24\1'); time.sleep(4); assert H.h is None and H.state == 'idle', 'let in'; assert 'switched off' in said('devices'); v.run('reboot'); v.wait('READY', 150); v.wait('$ '); time.sleep(12); assert H.h is None and H.state == 'idle'; ok('switched off: let go, turned away, not called, also after a restart')
     t = said('devices'); said('devices off ' + re.search(r'(\d+)  Second Pair +ON', t)[1]); until(lambda: P.h is None, 'the others are let go'); t = said('devices'); m = re.search(r'(\d+)  Air Max +OFF', t)[1]; assert 'is switched on' in said('devices on ' + m); until(lambda: H.h is not None and H.state in ('open', 'plays'), 'they are called', 60); ok('switched on: called at once'); print(said('bluetooth report'))
-part_ = {'phones': phones, 'wheel': wheel, 'window': window, 'new': new, 'old': old, 'rest': rest, 'own': own}
-for p in [part] if part else ('window', 'new', 'old', 'rest', 'phones', 'wheel'): part_[p]()
+part_ = {'phones': phones, 'wheel': wheel, 'window': window, 'new': new, 'old': old, 'rest': rest, 'own': own, 'program': program}
+for p in [part] if part else ('window', 'new', 'old', 'rest', 'phones', 'wheel', 'program'): part_[p]()
 assert not c.errors, c.errors; v.quit(); print('ALL PASSED')

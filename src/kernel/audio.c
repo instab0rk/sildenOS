@@ -266,7 +266,7 @@ static void tick(void) {
     ahead(); if (!any) { if (!quiet) quiet = ticks_ms(); if (ticks_ms() - quiet > 1500) { stream_stop(); running = 0; } return; } quiet = 0;
     if (!air && ticks_ms() - jack_at > 700) { jack_at = ticks_ms(); jacks(0); }
 }
-static void live_now(void) { i64 h; EACH(l_) if (L.on && running) { h = now_ - L.from - (air ? 9600 : 0); if (h > L.w) h = L.w; if (h > L.h) L.h = h; } }
+int live_late(void); static void live_now(void) { i64 h; EACH(l_) if (L.on && running) { h = now_ - L.from - live_late(); if (h > L.w) h = L.w; if (h > L.h) L.h = h; } }
 static int in_tick; static u64 ticked; static void jingle_tick(void);
 void audio_tick(void) { if (in_tick || state != 1 || thread_id()) return; jingle_tick(); in_tick = 1; ticked = ticks_ms(); hold(1); tick(); live_now(); let(); in_tick = 0; }
 void audio_pump(void) { if (!running || state != 1 || !hold(0)) return; if (running) follow(), ahead(), live_now(); let(); }      /* on any thread: nothing in it needs the firmware */
@@ -292,6 +292,8 @@ int audio_take(i64 *at, i16 *o, int n) {
 void live_reset(int k) { Live *l_ = live_ + k; hold(1); L.w = L.h = L.cut = L.join = 0; L.from = now_ + SOON; let(); }
 extern int steam_on; void live_play(int k, int on) { Live *l_ = live_ + k; if (on && !L.r && !(L.r = malloc(LIVE * 4))) return; if (on == L.on) return; if (on) ready(); hold(1); if (on) { L.from = now_ + SOON - L.h; L.join = L.h; L.cut = L.end = 0; } else if (running) { L.cut = now_ + SOON + SOFT - L.from; if (L.cut > L.w) L.cut = L.w; L.end = L.from + L.cut; } L.on = on; L.t = ticks_ms(); let(); klog("sound: %s %s\n", k && steam_on ? "Steam" : "Firefox", on ? "plays" : "is quiet"); again(); audio_tick(); }
 int live_on(void) { return LIVES; }                                              /* Firefox plays something */
+/* over Bluetooth it is heard later, and so much more has to be on the way: in frames */
+enum { AIRLATE = 9600 }; int live_late(void) { return air ? AIRLATE : 0; }
 int live_room(int k) { Live *l_ = live_ + k; return (int)(LIVE - (L.w - L.h)); }
 i64 live_written(int k) { Live *l_ = live_ + k; return L.w; }
 void live_put(int k, const i16 *p, int n) {
