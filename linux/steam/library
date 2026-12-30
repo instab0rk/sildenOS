@@ -1,0 +1,18 @@
+#!/usr/bin/python3
+"""Tells Steam about the folders with games on the drives of this PC (~/drives): they become libraries of it, as if added in its settings."""
+import glob, os, re, sys
+H = os.path.expanduser('~'); S = H + '/.local/share/Steam'
+found = [os.path.dirname(p) for a in ('*', '*/*', '*/*/*') for p in sorted(glob.glob(f'{H}/drives/{a}/steamapps')) if '$' not in p]
+for f in (S + '/config/libraryfolders.vdf', S + '/steamapps/libraryfolders.vdf'):
+    try: t = open(f, encoding='utf8').read()
+    except OSError: continue
+    was = t; end = t.rstrip().rfind('}')
+    if end < 0: continue
+    n = max([int(x) for x in re.findall(r'^\t"(\d+)"\s*$', t, re.M)], default=-1)
+    for p in found:
+        if f'"{p}"' in t: continue
+        n += 1; end = t.rstrip().rfind('}'); t = t[:end] + f'\t"{n}"\n\t{{\n\t\t"path"\t\t"{p}"\n\t}}\n' + t[end:]
+    if t != was:
+        with open(f + '.new', 'w', encoding='utf8') as o: o.write(t)
+        os.replace(f + '.new', f)
+for p in found: print(f'games: {p}, {len(glob.glob(glob.escape(p) + "/steamapps/appmanifest_*.acf"))} of them', flush=True)

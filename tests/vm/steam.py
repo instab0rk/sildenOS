@@ -1,13 +1,35 @@
 #!/usr/bin/env python3
 """Steam in the WEB tab, in the Linux of src/kernel/vm.c. Needs KVM with virtualization inside, linux/kernel-steam and linux/steam.img (linux/steam.sh).
-SIZE=60G tests/vm/steam.py [again [image]] [game] [proton] [real <seconds>]       without "real" only what it needs is tried: windows, drawing, 32-bit programs, containers. "real" fetches Steam from Valve, "game" leaves the first part out"""
+SIZE=60G tests/vm/steam.py [again [image]] [game] [proton] [real <seconds>]       without "real" only what it needs is tried: windows, drawing, 32-bit programs, containers. "real" fetches Steam from Valve, "game" leaves the first part out.
+"drive": instead, a drive of a Windows PC with a Steam library on it (drives add): Steam finds it, can change what it wants, and not a byte on the drive is different afterwards. Needs ntfs-3g and gdisk.
+"release": instead, "steam install" from the real release of this version, and whether it starts"""
 from ffdisk import *
 from PIL import Image
 K = ROOT/'linux/kernel-steam'; I = ROOT/'linux/steam.img'
 def look(v, n): v.shot(n); return len(set(Image.open(B/(n + '.png')).convert('RGB').resize((160, 100)).getdata()))
 if 'again' not in sys.argv: prepare('none'); put('/system/linux/linux.cfg', b'')
+if 'release' in sys.argv:
+    v = VM('disk', '--mem', '7000', '--kbd', 'ps2'); v.wait('READY', 250); v.wait('NET online', 60); v.run('keymap us', '$ '); v.run('steam', 'Steam is not installed'); v.run('steam install', 'Steam is ready to start', 400); ok('steam install, from GitHub'); time.sleep(1)
+    v.run('steam install', 'up to date', 60); time.sleep(1); v.run('steam test'); v.wait('containers work', 150); v.wait('vm: Linux has', 60); assert 'vkcube: 0' in clean(v.text()) and 'no disk' not in v.text(); ok('and it starts'); v.quit(); print('ALL PASSED'); sys.exit()
 if 'again' not in sys.argv or 'image' in sys.argv:
     for f, n in ((K, 'kernel-steam'), (I, 'steam.img')): subprocess.run(['mcopy', '-o', '-i', disk(), str(f), '::/system/linux/' + n], check=True)
+if 'drive' in sys.argv:
+    import hashlib, os, random, shutil, struct
+    D = B/'games'; shutil.rmtree(D, ignore_errors=True); L = D/'src/SteamLibrary/steamapps'; T = L/'common/Try'; T.mkdir(parents=True); (D/'mnt').mkdir(); R = random.Random(3); run = lambda *a, **k: subprocess.run([str(x) for x in a], check=True, capture_output=True, text=True, **k).stdout
+    (L/'appmanifest_77.acf').write_text('"AppState"\n{\n\t"appid"\t\t"77"\n}\n'); (T/'a.txt').write_text('as it was\n'); (T/'gone.txt').write_text('x'); (T/'big.pak').write_bytes(R.randbytes(150 << 20)); [(T/f'part {i}.dat').write_bytes(R.randbytes(R.randrange(90000))) for i in range(700)]
+    vol, inn = D/'vol.img', D/'inner.img'; run('truncate', '-s', '400M', vol); run('mkntfs', '-q', '-F', '-Q', '-L', 'STEA', vol); run('ntfs-3g', vol, D/'mnt'); run('cp', '-r', D/'src/SteamLibrary', D/'mnt'); run('umount', D/'mnt')
+    b = bytearray(vol.read_bytes()); m = struct.unpack_from('<Q', b, 48)[0] * b[13] * 512 + 3 * 1024; o = m + struct.unpack_from('<H', b, m + 20)[0]                          # as Windows leaves a drive that it wants to repair
+    while struct.unpack_from('<I', b, o)[0] != 0x70: o += struct.unpack_from('<I', b, o + 4)[0]
+    b[o + struct.unpack_from('<H', b, o + 20)[0] + 10] |= 1; run('truncate', '-s', '402M', inn); run('sgdisk', '-n', '1:2048:+400M', '-t', '1:0700', inn)
+    with open(inn, 'r+b') as f: f.seek(1 << 20); f.write(b)
+    was = hashlib.sha256(inn.read_bytes()).digest(); want = run('bash', '-c', 'find . -type f | LC_ALL=C sort | xargs -d "\\n" md5sum | md5sum', cwd=D/'src').split()[0]; VM.more = ['-drive', f'if=none,id=inner,format=raw,file={inn}', '-device', 'nvme,drive=inner,serial=inner']
+    v = VM('disk', '--mem', '7000', '--kbd', 'ps2'); v.wait('READY', 250); v.wait('$ '); v.run('keymap us', '$ '); v.run('drives', 'not added'); v.run('drives add 1', 'There are games of Steam on it')
+    for k in range(2):
+        m = len(v.text()); v.run('steam test'); v.wait('containers work', 200); v.wait('vm: Linux has', 60); t = clean(v.text())[m // 2:]; print('\n'.join('       ' + l[:200] for l in t.split('\n') if 'test: ' in l or 'vm: ' in l or 'drive ' in l or 'ntfs' in l), flush=True); t = clean(v.text()[m:])
+        assert 'drive STEA: 1 things' in t and '/home/silden/drives/STEA/SteamLibrary, 1 of them' in t and 'failed' not in t
+        if not k: assert want in t
+        assert 'as it was' in t and 'changed' in t and 'big.pak' in t and 'gone.txt' not in t.split('changed')[-1]; time.sleep(3); v.key('f1'); time.sleep(2)
+    v.quit(); assert hashlib.sha256(inn.read_bytes()).digest() == was; ok('the games are there, changes stay, and the drive is untouched'); print('ALL PASSED'); sys.exit()
 v = VM('disk', '--mem', '7000', '--kbd', 'ps2', '--res', '1920x1200'); v.wait('READY', 250); v.wait('$ '); v.run('keymap us', '$ ')
 if 'game' not in sys.argv:
     v.run('steam test')

@@ -1,5 +1,12 @@
 # What is new
 
+## 1.94
+- **NTFS, the file system of Windows, can be read.** A USB drive with it is a folder in `/usb` like any other. sildenOS never writes to it, so nothing on it can be damaged.
+- **The drives inside this PC.** `drives` lists them, `drives add 1` makes the first one a folder in `/drives`, also after the next start, and `drives remove 1` takes it away again. NTFS is only read; FAT32 and exFAT can be written too.
+- **Steam finds the games on your Windows drive.** Add the drive, and its Steam library shows up in Steam from its next start on. The drive is only read: what Steam and the games change goes to the disk of sildenOS. Tried with a drive made for the test, not yet with a real library.
+- **Pulling out an exFAT drive while something was written to it could crash sildenOS.** It no longer does.
+- If you have Steam, `update` fetches its newer files as well (about 310 MB). Games and your sign-in stay.
+
 ## 1.93
 - **Steam.** `steam install` fetches the Linux it runs in (about 310 MB, checksum compared), then `steam` opens it. Steam itself (about 500 MB) comes from Valve at the first start. Windows games run through Valve's Proton. Tried with Bloons TD 6 on a Yoga 6. It needs an AMD processor.
 - **The processor draws the games, not the graphics chip yet.** So this is for light games. A lower resolution in the game helps.

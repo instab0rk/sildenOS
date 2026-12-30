@@ -9,7 +9,7 @@ typedef struct { u32 first, nofat; u64 len; u32 wi, wc; } Ch;      /* a chain; w
 typedef struct { u8 e[19 * 32]; int n; u32 at; } Set;             /* the entries of one file, and where they begin in the folder */
 typedef struct { Set s; Ch d, c; u64 valid; int dir, top; } Core;   /* d: the folder it is in; c: itself; top: the root folder */
 enum { NB = 48, BS_ = 4096, BIG = 1 << 20 };
-typedef struct Vol { EFI_BLK *b; u32 mid, ss, cs, ncl, mapat, nfree, hint, clock; u64 size, fat, heap, wrote; Ch top; u8 *map, *mem, *big; u16 *up; int ro, marked, bad, open, over; u16 label[12]; Blk c[NB]; } Vol;
+typedef struct Vol { EFI_HANDLE h; EFI_BLK *b; u32 mid, ss, cs, ncl, mapat, nfree, hint, clock; u64 size, fat, heap, wrote; Ch top; u8 *map, *mem, *big; u16 *up; int ro, marked, bad, open, over; u16 label[12]; Blk c[NB]; } Vol;
 typedef struct { EFI_FILE f; Vol *v; Core me, up; u64 pos; u32 di; int wr, dirty; } H;
 #define E_(n) (0x8000000000000000ULL | (n))
 #define R16(p) (*(u16 *)(p))
@@ -17,8 +17,10 @@ typedef struct { EFI_FILE f; Vol *v; Core me, up; u64 pos; u32 di; int wr, dirty
 #define R64(p) (*(u64 *)(p))
 
 /* ---- the drive: blocks of 4 KB that are kept, and large pieces past them ---- */
+/* pulled out: the firmware throws its part for the drive away, also in the middle of our work. So it is asked for by its handle each time, and never looked into when it is another one, or none */
+static int here(Vol *v) { static const EFI_GUID g = G_BLK; if (!v->bad && proto(v->h, g) != (void *)v->b) v->bad = 1; return !v->bad && v->b->Media->Present && v->b->Media->MediaId == v->mid; }
 static int io(Vol *v, u64 at, u32 n, void *p, int wr) {
-    if (v->bad || v->over || at + n > v->size || !v->b->Media->Present || v->b->Media->MediaId != v->mid) return 0;
+    if (v->over || at + n > v->size || !here(v)) return 0;
     { u64 t = ticks_ms(); if (EFI_ERR(wr ? v->b->Write(v->b, v->mid, at / v->ss, n, p) : v->b->Read(v->b, v->mid, at / v->ss, n, p))) { t = ticks_ms() - t; klog("exfat: %s %d bytes failed after %d ms\n", wr ? "writing" : "reading", n, (int)t); if (wr || t > 500) v->bad = 1; return 0; } } return 1;      /* a drive that is gone lets the firmware wait: it is not asked again */
 }
 static u32 span(Vol *v, u64 at) { return v->size - at < BS_ ? (u32)(v->size - at) : BS_; }
@@ -38,7 +40,7 @@ static int straight(Vol *v, u64 at, u32 n, u8 *p, int wr) {          /* whole se
     int i; for (i = 0; i < NB; i++) if (v->c[i].ok && v->c[i].at < at + n && v->c[i].at + BS_ > at) { if (!put_to(v, &v->c[i])) return 0; if (wr) v->c[i].ok = 0; }
     if (wr) { mark(v, 1); v->wrote = ticks_ms(); memcpy(v->big, p, n); return io(v, at, n, v->big, 1); } if (!io(v, at, n, v->big, 0)) return 0; memcpy(p, v->big, n); return 1;
 }
-static int sync(Vol *v) { int i, ok = 1; for (i = 0; i < NB; i++) if (!put_to(v, &v->c[i])) ok = 0; if (!v->bad && EFI_ERR(v->b->Flush(v->b))) ok = 0; return ok && !v->bad; }
+static int sync(Vol *v) { int i, ok = 1; for (i = 0; i < NB; i++) if (!put_to(v, &v->c[i])) ok = 0; if (here(v) && EFI_ERR(v->b->Flush(v->b))) ok = 0; return ok && !v->bad; }
 
 /* ---- clusters ---- */
 static int good(Vol *v, u32 c) { return c >= 2 && c - 2 < v->ncl; }
@@ -172,9 +174,9 @@ static int table(Vol *v, u32 first, u64 len) {                       /* small le
     if (!rw(v, &c, 0, len, (u8 *)t, 0)) { free(t); return 0; } for (i = k = 0; k < len / 2 && i < 65536; k++) if (t[k] == 0xffff && k + 1 < len / 2) i += t[++k]; else v->up[i++] = t[k]; free(t); return 1;
 }
 /* 0: not exFAT, or too damaged */
-EFI_FILE *exfat_open(EFI_BLK *b, int *ro) {
+EFI_FILE *exfat_open(EFI_HANDLE dev, EFI_BLK *b, int *ro) {
     Vol *v; u8 *s; int i, ok = 0; u32 k, bits = 0, tab = 0; u64 mapn = 0, tabn = 0; H *h; Core c; if (b->Media->BlockSize < 512 || b->Media->BlockSize > 4096 || !(v = calloc(1, sizeof *v))) return 0;
-    v->b = b; v->mid = b->Media->MediaId; v->ss = b->Media->BlockSize; v->size = (b->Media->LastBlock + 1) * v->ss; v->ro = b->Media->ReadOnly; v->mem = page_alloc(NB * BS_); v->big = page_alloc(BIG); if (!v->mem || !v->big) goto no; for (i = 0; i < NB; i++) v->c[i].p = v->mem + i * BS_;
+    v->h = dev; v->b = b; v->mid = b->Media->MediaId; v->ss = b->Media->BlockSize; v->size = (b->Media->LastBlock + 1) * v->ss; v->ro = b->Media->ReadOnly; v->mem = page_alloc(NB * BS_); v->big = page_alloc(BIG); if (!v->mem || !v->big) goto no; for (i = 0; i < NB; i++) v->c[i].p = v->mem + i * BS_;
     if (!(s = meta(v, 0, 0)) || memcmp(s + 3, "EXFAT   ", 8) || R16(s + 510) != 0xAA55 || s[108] < 9 || s[108] > 12 || s[109] > 25 - s[108] || (1u << s[108]) < v->ss) goto no;
     { u32 z = 1u << s[108]; u64 vol = R64(s + 72) * z; v->cs = z << s[109]; v->fat = (u64)R32(s + 80) * z; v->heap = (u64)R32(s + 88) * z; v->ncl = R32(s + 92); k = R32(s + 84); if (s[110] != 1 || s[105] != 1) v->ro = 1; if (s[106] & 2) v->marked = 2; if (vol < v->size) v->size = vol;
       if (!v->ncl || v->ncl > 0xfffffff0 || v->heap + (u64)v->ncl * v->cs > v->size || (u64)k * z < ((u64)v->ncl + 2) * 4 || v->fat + (u64)k * z > v->heap) goto no; v->top.first = R32(s + 96); }
@@ -186,6 +188,6 @@ EFI_FILE *exfat_open(EFI_BLK *b, int *ro) {
 no: (void)ok; v->over = 1; drop(v); return 0;
 }
 /* a second after the last writing the drive is in order again. Also before it is pulled out (now) */
-void exfat_rest(EFI_FILE *root, int now) { Vol *v = ((H *)root)->v; if (v->marked == 1 && !v->bad && (now || ticks_ms() - v->wrote > 1000) && sync(v)) { mark(v, 0); v->b->Flush(v->b); } }
+void exfat_rest(EFI_FILE *root, int now) { Vol *v = ((H *)root)->v; if (v->marked == 1 && !v->bad && (now || ticks_ms() - v->wrote > 1000) && sync(v)) { mark(v, 0); if (here(v)) v->b->Flush(v->b); } }
 /* it is gone, or about to: files that are still open only give errors from now on */
 void exfat_shut(EFI_FILE *root) { H *h = (H *)root; Vol *v = h->v; exfat_rest(root, 1); v->over = 1; h_close(root); }

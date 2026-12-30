@@ -75,6 +75,9 @@ class Files {
     load(was)
   }
 
+  // where the drives themselves stand in a list
+  shelf { _dir == "/usb" || _dir == "/drives" }
+
   // the USB drive we are on, or null
   drive {
     if (!_dir.startsWith("/usb/")) return null
@@ -124,7 +127,7 @@ class Files {
     Screen.text(v.x + 1, v.y + 1, Color.sub, "  " + Text.left("NAME", nameWidth) + " " + Text.right("SIZE", 9) + "  CHANGED")
     if (_sel < _top) _top = _sel
     if (_sel >= _top + h) _top = _sel - h + 1
-    if (_entries.count == 0) Screen.text(v.x + 3, v.y + 3, Color.sub, _dir == "/usb" ? "No USB drive is plugged in" : "empty")
+    if (_entries.count == 0) Screen.text(v.x + 3, v.y + 3, Color.sub, _dir == "/usb" ? "No USB drive is plugged in" : _dir == "/drives" ? "No drive in this PC was added yet. The command drives shows them" : "empty")
     Screen.scrollBegin(v.x + 1, v.y + 2, listWidth - 2, h, _top, _entries.count)
     var i = (_top - 1).max(0)
     while (i < _entries.count && i <= _top + h) {
@@ -324,7 +327,7 @@ class Files {
   }
 
   readOnly { Jobs.readOnly(_dir) }
-  report(ok, what) { _message = ok ? what : (readOnly ? (_dir.startsWith("/usb") ? "This drive can only be read" : "Read-only disc: install sildenOS first") : what + " failed") }
+  report(ok, what) { _message = ok ? what : (readOnly ? (_dir.startsWith("/usb") || _dir.startsWith("/drives") ? "This drive can only be read" : "Read-only disc: install sildenOS first") : what + " failed") }
 
   // ---- the menu: right mouse button, a finger that rests, or M ----
   menu(x, y, on) {
@@ -344,19 +347,19 @@ class Files {
       items.add(null)
       if (_dir == "/usb") {
         items.add(["Eject", Fn.new { eject(e.name) }])
-      } else {
+      } else if (!shelf) {
         items.add(["Copy", press.call("c")])
         items.add(["Cut", press.call("x")])
       }
-      if (_dir != "/usb" && _dir != "/" && !isZip(e)) items.add(["Pack as a zip file", Fn.new { pack() }])
-      if (_dir != "/usb") {
+      if (!shelf && _dir != "/" && !isZip(e)) items.add(["Pack as a zip file", Fn.new { pack() }])
+      if (!shelf) {
         items.add(null)
         items.add(["Rename ...", press.call("r")])
         items.add([_dir.startsWith("/home") || _dir.startsWith("/src") ? "Into the trash" : "Delete ...", press.call("delete")])
       }
       items.add(null)
     }
-    if (_dir != "/usb") {
+    if (!shelf) {
       if (_clip != null || Sys.hasPicture) items.add(["Paste" + (_clip == null ? " the picture" : ""), Fn.new { paste() }])
       items.add(["New folder ...", press.call("n")])
       items.add(["New text file ...", press.call("t")])
@@ -367,6 +370,7 @@ class Files {
       items.add(["Eject " + name, Fn.new { eject(name) }])
     }
     if (_dir != "/usb") items.add(["USB drives", press.call("u")])
+    if (_dir != "/drives") items.add(["Drives in this PC", Fn.new { open("/drives") }])
     items.add(["Trash", press.call("b")])
     if (_undo != null) items.add(["Undo: " + _undo[0], Fn.new { undo() }])
     Popup.show(items, x, y)
@@ -598,7 +602,7 @@ class Files {
     var from = _clip
     var size = 0
     for (e in File.list(from.split("/").count > 2 ? from.split("/")[0...-1].join("/") : "/") || []) if (e.name == name) size = e.size
-    if (from.startsWith("/usb/") || target.startsWith("/usb/") || File.isDir(from) || size > 32000000) {
+    if (from.startsWith("/usb/") || from.startsWith("/drives/") || target.startsWith("/drives/") || target.startsWith("/usb/") || File.isDir(from) || size > 32000000) {
       if (_cutting && target == from) return
       start(Jobs.copy(from, target, _cutting), _cutting ? ["move", Fn.new {|made| File.exists(from) == 0 && Jobs.copy(made, from, true) }] : ["copy", Fn.new {|made| File.remove(made) }])
       if (_cutting) _clip = null

@@ -19,11 +19,16 @@ ulimit -n 524288; echo 1048576 > /proc/sys/vm/max_map_count
 echo "@up"
 ip link set lo up; ip addr add 10.77.0.2/24 dev eth0; ip link set eth0 up; ip route add default via 10.77.0.1
 $(command -v systemd-udevd || ls /usr/lib/systemd/systemd-udevd) --daemon; udevadm trigger --action=add &
-if [ -b /dev/vdb ]; then blkid /dev/vdb >/dev/null 2>&1 || { echo "making the file system"; mkfs.ext4 -q -m 0 -E lazy_itable_init=1,lazy_journal_init=1,nodiscard -J size=64 /dev/vdb; }
+if [ "$(cat /sys/block/vdb/serial 2>/dev/null)" = silden-data ]; then blkid /dev/vdb >/dev/null 2>&1 || { echo "making the file system"; mkfs.ext4 -q -m 0 -E lazy_itable_init=1,lazy_journal_init=1,nodiscard -J size=64 /dev/vdb; }
   e2fsck -p /dev/vdb >/dev/null 2>&1; mount /dev/vdb /home -o noatime,commit=15 || { echo "@failed the disk for Steam cannot be used"; off 1; }
 elif [ -z "$(opt app)" ]; then echo "@failed There is no disk for Steam. Is /home full?"; off 1
 else echo "no disk: nothing stays"; mount -t tmpfs tmpfs /home; fi
 mkdir -p /home/silden /home/tmp; chown 1000:1000 /home/silden; chmod 1777 /home/tmp; rm -rf /home/tmp/* 2>/dev/null; mount --bind /home/tmp /tmp
+# drives of this PC with games on them (drives add). They are only read: what Steam and the games change there goes into a layer on our own disk
+for s in /sys/block/vd*/serial; do n=$(cat $s); case $n in game-*) ;; *) continue ;; esac
+  b=/dev/$(basename ${s%/serial}); n=${n#game-}; u=$(blkid -s UUID -o value $b); u=/home/.games/${u:-none}; m=/home/silden/drives/$n; mkdir -p "/run/low/$n" $u/new $u/work "$m"; chown 1000:1000 $u/new /home/silden/drives "$m"
+  if mount -t ntfs3 -o ro,noatime,uid=1000,gid=1000,umask=022,iocharset=utf8 $b "/run/low/$n" && ( cd "/run/low/$n" && mount -t overlay overlay -o "lowerdir=.,upperdir=$u/new,workdir=$u/work,metacopy=on,redirect_dir=on" "$m" ); then echo "drive $n: $(ls "$m" | wc -l) things on it"; else echo "drive $n cannot be used"; fi
+done
 for i in $(seq 100); do [ -e /run/online ] && break; sleep .2; done
 udevadm settle -t 5; chmod 666 /dev/ttyS0; SEATD_VTBOUND=0 seatd -u silden -g silden -l error & sleep .1
 cat > /run/env <<END
