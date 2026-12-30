@@ -17,7 +17,7 @@ void laihost_log(int level, const char *m) { klog("acpi: %s\n", m); }
 void laihost_panic(const char *m) { klog("acpi panic: %s\n", m); snprintf(why, sizeof why, "ACPI code stopped: %.90s", m); __builtin_trap(); for (;;); }
 static u8 *table(const char *sig, int index) {
     u8 *x; u32 n, i; int k = 0;
-    if (!rsdp) return 0;
+    if (!rsdp) { EFI_GUID g = {0x8868e871,0xe4f1,0x11d3,{0xbc,0x22,0x00,0x80,0xc7,0x3c,0x88,0x81}}; struct { EFI_GUID g; void *p; } *t = ST->Tables; u64 j; for (j = 0; j < ST->nTables; j++) if (!memcmp(&t[j].g, &g, sizeof g)) rsdp = t[j].p; if (!rsdp) return 0; }      /* the monitors ask before the rest of this begins */
     if (!memcmp(sig, "DSDT", 4)) { u8 *f = table("FACP", 0); u64 a = 0; if (!f) return 0; if (*(u32 *)(f + 4) >= 148) a = *(u64 *)(f + 140); if (!a) a = *(u32 *)(f + 40); return (u8 *)a; }
     if (rsdp[15] >= 2 && *(u64 *)(rsdp + 24)) { x = (u8 *)*(u64 *)(rsdp + 24); n = (*(u32 *)(x + 4) - 36) / 8; for (i = 0; i < n; i++) { u8 *t = (u8 *)*(u64 *)(x + 36 + i * 8); if (t && !memcmp(t, sig, 4) && k++ == index) return t; } }
     else { x = (u8 *)(u64)*(u32 *)(rsdp + 16); n = (*(u32 *)(x + 4) - 36) / 4; for (i = 0; i < n; i++) { u8 *t = (u8 *)(u64)*(u32 *)(x + 36 + i * 4); if (t && !memcmp(t, sig, 4) && k++ == index) return t; } }
@@ -69,10 +69,8 @@ static void limit(int ms) { lai_deadline = laihost_timer() + (u64)ms * 10000; }
 typedef struct { lai_nsnode_t *n; char path[48], model[24]; int present, mah, have_info; u32 design, full, volts, cycles, st, rate, left, now_v; } Bat;
 static Bat bat[3]; static int nbat, bat_pct = -1, bat_flags, bat_min = -1, warned; static lai_nsnode_t *acad; static u64 bat_next;
 static int do_init(void *a) {
-    EFI_GUID g = {0x8868e871,0xe4f1,0x11d3,{0xbc,0x22,0x00,0x80,0xc7,0x3c,0x88,0x81}}; struct { EFI_GUID g; void *p; } *t = ST->Tables; u64 i;
     struct lai_ns_iterator it = LAI_NS_ITERATOR_INITIALIZER; lai_nsnode_t *n; LAI_CLEANUP_STATE lai_state_t s; lai_variable_t id = LAI_VAR_INITIALIZER, bid = LAI_VAR_INITIALIZER, aid = LAI_VAR_INITIALIZER; u8 *ecdt;
-    for (i = 0; i < ST->nTables; i++) if (!memcmp(&t[i].g, &g, sizeof g)) rsdp = t[i].p;
-    if (!rsdp || !table("DSDT", 0)) { strcpy(why, "this firmware has no ACPI tables"); return 0; }
+    if (!table("DSDT", 0)) { strcpy(why, "this firmware has no ACPI tables"); return 0; }
     if ((ecdt = table("ECDT", 0)) && *(u64 *)(ecdt + 40) && *(u64 *)(ecdt + 52)) ec_cmd = (int)*(u64 *)(ecdt + 40), ec_data = (int)*(u64 *)(ecdt + 52);
     { u8 *m = table("MCFG", 0); u64 base; u32 id = laihost_pci_readd(0, 0, 0, 0, 0);
       if (m && *(u32 *)(m + 4) >= 60 && !*(u16 *)(m + 52) && !m[54] && (base = *(u64 *)(m + 44)) && mapped(base) && mapped(base + 0xffff) && mapped(base + ((u64)m[55] << 20)) && id != 0xffffffff && *(volatile u32 *)base == id) { ecam_n = m[55] + 1; ecam = (u8 *)base; }

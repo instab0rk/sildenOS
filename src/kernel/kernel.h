@@ -54,9 +54,9 @@ int shot_key(Key k); int c_screenshot(int c, char **v); int c_draw(int c, char *
 void tab_key(Tab *t, Key k);
 int select_key(Key k); int select_row(int y, int *x0, int *x1); void select_clear(void); void popup_draw(void); int cell_at(int x, int y);
 int term_select(Key k); char *term_selected(void); void term_unselect(void); void term_paste(void); int ed_text_at(int x, int y); int ed_editing(void); char *ed_selected(void);
-/* screen.c. Two screens beside each other: side_on, in_other while something is drawn on the one that the keys are not on; DESK2: the number of an empty desk among the tabs */
-extern int side_on, in_other, monitor_side, monitor_main, monitor_show; int side_tab(void); void side_focus(void), side_glass(void), side_exchange(void), side_paint(void (*f)(void)), side_black(void), side_swap(void); int side_cross(int *x, int *y);
-int monitor_at(int i, char *name, int *w, int *h, int *what), monitor_use(int s), monitor_set(int s); void monitor_place(int side, int the_main), monitor_save(void); const char *monitor_side_word(void);
+/* screen.c. Screens beside each other: side_on, in_other while something is drawn on one that the keys are not on; k: which of the others, k -1 the next one; DESK2: the number of an empty desk among the tabs */
+extern int side_on, in_other, monitor_side, monitor_main, monitor_show; int side_tab(int k), side_terms(void); void side_focus(int k), side_glass(void), side_exchange(int k), side_paint(void (*f)(void)), side_black(void); int side_cross(int *x, int *y);
+int monitor_at(int i, char *name, int *w, int *h, int *what, int *x, int *y, int *tab), monitor_use(int s), monitor_set(int s); void monitor_place(int i, int side, int j), monitor_push(int i, int side), monitor_first(int i), monitor_save(void); const char *monitor_side_word(void);
 int pc_kind(void); const char *pc_word(void); int gpu_temp(void); void gpu_report(void); int monitor_rate(int w, int h); int board_read(void), board_full(int on), board_there(void); void board_show(void);      /* board.c */
 void settings_save(void); int screen_init(void); void set_font(int h); void invalidate(void); void load_themes(void);
 int mode_count(void); void mode_info(int i, int *w, int *h); int native_mode(void);

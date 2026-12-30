@@ -75,7 +75,7 @@ static void putch(int c) {
 }
 static u64 lastfull, drawn; static int at_prompt;                /* read_line() is waiting for a key */
 static void draw(Rect v, int mine);
-static void refresh(void) { if (ticks_ms() - lastfull > (side_on && !side_tab() ? 150 : 500)) { lastfull = ticks_ms(); redraw(); } else if (sys.tab == 0 && tile_term()) { draw(tm[cur].r, 1); tray_draw(); flush(); } last = ticks_ms(); }
+static void refresh(void) { if (ticks_ms() - lastfull > (side_terms() ? 150 : 500)) { lastfull = ticks_ms(); redraw(); } else if (sys.tab == 0 && tile_term()) { draw(tm[cur].r, 1); tray_draw(); flush(); } last = ticks_ms(); }
 void con_write(const char *s, size_t n) {
     char t[256]; const char *p, *e;
     if (smp_write(s, n)) return;                      /* printed on another processor thread */

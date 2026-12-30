@@ -34,10 +34,11 @@ static int hinge_ask(void *a) {
     if (!lai_eval_largs(&r, h, &s, &x, &y, &z, NULL)) { if (r.type == LAI_INTEGER) v = r.integer, m = (int)v; else if (r.type == LAI_BUFFER && lai_exec_buffer_size(&r)) m = *(u8 *)lai_exec_buffer_access(&r); }
     lai_deadline = 0; lai_var_finalize(&r); lai_var_finalize(&z); return m;
 }
+int fold_wake(void); static int woken = -2, wake_bad; static int wake_(void *a) { return fold_wake(); }      /* thermal.c: without it many answer "laptop" for ever */
 int fold_due(void) { static u64 next; u64 t = ticks_ms(); if (hinge_state == 2 || (!fold_auto && hinge_state) || t < 7000 || t < next) return 0; next = t + 900; return 1; }
 void fold_read(void) {                                        /* on the thread for ACPI */
     int m; if (!hinge_state) { hinge_state = guarded(hinge_find, 0, "the hinge") == 1 ? 1 : 2; lai_deadline = 0; strcpy(hinge_why, hinge ? "there" : "this PC does not say it"); if (!hinge) return; }
-    if (hinge_state != 1) return; m = guarded(hinge_ask, 0, "the hinge"); lai_deadline = 0; hinge_raw = m; if (m > 1 && m <= 4) hinge_moved = 1;
+    if (hinge_state != 1) return; if (woken != -1000 && wake_bad < 5) { woken = guarded(wake_, 0, "waking the hinge"); if (!woken) wake_bad++; else wake_bad = 0; } m = guarded(hinge_ask, 0, "the hinge"); lai_deadline = 0; hinge_raw = m; if (m > 1 && m <= 4) hinge_moved = 1;
     if (m < 0) { if (m == -1000 || ++asked_bad >= 5) hinge_state = 2, mode = 0, strcpy(hinge_why, "its ACPI code did not answer"); } else asked_bad = 0, mode = m <= 4 ? m : 0;
 }
 
@@ -87,7 +88,7 @@ static int wmi_list(void *a) {      /* what Lenovo's firmware offers, by the fir
 }
 void fold_line(char *o, int n);
 void fold_report(void) {
-    char b[400]; int bus, d, f, i; fold_line(b, sizeof b); printf("%s\n%s, method %s, answers %d; moved %d, usual %d, learned %d, picture %s, by itself %s\n", b, hinge ? "hinge found" : "no hinge", method[0] ? method : "-", hinge_raw, hinge_moved, usual, learned, screen_turned ? "turned" : "usual", fold_auto ? "on" : "off");
+    char b[400]; int bus, d, f, i; fold_line(b, sizeof b); printf("%s\n%s, method %s, answers %d, woken %d; moved %d, usual %d, learned %d, picture %s, by itself %s\n", b, hinge ? "hinge found" : "no hinge", method[0] ? method : "-", hinge_raw, woken, hinge_moved, usual, learned, screen_turned ? "turned" : "usual", fold_auto ? "on" : "off");
     for (bus = 0; bus < 32; bus++) for (d = 0; d < 32; d++) for (f = 0; f < 8; f++) {
         u32 id = laihost_pci_readd(0, bus, d, f, 0), cap, w; if (id == 0xffffffff || !id) { if (!f) break; continue; }
         if (id == FOLD_CHIP || id == 0x164A1022 || laihost_pci_readd(0, bus, d, f, 8) >> 16 == 0x1180) {

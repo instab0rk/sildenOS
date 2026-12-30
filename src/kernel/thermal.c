@@ -56,6 +56,8 @@ static int with_args(lai_nsnode_t *dev, const char *name, int n, u64 a, u64 b, u
 /* Lenovo's commands to the embedded controller, exactly as Linux ideapad-laptop gives them */
 static int vpc_wait(void) { u64 end = ticks_ms() + 250, v; do { udelay(5000); if (!with_args(vpc, "VPCR", 1, 1, 0, &v)) return 0; if (!v) return 1; } while (ticks_ms() < end); return 0; }
 static int fan_mode_get(void) { u64 v; if (!vpc || !with_args(vpc, "VPCW", 2, 1, 0x2B, 0) || !vpc_wait() || !with_args(vpc, "VPCR", 1, 0, 0, &v)) return -1; return (int)v; }
+/* for fold.c: some Yogas say how they are folded only once, and then again after this (command 0x2A, as Linux' lenovo-ymc has it). 1: done, 0: it did not take it, -1: not such a PC */
+int fold_wake(void) { if (!vpc) return -1; return with_args(vpc, "VPCW", 2, 0, 1, 0) && with_args(vpc, "VPCW", 2, 1, 0x2A, 0) && vpc_wait(); }
 static int fan_mode_set(int m) { return vpc && with_args(vpc, "VPCW", 2, 0, m, 0) && with_args(vpc, "VPCW", 2, 1, 0x22, 0) && vpc_wait(); }
 static int known(int m) { return m == 0 || m == 1 || m == 2 || m == 4; }
 /* Lenovo's profiles, the same as Fn+Q and as Linux ideapad-laptop gives them ("DYTC"): 3 cool and quiet, 2 performance with the most cooling, 0 the usual one.

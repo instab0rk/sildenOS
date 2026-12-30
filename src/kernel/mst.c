@@ -52,4 +52,10 @@ int mst_find(MstPort *o, int max) {
 int mst_payload(MstPort *p, int id, int start, int slots) { u8 b[3], x = 1; int i; dock_put(0x2C0, &x, 1); b[0] = (u8)id; b[1] = (u8)start; b[2] = (u8)slots; if (dock_put(0x1C0, b, 3) < 0) return 0; for (i = 0; i < 40; i++) { if (dock_get(0x2C0, &x, 1) == 1 && x & 1) return 1; udelay(5000); } return 0; }
 int mst_act(void) { u8 x; int i; for (i = 0; i < 100; i++) { if (dock_get(0x2C0, &x, 1) == 1 && x & 2) return 1; udelay(5000); } return 0; }
 int mst_allocate(MstPort *p, int id, int pbn) { u8 q[5], a[64]; int i; q[0] = 0x11; q[1] = (u8)(p->port << 4); q[2] = (u8)id; q[3] = (u8)(pbn >> 8); q[4] = (u8)pbn; for (i = 0; i < 3; i++) if (talk_mst(p->lct, p->rad, 0, q, 5, a, sizeof a) >= 4) return 1; return 0; }
+/* The dock says by itself when something is plugged in or pulled out (0x201, bit 5: a message at 0x1600). It gets its answer, and then it is asked what is there now. 1: something else than the n of p */
+int mst_changed(const MstPort *p, int n) {
+    static const u8 none[8] = { 0 }; static MstPort o[8]; u8 a = 0, b = 0, m[48], h, r[5]; int i; dock_get(0x201, &b, 1); if (!(b & 32)) { dock_get(0x2003, &a, 1); if (!(a & 32)) return 0; }
+    if (dock_get(0x1600, m, 48) == 48 && (h = (u8)(3 + (m[0] >> 4) / 2)) < 11) { r[0] = 0x10; r[1] = 2; r[2] = 0xC0 | (m[h - 1] & 16); r[2] |= crc4(r, 5); r[3] = m[h] & 127; r[4] = crc8(r + 3, 1); m[0] = 32; dock_put(b & 32 ? 0x201 : 0x2003, m, 1); dock_put(0x1200, r, 5); } else m[0] = 32, dock_put(b & 32 ? 0x201 : 0x2003, m, 1);
+    if ((i = look(1, none, o, 0, 8)) < 0) return 0; if (i != n) return 1; while (i--) if (o[i].lct != p[i].lct || o[i].port != p[i].port || memcmp(o[i].rad, p[i].rad, 8)) return 1; return 0;
+}
 void mst_end(void) { u8 x = 0; dock_put(0x111, &x, 1); udelay(20000); }

@@ -138,12 +138,13 @@ static int places(int khz) { return (need(khz) * 2 + rate * lanes - 1) / (rate *
 static void slots(int k, int *n) {
     u32 v[4]; int i; for (i = 0; i < 4; i++) v[i] = i < k ? (u32)on_[i].fe | (u32)n[i] << 8 : 0; s(dp + 0x32, v[0] | v[1] << 16); s(dp + 0x33, v[2] | v[3] << 16); s(dp + 0x34, 0); up(dp + 0x35, 3, 1); for (i = 0; i < 100; i++) { udelay(10); if (!(g(dp + 0x35) & 0x103)) break; }
 }
+void (*dcn_ask)(DcnPic *p, int k); static MstPort port[8], had_[8]; static int nhad; int dcn_many(void) { return many_; }
 static int several(u8 *cap, MstPort *p, int n, u64 at, u64 room, DcnPic *o) {
     static MonMode m[64]; static const int all[] = { 6, 10, 20, 30 }; int i, k, j, sum, used, cut = 0, r, top = cap[1], got[DCN_PICS], start = 1, done = 0; u32 fes = 0; u8 more[16]; many_ = 1; npic = 0;
     if (cap[14] & 0x80 && dock_get(0x2200, more, 16) >= 15 && more[1] >= cap[1]) memcpy(cap, more, 16), top = cap[1]; if (top > 30) top = 30;      /* what is new since DisplayPort 1.3 stands there */
     for (i = 0; i < 5; i++) if (i != tx && g(D(0x20B0 + i * 0x100)) & 1) fes |= g(D(0x20AF + i * 0x100)) >> 8 & 0x7F; feeds_ = 0;
     for (i = k = 0, j = 1; i < n && k < DCN_PICS; i++) { int fe, q, l; if (!p[i].size) continue; for (; j < 4 && (g(D(0x1B41 + j * 0x80)) & 0x10001 || g(D(0x81 + j * 4)) >> 30 || g(D(0x83 + j * 4)) >> 30); j++); fe = fes >> tx & 1 || feeds_ >> tx & 1 ? 0 : tx; if (fe != tx) for (; fe < 5 && (fes | feeds_) >> fe & 1; fe++); if (j == 4 || fe == 5) break;
-        p[k] = p[i]; memcpy(o[k].ed, p[i].ed, 256); o[k].size = p[i].size; q = wide_modes(o[k].ed, o[k].size, m, 64); l = -1; if (o[k].want.w) for (r = 0; r < q; r++) if (m[r].w == o[k].want.w && m[r].h == o[k].want.h && (l < 0 || abs(m[r].hz - o[k].want.hz) < abs(m[l].hz - o[k].want.hz))) l = r;
+        p[k] = p[i]; memcpy(o[k].ed, p[i].ed, 256); o[k].size = p[i].size; if (dcn_ask) dcn_ask(&o[k], k); q = wide_modes(o[k].ed, o[k].size, m, 64); l = -1; if (o[k].want.w) for (r = 0; r < q; r++) if (m[r].w == o[k].want.w && m[r].h == o[k].want.h && (l < 0 || abs(m[r].hz - o[k].want.hz) < abs(m[l].hz - o[k].want.hz))) l = r;
         if (l < 0) { int w, h; if (!edid_native(o[k].ed, o[k].size, &w, &h) || w > 3840 || h > 1600) w = 1920, h = 1080; for (r = 0; r < q; r++) if (m[r].w == w && m[r].h == h && m[r].hz > 590 && m[r].hz < 610) l = r; } if (l < 0) continue; on_[k].m = m[l]; on_[k].pipe = j++; on_[k].fe = fe; feeds_ |= 1u << fe; k++; }
     if (!(n = k)) { tell("no picture engine is free, or no monitor says what it is\n"); return 0; }
     /* what the line carries: less, when it is too much */
@@ -158,7 +159,7 @@ static int several(u8 *cap, MstPort *p, int n, u64 at, u64 room, DcnPic *o) {
 }
 /* Lights what hangs on connector c: one monitor, or several behind a dock. How many are on; o: their sizes and descriptions (o[i].want is asked). at, room: the chip's memory for their pictures; say: what happened, a line each */
 int dcn_light(volatile u32 *r, u32 nregs, u8 *bios, u32 nb, int c, u64 at, u64 room, DcnPic *o, int max, char *say, int n) {
-    static MstPort port[8]; u8 cap[16], b, *e = o[0].ed; int i, free_, ok = 0; u32 f1, f2;
+    u8 cap[16], b, *e = o[0].ed; int i, free_, ok = 0; u32 f1, f2;
 #ifndef DCN_TEST
     mm = r;
 #endif
@@ -169,8 +170,8 @@ int dcn_light(volatile u32 *r, u32 nregs, u8 *bios, u32 nb, int c, u64 at, u64 r
     if (!dock_hold(r, c)) { tell("connector %d: its side channel is in use\n", c); dock_let(); return 0; }
     b = 1; dock_put(0x600, &b, 1); udelay(20000); memset(cap, 0, 16); if (dock_get(0, cap, 16) < 15) { tell("no monitor to be seen behind connector %d\n", c); goto end; }
     lanes = cap[2] & 31; f1 = g(phy); if (lanes > 4) lanes = 4; if (obj == 0x13 && f1 & 1 << 17) { tell("the USB-C port is not switched to video  %08x\n", f1); goto end; } if (lanes > 2 && !(f1 >> 16 & 1) && f1 & 3 << 19) lanes = 2;
-    b = 0; if (max > 1 && dock_get(0x21, &b, 1) == 1 && b & 1) { i = mst_find(port, 8); if (i > 1) { u8 was[16]; memcpy(was, cap, 16); tell("connector %d, transmitter %d: a dock with %d monitors, phy %08x, %d lines\n", c, tx, i, f1, lanes); ok = several(cap, port, i, at, room, o); if (ok) goto end; if (lit_) dark_(); mst_end(); many_ = 0; memcpy(cap, was, 16); tell("one alone, then\n"); engine(free_, tx); } else mst_end(); }
-    if (dock_edid(e) != 1 || (e[126] && dock_edid_more(e + 128) != 1 && (memset(e + 128, 0, 128), 0))) { tell("no monitor to be seen behind connector %d\n", c); goto end; } own_want = o[0].want; o[0].size = e[126] ? 256 : 128; if (!time_of(e)) { tell("its modes make no sense\n"); goto end; }
+    b = 0; if (max > 1 && dock_get(0x21, &b, 1) == 1 && b & 1) { i = mst_find(port, 8); if (i > 0) { u8 was[16]; memcpy(had_, port, sizeof port); nhad = i; memcpy(was, cap, 16); tell("connector %d, transmitter %d: a dock with %d monitor%s, phy %08x, %d lines\n", c, tx, i, i > 1 ? "s" : "", f1, lanes); ok = several(cap, port, i, at, room, o); if (ok) goto end; if (lit_) dark_(); mst_end(); many_ = 0; memcpy(cap, was, 16); tell("one alone, then\n"); engine(free_, tx); } else mst_end(); }
+    if (dock_edid(e) != 1 || (e[126] && dock_edid_more(e + 128) != 1 && (memset(e + 128, 0, 128), 0))) { tell("no monitor to be seen behind connector %d\n", c); goto end; } o[0].size = e[126] ? 256 : 128; if (dcn_ask) dcn_ask(o, 0); own_want = o[0].want; if (!time_of(e)) { tell("its modes make no sense\n"); goto end; }
     b = 0; dock_put(0x111, &b, 1);
     rate = 10; if (cap[1] < 10 || t_.khz * 24ULL > (u64)rate * 27000 * 8 * lanes) rate = cap[1]; if (t_.khz * 24ULL > (u64)rate * 27000 * 8 * lanes) { tell("the line is too slow for %d x %d\n", t_.w, t_.h); goto end; }
     tell("connector %d, transmitter %d, engine %d, phy %08x: %d x %d, %d kHz\n", c, tx, pipe_, f1, t_.w, t_.h, t_.khz);
@@ -184,3 +185,5 @@ int dcn_light(volatile u32 *r, u32 nregs, u8 *bios, u32 nb, int c, u64 at, u64 r
 end: if (lit_ && !ok) dark_(); dock_let(); return ok;
 }
 void dcn_dark(void) { if (!lit_) return; dock_hold(0, con); dark_(); dock_let(); }      /* also when nothing hangs there any more */
+/* 1: something was plugged in behind the dock, or pulled out there */
+int dcn_moved(void) { int r = 0; if (!lit_ || !many_ || !dock_hold(0, con)) { dock_let(); return 0; } r = mst_changed(had_, nhad); dock_let(); return r; }
