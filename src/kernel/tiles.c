@@ -141,6 +141,7 @@ int tiles_bare(void) { return bare(mine); }
 /* a game begins or ends */
 extern int steam_game; static int before_;
 void tiles_game(int on) { Win w; int s, i; memset(&w, 0, sizeof w); strcpy(w.name, "STEAM"); if (!find(&w, &s, &i)) return; if (on) { if (sp[s].full != 2) before_ = sp[s].full; sp[s].full = 2; show(&w); } else if (sp[s].full == 2) { sp[s].full = sp[s].n > 1 ? before_ : 0; apply(); } }
+int tiles_big(void) { return sp[mine].full == 2; }                  /* a game has the entire screen, not one window among others */
 void tiles_full(void) { if (steam_game && steam_tab()) { if (sp[mine].full == 2) sp[mine].full = 0; else sp[mine].full = 2; apply(); set_status(C_TEXT, "Start+F: the game has the whole screen again"); return; } if (sp[mine].n < 2) return; sp[mine].full = !sp[mine].full; apply(); set_status(C_TEXT, sp[mine].full ? "This window has the whole screen. Start+F: all of them again" : "All windows"); }
 /* Start+Enter: one more terminal, whatever has the keys; on another workspace when there is no room */
 void tiles_enter(void) {
