@@ -32,4 +32,5 @@ check('g++ -O1 -o c c.cpp', 'ended with 0', t=300); check('run c', 'C++ says 42'
 check('python3 p.py', 'sub C says 42', 'sum 328350', 'sql 5', 'pool [2, 3, 4]', 'python is done'); check('python3 -c "import ssl, sys; print(sys.version_info[1], ssl.OPENSSL_VERSION)"', '12 OpenSSL 3')
 check('lx bash git.sh', '1 file changed', 'commits 4', 'changed 0', 'last merged', 'git is done', t=300); check('lx which awk', 'awk')
 if os.environ.get('NET'): check('git clone --depth 1 https://github.com/instab0rk/sildenOS s', 'ended with 0', t=600); check('lx ls s', 'build.sh')
+if 'self' in sys.argv: v.run('cd /home/t/s', '$ '); check('run build.sh', 'compiling the kernel', 'making the bootable image', 'ended with 0', t=900); check('lx ls -l build/sildenOS.iso', 'sildenOS.iso')
 v.shot('tools'); v.quit(); print('ALL PASSED')
