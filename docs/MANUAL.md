@@ -200,6 +200,21 @@ It is MicroPython: threads, `asyncio`, `dataclasses`, tkinter and packages with 
 The code is in `src/lang`: one more function for all three languages is one more line in the table at the end of `api.c`. The engines are in `src/vendor`; `tools/micropython.sh` makes MicroPython's tables
 again when `mpconfigport.h` has changed. C++, Rust, Go, Java and C# need compilers of hundreds of megabytes, which do not run here. Test: `tests/vm/languages.py`.
 
+## Claude Code
+
+Claude Code is a program by Anthropic; you need an account there. It is not part of sildenOS, and runs directly on it like other programs for Linux (below), which come with Firefox.
+
+| | |
+|---|---|
+| `claude connect` | fetches it the first time (170 MB, checksum compared), signs you in, and makes this PC one that can be chosen on claude.ai/code, with the folder `/home/projects`. Ctrl+C ends that |
+| `claude -p "question"` | one answer in the terminal |
+| `claude install` | fetches the newest version |
+| `claude auth logout` | signs out |
+
+- **Signing in**: highlight the address, Ctrl+C, open it in Firefox. Copy the code from there, click on the terminal, Ctrl+V, Enter.
+- **What it can do**: read and change everything in `/home`, and run the image's Linux tools. It cannot reach `/system`, sildenOS' own commands or the screen. There is no git and no compiler in the image yet.
+- The PC must stay awake while it is used from afar. The program is in `/home/.claude-code`, the sign-in in `/home/.claude`. Code: `src/kernel/claude.c`; test: `tests/vm/claude.py`.
+
 ## Programs made for Linux
 
 `run <file>` also starts programs that were made for Linux on 64-bit PCs, from `/home` or `/programs`. There is no Linux in between and no pretended PC: the program's
@@ -217,6 +232,7 @@ code runs directly on the processor, and what it asks Linux for is answered by s
 - **What it cannot reach**: the memory of sildenOS, the hardware, other files. It runs at the processor's lowest level with page tables of its own, in which nothing else exists.
 - **The network** is there: programs can connect to others (TCP) and look up names. Nobody can connect to them from outside. What they do goes through sildenOS' own network and firewall.
 - **Not yet**: windows of programs other than Firefox, and full-screen programs in the terminal such as `top`.
+- **Ctrl+V** gives the clipboard to the program that runs. The last line waits for your Enter. Ctrl+C copies when something is highlighted, and stops the program otherwise.
 - **How it is made**: `box.c` (the space, and the way in and out of it), `lx.c` (processes, signals and the calls), `lxfs.c` (files), `lxsock.c` (sockets), `vdso.c` (the clock, which programs read without
   asking), `sqfs.c` and `zstd.c` (the image). Up to eight processor threads run what is ready to run, those that need little first, and sleep when nothing is. What Firefox changes in its folder goes through a queue (`lxfs.c`) that the main core empties when it has time, so that nobody waits for the disk. `tests/vm/lx.py` and `tests/vm/lxhard.py` test it.
 

@@ -25,6 +25,7 @@ kernel/sqfs.c
 kernel/box.c
 kernel/lxfs.c
 kernel/lx.c
+kernel/claude.c
 kernel/lxsock.c
 kernel/wl.c
 kernel/fox.c

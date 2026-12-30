@@ -1,5 +1,10 @@
 # What is new
 
+## 1.89
+- **`claude connect`: a PC with sildenOS can be used from claude.ai/code.** It fetches Claude Code, Anthropic's own program, compares its checksum, asks you to sign in, and offers the folder `/home/projects`. The program runs directly on sildenOS, without a virtual machine. It sees `/home` and the Linux tools of the image, not the rest of sildenOS. There is no git in the image yet, and its full-screen view does not work in the terminal yet. Signing in with a real account and a connected session could not be tested before this release.
+- **Ctrl+V pastes into a running program for Linux.** Before, the text landed unseen in the next command line.
+- **`lx <command>` no longer crashes** now and then after another program for Linux had ended.
+
 ## 1.88
 - **The fingerprint reader of the Yoga 6 opens the lock screen.** `fingerprint add` (or SETTINGS, User and lock) keeps a finger, up to five of them, `fingerprint test` shows how well they are known. After a start the password still comes first, and after five unknown fingers only the password works. What is kept is sealed with the PC's own key and never leaves it. The reader sees only 5 x 4 mm of skin, so now and then your finger needs a second touch.
 - **Wi-Fi no longer gets lost when the PC is idle.** An access point forgets who says nothing for some minutes, and sildenOS did not notice. Now it gives a sign of life every 20 seconds and connects again when the router does not answer. After a lost connection it tries every minute at the latest; before, the pauses grew to ten minutes.
