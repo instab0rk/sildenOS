@@ -28,7 +28,7 @@ print(f'    {gone} files are in system.img already')
 P
 say "packing"
 rm -rf "$R"/{boot,var,proc,sys,dev,run,tmp,home,media,mnt,opt,srv,root}; X=$R/usr/lib/gcc/x86_64-linux-gnu/13
-rm -rf "$R"/usr/share/{doc,doc-base,man,info,locale,lintian,bug,bash-completion,zsh,perl*,icons,iso-codes,xml,json,mime,fonts,gitweb,gdb,applications,glib-2.0,X11,alsa,pulseaudio,polkit-1,systemd,misc/pci.ids,gcc} "$R"/usr/share/git-core/contrib \
+rm -rf "$R"/usr/share/{doc,doc-base,man,info,locale,lintian,bug,bash-completion,zsh,perl*,icons,iso-codes,xml,json,mime,fonts,gitweb,gdb,applications,glib-2.0,X11,alsa,pulseaudio,polkit-1,systemd,gtk-3.0,gtk-4.0,misc/pci.ids,gcc} "$R"/usr/share/git-core/contrib \
   "$R"/usr/lib/x86_64-linux-gnu/{perl*,libperl*,libLLVM*,dri,libgallium*,libz3*,gconv,libgst*,gstreamer*,libfftw3*,alsa-lib} "$R"/usr/lib/{systemd,udev,firmware,modules,python3.12/test,valgrind} "$R"/usr/bin/{perl*,Xwayland,*lto-dump*,*gp-*,*-gold,*dwp} "$R"/etc/{alsa,systemd,init.d,cron.d,cron.daily} \
   "$R"/usr/libexec/gcc/x86_64-linux-gnu/13/{lto1,lto-dump} "$X"/{lib{a,l,t,ub,hwa}san*,*.spec} "$R"/usr/lib/x86_64-linux-gnu/lib{a,l,t,ub,hwa}san*
 find "$R" -name __pycache__ -prune -exec rm -rf {} +; find "$R" -type d -empty -delete
