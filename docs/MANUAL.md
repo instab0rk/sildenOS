@@ -1045,6 +1045,9 @@ GitHub does the rest (`.github/workflows/release.yml`): it builds the ISO, start
   The Wi-Fi driver (`src/kernel/wifi.c`) is ported from Linux mt76.
 
 Tests: `tests/vm/web.py` (the browser), `tests/vm/js.py` (JavaScript; `tests/data/js/*.txt` are Chrome's answers), `tests/vm/linux.py`, `tests/vm/e2e.py`, `tests/vm/extra.py`, `tests/vm/net.py` (needs root and openssl), `tests/vm/firewall.py` (needs root), `tests/vm/new11.py`, `tests/vm/sleep.py`, `tests/vm/kbd.py`, `tests/vm/mouse.py`, `tests/vm/hang.py`, `tests/vm/battery.py`, `tests/vm/fan.py`, `tests/vm/cores.py`, `tests/vm/lag.py`, `tests/vm/zoom.py`, `tests/vm/select.py`, `tests/vm/touch.py`, `tests/vm/takeover.py`. They reset the virtual machine.
+**A fast PC for the tests**: `tools/testpc.sh setup` makes one of any Linux with KVM, also of Ubuntu inside Windows (WSL 2, started as root). It installs the packages, fetches the source and
+builds it; `tools/testpc.sh test a smoke tiles` then runs tests in a copy of its own, and several copies can run side by side. Without words after it, it says what else it does.
+
 Without the emulator: `tests/host/web_fuzz.py` (damaged pages for the page engine), `tests/host/js_fuzz.sh` (random changes by scripts), `tests/host/brotli_test.py`, `tests/host/touchpad_test.sh`, `tests/host/tls13_test.sh` (against OpenSSL's and, if installed, GnuTLS's
 servers), `tests/host/inflate_test.py`, `tests/host/cookie_test.c`, `tests/host/pointer_test.c`, `tests/host/gesture_test.c`, `tests/host/synaptics_test.c`, `tests/host/wifi_test.sh`, `tests/host/wpa_test.sh`, `tests/host/wpa_handshake.py`, `tests/host/mt7921_layout.c`.
 

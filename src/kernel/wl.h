@@ -5,11 +5,17 @@
 typedef struct Wl Wl;
 /* what wl.c offers */
 void wl_start(int w, int h, int mhz, const char *keymap); void wl_stop(void); void wl_resize(int w, int h);
-Wl *wl_new(void); void wl_in(Wl *c, const unsigned char *b, int n, void **f, int nf); int wl_out(Wl *c, unsigned char *b, int cap, void **f, int *nf); int wl_waits(Wl *c), wl_dead(Wl *c); void wl_gone(Wl *c);
+Wl *wl_new(int desk); void wl_in(Wl *c, const unsigned char *b, int n, void **f, int nf); int wl_out(Wl *c, unsigned char *b, int cap, void **f, int *nf); int wl_waits(Wl *c), wl_dead(Wl *c); void wl_gone(Wl *c);
 void wl_key(int code, int on), wl_motion(int x, int y), wl_button(int code, int on), wl_wheel(int across, int v120, int smooth), wl_finger(int id, int state, int x, int y), wl_leave(void), wl_focus(int on);
 int wl_tick(void); int wl_news(int *y0, int *y1); int wl_windows(void); void wl_close_top(void); const char *wl_title(void); int wl_cursor(const unsigned **px, int *w, int *h, int *hx, int *hy);
 void wl_copy(const char *mime, const void *d, unsigned n);                  /* something was copied outside */
-extern unsigned *wl_pic; extern int wl_w, wl_h; extern unsigned wl_pictures;
+/* There are several pictures, one for each tab that shows such programs (fox.h: DESKS), and each has its own windows, keys and pointer. What is above and below is about the
+ * one that wl_use() has chosen; wl_new() says to which one a program belongs, and what it sends goes there by itself */
+enum { WL_DESKS = 2 }; typedef struct { unsigned *pic; int w, h; } WlPic; extern WlPic wl_desk[WL_DESKS]; extern int wl_on; int wl_use(int desk);
+#define wl_pic (wl_desk[wl_on].pic)
+#define wl_w (wl_desk[wl_on].w)
+#define wl_h (wl_desk[wl_on].h)
+extern unsigned wl_pictures;
 /* what it needs. An object is an open file: memory with pictures in it, or an end of a pipe */
 int wlx_read(void *o, unsigned long long at, void *to, unsigned n); void wlx_put(void *o); int wlx_copy(void *o, unsigned long long at, unsigned stride, void *to, unsigned to_stride, unsigned n, int rows); void wlx_free(int on);      /* copy: a part of a picture. free(1): what follows is wl.c's own business, others may go on meanwhile; free(0): no longer */ void *wlx_text(const char *s, int n);
 int wlx_give(void *o, const void *d, int n);                                /* into a pipe: how much went in, 0 later, -1 nobody listens */

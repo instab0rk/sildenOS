@@ -10,13 +10,40 @@
 enum { O_FREE, O_DISPLAY, O_REGISTRY, O_CALLBACK, O_COMPOSITOR, O_SUBCOMPOSITOR, O_SHM, O_POOL, O_BUFFER, O_SURFACE, O_REGION, O_SUBSURFACE, O_SEAT, O_POINTER, O_KEYBOARD, O_TOUCH, O_OUTPUT, O_WMBASE, O_POSITIONER, O_XSURFACE, O_TOPLEVEL, O_POPUP, O_DDM, O_SOURCE, O_DEVICE, O_OFFER, O_DECOMAN, O_DECO };
 typedef struct { int x, y, w, h; } Box; typedef struct { int all, n; Box b[24]; } Region;      /* all: everywhere */
 typedef struct { void *o; u64 size; int refs; } Pool; typedef struct Obj Obj; typedef struct Surf Surf;
-struct Obj { int kind; u32 id; Wl *c; union { Surf *s; Pool *pool; struct { Pool *pool; u32 off; int w, h, stride, fmt; } buf; Region *r; struct { int w, h, anchor, gravity, adjust, ox, oy; Box a; } pos; struct { char *mime[24]; int n, actions; } *src; struct { Obj *src; int drag, dropped, action; } off; } u; };
+struct Obj { int kind; u32 id; Wl *c; union { Surf *s; Pool *pool; struct { Pool *pool; u32 off; int w, h, stride, fmt; } buf; Region *r; struct { int w, h, anchor, gravity, adjust, ox, oy; Box a; } pos; struct { char *mime[24]; int n, actions; } *src; struct { Obj *src; int dragged, dropped, action; } off; } u; };
 struct Surf { Obj *o, *xs, *role; Surf *up, *sub[32]; int nsub, below, x, y;              /* up: whose part or menu it is; x, y: where in it */
     u32 *px; int w, h, opaque, scale, pscale, mapped, ismenu, dialog, grab, asked; Box geo, pgeo; int hasgeo; Region in, pin, solid, psolid; Obj *pend; int newbuf; Box dmg; u32 cb[16]; int ncb; int cw, ch, full; char title[80]; };
-struct Wl { Obj **o, **so; int n, sn, dead; u8 *in, *out; int nin, nout, cout; void *fin[64], *fout[64]; int nfin, nfout; };
-u32 *wl_pic; int wl_w, wl_h; u32 wl_pictures; static int hz_, dy0, dy1; static Wl *cl[32]; static Surf *top[64]; static int ntop; static u32 serial = 1; static char *keymap_;
-static Surf *pfocus, *kfocus, *held, *cursor, *tfocus[10]; static int px_, py_, nheld, chx, chy, active, hidden_; static u8 kdown[256]; static u32 mods, locked_ = 16;
-static struct { Obj *src; Surf *icon, *over; Obj *off; int on; } drag; static Obj *sel; static char omime[2][32]; static void *odata; static u32 osize; static int ohas;
+struct Wl { Obj **o, **so; int n, sn, dead, desk; u8 *in, *out; int nin, nout, cout; void *fin[64], *fout[64]; int nfin, nfout; };
+WlPic wl_desk[WL_DESKS]; int wl_on; u32 wl_pictures; static int hz_; static Wl *cl[32]; static u32 serial = 1; static char *keymap_;
+/* all that belongs to one picture */
+static struct Desk { int dy0, dy1, ntop, px, py, nheld, chx, chy, active, hidden, ohas; Surf *top[64], *pfocus, *kfocus, *held, *cursor, *tfocus[10]; u8 kdown[256]; u32 mods, locked, osize; struct { Obj *src; Surf *icon, *over; Obj *off; int on; } drag; Obj *sel; char omime[2][32]; void *odata; } desk_[WL_DESKS];
+#define DK(x) (desk_[wl_on].x)
+#define dy0 DK(dy0)
+#define dy1 DK(dy1)
+#define ntop DK(ntop)
+#define px_ DK(px)
+#define py_ DK(py)
+#define nheld DK(nheld)
+#define chx DK(chx)
+#define chy DK(chy)
+#define active DK(active)
+#define hidden_ DK(hidden)
+#define ohas DK(ohas)
+#define top DK(top)
+#define pfocus DK(pfocus)
+#define kfocus DK(kfocus)
+#define held DK(held)
+#define cursor DK(cursor)
+#define tfocus DK(tfocus)
+#define kdown DK(kdown)
+#define mods DK(mods)
+#define locked_ DK(locked)
+#define osize DK(osize)
+#define drag DK(drag)
+#define sel DK(sel)
+#define omime DK(omime)
+#define odata DK(odata)
+int wl_use(int d) { int was = wl_on; wl_on = d >= 0 && d < WL_DESKS ? d : 0; return was; }
 static struct { void *o; u8 *d; u32 n, at; } giving[8]; static struct { void *o; u8 *d; u32 n, cap; char mime[40]; } taking;
 
 /* ---- sending ---- */
@@ -144,7 +171,7 @@ rest:
 static void done_all(Surf *s) { int i; Wl *c = s->o->c; for (i = 0; i < s->ncb; i++) { ev(c, s->cb[i], 0, "u", wlx_ms()); { Obj *o = obj_as(c, s->cb[i], O_CALLBACK); if (o) { c->o[o->id] = 0; free(o); } } gone_id(c, s->cb[i]); } s->ncb = 0; }
 
 /* ---- the clipboard and dragging ---- */
-static void send_offer(Wl *c, u32 dev, Obj *src, int dragging, u32 *id) { Obj *f = add_own(c, O_OFFER); int i; if (!f) return; f->u.off.src = src; f->u.off.drag = dragging; ev(c, dev, 0, "u", f->id); if (src) for (i = 0; i < src->u.src->n; i++) ev(c, f->id, 0, "s", src->u.src->mime[i]); else for (i = 0; i < 2; i++) if (omime[i][0]) ev(c, f->id, 0, "s", omime[i]); if (dragging && src) ev(c, f->id, 1, "u", src->u.src->actions); *id = f->id; }
+static void send_offer(Wl *c, u32 dev, Obj *src, int dragging, u32 *id) { Obj *f = add_own(c, O_OFFER); int i; if (!f) return; f->u.off.src = src; f->u.off.dragged = dragging; ev(c, dev, 0, "u", f->id); if (src) for (i = 0; i < src->u.src->n; i++) ev(c, f->id, 0, "s", src->u.src->mime[i]); else for (i = 0; i < 2; i++) if (omime[i][0]) ev(c, f->id, 0, "s", omime[i]); if (dragging && src) ev(c, f->id, 1, "u", src->u.src->actions); *id = f->id; }
 static void offer_sel(Wl *c) { int i; for (i = 0; i < c->n; i++) if (c->o[i] && c->o[i]->kind == O_DEVICE) { u32 id = 0; if (sel || ohas) send_offer(c, i, sel, 0, &id); ev(c, i, 5, "u", id); } }
 void wl_copy(const char *mime, const void *d, u32 n) { void *p = malloc(n + 1); if (!p) return; memcpy(p, d, n); free(odata); odata = p; osize = n; memset(omime, 0, sizeof omime); snprintf(omime[0], 32, "%s", mime); if (!strncmp(mime, "text/plain", 10)) strcpy(omime[0], "text/plain;charset=utf-8"), strcpy(omime[1], "UTF8_STRING"); ohas = 1; if (sel) { ev(sel->c, sel->id, 2, ""); sel = 0; } if (kfocus) offer_sel(kfocus->o->c); }
 /* what a program has copied is fetched at once, so that it is there when the program is not */
@@ -178,7 +205,7 @@ static void end_obj(Obj *o) {                                                /* 
     case O_SUBSURFACE: if (o->u.s) { Surf *s = o->u.s; Box b; memset(&b, 0, sizeof b); if (shown(s)) around(s, &b); detach(s); s->role = 0; if (b.w > 0) compose(b); } break;
     case O_POOL: pool_put(o->u.pool); break; case O_REGION: free(o->u.r); break;
     case O_BUFFER: pool_put(o->u.buf.pool); for (i = 0; i < c->n; i++) if (c->o[i] && c->o[i]->kind == O_SURFACE && c->o[i]->u.s->pend == o) c->o[i]->u.s->pend = 0, c->o[i]->u.s->newbuf = 0; break;
-    case O_SOURCE: { int k; if (sel == o) { sel = 0; if (kfocus) offer_sel(kfocus->o->c); } if (drag.src == o) drag.src = 0, drag_end(0); for (k = 0; k < 32; k++) if (cl[k]) for (i = 0; i < cl[k]->sn; i++) if (cl[k]->so[i] && cl[k]->so[i]->u.off.src == o) cl[k]->so[i]->u.off.src = 0, cl[k]->so[i]->u.off.drag = 2; for (i = 0; i < o->u.src->n; i++) free(o->u.src->mime[i]); free(o->u.src); break; }
+    case O_SOURCE: { int k; if (sel == o) { sel = 0; if (kfocus) offer_sel(kfocus->o->c); } if (drag.src == o) drag.src = 0, drag_end(0); for (k = 0; k < 32; k++) if (cl[k]) for (i = 0; i < cl[k]->sn; i++) if (cl[k]->so[i] && cl[k]->so[i]->u.off.src == o) cl[k]->so[i]->u.off.src = 0, cl[k]->so[i]->u.off.dragged = 2; for (i = 0; i < o->u.src->n; i++) free(o->u.src->mime[i]); free(o->u.src); break; }
     case O_OFFER: if (drag.off == o) drag.off = 0; break;
     } if (id >= 0xFF000000u) c->so[id - 0xFF000000u] = 0; else c->o[id] = 0; free(o); gone_id(c, id);
 }
@@ -219,31 +246,31 @@ static void message(Wl *c, u32 id, int op, const u32 *a, int n) {
     case O_SOURCE: if (op == 0) { s = str(a, n, 0, &nx); if (s && strlen(s) < 200 && o->u.src->n < 24 && (o->u.src->mime[o->u.src->n] = strdup(s))) o->u.src->n++; } else if (op == 1) end_obj(o); else { NEED(1) o->u.src->actions = a[0] & 7; } return;
     case O_DEVICE: if (op == 2) { end_obj(o); return; } if (op == 1) { NEED(2) q = a[0] ? obj_as(c, a[0], O_SOURCE) : 0; if (sel == q) return; if (sel) ev(sel->c, sel->id, 2, ""); sel = q; ohas = 0; offer_sel(c); if (sel) fetch(sel); return; }
         NEED(4) if (!nheld || drag.on) { if ((q = obj_as(c, a[0], O_SOURCE))) ev(c, q->id, 2, ""); return; } drag.src = a[0] ? obj_as(c, a[0], O_SOURCE) : 0; q = a[2] ? obj_as(c, a[2], O_SURFACE) : 0; drag.icon = q ? q->u.s : 0; drag.over = 0; drag.off = 0; { int k = nheld; nheld = 0; pfocus_to(0, 0, 0); nheld = k; } held = 0; drag.on = 1; drag_over(); return;
-    case O_OFFER: if (op == 2) { end_obj(o); return; } if (op == 1) { void *w; s = str(a, n, 0, &nx); if (!c->nfin) { bad(c, id, "nowhere to write to"); return; } w = c->fin[0]; memmove(c->fin, c->fin + 1, --c->nfin * sizeof *c->fin); if (!s) { wlx_put(w); return; } if (o->u.off.src) { ev(o->u.off.src->c, o->u.off.src->id, 1, "sf", s, w); return; } if (o->u.off.drag || !odata) { wlx_put(w); return; } give(w, odata, osize); return; }
-        q = o->u.off.src; if (op == 0) { if (q && o->u.off.drag == 1) { s = str(a, n, 1, &nx); ev(q->c, q->id, 0, "s", s ? s : ""); } } else if (op == 3) { if (q && o->u.off.drag == 1) ev(q->c, q->id, 4, ""); } else if (op == 4) { int k, can; NEED(2) if (!q || o->u.off.drag != 1) return; can = a[0] & q->u.src->actions; k = can & a[1] ? a[1] & 7 : can & 1 ? 1 : can & 2 ? 2 : can & 4; if (k != o->u.off.action) { o->u.off.action = k; ev(c, id, 2, "u", k); ev(q->c, q->id, 5, "u", k); } } return;
+    case O_OFFER: if (op == 2) { end_obj(o); return; } if (op == 1) { void *w; s = str(a, n, 0, &nx); if (!c->nfin) { bad(c, id, "nowhere to write to"); return; } w = c->fin[0]; memmove(c->fin, c->fin + 1, --c->nfin * sizeof *c->fin); if (!s) { wlx_put(w); return; } if (o->u.off.src) { ev(o->u.off.src->c, o->u.off.src->id, 1, "sf", s, w); return; } if (o->u.off.dragged || !odata) { wlx_put(w); return; } give(w, odata, osize); return; }
+        q = o->u.off.src; if (op == 0) { if (q && o->u.off.dragged == 1) { s = str(a, n, 1, &nx); ev(q->c, q->id, 0, "s", s ? s : ""); } } else if (op == 3) { if (q && o->u.off.dragged == 1) ev(q->c, q->id, 4, ""); } else if (op == 4) { int k, can; NEED(2) if (!q || o->u.off.dragged != 1) return; can = a[0] & q->u.src->actions; k = can & a[1] ? a[1] & 7 : can & 1 ? 1 : can & 2 ? 2 : can & 4; if (k != o->u.off.action) { o->u.off.action = k; ev(c, id, 2, "u", k); ev(q->c, q->id, 5, "u", k); } } return;
     case O_DECOMAN: if (op == 0) { end_obj(o); return; } NEED(2) if (add(c, a[0], O_DECO)) ev(c, a[0], 0, "u", 2); return; case O_DECO: if (op == 0) end_obj(o); else ev(c, id, 0, "u", 2); return;
     }
 }
 void wl_in(Wl *c, const u8 *b, int n, void **f, int nf) {
-    int at = 0; u8 *p; while (nf--) { if (c->nfin < 64) c->fin[c->nfin++] = *f++; else wlx_put(*f++), c->dead = 1; } if (c->dead) return; if (!(p = realloc(c->in, c->nin + n + 1))) { c->dead = 1; return; } c->in = p; memcpy(p + c->nin, b, n); c->nin += n;
+    int at = 0; u8 *p; wl_use(c->desk); while (nf--) { if (c->nfin < 64) c->fin[c->nfin++] = *f++; else wlx_put(*f++), c->dead = 1; } if (c->dead) return; if (!(p = realloc(c->in, c->nin + n + 1))) { c->dead = 1; return; } c->in = p; memcpy(p + c->nin, b, n); c->nin += n;
     while (!c->dead && c->nin - at >= 8) { u32 id, h, l; memcpy(&id, p + at, 4); memcpy(&h, p + at + 4, 4); l = h >> 16; if (l < 8 || l & 3) { bad(c, id, "a message of an impossible length"); break; } if ((u32)(c->nin - at) < l) break; { static u32 a[16384]; memcpy(a, p + at + 8, l - 8); message(c, id, h & 0xFFFF, a, (l - 8) / 4); } at += l; }
     memmove(p, p + at, c->nin - at); c->nin -= at;
 }
 
 /* ---- from outside ---- */
-Wl *wl_new(void) { int i; Wl *c; for (i = 0; i < 32 && cl[i]; i++); if (i == 32 || !(c = calloc(1, sizeof *c))) return 0; cl[i] = c; if (!add(c, 1, O_DISPLAY)) { cl[i] = 0; free(c); return 0; } return c; }
+Wl *wl_new(int desk) { int i; Wl *c; for (i = 0; i < 32 && cl[i]; i++); if (i == 32 || !(c = calloc(1, sizeof *c))) return 0; c->desk = desk >= 0 && desk < WL_DESKS ? desk : 0; cl[i] = c; if (!add(c, 1, O_DISPLAY)) { cl[i] = 0; free(c); return 0; } return c; }
 int wl_waits(Wl *c) { return c->nout; } int wl_dead(Wl *c) { return c->dead; }
 /* files go with the first byte that is taken */
 int wl_out(Wl *c, u8 *b, int cap, void **f, int *nf) { int n = c->nout < cap ? c->nout : cap; if (!n) { *nf = 0; return 0; } memcpy(b, c->out, n); memmove(c->out, c->out + n, c->nout - n); c->nout -= n; { int k = c->nfout < *nf ? c->nfout : *nf; memcpy(f, c->fout, k * sizeof *f); memmove(c->fout, c->fout + k, (c->nfout - k) * sizeof *f); c->nfout -= k; *nf = k; } return n; }
 void wl_gone(Wl *c) {
-    static const int first[] = { O_POPUP, O_TOPLEVEL, O_SUBSURFACE, O_XSURFACE, O_SURFACE, O_BUFFER, O_POOL, O_SOURCE, 0 }; int i, k; c->dead = 1; for (k = 0; first[k]; k++) for (i = 0; i < c->n; i++) if (c->o[i] && c->o[i]->kind == first[k]) end_obj(c->o[i]); for (i = 0; i < c->n; i++) if (c->o[i]) end_obj(c->o[i]); for (i = 0; i < c->sn; i++) if (c->so[i]) end_obj(c->so[i]);
+    static const int first[] = { O_POPUP, O_TOPLEVEL, O_SUBSURFACE, O_XSURFACE, O_SURFACE, O_BUFFER, O_POOL, O_SOURCE, 0 }; int i, k; wl_use(c->desk); c->dead = 1; for (k = 0; first[k]; k++) for (i = 0; i < c->n; i++) if (c->o[i] && c->o[i]->kind == first[k]) end_obj(c->o[i]); for (i = 0; i < c->n; i++) if (c->o[i]) end_obj(c->o[i]); for (i = 0; i < c->sn; i++) if (c->so[i]) end_obj(c->so[i]);
     for (i = 0; i < c->nfin; i++) wlx_put(c->fin[i]); for (i = 0; i < c->nfout; i++) wlx_put(c->fout[i]); for (i = 0; i < 32; i++) if (cl[i] == c) cl[i] = 0; free(c->o); free(c->so); free(c->in); free(c->out); free(c);
 }
 void wl_start(int w, int h, int mhz, const char *keymap) { hz_ = mhz; free(keymap_); keymap_ = strdup(keymap); wl_w = w; wl_h = h; wl_pic = calloc((size_t)w * h, 4); dy0 = dy1 = 0; ntop = 0; px_ = py_ = -1; nheld = 0; active = 1; mods = 0; locked_ = 16; memset(kdown, 0, sizeof kdown); }
-void wl_stop(void) { int i; for (i = 0; i < 32; i++) if (cl[i]) wl_gone(cl[i]); for (i = 0; i < 8; i++) if (giving[i].o) wlx_put(giving[i].o), free(giving[i].d), giving[i].o = 0; if (taking.o) wlx_put(taking.o), free(taking.d), memset(&taking, 0, sizeof taking); free(wl_pic); wl_pic = 0; wl_w = wl_h = 0; }
+void wl_stop(void) { int i; for (i = 0; i < 32; i++) if (cl[i]) wl_gone(cl[i]); for (i = 0; i < 8; i++) if (giving[i].o) wlx_put(giving[i].o), free(giving[i].d), giving[i].o = 0; if (taking.o) wlx_put(taking.o), free(taking.d), memset(&taking, 0, sizeof taking); for (i = 0; i < WL_DESKS; i++) wl_use(i), free(wl_pic), wl_pic = 0, wl_w = wl_h = 0; wl_use(0); }
 void wl_resize(int w, int h) {
     u32 *p = calloc((size_t)w * h, 4), *o = wl_pic; int i, k; Box b; if (!p) return; if ((w == wl_w && h == wl_h) || !wl_pic) { free(p); return; } wl_pic = p; wl_w = w; wl_h = h; free(o);
-    for (k = 0; k < 32; k++) if (cl[k]) for (i = 0; i < cl[k]->n; i++) if (cl[k]->o[i] && cl[k]->o[i]->kind == O_OUTPUT) ev(cl[k], i, 1, "uuuu", 3, w, h, hz_), ev(cl[k], i, 2, ""); for (i = 0; i < ntop; i++) configure(top[i]), place_dialog(top[i]); b.x = b.y = 0; b.w = w; b.h = h; compose(b);
+    for (k = 0; k < 32; k++) if (cl[k] && cl[k]->desk == wl_on) for (i = 0; i < cl[k]->n; i++) if (cl[k]->o[i] && cl[k]->o[i]->kind == O_OUTPUT) ev(cl[k], i, 1, "uuuu", 3, w, h, hz_), ev(cl[k], i, 2, ""); for (i = 0; i < ntop; i++) configure(top[i]), place_dialog(top[i]); b.x = b.y = 0; b.w = w; b.h = h; compose(b);
 }
 /* once for every picture that the screen shows: programs may draw the next one. How many wait for it */
 static int all_done(Surf *s) { int i, n = s->ncb; done_all(s); for (i = 0; i < s->nsub; i++) n += all_done(s->sub[i]); return n; }

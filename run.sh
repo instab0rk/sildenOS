@@ -9,7 +9,7 @@
 #           not just the installer)   --smp 8,cores=4,threads=2 (processor; default 2 cores with 2 threads each)   --cpu max,-svm   -- <extra qemu arguments>
 set -euo pipefail
 cd "$(dirname "$0")"
-B=build; smp=4,cores=2,threads=2; mode=usb; res=1920x1080; bus=nvme; mem=1024; size=8G; net=card; lid=0; kbd=usb; mouse=ps2; acpi=(); cpu=max; full=0; serial=(); extra=()
+B=build; smp=4,cores=2,threads=2; mode=usb; res=1920x1080; bus=nvme; mem=1024; size=${SIZE:-8G}; net=card; lid=0; kbd=usb; mouse=ps2; acpi=(); cpu=max; full=0; serial=(); extra=()
 while (($#)); do case $1 in
   usb|disk|cd|reset) mode=$1;; --res) res=$2; shift;; --sata) bus=sata;; --mem) mem=$2; shift;; --smp) smp=$2; shift;; --size) size=$2; shift;; --net) net=$2; shift;; --lid) lid=1;; --kbd) kbd=$2; shift;; --mouse) mouse=$2; shift;; --acpi) acpi+=(-acpitable file=$2); shift;; --full) full=1;; --cpu) cpu=$2; shift;;
   --build) ./build.sh;; --serial) serial=(-serial stdio);; --) shift; extra=("$@"); break;; *) sed -n '2,9p' "$0"; exit 1;; esac; shift; done
