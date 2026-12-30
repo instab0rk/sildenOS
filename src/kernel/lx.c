@@ -492,7 +492,7 @@ int lx_run(const char *path, int argc, char **argv) {
     typing = 0; lx_disk(1); *nobreak = was; term_cursor(0); i = over_(); busy = 0; return i;
 }
 /* what is typed in the terminal of job j; the fifth Ctrl+C in a row ends it whatever it thinks of that. 1: that was it */
-int lx_break(int j, Key k) { if (!(k.ctrl && k.ch == 'c')) { ui[j].cc = 0; return 0; } if (++ui[j].cc < 5) return 0; ui[j].cc = 0; job[j].sig = 99; lx_wake(); return 1; }
+int lx_break(int j, Key k) { if (!k.ch && !k.key) return 0; if (!(k.ctrl && k.ch == 'c')) { ui[j].cc = 0; return 0; } if (++ui[j].cc < 5) return 0; ui[j].cc = 0; job[j].sig = 99; lx_wake(); return 1; }
 void lx_key(int j, Key k) { uj = j; key(k); lx_wake(); }
 /* main, from getkey(): what the programs in the terminals have written. 1: the one in the current terminal has ended */
 int lx_terms(void) {
