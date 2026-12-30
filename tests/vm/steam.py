@@ -16,6 +16,11 @@ try: v.wait('containers work', 150); v.wait('vm: Linux has', 60)
 finally: t = clean(v.text()); print('\n'.join('       ' + l[:200] for l in t.split('\n') if 'test: ' in l or 'vm: ' in l or 'steam' in l.lower() or 'PANIC' in l or 'CRASH' in l), flush=True); look(v, 'st_test')
 assert 'llvmpipe' in t and 'ld.so' in t and 'vkcube: 0' in t; ok('windows, drawing, 32-bit programs, containers'); time.sleep(3)
 v.key('f1'); time.sleep(1); m = len(v.text()); v.run('steam report', '$ '); assert 'not running' in v.text()[m:]; ok('it has ended, and the tab is free')
+# a game gets the entire screen and its window fills it; afterwards everything is as before
+def corner(v, n): v.shot(n); i = Image.open(B/(n + '.png')).convert('RGB'); return i, len(set(i.crop((0, 6, i.width, 20)).getdata()))
+v.run('steam game'); v.wait('steam: game 77', 90); v.wait('window of the game: vkcube', 40); time.sleep(5); i, top = corner(v, 'st_game'); v.wait('test: the game has ended', 60); v.wait('steam: game 0', 20); time.sleep(4); j, bar = corner(v, 'st_after')
+t = clean(v.text()); size = re.findall(r'test: +(?:Width|Height): (\d+)', t)[-2:]; print('       window', size, 'colours in the first line', top, 'and afterwards', bar, *[l[:160] for l in t.split('\n') if 'its screen is' in l or 'window of the game' in l], sep='\n       ')
+assert int(size[0]) > 1900 and int(size[1]) > 1150 and top < 4 < bar; ok('a game has the entire screen, and gives it back'); v.wait('switched itself off', 60); time.sleep(2); v.key('f1'); time.sleep(1)
 if 'proton' in sys.argv:                                                # Windows programs, 64 bits and 32, and Direct3D 11 through Vulkan
     v.run('steam proton'); t0 = time.time()
     try: v.wait('proton done', 420)
