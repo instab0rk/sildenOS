@@ -272,6 +272,7 @@ int res_load(int w, int h) { int a, b; mode_info(native_mode(), &a, &b); return 
 void screen_keep(void) { mode_known = 1; }                        /* the boot manager has set the mode already, and its picture stays */
 /* The screens there are. Use the real display drivers: the console's own graphics interface is only a front for them,
  * and its idea of the current mode can be out of date. */
+static void recall(void);
 static void screens_find(void) {
     EFI_GUID gg = G_GOP; u64 n = 0; EFI_HANDLE *h; int i; GOP *g; gop = 0; ndisp = lead = 0;
     if (!EFI_ERR(BS->LocateHandleBuffer(2, &gg, 0, &n, &h))) { for (i = 0; i < (int)n && ndisp < NDISP; i++) {
@@ -281,7 +282,7 @@ static void screens_find(void) {
         for (; p[0] != 0x7f && (p[2] | p[3] << 8) >= 4; p += p[2] | p[3] << 8) if (p[0] == 2 && p[1] == 3) d->in = (p[5] & 15) == 4;      /* ACPI's number for a screen (_ADR, ACPI 6.5, B.3.2): kind 4 is built in */
         ndisp++; } BS->FreePool(h); }
     if (!ndisp) { if (!(gop = proto(ST->ConOutH, (EFI_GUID)G_GOP))) gop = locate((EFI_GUID)G_GOP); if (!gop) return; memset(disp, 0, sizeof *disp); disp[0].g = gop; ndisp = 1; }
-    if (ndisp < 2) monitor_show = 0; lead = lead_for(monitor_show); gop = disp[lead].g;
+    if (ndisp < 2) monitor_show = 0; recall(); lead = lead_for(monitor_show); gop = disp[lead].g;
 }
 int screen_init(void) {
     int i; screens_find(); if (!gop) return 0;
