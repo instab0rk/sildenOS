@@ -13,6 +13,7 @@ hostname sildenOS; mkdir -p /run/user/1000 /run/dbus /run/udev /run/lock; chown 
 ulimit -n 524288; echo 1048576 > /proc/sys/vm/max_map_count
 ( while read -r word rest; do case $word in
     online) : > /run/online ;; offline) rm -f /run/online ;;
+    endgame|killgame) echo $word > /run/user/1000/games ;;
     off) : > /run/ending; pkill -TERM -u 1000 -x steam; ( sleep 8; pkill -TERM -x labwc ) & ;;
   esac; done < /dev/ttyS0 ) &
 echo "@up"

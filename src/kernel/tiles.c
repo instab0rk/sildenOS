@@ -148,7 +148,7 @@ void tiles_enter(void) {
 }
 void tiles_home(void) { Win w = of_tab(0); show(&w); }
 void tiles_close(void) {
-    Win w; int t, s, i; if (!sp[mine].n) { set_status(C_SUB, "This workspace is empty"); return; } w = sp[mine].w[sp[mine].at];
+    Win w; int t, s, i, game_quit(void); if (linux_tab() && game_quit()) return; if (!sp[mine].n) { set_status(C_SUB, "This workspace is empty"); return; } w = sp[mine].w[sp[mine].at];
     if (w.term) { if (pend) { set_status(C_GW, "Another terminal is still at work"); return; } if (!term_close()) return; }
     else { t = tab_find(w.name); if (linux_tab()) firefox_rest(); else if (t > 0 && sys.tabs[t].owner && is_program(sys.tabs[t].owner)) program_close(sys.tabs[t].owner); }
     if (find(&w, &s, &i)) lose(s, i); apply();

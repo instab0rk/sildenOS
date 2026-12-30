@@ -36,6 +36,11 @@ int kbd_held(int code);
 static void held_check(void) { static const u8 m[] = { 29, 97, 42, 54, 56, 100 }; int i; for (i = 0; i < 6; i++) if (down[m[i]] && !kbd_held(m[i])) key(m[i], 0), klog("firefox: key %d was still down\n", m[i]); }
 static void all_up(void) { int i; for (i = 1; i < 256; i++) if (down[i]) key(i, 0); }
 void linux_quit(void) { if (!seen_it || steam_on) { web_say("off\n"); return; } all_up(); key(29, 1); key(16, 1); key(16, 0); key(29, 0); }
+/* Ctrl+Q or Start+Q while a game runs: only the game ends, Steam stays. It is asked first, as with the cross of a window; the second time it has no choice */
+static u64 quit_at; static int quit_said;
+int game_quit(void) {
+    if (!steam_game || !steam_on) return 0; if (quit_at && ticks_ms() - quit_at < 800) return 1; web_say(quit_at ? "killgame\n" : "endgame\n"); klog("steam: the game is to end%s\n", quit_at ? ", at once" : ""); quit_at = ticks_ms(); quit_said = 0; return 1; }
+static void quit_tick(void) { if (!steam_game) quit_at = 0; else if (quit_at && !quit_said && ticks_ms() - quit_at > 5000) quit_said = 1, notify(C_GW, "", "Steam", "The game has not closed yet. Perhaps it asks something. Ctrl+Q once more ends it at once"); }
 /* from the built-in keyboard: which keys go down and up. The numbers are nearly the same as Linux's. 1: sildenOS does not get this one */
 int linux_scan(int sc, int e0, int up) {
     static const u8 ext[][2] = { { 0x1C, 96 }, { 0x1D, 97 }, { 0x35, 98 }, { 0x38, 100 }, { 0x47, 102 }, { 0x48, 103 }, { 0x49, 104 }, { 0x4B, 105 }, { 0x4D, 106 }, { 0x4F, 107 }, { 0x50, 108 }, { 0x51, 109 }, { 0x52, 110 }, { 0x53, 111 }, { 0x5D, 127 } };
@@ -43,13 +48,14 @@ int linux_scan(int sc, int e0, int up) {
     if (up) { int l = 0; if (!e0) l = sc <= 0x58 ? sc : 0; else for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) l = ext[i][1]; if (l && down[l]) key(l, 0); }      /* let go: Linux hears it also when a window of sildenOS is in front by now, or the key would stay down there */
     if (!linux_focus() || screen_hold) return 0; if (sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45) ; else if (logo || (!e0 && ((sc >= 0x3B && sc <= 0x44) || sc == 0x57 || sc == 0x58) && !steam_game)) return 0;      /* the Start key stays with sildenOS, and F1 to F12 when no game runs */
     if (e0) { if (sc == 0x2A || sc == 0x36) return 1; for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) c = ext[i][1]; } else if (sc <= 0x58) c = sc;
+    if (c == 16 && !up && steam_game && (down[29] || down[97])) { game_quit(); return 1; }
     if (c && !up && c != 42 && c != 54 && c != 29 && c != 97 && c != 56 && c != 100 && c != 58 && c != 69 && !down[29] && !down[97] && !down[56]) { void gesture_typed(u64 t); gesture_typed(ticks_ms()); }      /* hands on the touchpad while typing */
     if (c) key(c, !up); return !(sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45);                          /* sildenOS keeps an eye on Shift and Ctrl too */
 }
 /* from other keyboards sildenOS only hears characters: the key is pressed and let go for Linux */
 static void typed(Key k) {
     static const u8 sp[] = { [K_UP] = 103, [K_DOWN] = 108, [K_RIGHT] = 106, [K_LEFT] = 105, [K_HOME] = 102, [K_END] = 107, [K_INS] = 110, [K_DEL] = 111, [K_PGUP] = 104, [K_PGDN] = 109, [K_ESC] = 1 };
-    int m = 0, c = k.ch ? kbd_find(k.ch, &m) : k.key <= K_ESC ? sp[k.key] : 0, sh = k.shift || m == 1; if (!c) return;
+    int m = 0, c = k.ch ? kbd_find(k.ch, &m) : k.key <= K_ESC ? sp[k.key] : 0, sh = k.shift || m == 1; if (!c) return; if (c == 16 && k.ctrl && !k.alt && steam_game) { game_quit(); return; }
     if (k.ctrl) key(29, 1); if (k.alt) key(56, 1); if (sh) key(42, 1); if (m == 2) key(100, 1); key(c, 1); key(c, 0); if (m == 2) key(100, 0); if (sh) key(42, 0); if (k.alt) key(56, 0); if (k.ctrl) key(29, 0);
 }
 /* ---- pointer ---- */
@@ -155,7 +161,7 @@ static void note_tick(void) { if (note_at && (seen_it || !web_running() || ticks
 static int visible(void) { int w, h, i, x; if (!web_screen(&w, &h)) return 0; for (i = 1; i < 8; i++) { u32 *r = web_row(h * i / 8); if (r) for (x = 8; x < w; x += 16) if (r[x] & 0xffffff) return 1; } return 0; }      /* more than an empty screen */
 /* from the main loop: new pictures, and what has changed */
 void linux_tick(void) {
-    static int was, there, linked = -1; int y0, y1, run = web_running(), here = linux_tab(), shown = there_(); web_size_tick(); if (!firefox_ && !run) return; note_tick(); if (shown) wake(); else if (!steam_on) rest_tick();      /* Steam goes on out of sight: it may be fetching a game */
+    static int was, there, linked = -1; int y0, y1, run = web_running(), here = linux_tab(), shown = there_(); web_size_tick(); if (!firefox_ && !run) return; note_tick(); quit_tick(); if (shown) wake(); else if (!steam_on) rest_tick();      /* Steam goes on out of sight: it may be fetching a game */
     if (bye && (!run || ticks_ms() - bye > (steam_on ? 25000 : 14000))) { if (run) web_halt(), run = 0; bye = 0; set_status(C_TEXT, steam_on ? "Steam is closed" : "Firefox is closed"); if (again) { again = 0; begin(0); run = web_running(); was = 0; } redraw(); }
     if (web_frozen()) { if (there) all_up(), buttons = 0; there = 0; return; }
     if (there && !here && run && !bye) { all_up(); if (buttons) press(0), web_input(1, 0, 0, 0); } if (here && !there && run) none_held(); there = here; if (here && run) held_check();
