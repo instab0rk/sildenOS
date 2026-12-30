@@ -1,5 +1,12 @@
 # What is new
 
+## 1.93
+- **Steam.** `steam install` fetches the Linux it runs in (about 330 MB, checksum compared), then `steam` opens it. Steam itself comes from Valve at the first start. Windows games run through Valve's Proton. Tried with Bloons TD 6 on a Yoga 6. It needs an AMD processor.
+- **The processor draws the games, not the graphics chip yet.** So this is for light games. A lower resolution in the game helps.
+- **A game gets the entire screen**, without bars and frames, and gives it back when it ends. Start+F switches between that and your windows. F1 to F12 go to the game.
+- **Ctrl+Q or Start+Q ends the game, and Steam stays open.** The game is asked first, so that it can save. If it hangs, the same keys once more end it at once.
+- **Steam goes on out of sight**, for example while it downloads. `steam close` ends it, `steam remove` deletes it, and asks before it deletes your games.
+
 ## 1.92
 - **Wi-Fi 6, and downloads many times as fast.** The driver for MediaTek cards now speaks 802.11ax and ac, uses channels of up to 80 MHz, and sends and takes many packets at once (block ack). Before, it was 802.11n on 20 MHz, one packet at a time. On a Yoga 6 a download went from about 14 to between 85 and 121 Mbit/s, which was all that the internet line gave.
 - **When an access point does not get along with the newest standard, the next older one is tried by itself**, also when it joins but nothing gets through. `wifi standard ax`, `ac`, `n` or `old` says what is the newest to use.

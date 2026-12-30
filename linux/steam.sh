@@ -25,5 +25,5 @@ find "$R/usr/share/vulkan/icd.d" -name '*.json' ! -name 'lvp_icd*' -delete; ls "
 for b in 64 32; do [[ -e ${D3D:-/nonexistent}/d3d$b.exe ]] && cp "$D3D/d3d$b.exe" "$R/silden/"; done
 say "packing"
 rm -f steam.img.new
-mksquashfs "$R" steam.img.new -comp zstd -Xcompression-level 12 -b 256K -noappend -quiet -no-progress -wildcards -e 'boot/*' 'var/*' 'usr/share/doc' 'usr/share/man' 'usr/share/info' 'usr/share/locale' 'usr/share/lintian' 'usr/include' 'usr/share/icons/Humanity*'
+mksquashfs "$R" steam.img.new -comp zstd -Xcompression-level 19 -b 256K -noappend -quiet -no-progress -wildcards -e 'boot/*' 'var/*' 'usr/share/doc' 'usr/share/man' 'usr/share/info' 'usr/share/locale' 'usr/share/lintian' 'usr/include' 'usr/share/icons/Humanity*'
 mv steam.img.new steam.img; say "done: $(du -h steam.img | cut -f1), $(wc -l < steam-packages.txt) packages"

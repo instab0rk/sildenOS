@@ -559,6 +559,28 @@ no Linux underneath and no virtual machine. sildenOS answers what it asks an ope
 - `linux test` measures how well that Linux runs on this PC, `linux status` says what it uses. Tests: `tests/vm/foxdirect.py` (Firefox), `tests/vm/ffvideo.py` (a video with sound, fingers),
   `tests/vm/foxmove.py` (moving), `tests/vm/foxhang.py` (other programs beside it), `tests/vm/foxspeed.py` (how long pictures and a video take, and where the time goes), `tests/vm/lxqueue.py` (its files on the way to the disk), `tests/vm/foxstart.py` (how long Firefox takes to start, step by step), `tests/vm/filmbare.py` (how evenly pictures arrive from a program that hardly computes), `tests/host/wl_fuzz.c` (nonsense for its windows), and for the virtual machine `tests/vm/linux.py`, `tests/vm/firefox.py`, and after that one `tests/vm/share.py` (files, clipboard), `tests/vm/sharepic.py` (pictures on the clipboard) and `tests/vm/files.py` (the shared folder compared with a normal one).
 
+## Steam
+| | |
+|---|---|
+| `steam install` | fetches the Linux that Steam runs in, from the release on GitHub (about 330 MB, checksum compared). Needs an AMD processor with virtualization switched on in the firmware |
+| `steam` | opens Steam in the WEB tab, or comes back to it. The first time it fetches Steam from Valve. Firefox has to be closed meanwhile; it asks |
+| `steam close` | ends Steam. Start+Q only puts it out of sight, and downloads go on |
+| `steam report` | how it runs |
+| `steam remove` | deletes it from this PC, and asks separately whether the games go too |
+
+In a game:
+
+- It gets the entire screen. **Start+F** goes to your windows and back, F1 to F12 belong to the game.
+- **Ctrl+Q or Start+Q** asks the game to end, as the cross of a window does; Steam stays open. If it is still there after 5 seconds, sildenOS says so, and the same keys once more end it at once. What was not saved is lost then.
+- An old game whose window has only one size keeps that size.
+
+What to expect: the processor does all the drawing, so light games work and large ones are too slow. A lower resolution in the game helps most. Windows games run through Proton, which Steam
+fetches by itself. Games with protection against cheating often refuse a virtual PC. Games in which the mouse turns the view are untested, and controllers do not work yet.
+
+How it works: `src/kernel/vm.c` starts a small virtual PC with a Linux of its own (`/system/linux/kernel-steam`, `linux/steam.config`) and the image that `linux/steam.sh` makes (`/system/linux/steam.img`,
+packages from Ubuntu, listed in `linux/steam-packages.txt`). Steam and the games are in `/home/.steam/disk.img`, which looks like 128 GB to Steam and grows with what is in it. Steam sees nothing of `/home`.
+`linux/steam/games` notices when Steam starts a game. `update` brings a newer image when there is one; after an upgrade from a USB stick, type `steam install` once more. Test: `tests/vm/steam.py`.
+
 ## Wi-Fi
 
 `wifi connect` scans, lists the networks and asks for the password (hidden). The network is saved (as its key, not
@@ -1062,7 +1084,7 @@ AltGr+, and AltGr+. for `<` and `>`. Keys for the volume on a USB keyboard, and 
 2. Commit and push. Then on GitHub: Actions, *release*, **Run workflow** (or a tag like `v1.19`).
 
 GitHub does the rest (`.github/workflows/release.yml`): it builds the ISO, starts and installs it in a virtual PC, publishes it with the files for `update`
-(`tools/release.py`), and lets the virtual PC look for updates there. The Linux image is made anew only when `linux/base.sh` or `linux/system` has changed, the tools when `linux/tools.sh` or that image has
+(`tools/release.py`), and lets the virtual PC look for updates there. The Linux image is made anew only when `linux/base.sh` or `linux/system` has changed, the tools when `linux/tools.sh` or that image has, Steam's when `linux/steam.sh` or `linux/steam` has
 (`tools/linux-image.sh`); otherwise the one of the last release is used, so that nobody has to fetch it again.
 
 ## How it is built

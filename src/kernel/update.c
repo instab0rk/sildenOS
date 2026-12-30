@@ -3,7 +3,8 @@
  * Every release on GitHub has, beside the ISO, a small text (update.txt) that says which version it is, what is new, and which files belong
  * to it with their sizes and SHA-256 sums; one file with sildenOS itself (the "pack": kernel, boot manager, source, fonts, firmware, programs);
  * the Linux behind the WEB tab in parts, which are only fetched when it is another one than on this disk; and in the same way the tools for
- * programmers (git, gcc, Python ...: "tools"), only for who has installed them. tools/release.py makes them.
+ * programmers (git, gcc, Python ...: "tools") and the Linux that Steam runs in ("steam install"), only for who has installed them.
+ * tools/release.py makes them.
  *
  * Everything is fetched and checked first. Only then something changes: the new version becomes the next snapshot, as "upgrade" from a stick
  * does it, so that the boot manager goes back to the old one by itself if the new one does not start. */
@@ -16,11 +17,12 @@
 #define ID "/system/linux/id"
 #define TOOLS "/system/linux/tools.img"
 #define TOOLS_ID "/system/linux/tools.id"
+#define STEAM "/system/linux/steam.img"
 static const char CFG[] = "/system/update.cfg";
 extern int *nobreak; long long js_wall_ms(void); int net_online(void); int web_running(void); void web_goodbye(void); void web_halt(void); int ed_modified(void); extern int locked, screen_hold;
 int clock_known(void); int inflate_any(const u8 *in, size_t n, u8 **out, size_t *outn, size_t limit, char *why, int wn); EFI_FILE *file_open(const char *path, int write);
 typedef struct { char name[100], sum[65]; int size; } Part;
-static struct { char version[24], date[24], linux_[65], tools[65], notes[12][260]; int nnotes, nparts, ntools; Part pack, part[16], tool[16]; } R;
+static struct { char version[24], date[24], linux_[65], tools[65], steam[65], notes[12][260]; int nnotes, nparts, ntools, nsteam; Part pack, part[16], tool[16], steamp[32]; } R;
 static char from[300]; static int daily = 1; static u64 last; static char told[24];
 
 static void cfg(void) { char *t = read_file(CFG, 0), v[24]; strcpy(from, FROM); if (!t) return; cfg_get(t, "from", from, sizeof from); if (!from[0]) strcpy(from, FROM); if (cfg_get(t, "notify", v, 24)) daily = strcmp(v, "off") != 0; if (cfg_get(t, "last", v, 24)) last = strtoull(v, 0, 10); cfg_get(t, "told", told, sizeof told); free(t); }
@@ -39,9 +41,9 @@ static int part(const char *s, Part *p) { char n[24]; int i = 0, k; memset(p, 0,
 static int understand(const char *t) {
     char l[400]; int n, ok = 1; memset(&R, 0, sizeof R);
     while (*t) { for (n = 0; *t && *t != '\n'; t++) if (*t != '\r' && n < 399) l[n++] = *t; l[n] = 0; if (*t) t++;
-        if (!strncmp(l, "version=", 8)) snprintf(R.version, 24, "%s", l + 8); else if (!strncmp(l, "date=", 5)) snprintf(R.date, 24, "%s", l + 5); else if (!strncmp(l, "linux=", 6)) snprintf(R.linux_, 65, "%s", l + 6); else if (!strncmp(l, "tools=", 6)) snprintf(R.tools, 65, "%s", l + 6);
+        if (!strncmp(l, "version=", 8)) snprintf(R.version, 24, "%s", l + 8); else if (!strncmp(l, "date=", 5)) snprintf(R.date, 24, "%s", l + 5); else if (!strncmp(l, "linux=", 6)) snprintf(R.linux_, 65, "%s", l + 6); else if (!strncmp(l, "tools=", 6)) snprintf(R.tools, 65, "%s", l + 6); else if (!strncmp(l, "steam=", 6)) snprintf(R.steam, 65, "%s", l + 6);
         else if (!strncmp(l, "note=", 5)) { if (R.nnotes < 12) snprintf(R.notes[R.nnotes++], 260, "%s", l + 5); } else if (!strncmp(l, "pack=", 5)) ok = ok && part(l + 5, &R.pack);
-        else if (!strncmp(l, "part=", 5)) { if (R.nparts < 16) ok = part(l + 5, &R.part[R.nparts++]) && ok; else ok = 0; } else if (!strncmp(l, "toolpart=", 9)) { if (R.ntools < 16) ok = part(l + 9, &R.tool[R.ntools++]) && ok; else ok = 0; } }
+        else if (!strncmp(l, "part=", 5)) { if (R.nparts < 16) ok = part(l + 5, &R.part[R.nparts++]) && ok; else ok = 0; } else if (!strncmp(l, "toolpart=", 9)) { if (R.ntools < 16) ok = part(l + 9, &R.tool[R.ntools++]) && ok; else ok = 0; } else if (!strncmp(l, "steampart=", 10)) { if (R.nsteam < 32) ok = part(l + 10, &R.steamp[R.nsteam++]) && ok; else ok = 0; } }
     return ok && isdigit((u8)R.version[0]) && plain(R.version) && R.pack.name[0];
 }
 /* gets a file. bar: what to say meanwhile; Esc stops. 0 with the reason in why */
@@ -70,44 +72,47 @@ static void keep_programs(void) { Entry *e; int n = list_dir("/home/programs", &
 static void boot_manager(Pack *p) {                                             /* the old one is kept beside it, and comes back if the new one cannot be read back */
     size_t on, m; char *o = read_file("/efi/boot/bootx64.efi", &on), *q; Item *i = find(p, "efi/boot/bootx64.efi"); if (o && i && (i->n != on || memcmp(i->d, o, on)) && write_file("/efi/boot/bootx64.old", o, on)) { int good = write_file("/efi/boot/bootx64.efi", i->d, i->n); q = read_file("/efi/boot/bootx64.efi", &m); if (!good || !q || m != i->n || memcmp(q, i->d, m)) write_file("/efi/boot/bootx64.efi", o, on); free(q); } free(o);
 }
-/* the images, 0 Linux, 1 the tools: a new one gets its name only when it is complete and right. "ok" is in between, for a power cut at the wrong moment (update_boot) */
-static const struct { const char *img, *id, *new_, *ok, *idok, *what; } im_[2] = { { IMG, ID, "/system/linux/system.new", "/system/linux/system.ok", "/system/linux/id.ok", "Linux for Firefox" }, { TOOLS, TOOLS_ID, "/system/linux/tools.new", "/system/linux/tools.ok", "/system/linux/toolsid.ok", "the tools" } };
+/* the images, 0 Linux, 1 the tools, 2 Steam's Linux: a new one gets its name only when it is complete and right. "ok" is in between, for a power cut at the wrong moment (update_boot) */
+static const struct { const char *img, *id, *new_, *ok, *idok, *what, *sum; const Part *part; const int *n; } im_[] = { { IMG, ID, "/system/linux/system.new", "/system/linux/system.ok", "/system/linux/id.ok", "Linux for Firefox", R.linux_, R.part, &R.nparts }, { TOOLS, TOOLS_ID, "/system/linux/tools.new", "/system/linux/tools.ok", "/system/linux/toolsid.ok", "the tools", R.tools, R.tool, &R.ntools },
+    { STEAM, "/system/linux/steam.id", "/system/linux/steam.new", "/system/linux/steam.ok", "/system/linux/steamid.ok", "Linux for Steam", R.steam, R.steamp, &R.nsteam } };
+enum { IMAGES = 3 }; static int img_size(int k) { int i, s = 0; for (i = 0; i < *im_[k].n; i++) s += im_[k].part[i].size; return s; }
+static int img_other(int k) { char was[70] = "", *t; if ((t = read_file(im_[k].id, 0))) snprintf(was, 65, "%s", t), free(t); return strcmp(was, im_[k].sum) != 0; }      /* the one on the disk is not that of the release */
 static int image_get(int k, int done, int all, char *why) {
-    Http r; char u[400], s[65], bar[40]; const char *new_ = im_[k].new_; const Part *q = k ? R.tool : R.part; int i, ok = 1, n = k ? R.ntools : R.nparts; EFI_FILE *f; snprintf(bar, sizeof bar, "Fetching %s", im_[k].what); remove_path(new_); make_dir("/system/linux"); if (!(f = file_open(new_, 1))) { strcpy(why, "the disk cannot be written"); return 0; }
+    Http r; char u[400], s[65], bar[40]; const char *new_ = im_[k].new_; const Part *q = im_[k].part; int i, ok = 1, n = *im_[k].n; EFI_FILE *f; snprintf(bar, sizeof bar, "Fetching %s", im_[k].what); remove_path(new_); make_dir("/system/linux"); if (!(f = file_open(new_, 1))) { strcpy(why, "the disk cannot be written"); return 0; }
     for (i = 0; i < n && ok; i++) { snprintf(u, sizeof u, "%s/download/v%s/%s", from, R.version, q[i].name); if (!fetch(u, &r, bar, done, all, why)) { ok = 0; break; } done += q[i].size;
         if (!right(r.data, r.len, &q[i])) { snprintf(why, 160, "%s arrived damaged", q[i].name); ok = 0; } else { size_t at = 0; while (at < r.len && ok) { u64 k = r.len - at > 1 << 20 ? 1 << 20 : r.len - at, w = k; if (EFI_ERR(f->Write(f, &w, r.data + at)) || w != k) ok = 0, strcpy(why, "the disk is full"); at += k; } } http_free(&r); }
     if (EFI_ERR(f->Flush(f)) && ok) ok = 0, strcpy(why, "the disk is full"); if (EFI_ERR(f->Close(f)) && ok) ok = 0, strcpy(why, "the disk is full");
-    if (ok) { set_status(C_TEXT, "Checking %s ...", im_[k].what); redraw(); if (!file_sum(new_, s) || strcmp(s, k ? R.tools : R.linux_)) ok = 0, snprintf(why, 160, "%s could not be read back from the disk", im_[k].what); } if (!ok) remove_path(new_); return ok;
+    if (ok) { set_status(C_TEXT, "Checking %s ...", im_[k].what); redraw(); if (!file_sum(new_, s) || strcmp(s, im_[k].sum)) ok = 0, snprintf(why, 160, "%s could not be read back from the disk", im_[k].what); } if (!ok) remove_path(new_); return ok;
 }
 int web_running(void);
 static int image_swap(int k) { char b[70]; if (web_running()) return 0; if (exists(im_[k].ok) != 1) return 0; if (exists(im_[k].img) == 1 && !remove_path(im_[k].img)) return 0; if (!file_rename(im_[k].ok, im_[k].img)) return 0; { char *t = read_file(im_[k].idok, 0); if (t) { snprintf(b, sizeof b, "%s", t); write_file(im_[k].id, b, strlen(b)); free(t); remove_path(im_[k].idok); } } return 1; }
-static int image_put(int k) { return write_file(im_[k].idok, k ? R.tools : R.linux_, 64) && file_rename(im_[k].new_, im_[k].ok) && image_swap(k); }
-void update_boot(void) { int k; if (sys.readonly) return; for (k = 0; k < 2; k++) { if (image_swap(k)) klog("update: %s put in place\n", im_[k].what); if (exists(im_[k].new_) == 1) remove_path(im_[k].new_); } }
+static int image_put(int k) { return write_file(im_[k].idok, im_[k].sum, 64) && file_rename(im_[k].new_, im_[k].ok) && image_swap(k); }
+void update_boot(void) { int k; if (sys.readonly) return; for (k = 0; k < IMAGES; k++) { if (image_swap(k)) klog("update: %s put in place\n", im_[k].what); if (exists(im_[k].new_) == 1) remove_path(im_[k].new_); } }
 
 static int install(const char *file) {                                           /* file: a pack that is here already, instead of the newest release */
-    char u[400], why[200] = "", id[70] = "", name[32], note[60], dir[60], *t; Http r; Pack p; Snap *l; u8 *o = 0; size_t on; int i, n, max = 0, linux_ = 0, tools_ = 0, all = R.pack.size, ok, sm = sys.safemode, had = exists(IMG) == 1; u64 need;
+    char u[400], why[200] = "", id[70] = "", name[32], note[60], dir[60], *t; Http r; Pack p; Snap *l; u8 *o = 0; size_t on; int i, n, max = 0, linux_ = 0, new_[IMAGES] = { 0 }, k, all = R.pack.size, ok, sm = sys.safemode, had = exists(IMG) == 1; u64 need;
     if (file) { size_t m; Item *k; const char *q; memset(&R, 0, sizeof R); if (!(t = read_file(file, &m))) { printf("%s cannot be read.\n", file); return 1; } ok = inflate_any((u8 *)t, m, &o, &on, 256 << 20, why, 160); free(t); p.d = o; p.n = on; if (!ok || !whole(&p)) { if (!why[0]) strcpy(why, "that is no pack of sildenOS"); goto no; }
         strcpy(R.version, "?"); if ((k = find(&p, "src/kernel/kernel.h"))) { for (i = 0; i + 14 < k->n && memcmp(k->d + i, "OS_VERSION \"", 12); i++); q = (char *)k->d + i + 12; if (i + 14 < k->n) for (n = 0; n < 20 && i + 12 + n < k->n && q[n] != '"'; n++) R.version[n] = q[n], R.version[n + 1] = 0; } }
-    if (R.nparts && strlen(R.linux_) == 64) { if ((t = read_file(ID, 0))) { snprintf(id, 65, "%s", t); free(t); } else if (had) { set_status(C_TEXT, "Looking which Linux is on this disk ..."); redraw(); if (file_sum(IMG, id) && id[0]) write_file(ID, id, 64); } linux_ = strcmp(id, R.linux_) != 0; if (linux_) for (i = 0; i < R.nparts; i++) all += R.part[i].size; }
-    if (exists(TOOLS) == 1 && R.ntools && strlen(R.tools) == 64) { char was[70] = ""; if ((t = read_file(TOOLS_ID, 0))) snprintf(was, 65, "%s", t), free(t); if ((tools_ = strcmp(was, R.tools) != 0)) for (i = 0; i < R.ntools; i++) all += R.tool[i].size; }
+    if (R.nparts && strlen(R.linux_) == 64) { if ((t = read_file(ID, 0))) { snprintf(id, 65, "%s", t); free(t); } else if (had) { set_status(C_TEXT, "Looking which Linux is on this disk ..."); redraw(); if (file_sum(IMG, id) && id[0]) write_file(ID, id, 64); } linux_ = strcmp(id, R.linux_) != 0; new_[0] = linux_; if (linux_) all += img_size(0); }
+    for (k = 1; k < IMAGES; k++) if (exists(im_[k].img) == 1 && *im_[k].n && strlen(im_[k].sum) == 64 && img_other(k)) new_[k] = 1, all += img_size(k);
     fs_stat(); need = ((u64)(all - R.pack.size) + ((u64)40 << 20)); if (sys.disk_free < need) { printf(T_BAD "Not enough room: %d MB are needed, %d MB are free." T_TEXT " Delete an old snapshot first: snap delete <name>\n", (int)(need >> 20), (int)(sys.disk_free >> 20)); return 1; }
-    if (file) goto here; printf("  fetching version %s, %d MB%s ...\n", R.version, (all + (1 << 19)) >> 20, linux_ && tools_ ? " with a new Linux for Firefox, and new tools" : linux_ ? " with a new Linux for Firefox" : tools_ ? " with new tools" : ""); flush();
+    if (file) goto here; printf("  fetching version %s, %d MB", R.version, (all + (1 << 19)) >> 20); { static const char *const say[] = { "a new Linux for Firefox", "new tools", "a new Linux for Steam" }; for (n = k = 0; k < IMAGES; k++) if (new_[k]) printf("%s %s", n++ ? " and" : " with", say[k]); } printf(" ...\n"); flush();
     snprintf(u, sizeof u, "%s/download/v%s/%s", from, R.version, R.pack.name); if (!fetch(u, &r, "Fetching sildenOS", 0, all, why)) goto no; if (!right(r.data, r.len, &R.pack)) { http_free(&r); strcpy(why, "it arrived damaged"); goto no; }
     ok = inflate_any((u8 *)r.data, r.len, &o, &on, 256 << 20, why, 160); http_free(&r); p.d = o; p.n = on; if (!ok || !whole(&p)) { if (!why[0]) strcpy(why, "it cannot be unpacked"); goto no; }
-    if (linux_ && !image_get(0, R.pack.size, all, why)) goto no; if (tools_) { for (n = all, i = 0; i < R.ntools; i++) n -= R.tool[i].size; if (!image_get(1, n, all, why)) goto no; }
+    for (n = R.pack.size, k = 0; k < IMAGES; k++) if (new_[k]) { if (!image_get(k, n, all, why)) goto no; n += img_size(k); }
 here:
     /* from here on things change */
-    printf("  checked. Writing it ...\n"); flush(); if ((linux_ || tools_) && web_running()) { web_goodbye(); web_halt(); } (*nobreak)++; sys.safemode = 0;
+    printf("  checked. Writing it ...\n"); flush(); if ((new_[0] || new_[1] || new_[2]) && web_running()) { web_goodbye(); web_halt(); } (*nobreak)++; sys.safemode = 0;
     n = snap_list(&l); for (i = 0; i < n; i++) if (!strncmp(l[i].name, "update", 6) && atoi(l[i].name + 6) > max) max = atoi(l[i].name + 6); if (n >= 0) free(l); snprintf(name, sizeof name, "update%d", max + 1); snprintf(note, sizeof note, "version %s%s", R.version, file ? ", from a file" : ""); snprintf(dir, sizeof dir, "/home/before-upgrade");
     remove_path(dir); ok = exists("/src") != 2 || copy_tree("/src", dir, 1); if (!ok) strcpy(why, "the disk is full"); else { Item *k = find(&p, "kernel.efi"); ok = write_file("/system/kernel.new", k->d, k->n) && remove_path("/src") && unpack(&p, "src/", "/src/") && snap_create(name, note, "/system/kernel.new", 0);
         if (ok) { size_t m; char f[100], *q; snprintf(f, sizeof f, "/system/snap/%s/kernel.efi", name); q = read_file(f, &m); k = find(&p, "kernel.efi"); ok = q && m == k->n && !memcmp(q, k->d, m); free(q); }
         if (ok) ok = set_default(name); if (!ok) { strcpy(why, "the disk is full or cannot be written"); remove_path("/src"); copy_tree(dir, "/src", 1); snprintf(u, sizeof u, "/system/snap/%s", name); remove_path(u); } }
     remove_path("/system/kernel.new");
     if (ok) { unpack(&p, "fonts/", "/system/fonts/"); unpack(&p, "firmware/", "/system/firmware/"); unpack(&p, "linux/", "/system/linux/"); keep_programs(); unpack(&p, "programs/", "/home/programs/"); boot_manager(&p);
-        if (linux_ && image_put(0) && !had) remove_path("/system/browser.cfg"); if (tools_) image_put(1); }
+        if (linux_ && image_put(0) && !had) remove_path("/system/browser.cfg"); for (k = 1; k < IMAGES; k++) if (new_[k]) image_put(k); }
     sys.safemode = sm; (*nobreak)--; fs_stat(); if (!ok) goto no; free(o); set_status(C_OK, "Version %s is ready", R.version);
     printf(T_OK "Version %s is ready as snapshot %s." T_TEXT " Your files and settings stay; the old source is in %s.\nType " T_HI "reboot" T_TEXT " to start it. If it does not start, the PC goes back to %s by itself; " T_HI "rollback %s" T_TEXT " does it by hand.\n", R.version, name, dir, sys.snapshot, sys.snapshot); return 0;
-no: free(o); remove_path(im_[0].new_); remove_path(im_[1].new_); set_status(C_TEXT, "Ready"); printf(T_BAD "The update stopped: %s." T_TEXT " Nothing was changed.\n", why); return 1;
+no: free(o); for (k = 0; k < IMAGES; k++) remove_path(im_[k].new_); set_status(C_TEXT, "Ready"); printf(T_BAD "The update stopped: %s." T_TEXT " Nothing was changed.\n", why); return 1;
 }
 /* ---- tools: git, a compiler, Python and more, made for Linux, in an image of their own that lies over Firefox' (lxfs.c, sqfs.c). linux/tools.sh makes it ---- */
 int lx_run(const char *path, int argc, char **argv);
@@ -129,6 +134,16 @@ int c_tools(int c, char **v) {
     printf("  fetching %d MB ...\n", (all + (1 << 19)) >> 20); flush(); if (!image_get(1, 0, all, why)) goto no; if (there && web_running()) { web_goodbye(); web_halt(); } if (!image_put(1)) { if (exists(im_[1].ok) == 1) { set_status(C_TEXT, "Ready"); printf("They will be there after the next start.\n"); return 0; } strcpy(why, "the disk cannot be written"); goto no; }
     fs_stat(); set_status(C_OK, "The tools are ready"); printf(T_OK "The tools are ready." T_TEXT " Try " T_HI "git clone https://github.com/instab0rk/sildenOS" T_TEXT " in /home/projects. " T_HI "tools" T_TEXT " lists them.\n"); return 0;
 no: set_status(C_TEXT, "Ready"); printf(T_BAD "The tools were not installed: %s." T_TEXT "\n", why); return 1;
+}
+/* ---- "steam install" (linux.c): the Linux that Steam runs in, made by linux/steam.sh. Its kernel comes with sildenOS ---- */
+int steam_get(void) {
+    char u[400], why[200] = ""; Http r; int ok, all, there = exists(STEAM) == 1; u64 need;
+    cfg(); snprintf(u, sizeof u, "%s/download/v%s/update.txt", from, OS_VERSION); if (!fetch(u, &r, "Looking for Steam's Linux", 0, 0, why)) goto no; ok = understand(r.data); http_free(&r); if (!ok || !R.nsteam || strlen(R.steam) != 64) { strcpy(why, "this version has none"); goto no; }
+    if (there && !img_other(2)) { set_status(C_TEXT, "Ready"); printf(T_OK "It is installed, and up to date." T_TEXT " Type " T_HI "steam" T_TEXT " to open it.\n"); return 1; }
+    all = img_size(2); fs_stat(); need = (u64)all + ((u64)40 << 20); if (sys.disk_free < need) { snprintf(why, sizeof why, "%d MB are needed, %d MB are free", (int)(need >> 20), (int)(sys.disk_free >> 20)); goto no; }
+    printf("  fetching %d MB ...\n", (all + (1 << 19)) >> 20); flush(); if (!image_get(2, 0, all, why)) goto no; if (!image_put(2)) { if (exists(im_[2].ok) == 1) { set_status(C_TEXT, "Ready"); printf("It will be there after the next start.\n"); return 1; } strcpy(why, "the disk cannot be written"); goto no; }
+    fs_stat(); set_status(C_OK, "Steam is ready"); return 1;
+no: set_status(C_TEXT, "Ready"); printf(T_BAD "Steam was not installed: %s." T_TEXT "\n", why); return 0;
 }
 int update_notify(void) { static int once; if (!once) once = 1, cfg(); return daily; }
 int c_update(int c, char **v) {

@@ -7,10 +7,8 @@ K = ROOT/'linux/kernel-steam'; I = ROOT/'linux/steam.img'
 def look(v, n): v.shot(n); return len(set(Image.open(B/(n + '.png')).convert('RGB').resize((160, 100)).getdata()))
 if 'again' not in sys.argv: prepare('none'); put('/system/linux/linux.cfg', b'')
 if 'again' not in sys.argv or 'image' in sys.argv:
-    for f, n in ((K, 'kernel'), (I, 'steam.img')): subprocess.run(['mcopy', '-o', '-i', disk(), str(f), '::/system/linux/st_' + n], check=True)
-def bring(v): v.run('mkdir /home/.steam', '$ '); [(v.run(f'cp /system/linux/st_{n} /home/.steam/{n}', '$ ', 200), v.run(f'rm /system/linux/st_{n}', '$ ')) for n in ('kernel', 'steam.img')]; ok('its files are in /home/.steam')
+    for f, n in ((K, 'kernel-steam'), (I, 'steam.img')): subprocess.run(['mcopy', '-o', '-i', disk(), str(f), '::/system/linux/' + n], check=True)
 v = VM('disk', '--mem', '7000', '--kbd', 'ps2', '--res', '1920x1200'); v.wait('READY', 250); v.wait('$ '); v.run('keymap us', '$ ')
-if 'again' not in sys.argv or 'image' in sys.argv: bring(v)
 if 'game' not in sys.argv:
     v.run('steam test')
     try: v.wait('containers work', 150); v.wait('vm: Linux has', 60)

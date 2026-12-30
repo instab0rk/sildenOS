@@ -10,12 +10,15 @@ system.img the programs that Firefox needs, from Ubuntu 24.04's packages, unchan
            sources are at http://archive.ubuntu.com/ubuntu (or https://launchpad.net/ubuntu/+source/<name>/<version>), the licences in
            each package. Firefox is not in it: it comes from Mozilla when the button is pressed. base.sh makes the image again.
 tools.img  git, gcc, Python and more, for "tools install"; made by tools.sh, also from Ubuntu 24.04's packages, unchanged. tools-packages.txt has their names and versions.
-           Neither image is in the repository; they are part of each release
+steam.img  the window server, drawing and libraries that Steam and its games need, for "steam install"; made by steam.sh with the scripts in steam/, also from Ubuntu
+           24.04's packages, unchanged. steam-packages.txt has their names and versions. Steam is not in it: it comes from Valve at the first start.
+           None of the images is in the repository; they are part of each release
+kernel-steam  the same Linux 6.12.60 with silden.patch, built with silden.config and then steam.config
 cage       the window manager, cage 0.1.5+20240127 from Ubuntu's source with cage.patch, which lets programs in the background use the
            clipboard; built without Xwayland. Licence: cage.LICENSE (MIT)
 system/    the start program (init), the installer (install), the session, and settings
 
-Building both again, on any Linux with gcc, make, flex, bison, bc, patch and python3 (Arch: pacman -S base-devel bc python):
+Building them again, on any Linux with gcc, make, flex, bison, bc, patch and python3 (Arch: pacman -S base-devel bc python):
   tar xf linux-6.12.60.tar.xz && linux/build.sh linux-6.12.60
 test.sh alone packs init.c again.
 
