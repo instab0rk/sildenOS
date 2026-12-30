@@ -460,8 +460,8 @@ static void key(Key k) {
 int utf8_next(const char **s); static int typing;                                                           /* a program has the terminal */
 /* the clipboard goes to the program, as if it was typed; the end of the last line is left for you to press */
 int lx_paste(const char *s) { int n; if (!typing) return 0; n = (int)strlen(s); while (n && (s[n - 1] == '\n' || s[n - 1] == '\r')) n--; { const char *e = s + n; while (s < e) { Key k; memset(&k, 0, sizeof k); k.ch = utf8_next(&s); if (k.ch == '\r' || (k.ch < 32 && k.ch != '\n' && k.ch != 9)) continue; key(k); } } lx_wake(); return 1; }
-/* a program for Linux? By how the file begins */
-int is_elf(const char *path) { EFI_FILE *f = file_open(path, 0); u8 b[8]; u64 n = 8; int r = 0; if (f) { r = !EFI_ERR(f->Read(f, &n, b)) && n == 8 && !memcmp(b, "\177ELF", 4); f->Close(f); } return r; }
+/* a program for Linux (1), or a script that names one in its first line (2)? By how the file begins */
+int is_elf(const char *path) { EFI_FILE *f = file_open(path, 0); u8 b[8]; u64 n = 8; int r = 0; if (f) { r = !EFI_ERR(f->Read(f, &n, b)) ? n == 8 && !memcmp(b, "\177ELF", 4) ? 1 : n > 2 && b[0] == '#' && b[1] == '!' ? 2 : 0 : 0; f->Close(f); } return r; }
 /* path: as the program sees it (lxfs.c) */
 int lx_run(const char *path, int argc, char **argv) {
     static int busy; int was = *nobreak, cc = 0, i; u64 last = 0, t; char why[160]; Key k; if (busy) { printf("A program for Linux is already running.\n"); return 1; } if (world < 0 && !box_able(why, sizeof why)) { printf(T_BAD "Programs for Linux do not run here" T_TEXT ": %s\n", why); return 1; }
