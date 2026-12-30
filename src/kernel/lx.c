@@ -129,7 +129,7 @@ static i64 open_(const char *p, int fl, int mode, File **o) {
 /* What Firefox plays: PulseAudio mixes it and writes 48 kHz, 16 bits, two channels to /dev/sound, a pipe that empties as fast as it is heard. FIONREAD says how much is still to be heard, so
  * picture and sound stay together. A fifth of a second is in reserve. Starting and stopping is the main core's (snd_main) */
 void audio_pump(void); void live_reset(int k); void live_play(int k, int on); int live_on(void); void live_put(int k, const i16 *p, int n); i64 live_heard(int k), live_written(int k); enum { SND = 9600 * 4 }; static volatile int snd_wants; static u64 snd_at, snd_next;
-static int snd_left(void) { i64 d = live_written(0) - live_heard(0); return d < 0 ? 0 : (int)d * 4; } static int snd_room(void) { return SND - snd_left(); }
+static int snd_left(void) { i64 d = live_written(0) - live_heard(0); return d < 0 ? 0 : (int)d * 4; } int live_late(void); static int snd_room(void) { return SND + live_late() * 4 - snd_left(); }
 static i64 snd_write(File *f, u64 a, u64 n) { static i16 b[8192]; int k = snd_room(); if (n & 3) return -EINVAL; if (k < 4096) return WAITS(f); if (n > (u64)k) n = k; if (n > sizeof b) n = sizeof b; if (!uget(cur->m, b, a, n)) return -EFAULT; snd_at = now_ns(); if (!snd_wants) snd_wants = 1, lx_work++; live_put(0, b, (int)(n / 4)); return (i64)n; }
 static void snd_chores(u64 n, u64 *next) { if (!snd_wants) return; if (n >= snd_next) snd_next = n + 4000000, audio_pump(); if (!*next || snd_next < *next) *next = snd_next; }
 void snd_main(int up) { static int mine; if (snd_wants && !mine) mine = 1, live_play(0, 1); else if (mine && (!up || (now_ns() - snd_at > 600000000 && !snd_left()))) { live_play(0, 0); live_reset(0); mine = 0; snd_wants = 0; } }

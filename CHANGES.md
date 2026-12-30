@@ -1,5 +1,10 @@
 # What is new
 
+## 1.97
+- **AirPods Max play.** They were connected, and their wheel worked, but nothing was heard: they take a little over a second to start, and sildenOS had stopped listening for their answer by then. Tried with real ones on a Yoga 6.
+- **Videos in Firefox no longer lag with Bluetooth headphones.** Too little sound was kept ready for them, so the clock that a video follows went at a third of its speed.
+- **Headphones that do not start are asked again**, and after the third time the connection for the sound is made anew. `bluetooth report` and the log say what they answered.
+
 ## 1.96
 - **Choose where the sound comes out.** `sound output`, quick settings and SETTINGS list the loudspeakers, the headphone socket and Bluetooth headphones. It changes while something plays, and is kept after a restart. HDMI and DisplayPort are listed, but cannot play yet.
 - **DEVICES, a program for everything in and on the PC.** Switch sound outputs, Bluetooth, Wi-Fi, keyboards, mice, the touchpad, screens and drives on and off as you like. It is remembered. Type `devices`, or find it with Start+Space.

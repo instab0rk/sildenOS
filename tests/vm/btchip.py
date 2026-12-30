@@ -326,6 +326,9 @@ class Phones(Dev):
             if d[0] >> 2 != 2 or not all(map(one, (s.conf[0] & 0xF0, s.conf[0] & 15, s.conf[1] & 0xF0, s.conf[1] & 12, s.conf[1] & 3))) or not s.conf[0] & 0xF0 & s.rates or s.conf[3] > s.pool: c.err('not a choice: ' + d.hex()); say(b'\7\xC3', 1); return
             s.state = 'configured'; say()
         elif id == 6: s.state = 'open'; say() if s.conf else c.err('opened too early')
+        elif id == 7 and getattr(s, 'refuse', 0): s.refuse -= 1; s.refused = getattr(s, 'refused', 0) + 1; say(b'\x31', 1)
+        elif id == 7 and getattr(s, 'slow', 0): threading.Timer(s.slow, lambda: (setattr(s, 'state', 'plays'), setattr(s, 'starts', s.starts + 1), setattr(s, 'last', None), say())).start(); s.slow = 0
+        elif id == 10: s.state = 'idle'; s.conf = None; s.renewed = True; say()
         elif id == 7: (c.err('started while ' + s.state) if s.state != 'open' or s.ch.get('media', [0, 0, 0])[2] != 3 else None); s.state = 'plays'; s.starts += 1; s.last = None; say()
         elif id == 9: s.state = 'open'; s.stops += 1; say()
         else: c.err('asked for %d' % id)
