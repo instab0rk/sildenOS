@@ -22,5 +22,5 @@ v.run('lx sleep 500', None); time.sleep(3); m = len(v.text()); v.key('meta_l', '
 for i in range(4): new(); v.run(f'lx bash -c "sleep 3; echo many{i}; sleep 4"', None); time.sleep(.5)
 m = len(v.text()); since(0, 'many3', 40); v.shot('terminals_many'); [since(0, f'many{i}') for i in range(4)]; ok('four more at once'); time.sleep(6)
 new(); v.run('lx bash -c "head -c 3000000 /dev/zero | tr \'\\\\0\' x | fold -w 60 | tail -n 20000; echo all-of-it"', 'all-of-it', 90); ok('much at once')
-v.run('lx sleep 500', None); time.sleep(2); new(); v.run('reboot', None); m = len(v.text()); since(m, 'READY', 200); ok('a restart while one runs')
+v.run('lx sleep 500', None); time.sleep(2); new(); v.run('reboot', None); time.sleep(3); v.wait('READY', 200); ok('a restart while one runs')
 v.quit(); print('ALL PASSED')
