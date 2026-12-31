@@ -7,7 +7,7 @@
 #include "nvapi.h"
 enum { MOST = 4, SIZES = 40 }; typedef struct { u32 MaxMode, Mode; GOP_INFO *Info; u64 InfoSize, FbBase, FbSize; } CardMode;
 typedef struct { int lit, times, rigid, fit, hz, nw, nh, n; struct { int w, h; } size[SIZES]; GOP g; CardMode m; GOP_INFO i; EFI_EDID e; u8 ed[2048]; } Card_;
-static Card_ cards[SCREENS]; static Show S; static u32 seen; static int taken; int card_mhz = 60000;      /* rigid: the card does not enlarge here; card_mhz: how often a second the screen with the keys shows a picture, * 1000 */
+static Card_ cards[SCREENS]; static Show S; static u32 seen; static int taken; int card_mhz = 60000;      /* rigid: the card does not enlarge here; card_mhz: how many pictures a second Firefox and Steam are to make, * 1000: as many as the screen with the keys shows, or every second one above 144 (they are drawn by the processor) */
 int nv_goes(void), nv_real(void); void nv_beat(void), nv_stop(const char *why); void pause_(void); int wc_range(u64 base, u64 size, int on); int screens_take(GOP **g, EFI_EDID **e, int n); void screens_back(void); GOP *screen_gop(void); void set_status(int c, const char *f, ...);
 Show *cards_show(void) { memset(&S, 0, sizeof S); memset(cards, 0, sizeof cards); seen = 0; taken = 0; return &S; }
 /* the wish, and its answer. The driver answers within a second or two; the guard watches it meanwhile */
@@ -62,7 +62,7 @@ int cards_on(void) { return taken; } int cards_plugged(void) { int i, n = 0; for
 /* the firmware's screens again. The driver may do away with the pictures from now on */
 void cards_end(void) { int i; if (taken) { taken = 0; screens_back(); if (nv_real()) for (i = 0; i < SCREENS; i++) if (cards[i].m.FbSize) wc_range(cards[i].m.FbBase, cards[i].m.FbSize, 0); klog("cards: the firmware's screens have the picture again\n"); } S.gone = 1; card_mhz = 60000; }
 /* main loop: did somebody plug something in or out? */
-void cards_tick(void) { int i = card_at(screen_gop()); if (!taken) return; if (i >= 0) card_mhz = cards[i].hz * 100; if (screen_hold || S.news == seen || S.news & 1) return; if (!gather()) nv_stop("no screen is left on the graphics card"); else set_status(C_TEXT, "The screens on the graphics card have changed: Start+Shift+M arranges them"); redraw(); }
+void cards_tick(void) { int i = card_at(screen_gop()); if (!taken) return; if (i >= 0) { int hz = cards[i].hz * 100, k = (hz + 144499) / 144500; card_mhz = hz / (k < 1 ? 1 : k); } if (screen_hold || S.news == seen || S.news & 1) return; if (!gather()) nv_stop("no screen is left on the graphics card"); else set_status(C_TEXT, "The screens on the graphics card have changed: Start+Shift+M arranges them"); redraw(); }
 /* how often a second they really begin anew */
 int cards_rate(void) { int i, any = 0; for (i = 0; i < S.n; i++) if (cards[i].lit) { any = 1; if (wish(S_RATE, i, 0, 0, 0, 0, 0, 0, 0) > 0) printf("%-8s %4d x %-4d at %d.%d Hz as chosen, %d.%02d pictures a second counted\n", S.s[i].plug, cards[i].i.HRes, cards[i].i.VRes, cards[i].hz / 10, cards[i].hz % 10, S.s[i].rate / 1000, S.s[i].rate / 10 % 100); else printf(T_BAD "%-8s %s" T_TEXT "\n", S.s[i].plug, S.why); } return any; }
 int cards_play(int which, int on) { return wish(S_PLAY, which, on, 0, 0, 0, 0, 0, 0) > 0; }
