@@ -118,7 +118,7 @@ static const char SGET[] =
     "  unzip -qo $H/get.zip -d $S 2>/tmp/serr || fail \"it cannot be unpacked: $(tail -1 /tmp/serr | cut -c1-120)\"; rm -f $H/get.zip; done\n"
     "[ -e $S/steamrt64/steam ] || fail \"there is no Steam in it\"; say 100 \"starting Steam\"\n";
 /* It asks for a container (bubblewrap with namespaces), which lx.c does not have, and starts without one when it is told that it is in one already. What it would have found in there are Valve's own
- * libraries, which are on the disk: of these it gets the ones that games.img and system.img do not have. 42: it has changed itself and wants to be started again. labwc is there for X11 */
+ * libraries, which are on the disk: of these it gets the ones that games.img and system.img do not have. 42: it has changed itself and wants to be started again. And the first time they only come while it runs, so that it cannot go on without them. labwc is there for X11 */
 static const char STEAM_RUN[] =
     "H=/home/.games/steam; S=$H/.local/share/Steam; [ -e $S/steamrt64/steam ] || { echo @missing; exit 0; }; v=$(tr -dc 'a-z0-9\\n' 2>/dev/null < $S/package/steam_client_steamrt64.manifest | sed -n 's/^version//p' | head -1); echo \"@version ${v:-new}\"\n"
     "export HOME=$H XDG_CONFIG_HOME=/run/steam WLR_BACKENDS=wayland WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 LIBGL_ALWAYS_SOFTWARE=1 STEAM_STEAMRT_RECURSION_GUARD=1 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus-steam; unset GDK_BACKEND MOZ_ENABLE_WAYLAND\n"
@@ -128,8 +128,8 @@ static const char STEAM_RUN[] =
     "unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11; cd $S; while :; do\n"
     "rm -f /run/steam/lib/*; P=$(ls -d steamrt64/pv-runtime/steam-runtime-steamrt/steamrt3c_platform_*/files 2>/dev/null | tail -1); if [ -n \"$P\" ]; then P=$PWD/$P/lib/x86_64-linux-gnu; a=()\n"
     "for f in $P/*.so*; do case ${f##*/} in ld-*|libc.so*|libc-*|libm.so*|libm-*|libpthread*|libdl*|librt*|libresolv*|libnss_*|libutil*|libanl*|libBrokenLocale*|libmvec*|libthread_db*|libnsl*) ;; *) a+=(\"$f\");; esac; done\n"
-    "ln -s \"${a[@]}\" /run/steam/lib; ldconfig -n /run/steam/lib; a=(); for f in /run/steam/lib/*; do [ -e /usr/lib/x86_64-linux-gnu/${f##*/} ] && a+=(\"$f\"); done; rm -f \"${a[@]}\"; fi; echo \"$(ls /run/steam/lib | wc -l) of Valve's libraries\"\n"
-    "LD_LIBRARY_PATH=$S/steamrt64:/run/steam/lib ./steamrt64/steam $MORE; r=$?; echo \"Steam: $r\"; [ $r = 42 ] || break; done; kill $LABWC_PID\n"
+    "ln -s \"${a[@]}\" /run/steam/lib; ldconfig -n /run/steam/lib; a=(); for f in /run/steam/lib/*; do [ -e /usr/lib/x86_64-linux-gnu/${f##*/} ] && a+=(\"$f\"); done; rm -f \"${a[@]}\"; fi; n=$(ls /run/steam/lib | wc -l); echo \"$n of Valve's libraries\"\n"
+    "LD_LIBRARY_PATH=$S/steamrt64:/run/steam/lib ./steamrt64/steam $MORE; r=$?; echo \"Steam: $r\"; [ $r = 42 ] || { [ $n = 0 ] && [ $r != 0 ] && ls -d steamrt64/pv-runtime/steam-runtime-steamrt/steamrt3c_platform_*/files >/dev/null 2>&1; } || break; done; kill $LABWC_PID\n"
     "X\n"
     "export S; dbus-daemon --session --address=$DBUS_SESSION_BUS_ADDRESS --nofork --nosyslog --nopidfile >/dev/null 2>&1 &\n"
     "trap 'echo \"closing Steam\"; DISPLAY=:0 LD_LIBRARY_PATH=$S/steamrt64:/run/steam/lib $S/steamrt64/steam -shutdown >/dev/null 2>&1' TERM; setsid labwc -s \"/bin/bash /run/steam/in\" & p=$!; while kill -0 $p 2>/dev/null; do wait $p; r=$?; done; exit $r\n";

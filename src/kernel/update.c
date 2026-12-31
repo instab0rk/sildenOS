@@ -18,11 +18,13 @@
 #define TOOLS "/system/linux/tools.img"
 #define TOOLS_ID "/system/linux/tools.id"
 #define STEAM "/system/linux/steam.img"
+#define GAMES "/system/linux/games.img"
+#define GAMES_ID "/system/linux/games.id"
 static const char CFG[] = "/system/update.cfg";
 extern int *nobreak; long long js_wall_ms(void); int net_online(void); int web_running(void); void web_goodbye(void); void web_halt(void); int ed_modified(void); extern int locked, screen_hold;
 int clock_known(void); int inflate_any(const u8 *in, size_t n, u8 **out, size_t *outn, size_t limit, char *why, int wn); EFI_FILE *file_open(const char *path, int write);
 typedef struct { char name[100], sum[65]; int size; } Part;
-static struct { char version[24], date[24], linux_[65], tools[65], steam[65], notes[12][260]; int nnotes, nparts, ntools, nsteam; Part pack, part[16], tool[16], steamp[32]; } R;
+static struct { char version[24], date[24], linux_[65], tools[65], steam[65], games[65], notes[12][260]; int nnotes, nparts, ntools, nsteam, ngames; Part pack, part[16], tool[16], steamp[32], game[16]; } R;
 static char from[300]; static int daily = 1; static u64 last; static char told[24];
 
 static int test_at, test_n;                                    /* only for tests/vm/steamput.py: from this MB on writing fails so many times, as if the firmware refused */
@@ -42,9 +44,9 @@ static int part(const char *s, Part *p) { char n[24]; int i = 0, k; memset(p, 0,
 static int understand(const char *t) {
     char l[400]; int n, ok = 1; memset(&R, 0, sizeof R);
     while (*t) { for (n = 0; *t && *t != '\n'; t++) if (*t != '\r' && n < 399) l[n++] = *t; l[n] = 0; if (*t) t++;
-        if (!strncmp(l, "version=", 8)) snprintf(R.version, 24, "%s", l + 8); else if (!strncmp(l, "date=", 5)) snprintf(R.date, 24, "%s", l + 5); else if (!strncmp(l, "linux=", 6)) snprintf(R.linux_, 65, "%s", l + 6); else if (!strncmp(l, "tools=", 6)) snprintf(R.tools, 65, "%s", l + 6); else if (!strncmp(l, "steam=", 6)) snprintf(R.steam, 65, "%s", l + 6);
+        if (!strncmp(l, "version=", 8)) snprintf(R.version, 24, "%s", l + 8); else if (!strncmp(l, "date=", 5)) snprintf(R.date, 24, "%s", l + 5); else if (!strncmp(l, "linux=", 6)) snprintf(R.linux_, 65, "%s", l + 6); else if (!strncmp(l, "tools=", 6)) snprintf(R.tools, 65, "%s", l + 6); else if (!strncmp(l, "steam=", 6)) snprintf(R.steam, 65, "%s", l + 6); else if (!strncmp(l, "games=", 6)) snprintf(R.games, 65, "%s", l + 6);
         else if (!strncmp(l, "note=", 5)) { if (R.nnotes < 12) snprintf(R.notes[R.nnotes++], 260, "%s", l + 5); } else if (!strncmp(l, "pack=", 5)) ok = ok && part(l + 5, &R.pack);
-        else if (!strncmp(l, "part=", 5)) { if (R.nparts < 16) ok = part(l + 5, &R.part[R.nparts++]) && ok; else ok = 0; } else if (!strncmp(l, "toolpart=", 9)) { if (R.ntools < 16) ok = part(l + 9, &R.tool[R.ntools++]) && ok; else ok = 0; } else if (!strncmp(l, "steampart=", 10)) { if (R.nsteam < 32) ok = part(l + 10, &R.steamp[R.nsteam++]) && ok; else ok = 0; } }
+        else if (!strncmp(l, "part=", 5)) { if (R.nparts < 16) ok = part(l + 5, &R.part[R.nparts++]) && ok; else ok = 0; } else if (!strncmp(l, "toolpart=", 9)) { if (R.ntools < 16) ok = part(l + 9, &R.tool[R.ntools++]) && ok; else ok = 0; } else if (!strncmp(l, "gamepart=", 9)) { if (R.ngames < 16) ok = part(l + 9, &R.game[R.ngames++]) && ok; else ok = 0; } else if (!strncmp(l, "steampart=", 10)) { if (R.nsteam < 32) ok = part(l + 10, &R.steamp[R.nsteam++]) && ok; else ok = 0; } }
     return ok && isdigit((u8)R.version[0]) && plain(R.version) && R.pack.name[0];
 }
 /* gets a file. bar: what to say meanwhile; Esc stops. 0 with the reason in why */
@@ -73,12 +75,13 @@ static void keep_programs(void) { Entry *e; int n = list_dir("/home/programs", &
 static void boot_manager(Pack *p) {                                             /* the old one is kept beside it, and comes back if the new one cannot be read back */
     size_t on, m; char *o = read_file("/efi/boot/bootx64.efi", &on), *q; Item *i = find(p, "efi/boot/bootx64.efi"); if (o && i && (i->n != on || memcmp(i->d, o, on)) && write_file("/efi/boot/bootx64.old", o, on)) { int good = write_file("/efi/boot/bootx64.efi", i->d, i->n); q = read_file("/efi/boot/bootx64.efi", &m); if (!good || !q || m != i->n || memcmp(q, i->d, m)) write_file("/efi/boot/bootx64.efi", o, on); free(q); } free(o);
 }
-/* the images, 0 Linux, 1 the tools, 2 Steam's Linux: a new one gets its name only when it is complete and right. "ok" is in between, for a power cut at the wrong moment (update_boot) */
+/* the images, 0 Linux, 1 the tools, 2 and 3 Steam's Linux, 4 what Steam needs without a virtual machine (steam direct): a new one gets its name only when it is complete and right. "ok" is in between, for a power cut at the wrong moment (update_boot) */
 static const struct { const char *img, *id, *new_, *ok, *idok, *what, *sum; const Part *part; const int *n; } im_[] = { { IMG, ID, "/system/linux/system.new", "/system/linux/system.ok", "/system/linux/id.ok", "Linux for Firefox", R.linux_, R.part, &R.nparts }, { TOOLS, TOOLS_ID, "/system/linux/tools.new", "/system/linux/tools.ok", "/system/linux/toolsid.ok", "the tools", R.tools, R.tool, &R.ntools },
     { STEAM, "/system/linux/steam.id", "/system/linux/steam.new", "/system/linux/steam.ok", "/system/linux/steamid.ok", "Linux for Steam", R.steam, R.steamp, &R.nsteam },
-    { "/home/.steam/linux.img", "/home/.steam/linux.id", "/home/.steam/linux.new", "/home/.steam/linux.ok", "/home/.steam/linuxid.ok", "Linux for Steam", R.steam, R.steamp, &R.nsteam } };      /* there when the firmware cannot write it to its own partition: /home is written without the firmware's file system */
+    { "/home/.steam/linux.img", "/home/.steam/linux.id", "/home/.steam/linux.new", "/home/.steam/linux.ok", "/home/.steam/linuxid.ok", "Linux for Steam", R.steam, R.steamp, &R.nsteam },
+    { GAMES, GAMES_ID, "/system/linux/games.new", "/system/linux/games.ok", "/system/linux/gamesid.ok", "graphics for Steam", R.games, R.game, &R.ngames } };      /* there when the firmware cannot write it to its own partition: /home is written without the firmware's file system */
 const char *steam_img(void) { return im_[exists(im_[3].img) == 1 ? 3 : 2].img; }
-enum { IMAGES = 4 }; static int img_size(int k) { int i, s = 0; for (i = 0; i < *im_[k].n; i++) s += im_[k].part[i].size; return s; }
+enum { IMAGES = 5 }; static int img_size(int k) { int i, s = 0; for (i = 0; i < *im_[k].n; i++) s += im_[k].part[i].size; return s; }
 static int img_other(int k) { char was[70] = "", *t; if ((t = read_file(im_[k].id, 0))) snprintf(was, 65, "%s", t), free(t); return strcmp(was, im_[k].sum) != 0; }      /* the one on the disk is not that of the release */
 /* One piece of a file, from an even place in the memory; when the firmware refuses, once more in small pieces. It says why: "full" is only one of the reasons */
 static int refused_;
@@ -108,13 +111,13 @@ static int install(const char *file) {                                          
     if (R.nparts && strlen(R.linux_) == 64) { if ((t = read_file(ID, 0))) { snprintf(id, 65, "%s", t); free(t); } else if (had) { set_status(C_TEXT, "Looking which Linux is on this disk ..."); redraw(); if (file_sum(IMG, id) && id[0]) write_file(ID, id, 64); } linux_ = strcmp(id, R.linux_) != 0; new_[0] = linux_; if (linux_) all += img_size(0); }
     for (k = 1; k < IMAGES; k++) if (exists(im_[k].img) == 1 && *im_[k].n && strlen(im_[k].sum) == 64 && img_other(k)) new_[k] = 1, all += img_size(k);
     fs_stat(); need = ((u64)(all - R.pack.size) + ((u64)40 << 20)); if (sys.disk_free < need) { printf(T_BAD "Not enough room: %d MB are needed, %d MB are free." T_TEXT " Delete an old snapshot first: snap delete <name>\n", (int)(need >> 20), (int)(sys.disk_free >> 20)); return 1; }
-    if (file) goto here; printf("  fetching version %s, %d MB", R.version, (all + (1 << 19)) >> 20); { static const char *const say[] = { "a new Linux for Firefox", "new tools", "a new Linux for Steam", "a new Linux for Steam" }; for (n = k = 0; k < IMAGES; k++) if (new_[k]) printf("%s %s", n++ ? " and" : " with", say[k]); } printf(" ...\n"); flush();
+    if (file) goto here; printf("  fetching version %s, %d MB", R.version, (all + (1 << 19)) >> 20); { static const char *const say[] = { "a new Linux for Firefox", "new tools", "a new Linux for Steam", "a new Linux for Steam", "new graphics for Steam" }; for (n = k = 0; k < IMAGES; k++) if (new_[k]) printf("%s %s", n++ ? " and" : " with", say[k]); } printf(" ...\n"); flush();
     snprintf(u, sizeof u, "%s/download/v%s/%s", from, R.version, R.pack.name); if (!fetch(u, &r, "Fetching sildenOS", 0, all, why)) goto no; if (!right(r.data, r.len, &R.pack)) { http_free(&r); strcpy(why, "it arrived damaged"); goto no; }
     ok = inflate_any((u8 *)r.data, r.len, &o, &on, 256 << 20, why, 160); http_free(&r); p.d = o; p.n = on; if (!ok || !whole(&p)) { if (!why[0]) strcpy(why, "it cannot be unpacked"); goto no; }
     for (n = R.pack.size, k = 0; k < IMAGES; k++) if (new_[k]) { if (!image_get(k, n, all, why)) goto no; n += img_size(k); }
 here:
     /* from here on things change */
-    printf("  checked. Writing it ...\n"); flush(); if ((new_[0] || new_[1] || new_[2]) && web_running()) { web_goodbye(); web_halt(); } (*nobreak)++; sys.safemode = 0;
+    printf("  checked. Writing it ...\n"); flush(); if ((new_[0] || new_[1] || new_[2] || new_[4]) && web_running()) { web_goodbye(); web_halt(); } (*nobreak)++; sys.safemode = 0;
     n = snap_list(&l); for (i = 0; i < n; i++) if (!strncmp(l[i].name, "update", 6) && atoi(l[i].name + 6) > max) max = atoi(l[i].name + 6); if (n >= 0) free(l); snprintf(name, sizeof name, "update%d", max + 1); snprintf(note, sizeof note, "version %s%s", R.version, file ? ", from a file" : ""); snprintf(dir, sizeof dir, "/home/before-upgrade");
     remove_path(dir); ok = exists("/src") != 2 || copy_tree("/src", dir, 1); if (!ok) strcpy(why, "the disk is full"); else { Item *k = find(&p, "kernel.efi"); ok = write_file("/system/kernel.new", k->d, k->n) && remove_path("/src") && unpack(&p, "src/", "/src/") && snap_create(name, note, "/system/kernel.new", 0);
         if (ok) { size_t m; char f[100], *q; snprintf(f, sizeof f, "/system/snap/%s/kernel.efi", name); q = read_file(f, &m); k = find(&p, "kernel.efi"); ok = q && m == k->n && !memcmp(q, k->d, m); free(q); }
@@ -146,6 +149,19 @@ int gpu_busy(void); int c_tools(int c, char **v) {
     printf("  fetching %d MB ...\n", (all + (1 << 19)) >> 20); flush(); if (!image_get(1, 0, all, why)) goto no; if (there && web_running()) { web_goodbye(); web_halt(); } if (!image_put(1)) { if (exists(im_[1].ok) == 1) { set_status(C_TEXT, "Ready"); printf("They will be there after the next start.\n"); return 0; } strcpy(why, "the disk cannot be written"); goto no; }
     fs_stat(); set_status(C_OK, "The tools are ready"); printf(T_OK "The tools are ready." T_TEXT " Try " T_HI "git clone https://github.com/instab0rk/sildenOS" T_TEXT " in /home/projects. " T_HI "tools" T_TEXT " lists them.\n"); return 0;
 no: set_status(C_TEXT, "Ready"); printf(T_BAD "The tools were not installed: %s." T_TEXT "\n", why); return 1;
+}
+/* what "steam direct" needs besides Firefox' Linux (linux/games.sh). It was made to lie over exactly that one. 1: it is there */
+int games_get(void) {
+    char u[400], why[200] = "", *a; Http r; int ok, all, there = exists(GAMES) == 1; u64 need;
+    if (exists(IMG) != 1) { printf("It needs the programs that come with Firefox: type " T_HI "firefox install" T_TEXT ".\n"); return 0; }
+    cfg(); snprintf(u, sizeof u, "%s/download/v%s/update.txt", from, OS_VERSION); if (!fetch(u, &r, "Looking for the graphics", 0, 0, why)) goto no; ok = understand(r.data); http_free(&r); if (!ok || !R.ngames || strlen(R.games) != 64) { strcpy(why, "this version has none"); goto no; }
+    if (there && !img_other(4)) { set_status(C_TEXT, "Ready"); return 1; }
+    if ((a = read_file(ID, 0))) { snprintf(u, 65, "%s", a); free(a); } else if (!file_sum(IMG, u)) u[0] = 0; if (strcmp(u, R.linux_)) { strcpy(why, "the Linux for Firefox on this disk is another one than that of this version; update first"); goto no; }
+    all = img_size(4); fs_stat(); need = (u64)all + ((u64)40 << 20); if (sys.disk_free < need) { snprintf(why, sizeof why, "%d MB are needed, %d MB are free", (int)(need >> 20), (int)(sys.disk_free >> 20)); goto no; }
+    printf("  fetching the graphics for Steam, %d MB ...\n", (all + (1 << 19)) >> 20); flush(); if (!image_get(4, 0, all, why)) goto no;
+    if (!image_put(4)) { if (exists(im_[4].ok) == 1) { set_status(C_TEXT, "Ready"); printf("Close Firefox, Discord and the programs in other terminals, and restart: then it is put in place.\n"); return 0; } strcpy(why, "the disk cannot be written"); goto no; }
+    fs_stat(); set_status(C_TEXT, "Ready"); return 1;
+no: set_status(C_TEXT, "Ready"); printf(T_BAD "The graphics for Steam were not installed: %s." T_TEXT "\n", why); return 0;
 }
 /* ---- "steam install" (linux.c): the Linux that Steam runs in, made by linux/steam.sh. Its kernel comes with sildenOS ---- */
 int steam_get(void) {
