@@ -539,7 +539,8 @@ static int bring_up(void) {
         wlog("DMA memory %p, card sees it at %x:%08x\n", host, (unsigned)(dev >> 32), (unsigned)dev);
         if (dev + bytes > 0x100000000ull) { strcpy(W.why, "DMA memory above 4 GB"); wlog("%s\n", W.why); return 0; }
     }
-    int turn = 0; again: dma_used = 0;
+    int turn = 0; if (is7902()) wlog(power_cycle() ? "its power was off and on again\n" : "its power cannot be switched\n"), doze(200);      /* after a restart no reset wakes an MT7902, only this (seen on a real one) */
+    again: dma_used = 0;
     if (raw_rd(0) == 0xffffffff && raw_rd(0x10000) == 0xffffffff) { strcpy(W.why, "the card does not answer (registers read all ones)"); wlog("%s\n", W.why); return 0; }
     if (!own_driver()) { strcpy(W.why, "could not wake the card (driver own)"); wlog("%s, LPCTL %08x\n", W.why, rd(CONN_ON_LPCTL)); return 0; }
     W.chip = rd(HW_CHIPID) & 0xffff; W.rev = rd(HW_REV) & 0xff;
@@ -554,7 +555,7 @@ static int bring_up(void) {
     setb(PCIE_MAC_PM, 1u << 8);
     if (!load_patch() || !load_ram()) {
         wlog("%s\n", W.why); wlog("commands: ours %u, the card's %u; events: ours %u, the card's %u; DMA %08x, ready %08x, owner %08x, reset %08x\n", raw_rd(t17.regs + 8), raw_rd(t17.regs + 12), raw_rd(r0.regs + 8), raw_rd(r0.regs + 12), rd(WFDMA0_GLO_CFG), rd(CONN_ON_MISC), rd(CONN_ON_LPCTL), rd(WFSYS_SW_RST_B));
-        if (turn == 2) return 0; halt_dma(); wlog("try %d, after %s\n", turn + 2, turn && power_cycle() ? "its power was off" : "one more reset"); turn++; W.why[0] = 0; doze(200); goto again;
+        if (turn == 2) return 0; halt_dma(); wlog("try %d, after %s\n", turn + 2, power_cycle() ? "its power was off" : "one more reset"); turn++; W.why[0] = 0; doze(200); goto again;
     }
     wlog("firmware running\n");
     W.up = 1;
