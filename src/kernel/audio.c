@@ -284,6 +284,9 @@ static void air_use(int on, int gone) {
 }
 /* headphones have come, or gone. What plays goes on there; when they go, it stops rather than being loud in the room */
 void audio_air(int on) { if (thread_id()) return; air_there = on; air_not = 0; air_use(on, 1); }
+/* sound.c looks at the sound chip: headphones stay connected, and have the sound again afterwards */
+int audio_aside(void) { int was = air; if (was) air_use(0, 0); audio_off(); return was; }
+void audio_again(int was) { if (was && air_there) air_use(1, 0); }
 /* for them: n frames from *at on, as soon as it is their time. 0: not yet, -1: it goes on at another place, which *at says now */
 int audio_take(i64 *at, i16 *o, int n) {
     int i, r = 1; if (!air || !running) return 0; audio_pump(); if (!running) return 0; hold(1); if (*at < wiped + 64 || *at > now_ + AHEAD) *at = now_, r = -1; else if (*at + n > now_ + NEAR || *at + n > till) r = 0;
