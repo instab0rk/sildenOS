@@ -26,7 +26,7 @@ u32 pg_left(void); int pg_more(void); u32 pg_slot(u64 p); void pg_slot_set(u64 p
 #define SLOT_OF(x) ((u32)((x) >> 12) - 1)
 void pager_need(void), pager_gone(Mm *m), pager_drop(u32 slot), pager_share(u32 slot); int pager_in(Mm *m, Vma *v, u64 a, u64 *t); extern int pager_wait; extern u64 pager_key;
 Mm *mm_new(void); void mm_free(Mm *m); Mm *mm_copy(Mm *m); u64 *mm_pte(Mm *m, u64 a, int make);
-int mm_fault(Mm *m, u64 a, int write, int exec); int mm_unmap(Mm *m, u64 a, u64 e); u64 mm_map(Mm *m, u64 a, u64 n, int prot, int flags, Node *f, u64 off); int mm_protect(Mm *m, u64 a, u64 e, int prot); Vma *mm_at(Mm *m, u64 a); u64 mm_room(Mm *m, u64 n);
+int mm_fault(Mm *m, u64 a, int write, int exec); int mm_unmap(Mm *m, u64 a, u64 e); u64 mm_map(Mm *m, u64 a, u64 n, int prot, int flags, Node *f, u64 off); int mm_protect(Mm *m, u64 a, u64 e, int prot); Vma *mm_at(Mm *m, u64 a); u64 mm_room(Mm *m, u64 n), mm_low(Mm *m, u64 n);
 int ucopy(Mm *m, void *own, u64 a, u64 n, int out); int uget(Mm *m, void *own, u64 a, u64 n), uput(Mm *m, u64 a, const void *own, u64 n); int ustr(Mm *m, char *own, u64 a, int cap);
 /* lxfs.c: the files that programs see. / is the image, /home is that of sildenOS, /tmp and some others are in memory */
 typedef struct { u8 *b; int cap, r, n, readers, writers; u32 moved, at; } Pipe;             /* a ring */
