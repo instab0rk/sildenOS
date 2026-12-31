@@ -8,3 +8,4 @@
 __pycache__/
 /linux/kernel-pass
 /linux/gpu/modules/
+/nvidia/driver.snv

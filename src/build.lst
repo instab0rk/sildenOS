@@ -18,6 +18,7 @@ kernel/vault.c
 kernel/vm.c
 kernel/pass.c
 kernel/gpu.c
+kernel/nv.c
 kernel/fatmap.c
 kernel/disk.c
 kernel/vmdev.c
