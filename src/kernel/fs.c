@@ -168,7 +168,7 @@ int remove_path(const char *path) {
     return f && f->Delete(f) == 0;
 }
 /* copy a file or directory between two volumes (used by snapshots and the installer) */
-int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst, int depth) {
+void gpu_alive(void); int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst, int depth) {
     u64 b[80]; EFI_FILE_INFO *i = (void *)b; EFI_FILE *f = fopen_in(from, src, 1, 0), *d; Entry *e; int n, k, ok = 1;
     if (!f || !info(f, i, sizeof b)) return 0;
     if (i->Attr & 0x10) {
@@ -180,7 +180,7 @@ int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst,
     }
     if (i->FileSize > 16 << 20) {                                /* a large one: in pieces */
         u64 left = i->FileSize; char *p = malloc(1 << 20); if (!p || !write_in(to, dst, "", 0) || !(d = fopen_in(to, dst, 3, 0))) { free(p); f->Close(f); return 0; }
-        while (left && ok) { u64 m = 1 << 20; if (EFI_ERR(f->Read(f, &m, p)) || !m) ok = 0; else { u64 w = m; if (EFI_ERR(d->Write(d, &w, p)) || w != m) ok = 0; left -= m; } }
+        while (left && ok) { u64 m = 1 << 20; gpu_alive(); if (EFI_ERR(f->Read(f, &m, p)) || !m) ok = 0; else { u64 w = m; if (EFI_ERR(d->Write(d, &w, p)) || w != m) ok = 0; left -= m; } }
         free(p); f->Close(f); if (EFI_ERR(d->Flush(d))) ok = 0; if (EFI_ERR(d->Close(d))) ok = 0; return ok;
     }
     { size_t len; char *p = slurp(f, &len); if (!p) return 0; many++; ok = write_in(to, dst, p, len); many--; free(p); }

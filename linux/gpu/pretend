@@ -1,0 +1,28 @@
+#!/usr/bin/python3 -IS
+"""Answers like nvidia-smi for a card that is not there, to try the guard out ($PRETEND): ok; hot (one degree more every second once there is load); missing (after 8 s without a temperature); hang (after 8 s it never
+answers again); silent (after 8 s the guard itself is gone); nolimit (the power limit cannot be set); stuck (hot, and the load cannot be ended: the heat goes on);
+ice (after 8 s it says 0 degrees); nofan (warm, and the fans stand still); frozen (the same numbers again and again); forge (a program says to sildenOS that all is well, while the guard is gone); crash (that Linux crashes); garbage (after 8 s bytes that are no text);
+keep (as ok, but the driver does not let go at the end). slow (as ok, but the end takes 25 s); blind (as silent, while sildenOS's main core is busy). For the others the fault is in sildenOS, and here it is as ok: freeze, stall, copy, core, sensor (gpu.c)"""
+import os, signal, sys, time
+D = '/silden/gpurun/'; how = os.environ['PRETEND']; a = sys.argv[1:]; g = lambda n, d: open(D + n).read() if os.path.exists(D + n) else d
+def put(n, s): open(D + n, 'w').write(str(s))
+if a[0] == '-pm': print('Enabled persistence mode for GPU 00000000:01:00.0.'); sys.exit()
+if a[0] == '-pl':
+    if how == 'nolimit': print('Unable to change power limit: Not Supported'); sys.exit(3)
+    put('p_limit', a[1]); print(f'Power limit for GPU 00000000:01:00.0 was set to {a[1]} W from 360.00 W.'); sys.exit()
+if 'name' in a[0]: print('Pretended card, 0.0'); sys.exit()
+now = time.monotonic(); load = os.path.exists('/silden/gpurun/ok') and any(open(f'/proc/{p}/cmdline', 'rb').read().startswith(b'gpuload') for p in os.listdir('/proc') if p.isdigit() and os.path.exists(f'/proc/{p}/cmdline'))
+if load and not g('p_since', ''): put('p_since', now)
+s = now - float(g('p_since', now)); t = 41 + min(8, s) * (3 if how in ('hot', 'stuck') else 1) + (max(0, s - 8) if how in ('hot', 'stuck') else 0)
+if how == 'hot' and not load and g('p_since', ''): t = max(45, float(g('p_t', 45)) - 2)
+if how != 'stuck': put('p_t', t)
+if s > 8 or (how in ('missing', 'hang', 'silent', 'forge', 'blind') and g('p_gone', '')):
+    if how == 'missing': put('p_gone', 1); print('N/A, 30, 20.10, 250.00, 250.00, 210, 0, 1'); sys.exit()
+    if how == 'crash': __import__('ctypes').CDLL(None).reboot(0x1234567)
+    if how == 'garbage': print('\udcff\udcfe, 30, \udcff'); sys.exit()
+    if how == 'hang': put('p_gone', 1); signal.pause()
+    if how in ('silent', 'forge', 'blind'): os.kill(os.getppid(), signal.SIGSTOP); sys.exit()
+if how == 'ice' and s > 8: t = 0
+if how == 'nofan' and load: t = 66
+if how == 'frozen' and load: print(f'50, 30, 180.40, {float(g("p_limit", 360)):.2f}, 250.00, 2100, 97, 5000'); sys.exit()
+print(f'{t:.0f}, {30 if load and how != 'nofan' else 0}, {180 + now % 1 * .4 if load else 21.7:.2f}, {float(g("p_limit", 360)):.2f}, 250.00, {2100 if load else 210}, {97 if load else 0}, {int(now * 30000)}')

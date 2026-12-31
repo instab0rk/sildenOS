@@ -15,6 +15,12 @@ say "unpacking the packages"
 mmdebstrap --mode=root --variant=extract --architectures=amd64,i386 --extract-hook='ls "$1"/var/cache/apt/archives/*.deb | sed "s,.*/,,; s,%3a,:," > '"$PWD"'/steam-packages.txt' --include=$P noble "$R" "deb $M noble main universe" "deb $M noble-updates main universe" "deb $M noble-security main universe"
 say "setting it up"
 cp -r --remove-destination system/etc/. "$R/etc/"; mkdir -p "$R/silden" "$R"/{proc,sys,dev,run,tmp,home,var,etc/ssl/certs}; install -m 755 steam/{init,session,start,games,library} "$R/silden/"; install -m 755 system/clip "$R/silden/"
+# steam/pictures.c, for both kinds of programs: the pictures of a graphics card without a screen. Built with the compiler of the same Ubuntu, so that it fits its C library. Not loaded without such a card
+mmdebstrap --mode=root --variant=extract --include=base-files,gcc-multilib,libvulkan-dev,libxcb-shm0-dev noble "$W/cc" "deb $M noble main universe" "deb $M noble-updates main universe"; mkdir -p "$W/cc/tmp"; ln -sfn usr/lib32 "$W/cc/lib32"; ln -sf ../lib32/ld-linux.so.2 "$W/cc/usr/lib/"; cp steam/pictures.c "$W/cc/tmp/"
+for a in 64:x86_64 32:i386; do chroot "$W/cc" gcc -m${a%:*} -O2 -Wall -Wno-misleading-indentation -shared -fPIC -fvisibility=hidden -s -o /tmp/p.so /tmp/pictures.c; install -m 644 "$W/cc/tmp/p.so" "$R/usr/lib/${a#*:}-linux-gnu/libsilden_pictures.so"; done
+[[ -z ${D3D:-} ]] || { cp ../tests/host/pictures_test.c "$W/cc/tmp/"; chroot "$W/cc" gcc -O2 -s -o /tmp/pictures_test /tmp/pictures_test.c -lvulkan -lxcb; cp "$W/cc/tmp/pictures_test" ../tests/linux/pictures_stress.py "$R/silden/"; }      # only for tests
+rm -rf --one-file-system "$W/cc"
+mkdir -p "$R/usr/share/vulkan/implicit_layer.d"; install -m 644 steam/pictures.json "$R/usr/share/vulkan/implicit_layer.d/silden_pictures.json"
 cat "$R"/usr/share/ca-certificates/mozilla/*.crt > "$R/etc/ssl/certs/ca-certificates.crt"
 for a in x86_64 i386; do for c in "/usr/lib/$a-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders --update-cache"; do chroot "$R" $c || say "failed: $c"; done; done
 for c in "/usr/bin/glib-compile-schemas /usr/share/glib-2.0/schemas" "/usr/lib/x86_64-linux-gnu/glib-2.0/glib-compile-schemas /usr/share/glib-2.0/schemas" "/usr/bin/update-mime-database /usr/share/mime" "/sbin/ldconfig"; do chroot "$R" $c 2>/dev/null || :; done
@@ -22,7 +28,7 @@ mkdir -p "$R/usr/lib/locale"; [[ -d $R/usr/lib/locale/C.utf8 ]] || cp -r /usr/li
 chmod u+s "$R/usr/bin/bwrap" 2>/dev/null || :
 # drawing is the processor's work here (lavapipe): the drivers of real chips only find a screen they do not understand, and one of them crashes there
 find "$R/usr/share/vulkan/icd.d" -name '*.json' ! -name 'lvp_icd*' -delete; ls "$R/usr/share/vulkan/icd.d"; cat "$R"/usr/share/vulkan/icd.d/*; rm -f "$R"/usr/lib/*/libvulkan_{asahi,gfxstream,intel,intel_hasvk,nouveau,radeon,virtio}.so
-for b in 64 32; do [[ -e ${D3D:-/nonexistent}/d3d$b.exe ]] && cp "$D3D/d3d$b.exe" "$R/silden/"; done
+for b in d3d64.exe d3d32.exe d3d12.exe; do [[ -e ${D3D:-/nonexistent}/$b ]] && cp "$D3D/$b" "$R/silden/"; done
 say "packing"
 rm -f steam.img.new
 mksquashfs "$R" steam.img.new -comp zstd -Xcompression-level 19 -b 256K -noappend -quiet -no-progress -wildcards -e 'boot/*' 'var/*' 'usr/share/doc' 'usr/share/man' 'usr/share/info' 'usr/share/locale' 'usr/share/lintian' 'usr/include' 'usr/share/icons/Humanity*'

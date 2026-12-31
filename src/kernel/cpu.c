@@ -95,22 +95,23 @@ static int draw_fault(Frame *f) {
     if (fb_faults++ < 12) { fb_say(a, b, sizeof b); klog("drawing: nothing at %llx, error %llx, row %llx, %llx left; %s; pages %llx %llx %llx %llx: %s\n", a, f->err, fb_row, t ? f->r8 : f->rcx, b, e[3], e[2], e[1], e[0], there ? "once more" : "left out"); }
     last = a; if (!there) f->rip = t ? (u64)turn4_out : (u64)copy8_out; return 1;
 }
+int gpu_on(void), gpu_dirty(void); void gpu_tick(void), gpu_alive(void);      /* gpu.c */
 void on_exception(Frame *f) {
     if (smp_exception(f->vec, &f->rip, &f->rsp)) return;          /* on a helper thread */
     if (draw_fault(f)) return;
     last_vec = f->vec; last_rip = f->rip; last_addr = f->vec == 14 ? cr2_() : 0;
     klog("EXCEPTION %d err=%llx rip=%llx rsp=%llx addr=%llx guard=%d fib_run=%llx\n", (int)f->vec, f->err, f->rip, f->rsp, last_addr, guard_on, (u64)fib_run);
-    if (in_panic) { if (in_panic++ == 1) reboot(0); ST->RT->ResetSystem(0, 0, 0, 0); }      /* while the panic was shown or saved */
+    if (in_panic) { if (in_panic++ == 1) reboot(0); ST->RT->ResetSystem(gpu_dirty() ? 2 : 0, 0, 0, 0); }      /* while the panic was shown or saved */
     crash_who(f);
     if (guard_on) { f->rip = (u64)crash_land; f->rsp = land_rsp; return; }
-    screen_hold = 0; in_panic = 1;
+    screen_hold = 0; in_panic = 1; { void pass_cut(void); pass_cut(); }
     /* nothing to return to: show it, then reset so the boot manager can count the failure */
     { Rect r = rect(0, 0, sys.cols, sys.rows);
       BS->RaiseTPL(31); BS->RestoreTPL(4);
       fill(r, ' ', C_TEXT, C_BACK); box(r, C_BAD, C_BACK, "KERNEL PANIC");
       text(4, 3, C_BAD, C_BACK, "%s", exc_name((int)f->vec));
       text(4, 5, C_TEXT, C_BACK, "vector %d   error %llx   address %llx   rip %llx   kernel base %llx", (int)f->vec, f->err, last_addr, f->rip, (u64)((EFI_LOADED *)proto(IH, (EFI_GUID)G_LOADED))->Base);
-      text(4, 7, C_SUB, C_BACK, "Restarting in 20 seconds. If this snapshot was never confirmed as working,");
+      text(4, 7, C_SUB, C_BACK, gpu_dirty() ? "The graphics card is cut off. The PC is switched off in 20 seconds: leave it off for 30. If this" : "Restarting in 20 seconds. If this snapshot was never confirmed as working,");
       text(4, 8, C_SUB, C_BACK, "the boot manager goes back to the previous one by itself. After that \"log crash\" shows this again.");
       text(4, 10, C_TEXT, C_BACK, "at    %s", crash_at); { char *p = crash_from, *e; int y = 11; while (*p && y < sys.rows - 2) { for (e = p; *e && *e != '\n'; e++); { char x = *e; *e = 0; text(4, y++, C_TEXT, C_BACK, "%s", p); *e = x; } p = *e ? e + 1 : e; } }
       flush(); }
@@ -152,7 +153,7 @@ static EFI_STATUS on_ctrl_c(EFI_KEYEX *k) { if (!brk_flag) brk_time = rdtsc_(); 
 int interrupted(void) { return brk_flag; }
 void key_break(void) { on_ctrl_c(0); }                     /* Ctrl+C from the built-in keyboard (kbd.c) */
 int fib_on(void);
-void audio_wait(void), bt_feed(void); void check_break(void) { audio_wait(); bt_feed(); if (brk_flag && guard_on && !nobreak_ && !fib_on()) { brk_flag = 0; longjmp(guard_jb, 2); } }
+void audio_wait(void), bt_feed(void); void check_break(void) { gpu_alive(); audio_wait(); bt_feed(); if (brk_flag && guard_on && !nobreak_ && !fib_on()) { brk_flag = 0; longjmp(guard_jb, 2); } }
 /* A program stuck in a loop never looks at the flag. After a second it is pulled out by force. */
 static void on_timer(EFI_EVENT e, void *c) {
     if (brk_flag && guard_on && !nobreak_ && rdtsc_() - brk_time > tsc_per_ms * 1000) kill_req = 1;
@@ -245,30 +246,33 @@ static u64 total_memory(void) {
     free(m); return t;
 }
 
-/* What happened since the start, also what Linux says: the last 32 KB are kept, and while the PC starts they are saved again and again, so that after a
+/* What happened since the start, also what Linux says: the last 256 KB are kept, and 32 KB of them on the disk: while the PC starts they are saved again and again, so that after a
  * freeze the next start still has them ("log last"). That goes straight to the place of /system/start.log on the disk (fatmap.c): through the firmware's file
  * system it is a dozen waits for the disk each time, and the whole PC waits too. The file has two halves; every start takes the one that is older. */
-int xchg_(volatile int *p, int v); void pause_(void); enum { LOGN = 32768 }; static char logs[LOGN]; static u32 logn; static volatile int log_l; static u64 log_at; static u32 log_was;
-static void log_add(const char *s) { static int bol = 1; char t[24]; const char *q; int tries = 0; while (xchg_(&log_l, 1)) { if (++tries > 20000) return; pause_(); } for (; *s; s++) { if (bol) { u64 m = ticks_ms(); sprintf(t, "%4d.%d ", (int)(m / 1000), (int)(m / 100 % 10)); for (q = t; *q; q++) logs[logn++ % LOGN] = *q; } bol = *s == '\n'; logs[logn++ % LOGN] = *s; } log_l = 0; }
-static char *log_text(size_t *n) { u32 e = logn, b = e > LOGN - 1024 ? e - (LOGN - 1024) : 0, i; char *o = malloc(e - b + 1); for (i = b; i < e; i++) o[i - b] = logs[i % LOGN]; o[e - b] = 0; *n = e - b; return o; }
+int xchg_(volatile int *p, int v); void pause_(void); enum { LOGN = 32768, LOGM = 1 << 18 }; static char logs[LOGM]; static u32 logn; static volatile int log_l; static u64 log_at; static u32 log_was;
+static void log_add(const char *s) { static int bol = 1; char t[24]; const char *q; int tries = 0; while (xchg_(&log_l, 1)) { if (++tries > 20000) return; pause_(); } for (; *s; s++) { if (bol) { u64 m = ticks_ms(); sprintf(t, "%4d.%d ", (int)(m / 1000), (int)(m / 100 % 10)); for (q = t; *q; q++) logs[logn++ % LOGM] = *q; } bol = *s == '\n'; logs[logn++ % LOGM] = *s; } log_l = 0; }
+static char *log_text(size_t *n) { u32 e = logn, b = e > LOGM - 1024 ? e - (LOGM - 1024) : 0, i; char *o = malloc(e - b + 1); if (!o) return 0; for (i = b; i < e; i++) o[i - b] = logs[i % LOGM]; o[e - b] = 0; *n = e - b; return o; }
 /* for testlink.c: what came after the place from, up to the place that is returned; start: where it really begins, when a part is gone already */
-u32 log_from(u32 from, char **o, u32 *start) { u32 e = logn, b = e > LOGN - 1024 ? e - (LOGN - 1024) : 0, i; if (from > b && from <= e) b = from; *start = b; if ((*o = malloc(e - b + 1))) for (i = b; i < e; i++) (*o)[i - b] = logs[i % LOGN]; return e; }
+u32 log_from(u32 from, char **o, u32 *start) { u32 e = logn, b = e > LOGN - 1024 ? e - (LOGN - 1024) : 0, i; if (from > b && from <= e) b = from; *start = b; if ((*o = malloc(e - b + 1))) for (i = b; i < e; i++) (*o)[i - b] = logs[i % LOGM]; return e; }
 int fat_map(int m, const char *path); int fat_write(int m, u64 p, void *from, u64 n); static const char LOGF[] = "/system/start.log"; extern char file_locked[2][64]; static u8 *logb; static int half; static u32 log_no; u32 fat_sum(int m); static u32 log_sum; static const char CRASHF[] = "/system/crash.log"; static int crashed;
 static u32 log_mark(const char *b) { return !strncmp(b, "start ", 6) ? (u32)strtoul(b + 6, 0, 10) : 0; }
+static char *old_[2];                                          /* the start before this one, and the last that did not end properly: for programs for Linux, which run on other cores and cannot ask the firmware's disk */
+/* /proc/sildenos/log, last and crash (lx.c) */
+char *log_copy(const char *w) { size_t n; char *t; if (!strcmp(w, "log")) t = log_text(&n); else { char *o = old_[*w == 'c']; t = strdup(o ? o : ""); } return t; }
 void log_begin(void) {
     size_t n = 0; char *t; u32 a, b; if (sys.readonly || sys.installer) return; t = read_file(LOGF, &n);
     if (!t || n != 2 * LOGN) { free(t); if (!(t = calloc(2, LOGN))) return; write_file(LOGF, t, 2 * LOGN); }
-    a = log_mark(t); b = log_mark(t + LOGN); half = a > b; log_no = (half ? a : b) + 1; blackbox_init();
+    a = log_mark(t); b = log_mark(t + LOGN); half = a > b; log_no = (half ? a : b) + 1; blackbox_init(); { char *p = t + !half * LOGN; if (log_mark(p) && !p[LOGN - 1] && strchr(p, '\n')) old_[0] = strdup(strchr(p, '\n') + 1); }
     { char *p = t + !half * LOGN, *e; u32 no = half ? a : b; char m[24]; snprintf(m, sizeof m, "start %u saved\n", no); if (no && !strncmp(p, m, strlen(m)) && !p[LOGN - 1] && !strstr(p, "goodbye\n")) { e = strchr(p, '\n') + 1; write_file(CRASHF, e, strlen(e)); crashed = 1; } }
-    free(t); if (fat_map(3, LOGF) && (logb = page_alloc(LOGN))) log_sum = fat_sum(3), log_at = 1, strcpy(file_locked[1], LOGF); else klog("log: not saved\n");
+    free(t); old_[1] = read_file(CRASHF, 0); if (fat_map(3, LOGF) && (logb = page_alloc(LOGN))) log_sum = fat_sum(3), log_at = 1, strcpy(file_locked[1], LOGF); else klog("log: not saved\n");
 }
 /* fat_sum: when memory is damaged, the place on the disk may be too; then nothing is written. No malloc: this also runs in a panic. end: the PC goes off or starts again as it should */
 static void log_save(int end) {
-    static char s[LOGN]; u32 e, i; size_t n = 0; int h; if (!log_at || !logb || fat_sum(3) != log_sum) return; if (end) klog("goodbye\n"); log_was = logn; e = logn; for (i = e > LOGN - 1024 ? e - (LOGN - 1024) : 0; i < e; i++) s[n++] = logs[i % LOGN];
+    static char s[LOGN]; u32 e, i; size_t n = 0; int h; if (!log_at || !logb || fat_sum(3) != log_sum) return; if (end) klog("goodbye\n"); log_was = logn; e = logn; for (i = e > LOGN - 1024 ? e - (LOGN - 1024) : 0; i < e; i++) s[n++] = logs[i % LOGM];
     memset(logb, 0, LOGN); h = sprintf((char *)logb, "start %u saved\n", log_no); if (n > (size_t)(LOGN - h - 1)) n = LOGN - h - 1; memcpy(logb + h, s, n); if (!fat_write(3, half * LOGN, logb, LOGN)) log_at = 0, file_locked[1][0] = 0;
 }
 /* from the main loop: every two seconds in the first three minutes, then every fifteen, and only when there is something new */
-void log_tick(void) { u64 t = ticks_ms(); if (!log_at || t < log_at || logn == log_was) return; log_at = t + (t > 180000 ? 15000 : 2000); log_save(0); }
+int gpu_on(void); void log_tick(void) { u64 t = ticks_ms(); if (!log_at || t < log_at || logn == log_was) return; log_at = t + (gpu_on() ? 1000 : t > 180000 ? 15000 : 2000); log_save(0); }
 int log_crashed(void) { return crashed; }                       /* the start before this one did not end with reboot() */
 static char *log_last(size_t *n) { char *t = read_file(LOGF, n), *p; if (!t || *n != 2 * LOGN || !log_mark(p = t + (log_no ? !half : log_mark(t + LOGN) > log_mark(t)) * LOGN)) { free(t); return 0; } p = strchr(p, '\n') + 1; *n = strlen(p); memmove(t, p, *n + 1); return t; }
 int c_log(int c, char **v) {
@@ -291,7 +295,9 @@ void klog(const char *f, ...) {
 
 void touchpad_bye(void); void fold_bye(void);
 void web_goodbye(void); void monitor_bye(void);
-void drives_end(void), home_sync(void); void reboot(int type) { if (!in_panic) drives_end(), monitor_bye(), web_goodbye(), touchpad_bye(), fold_bye(), audio_off(), log_save(1), home_sync(); acpi_wait(); fan_release(); bt_halt(); fp_close(); wifi_halt(); smp_stop(); tick_fine(0); ST->RT->ResetSystem(type, 0, 0, 0); for (;;) BS->Stall(1000000); }
+void drives_end(void), home_sync(void); void reboot(int type) {
+    if (!in_panic) { drives_end(); monitor_bye(); web_goodbye(); if (gpu_on()) gpu_tick(); } if (!type && gpu_dirty()) { type = 2; klog("gpu: the card was not given back, so the PC is switched off instead of restarted\n"); if (!in_panic) set_status(C_BAD, "The graphics card was not given back properly: the PC is switched off. Leave it off for 30 seconds"), redraw(), BS->Stall(5000000); }
+    if (!in_panic) touchpad_bye(), fold_bye(), audio_off(), log_save(1), home_sync(); acpi_wait(); fan_release(); bt_halt(); fp_close(); wifi_halt(); smp_stop(); tick_fine(0); ST->RT->ResetSystem(type, 0, 0, 0); for (;;) BS->Stall(1000000); }
 
 /* Every core has a clock of its own, and they need not agree: smp.c measures how far each is from the main core's when it starts them. Only then may a time that one core
  * wrote down be compared with another core's. (The lfence: not read before what stands in front of it, such as taking a lock) */

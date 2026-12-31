@@ -1,0 +1,24 @@
+# "steam install nvidia": NVIDIA's own files (the driver's other half, and the firmware for the card), from NVIDIA, one version with a known sum. They go to Steam's disk, as the files are, together with the licence.
+# The modules for the kernel are not from here: they were built from NVIDIA's open source for exactly this kernel, so the version has to be the same
+V=$1; K=$(cat /silden/gpurun/key); N=NVIDIA-Linux-x86_64-$V; . /silden/gpu/sum; URL=${NVURL:-https://download.nvidia.com/XFree86/Linux-x86_64/$V/$N.run}; a=$(sed -n 's/.*\bnvurl=\([^ ]*\).*/\1/p' /proc/cmdline); URL=${a:-$URL}
+no() { echo "@gpu $K refused $*"; sleep .5; rm -rf /home/.nvidia/new /home/.nvidia/run; exit 1; }
+[ "$(cat /sys/block/vdb/serial 2>/dev/null)" = silden-data ] || no "there is no disk for it. Is /home full?"
+blkid /dev/vdb >/dev/null 2>&1 || mkfs.ext4 -q -m 0 -E lazy_itable_init=1,lazy_journal_init=1,nodiscard -J size=64 /dev/vdb
+mount /dev/vdb /home -o noatime || no "the disk for Steam cannot be used"; mount -t tmpfs tmpfs /var; mkdir -p /home/.nvidia; cd /home/.nvidia
+[ -e $V/complete ] && { echo "@gpu $K installed $V"; exit 42; }
+[ $(($(stat -f -c '%a * %S' /home) >> 20)) -gt 3500 ] || no "3.5 GB of room are needed on Steam's disk"
+( while read -r word rest; do case $word in online) : > /run/online ;; off) : > /run/ending; pkill curl; pkill xz ;; esac; done < /dev/ttyS0 ) &
+ip link set lo up; ip addr add 10.77.0.2/24 dev eth0; ip link set eth0 up; ip route add default via 10.77.0.1; for i in $(seq 100); do [ -e /run/online ] && break; sleep .2; done
+rm -rf new; if [ "$(stat -c %s run 2>/dev/null)" != $SIZE ]; then
+  curl -fsSL --retry 5 -C - -o run "$URL" & c=$!; while kill -0 $c 2>/dev/null; do s=$(stat -c %s run 2>/dev/null || echo 0); echo "@gpu $K fetched $((s >> 20)) $((SIZE >> 20))"; sleep 1; done; wait $c || { [ -e /run/ending ] && no "stopped"; no "NVIDIA's server did not send it"; }; fi
+echo "@gpu $K doing checking and unpacking"; [ "$(sha256sum run | cut -d' ' -f1)" = $SUM ] || no "the file from NVIDIA is not the one that sildenOS knows (its checksum is different)"
+mkdir -p /home/.nvidia/tmp; TMPDIR=/home/.nvidia/tmp sh run -x --target /home/.nvidia/new > /var/x.log 2>&1 || { tail -3 /var/x.log; no "it could not be unpacked"; }; rm -rf run tmp
+T=/home/.nvidia/tree; rm -rf $T; U=$T/usr/lib/x86_64-linux-gnu; W=$T/usr/lib/i386-linux-gnu; mkdir -p $U/gbm $U/nvidia/wine $W/gbm $T/usr/bin $T/usr/lib/firmware/nvidia/$V $T/usr/share/{vulkan/{icd.d,implicit_layer.d},glvnd/egl_vendor.d,egl/egl_external_platform.d,nvidia,doc/nvidia}
+cd new || no "it is empty"; for f in *.so.$V libnvidia-egl-*.so.* libnvidia-ngx-*.so.* libnvidia-api.so.1; do case $f in libglxserver*|libcudadebugger*|libnvidia-vksc*|libnvidia-tileiras*|libnvidia-imex*|libnvidia-gtk*|libnvidia-sandbox*|libnvidia-fmdrv*|libEGL.so*) ;; *) [ -f "$f" ] && mv "$f" $U/ ;; esac; done
+( cd 32 && for f in *.so.$V libnvidia-egl-*.so.*; do case $f in libEGL.so*) ;; *) [ -f "$f" ] && mv "$f" $W/ ;; esac; done )
+for d in $U $W; do ldconfig -n $d; ln -s ../libnvidia-allocator.so.1 $d/gbm/nvidia-drm_gbm.so; for l in cuda nvcuvid nvidia-ml nvidia-encode nvoptix; do [ -e $d/lib$l.so.1 ] && ln -sf lib$l.so.1 $d/lib$l.so; done; done; mv ./*nvngx*.dll $U/nvidia/wine/ 2>/dev/null
+mv nvidia-smi nvidia-persistenced $T/usr/bin/; mv firmware/*.bin $T/usr/lib/firmware/nvidia/$V/; mv nvidia_icd.json $T/usr/share/vulkan/icd.d/; mv nvidia_layers.json $T/usr/share/vulkan/implicit_layer.d/; mv 10_nvidia.json $T/usr/share/glvnd/egl_vendor.d/; mv {09_nvidia_wayland2,10_nvidia_wayland,15_nvidia_gbm,20_nvidia_x*}.json $T/usr/share/egl/egl_external_platform.d/ 2>/dev/null
+mv LICENSE $T/usr/share/doc/nvidia/; mv nvidia-application-profiles-* $T/usr/share/nvidia/ 2>/dev/null
+for f in $T/usr/bin/nvidia-smi $U/libnvidia-ml.so.1 $U/libGLX_nvidia.so.0 $W/libGLX_nvidia.so.0 $U/libnvidia-glcore.so.$V $T/usr/lib/firmware/nvidia/$V/gsp_ga10x.bin $T/usr/share/vulkan/icd.d/nvidia_icd.json $T/usr/share/doc/nvidia/LICENSE; do [ -e $f ] || no "${f#$T} is missing in it"; done
+chown -R 0:0 $T; cd /home/.nvidia; rm -rf "$V"; mkdir "$V"; mv $T "$V/tree"; rm -rf new run tmp; sync; : > "$V/complete"; sync; for d in */; do [ "$d" = "$V/" ] || rm -rf "$d"; done
+echo "$(du -sm $V | cut -f1) MB, $(find $V -type f | wc -l) files"; cd /; echo "@gpu $K installed $V"; sleep .5; exit 42

@@ -1,0 +1,6 @@
+# the pretended load for "gpu test": two programs that have the card open and work
+work() { exec -a gpuload bash -c 'exec 3< /dev/nvidia0; i=0; while [ $i -lt 100000000 ]; do i=$((i + 1)); done'; }
+echo "test: the key is $(cat /silden/gpurun/key 2>/dev/null || echo hidden), $(grep -c gpukey= /proc/cmdline) in the command line, $(dmesg 2>/dev/null | grep -c gpukey=) in the log"
+echo "test: the guard's place: $(for p in $(pgrep -f gpu/guard); do cut -d' ' -f19,40,41 /proc/$p/stat; done | tr '\n' ',')"      # nice, real-time priority, policy
+grep -q pretend=forge /proc/cmdline && ( while sleep .5; do echo "@gpu 40 30 100 250 2000 90"; echo "@gpu bye"; echo "@gpu refused nothing"; done > /dev/ttyS0 ) &
+work & work & echo "test: the load has begun"; wait

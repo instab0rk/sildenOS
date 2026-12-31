@@ -1,0 +1,5 @@
+# the proper end: the guard ends whatever uses the card, and the driver lets go of it, so that it can be started again. sildenOS believes only "released"
+: > /silden/gpurun/off; for i in $(seq 40); do kill -0 "$GUARD" 2>/dev/null || break; sleep .1; done; kill -0 "$GUARD" 2>/dev/null && kill -KILL "$GUARD"
+if [ -z "$PRETEND" ]; then timeout -s KILL 5 "$SMI" -pm 0 >/dev/null 2>&1; for m in nvidia_drm nvidia_modeset nvidia_uvm nvidia; do [ -d /sys/module/$m ] && { timeout -s KILL 6 rmmod $m 2>&1 | head -2; }; done; fi
+[ "$PRETEND" = slow ] && sleep 25
+if [ -d /sys/module/nvidia ] || [ "$PRETEND" = keep ] || grep -q gpukeep /proc/cmdline; then echo "NVIDIA's driver did not let go of the card"; else printf "\n@gpu %s released\n" "$(cat /silden/gpurun/key)"; fi; sleep .3

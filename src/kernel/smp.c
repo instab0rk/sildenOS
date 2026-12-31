@@ -414,7 +414,7 @@ int c_cores(int c, char **v) {
     if (c > 1) {
         if (strcmp(v[1], "all") && strcmp(v[1], "cores") && strcmp(v[1], "off")) { printf("usage: cores [all | cores | off | test]\n  all    every thread (hyperthreading)\n  cores  one thread on every core\n  off    only the main core\n"); return 1; }
         if (sys.safemode || sys.installer) { printf("Only the main core is used by the installer and in safe mode.\n"); return 1; }
-        start(); acpi_wait(); smp_stop(); off = v[1][0] == 'o'; smt = v[1][0] == 'a'; why[0] = 0; cfg_write("ok");
+        { int gpu_busy(void); if (gpu_busy()) return 1; } start(); acpi_wait(); smp_stop(); off = v[1][0] == 'o'; smt = v[1][0] == 'a'; why[0] = 0; cfg_write("ok");
     }
     start(); cpu_usage();
     for (i = 0; i < nt; i++) if (!thr[i].second) n++;

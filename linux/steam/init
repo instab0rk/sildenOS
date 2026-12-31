@@ -14,7 +14,7 @@ ulimit -n 524288; echo 1048576 > /proc/sys/vm/max_map_count
 ( while read -r word rest; do case $word in
     online) : > /run/online ;; offline) rm -f /run/online ;;
     endgame|killgame) echo $word > /run/user/1000/games ;;
-    off) : > /run/ending; pkill -TERM -u 1000 -x steam; ( sleep 8; pkill -TERM -x labwc ) & ;;
+    off) echo closing; : > /run/ending; pkill -TERM -u 1000 -x steam; ( sleep 8; pkill -TERM -x labwc; sleep 4; p=$(ps -u 1000 -o comm= | sort | uniq -c | tr -s ' \n' ' '); [ -z "$p" ] || { echo "does not end by itself:$p"; pkill -KILL -u 1000; } ) & ;;      # whoever does not listen is ended: sildenOS waits 14 seconds, and a graphics card has to be given back
   esac; done < /dev/ttyS0 ) &
 echo "@up"
 ip link set lo up; ip addr add 10.77.0.2/24 dev eth0; ip link set eth0 up; ip route add default via 10.77.0.1
@@ -36,5 +36,8 @@ cat > /run/env <<END
 export HOME=/home/silden USER=silden LOGNAME=silden SHELL=/bin/bash XDG_RUNTIME_DIR=/run/user/1000 LIBSEAT_BACKEND=seatd LANG=C.UTF-8 TZ=$(opt tz) PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 XKB_DEFAULT_LAYOUT=$(k=$(opt keymap); echo ${k:-us}) XDG_CURRENT_DESKTOP=sildenOS
 END
+# an NVIDIA card: nothing is plugged into it, so its pictures have to come to our screen (pictures.c). "append=pictures=" in /system/linux/linux.cfg: 1 without a card too, copy or plain for the slower ways, off for NVIDIA's own
+p=$(opt pictures); [ -z "$p" ] && [ -e /proc/driver/nvidia/version ] && p=1
+case $p in 1|copy|plain) echo "export SILDEN_PICTURES=1 SILDEN_PICTURES_HOW=$p" >> /run/env; for c in /sys/class/drm/card[0-9]; do [ "$(basename "$(readlink -f $c/device/driver)")" = virtio_gpu ] && echo "export WLR_DRM_DEVICES=/dev/dri/${c##*/}" >> /run/env; done; echo "pictures: our own way ($p)" ;; esac
 echo "ready after $(cut -d' ' -f1 /proc/uptime) s"
 user /bin/bash /silden/session $(opt app); r=$?; echo "Steam ended ($r)"; [ -e /run/ending ] && r=0; off $((r ? 1 : 42))

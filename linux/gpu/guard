@@ -1,0 +1,144 @@
+#!/usr/bin/python3 -IS
+"""Looks after the NVIDIA card, every second, as long as it belongs to this Linux: temperature, fan, power. Tells sildenOS each time (@gpu <key> <temperature> <fan> <power> <limit> <MHz> <load>), which has a guard of its own.
+Before anything may use the card its power limit is set to the least it allows. The fans are never touched: the card's own rule for them stays. At $LIMIT degrees, or when no complete reading came for 3 seconds,
+every program that uses the card is ended, at once, and nothing may use it again until the next start.
+The readings come from a process of its own (reader), over a pipe: when the driver hangs, only that one hangs. Both are in memory completely before anything else begins, and nothing is started or loaded later: the disk
+belongs to sildenOS, which may be busy."""
+import ctypes, glob, io, math, os, signal, subprocess, sys, time
+SMI = os.environ['SMI']; TEST = os.environ.get('PRETEND'); LIMIT = min(80, max(40, int(os.environ.get('LIMIT') or 75))); D = '/silden/gpurun/'; CG = '/sys/fs/cgroup/silden/'; SILENT = 3
+KEY = open(D + 'key').read().strip(); tty = os.open('/dev/ttyS0', os.O_WRONLY | os.O_NONBLOCK | os.O_NOCTTY); now = time.monotonic
+late = []
+def say(s, must=1):                                                             # never waits for sildenOS: what does not go out now is said again in the next round, but old values are not
+    b = ('\n' + s.replace('@gpu', '@gpu ' + KEY) + '\n').encode('utf8', 'replace')
+    try: ok = os.write(tty, b) == len(b)
+    except OSError: ok = False
+    if not ok and must: late.append(s)
+def mark(n): os.close(os.open(D + n, os.O_CREAT | os.O_WRONLY))
+def ask(*a, wait=8):                                                            # nvidia-smi, only at the beginning, before anything may use the card
+    p = subprocess.Popen([SMI, *a], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try: return p.communicate(timeout=wait)[0].decode('utf8', 'replace').strip()
+    except subprocess.TimeoutExpired: p.kill(); return ''                        # not waited for: it may hang inside the driver
+def refuse(why): say('@gpu refused ' + why); time.sleep(.5); late and say(late[-1]); os._exit(1)
+
+# ---- the readings: temperature, fan, watts, limit, least limit, MHz, load, energy so far. What cannot be read is N/A ----
+def nvml(L):
+    L.nvmlInit_v2() and sys.exit(1); d = ctypes.c_void_p(); L.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(d)) and sys.exit(1); U = ctypes.c_uint; B = ctypes.byref
+    def one(name, div, *a):
+        x = (U * 2)() if name == 'UtilizationRates' else ctypes.c_ulonglong() if name[:5] == 'Total' else U()
+        try: r = getattr(L, 'nvmlDeviceGet' + name)(d, *a, B(x))
+        except AttributeError: r = 1
+        return 'N/A' if r else str((x[0] if name == 'UtilizationRates' else x.value) / div)
+    def least(): a, b = U(), U(); return 'N/A' if L.nvmlDeviceGetPowerManagementLimitConstraints(d, B(a), B(b)) else str(a.value / 1000)
+    return lambda: ','.join((one('Temperature', 1, 0), one('FanSpeed', 1), one('PowerUsage', 1000), one('PowerManagementLimit', 1000), least(), one('ClockInfo', 1, 0), one('UtilizationRates', 1), one('TotalEnergyConsumption', 1)))
+def pretended():
+    sys.argv = [SMI, '--query']; sys.stdout = o = io.StringIO()
+    try: exec(CODE, {'__name__': 'pretend'})
+    except SystemExit: pass
+    return o.getvalue().strip()
+def reader(w):
+    signal.signal(signal.SIGTERM, signal.SIG_DFL); os.nice(-15); get = pretended if TEST else nvml(LIB)
+    while True: t = now(); os.write(w, get().encode('utf8', 'surrogateescape') + b'\n'); time.sleep(max(.1, 1 - (now() - t)))
+def begin():
+    global pipe, child, born, buf
+    pipe, w = os.pipe(); os.set_blocking(pipe, False); child = os.fork(); born = now(); buf = b''
+    if not child:
+        try: reader(w)
+        finally: os._exit(1)
+    os.close(w)
+def again():                                                                    # the old one may never go away
+    try: os.kill(child, signal.SIGKILL); os.waitpid(-1, os.WNOHANG)
+    except OSError: pass
+    os.close(pipe); begin()
+def fresh():                                                                    # the last complete line that has come, or None
+    global buf
+    try: b = os.read(pipe, 65536)
+    except BlockingIOError: return None
+    if not b and now() - born > 1: again()
+    *l, buf = (buf + b).split(b'\n'); buf = buf[-500:]; return l[-1].decode('utf8', 'replace') if l else None
+def numbers(s):                                                                 # all eight, or None. The last three may be missing
+    v = []
+    for i, x in enumerate(s.split(',')):
+        try: v.append(float(x)); ok = math.isfinite(v[-1])
+        except ValueError: v.append(-1); ok = False
+        if not ok: v[-1] = -1
+        if not ok and i < 5: return None
+    return v if len(v) == 8 and 5 <= v[0] < 150 and 0 <= v[1] <= 200 and 0 <= v[2] < 2000 and v[3] > 0 and v[4] > 0 else None
+
+# ---- the end of a load. Everything of Steam is in one group, which the kernel ends in one go. Then whatever else has the card open, each at once when it is found: only what cannot wait for a stuck program is looked at ----
+def end():
+    n = 0; me = {os.getpid(), child, 1}; kids = {}; todo = []
+    try: n = len(open(CG + 'cgroup.procs').read().split()); open(CG + 'cgroup.kill', 'w').write('1')
+    except OSError: pass
+    def kill(p):
+        try: os.kill(p, signal.SIGKILL); return 1
+        except OSError: return 0
+    for p in glob.glob('/proc/[0-9]*'):
+        i = int(p[6:])
+        try:
+            up = int(open(p + '/stat', errors='replace').read().rsplit(')', 1)[1].split()[1]); kids.setdefault(up, []).append(i)
+            if i in me or up == os.getpid(): continue
+            for f in os.listdir(p + '/fd'):
+                try: hit = os.readlink(p + '/fd/' + f).startswith('/dev/nvidia')
+                except OSError: continue
+                if hit: n += kill(i); todo.append(i); break
+        except (OSError, IndexError, ValueError): pass
+    while todo:
+        for k in kids.pop(todo.pop(), []):
+            if k not in me: n += kill(k); todo.append(k)
+    return n
+
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if TEST: CODE = compile(open(SMI).read(), SMI, 'exec')
+else:
+    try: LIB = ctypes.CDLL('libnvidia-ml.so.1')
+    except OSError as e: refuse(f"NVIDIA's library for the values cannot be used: {e}")
+ctypes.CDLL(None).mlockall(3); open('/proc/self/oom_score_adj', 'w').write('-1000')
+try: os.sched_setscheduler(0, os.SCHED_FIFO | os.SCHED_RESET_ON_FORK, os.sched_param(50))      # it has to come round while everything else works at full load. Only itself, not what it starts
+except OSError: pass
+say('@gpu hello'); ask('-pm', '1')                                              # the driver stays awake when nobody uses the card, and with it the power limit and the fans' rule
+def first(ok, secs):                                                            # a reading that is as it should be
+    e = now() + secs; raw = ''; v = None
+    while now() < e:
+        raw = fresh() or raw; v = numbers(raw)
+        if v and ok(v): break
+        time.sleep(.1)
+    return v, raw
+begin(); v, raw = first(lambda v: True, 12)
+if not v: refuse('the card gives no temperature, fan or power: ' + (raw[:120] or 'no answer'))
+say('@gpu name ' + ask('--query-gpu=name,driver_version', '--format=csv,noheader').split('\n')[-1][:60])
+if v[0] >= LIMIT: refuse(f'the card has {v[0]:.0f} degrees already')
+least = v[4]; a = ask('-pl', f'{least:.2f}'); w, raw = first(lambda v: abs(v[3] - least) <= 1, 4)
+if not w or abs(w[3] - least) > 1: refuse(f'the power limit could not be set to {least:.0f} W: {a.splitlines()[-1][:100] if a else "no answer"}')
+say(f'@gpu power {w[3]:.0f}'); mark('ok'); good = now(); stopped = ''; cold = still = 0; was = ''; spent = -1
+def stop(why):
+    global stopped
+    n = end(); new = not stopped; stopped = stopped or why
+    if new: mark('stopped'); say(f'@gpu stopped {n} {why}')
+def look():
+    global good, cold, still, was, spent
+    raw = fresh()
+    if raw is None: return
+    v = numbers(raw)
+    if not v: return
+    good = now(); say('@gpu ' + ' '.join(f'{x:.0f}' for x in v[:4] + v[5:7]), 0)
+    if v[0] >= LIMIT: stop(f'{v[0]:.0f} degrees')
+    cold = cold + 1 if v[1] == 0 and v[0] >= LIMIT - 10 else 0                  # hot, and the fans stand still
+    same = v[7] == spent if v[7] >= 0 else raw == was and v[6] >= 20            # the energy so far always grows, also without load. Without it: under load the power is never the same twice
+    still = still + 1 if same else 0; was = raw; spent = v[7]
+    if cold >= 10: stop('the fans stand still')
+    elif still >= (10 if v[7] >= 0 else 20): stop('the values do not change any more')
+    elif v[3] > least + 1: stop(f'the power limit went up to {v[3]:.0f} W')
+while True:
+    try:
+        if late: say(late.pop(0))
+        look()
+        if now() - good > SILENT + 1 and now() - born > SILENT + 1: again()
+    except Exception as e: say(f'the guard: {type(e).__name__}', 0)             # whatever it was: no reading
+    try:
+        if now() - good > SILENT: stop('no reading for 3 seconds')
+        elif os.path.exists(D + 'stop'): stop('sildenOS says so')
+        elif stopped: end()
+        if os.path.exists(D + 'off'):
+            end(); os.kill(child, signal.SIGKILL); say('@gpu bye'); time.sleep(.3); late and say(late[-1]); os._exit(0)
+    except Exception as e: say(f'the guard: {type(e).__name__}', 0)
+    time.sleep(.1)

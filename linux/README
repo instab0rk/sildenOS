@@ -28,7 +28,13 @@ silden.config: no drivers for real devices, because it never sees any: everythin
 
 A real PCI device for this Linux (src/kernel/pass.c; off, and nothing of it runs, without the file below): /system/linux/pass.cfg names the functions of one card, with the numbers from lspci -n, for example
     device=01:00.0 8086:10d3
-    reset=flr          (or bus, or off)
+    reset=flr          (or bus, or off; for an NVIDIA card off, also without this line)
     steam=on           (also for Steam's Linux; otherwise only for: linux test pci)
 It needs an AMD processor with the IOMMU switched on in the firmware's settings, and a Linux with PCI: linux/build.sh /path/to/linux-6.12.60 pass, to /system/linux/kernel-pass. The IOMMU lets the device reach this Linux' memory and nothing else.
-Disks, USB, bridges and the card that shows sildenOS are never given away. Only tried with QEMU's devices so far (tests/vm/pass.py). NVIDIA's open modules (620.73.04) can be built against this Linux with pass.config and steam.config together; they have not run yet.
+Disks, USB, bridges and the card that shows sildenOS are never given away. Only tried with QEMU's devices so far (tests/vm/pass.py).
+
+kernel-nvidia, gpu.img   Steam's Linux when it gets an NVIDIA card (src/kernel/gpu.c; not used without pass.cfg). The kernel: silden.config, steam.config, pass.config and nvidia.config together. gpu.img, made by gpu.sh: its first
+           program (gpu/first.c), the guard for the temperature (gpu/guard), and NVIDIA's open kernel modules 620.73.04, unchanged, licence MIT and GPL 2 (gpu/COPYING, also in it). Their source:
+           https://download.nvidia.com/XFree86/NVIDIA-kernel-module-source/NVIDIA-kernel-module-source-620.73.04.tar.xz. Again: linux/build.sh /path/to/linux-6.12.60 nvidia /path/to/that.tar.xz
+           NVIDIA's other files (libraries, firmware) are not in it and not in a release: "steam install nvidia" fetches them from NVIDIA, and gpu/sum has the version and the checksum. Their licence, which has to be
+           accepted there, allows to use them unchanged with NVIDIA's cards that one owns; it is kept beside them. The modules have not met a card yet

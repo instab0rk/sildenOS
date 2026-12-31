@@ -121,11 +121,11 @@ int tool_name(const char *s) { int i; for (i = 0; tool_names[i]; i++) if (!strcm
 static int tools_there(void) { return exists(TOOLS) == 1 && exists(IMG) == 1; }
 /* typed like a command of sildenOS: git clone ... */
 int tool_run(int c, char **v) { int c_lx(int c, char **v); char *a[66]; int i; if (!tools_there()) { printf("%s comes with the tools for programmers: type " T_HI "tools install" T_TEXT ".\n", v[0]); return 1; } a[0] = "lx"; for (i = 0; i < c && i < 64; i++) a[i + 1] = v[i]; a[i + 1] = 0; return c_lx(i + 1, a); }
-int c_tools(int c, char **v) {
+int gpu_busy(void); int c_tools(int c, char **v) {
     char u[400], why[200] = "", *a; Http r; int i, ok, all = 0, there = tools_there(); u64 need; const char *w = c > 1 ? v[1] : "";
     if (!strcmp(w, "remove")) { if (exists(TOOLS) != 1) { printf("The tools are not installed.\n"); return 0; } if (web_running() || lx_terms_on(0)) { printf("Close Firefox (" T_HI "browser close" T_TEXT ") and the programs in other terminals first.\n"); return 1; } ok = remove_path(TOOLS); remove_path(TOOLS_ID); fs_stat(); printf(ok ? "The tools are gone. What you made with them in /home stays.\n" : T_BAD "That did not work." T_TEXT "\n"); return !ok; }
     if (strcmp(w, "install")) { if (there) printf(T_OK "The tools are installed." T_TEXT " Type them like any command, or " T_HI "lx" T_TEXT " for a shell with all of them:\n  "); else printf("With " T_HI "tools install" T_TEXT " this PC can build programs for Linux, and sildenOS itself:\n  "); for (i = 0; tool_names[i]; i++) printf("%s%s", tool_names[i], tool_names[i + 1] ? " " : "\n"); printf("They see /home, not the rest of sildenOS. " T_HI "tools remove" T_TEXT " deletes them.\n"); return 0; }
-    if (sys.installer || sys.readonly) { printf("Tools can only be installed on an installed sildenOS.\n"); return 1; } if (exists(IMG) != 1) { printf("They need the programs that come with Firefox: type " T_HI "firefox install" T_TEXT ".\n"); return 1; }
+    if (gpu_busy()) return 1; if (sys.installer || sys.readonly) { printf("Tools can only be installed on an installed sildenOS.\n"); return 1; } if (exists(IMG) != 1) { printf("They need the programs that come with Firefox: type " T_HI "firefox install" T_TEXT ".\n"); return 1; }
     cfg(); snprintf(u, sizeof u, "%s/download/v%s/update.txt", from, OS_VERSION); if (!fetch(u, &r, "Looking for the tools", 0, 0, why)) goto no; ok = understand(r.data); http_free(&r); if (!ok || !R.ntools || strlen(R.tools) != 64) { strcpy(why, "this version has no tools"); goto no; }
     if (there && (a = read_file(TOOLS_ID, 0))) { ok = !strncmp(a, R.tools, 64); free(a); if (ok) { set_status(C_TEXT, "Ready"); printf(T_OK "The tools are installed, and up to date." T_TEXT "\n"); return 0; } }
     /* they were made to lie over exactly this image */
@@ -156,7 +156,7 @@ int c_update(int c, char **v) {
     if (newer(R.version, OS_VERSION) <= 0) { printf(T_OK "You have the newest version." T_TEXT "%s\n", src_diff(0) ? " (/src has your own changes; " T_HI "build" T_TEXT " keeps them as a snapshot.)" : ""); return 0; }
     printf("\n" T_HI "Version %s" T_TEXT " is out%s%s:\n", R.version, R.date[0] ? ", " : "", R.date); for (i = 0; i < R.nnotes; i++) printf("  - %s\n", R.notes[i]); printf("\n"); if (look) { printf("Type " T_HI "update" T_TEXT " to install it.\n"); return 0; }
 ask_:
-    if (sys.readonly) { printf("This is a read-only disc: nothing can be installed here.\n"); return 1; } if (ed_modified()) { printf(T_GW "The editor has unsaved changes: press F3 then Ctrl+S first." T_TEXT "\n"); return 1; }
+    if (gpu_busy()) return 1; if (sys.readonly) { printf("This is a read-only disc: nothing can be installed here.\n"); return 1; } if (ed_modified()) { printf(T_GW "The editor has unsaved changes: press F3 then Ctrl+S first." T_TEXT "\n"); return 1; }
     if (src_diff(0)) printf(T_GW "Your own changes in /src are not part of the new version." T_TEXT " They are kept in /home/before-upgrade.\n");
     a = read_line(T_HI "Install it now? (y/n) "); if (*a != 'y' && *a != 'Y') { printf("Nothing was changed.\n"); return 0; } return install(file);
 }

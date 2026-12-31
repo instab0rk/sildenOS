@@ -7,3 +7,4 @@
 /linux/tools.img.new
 __pycache__/
 /linux/kernel-pass
+/linux/gpu/modules/

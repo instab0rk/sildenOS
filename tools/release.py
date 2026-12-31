@@ -28,7 +28,7 @@ notes = [' '.join(x.split()) for x in re.findall(r'^- (.*?)(?=^- |\Z)', m[2], re
 S = ROOT/'build/stage'; files = {'kernel.efi': ROOT/'build/kernel.efi', 'efi/boot/bootx64.efi': ROOT/'build/bootx64.efi'}
 def tree(folder, name, skip=()): files.update({f'{name}/{p.relative_to(folder).as_posix()}': p for p in sorted(folder.rglob('*')) if p.is_file() and '__pycache__' not in p.parts and p.name not in skip})
 tree(ROOT/'src', 'src'); tree(ROOT/'assets/fonts', 'fonts'); tree(ROOT/'assets/firmware/mediatek', 'firmware'); tree(ROOT/'programs', 'programs')
-for n in ('kernel', 'kernel-steam', 'test.img', 'README', 'silden.config', 'steam.config', 'silden.patch', 'packages.txt', 'tools-packages.txt', 'steam-packages.txt', 'cage.patch', 'cage.LICENSE'): files['linux/' + n] = ROOT/'linux'/n
+for n in ('kernel', 'kernel-steam', 'kernel-nvidia', 'gpu.img', 'test.img', 'README', 'silden.config', 'steam.config', 'pass.config', 'nvidia.config', 'silden.patch', 'packages.txt', 'tools-packages.txt', 'steam-packages.txt', 'cage.patch', 'cage.LICENSE'): files['linux/' + n] = ROOT/'linux'/n
 b = bytearray(b'SILDENPACK1\n')
 for n, p in files.items(): d = p.read_bytes(); e = n.encode(); assert len(e) < 300 and len(n.encode()) == len(n), n; b += struct.pack('<II', len(e), len(d)) + e + d
 b += struct.pack('<II', 0, 0); pack = gzip.compress(bytes(b), 9, mtime=0); assert len(pack) < 60 << 20

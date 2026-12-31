@@ -1,6 +1,6 @@
 /* A real PCI device for the Linux of vm.c: it drives the device itself, with its own driver. Nothing of this happens unless /system/linux/pass.cfg names a device:
  *     device=01:00.0 10de:2c02      where it is and what it must be, both have to match; one line for each function, at most 4, and all functions of a card together
- *     reset=flr                     how it is brought back to its first state before and after: flr (it does so itself), bus (the slot does), off
+ *     reset=flr                     how it is brought back to its first state before and after: flr (it does so itself), bus (the slot does), off (the way for an NVIDIA card, also without this line)
  *     steam=on                      the Linux of Steam gets it. Without this line only "linux test pci" does
  * Three things keep the device inside that Linux:
  *  - AMD's IOMMU translates each address that the device itself reads and writes, with a table that only holds that Linux's memory. All other devices go on as if there were none.
@@ -10,7 +10,7 @@
 #include "vm.h"
 #include "pass.h"
 #include <lai/host.h>
-int xchg_(volatile int *p, int v); void pause_(void); u64 rdtsc_(void); u64 tsc_ms(void); int pci_by_memory(void); void acpi_wait(void); void fb_range(int i, u64 *base, u64 *size);
+int xchg_(volatile int *p, int v), xadd_(volatile int *p, int v); void pause_(void); u64 rdtsc_(void); u64 tsc_ms(void); int pci_by_memory(void); void acpi_wait(void); void fb_range(int i, u64 *base, u64 *size); int fb_lead(void);
 enum { NDEV = 4, NIRQ = 64, VEC = 0x80 };
 enum { MEM = 1, WIDE = 2, PREF = 4 };
 typedef struct { u64 host, size, guest; int flags; } Bar;
@@ -19,9 +19,15 @@ typedef struct {
     int bdf, slot, multi; u32 id; int pcie, pm, msi, msix, msi64, msimask; Bar b[6]; u32 vbar[6]; u16 cmd;
     int msi_on; Msg m; u32 mmask; int nx, xbar; u32 xoff, xctl; Msg *x; int base; int lost;
 } Pd;
-static struct { int n, quiet, up; Pd d[NDEV]; char reset[8]; int nirq; u32 cf8; } P; int pass_on;
-volatile u32 pass_got[NIRQ / 32]; static volatile int clock_, plock;
+static struct { int n, up; volatile int shut, quiet, done; int trip; Pd d[NDEV]; char reset[8]; int nirq; u32 cf8; } P; int pass_on;
+volatile u32 pass_got[NIRQ / 32]; static u32 came;                            /* how many interrupts there were */
+static volatile int clock_, plock;
 static void lock(volatile int *l) { while (xchg_(l, 1)) while (*l) pause_(); }
+static int try_(volatile int *l, int ms) { u64 e = rdtsc_() + tsc_ms() * ms; while (xchg_(l, 1)) while (*l) { if (rdtsc_() > e) return 0; pause_(); } return 1; }
+static int hold(void) { while (xchg_(&plock, 1)) while (plock) { if (P.quiet) return 0; pause_(); } return 1; }      /* 0: whoever has it hangs, and all is over */
+void vm_cut(const char *why); static int kept;                                /* kept: a device stays cut off until the PC is switched off */
+/* fault=hang in pass.cfg, for tests/vm/pass.py: one core stops inside the device for 7 seconds, just when all is to end */
+static void trip(void) { u64 e; if (!P.trip || ++P.trip != 50) return; e = rdtsc_() + tsc_ms() * 7000; klog("pass: a test: a core hangs\n"); vm_cut("a test: a core hangs in the device"); while (rdtsc_() < e) pause_(); }
 static void rest(int ms) { u64 e = rdtsc_() + tsc_ms() * ms; while (rdtsc_() < e) pause_(); }
 #define BUS(b) ((b) >> 8), ((b) >> 3 & 31), ((b) & 7)
 static u32 cr(int bdf, int o) { return laihost_pci_readd(0, BUS(bdf), (u16)o); }
@@ -90,7 +96,7 @@ u64 pass_vector(int v) { return pass_on && v >= VEC && v < VEC + NIRQ ? (u64)vm_
 static void route(int n, Msg *m) { u32 v = m->a ? 1 | vm_phys((int)(m->a >> 12 & 255), (int)(m->a >> 2 & 1)) << 8 | (VEC + n) << 16 : 0; int i; if (I.ir[n] == v || P.quiet) return; I.ir[n] = v; for (i = 0; i < P.n; i++) order(P.d[i].bdf, 5u << 28, 0); if (!settle()) klog("pass: the IOMMU does not answer\n"); }
 void pass_irqs(void) {
     int w, i, k; for (w = 0; w < NIRQ / 32; w++) { u32 b; if (!pass_got[w]) continue; b = (u32)xchg_((volatile int *)&pass_got[w], 0);
-        for (i = 0; i < 32; i++) if (b >> i & 1) { int n = w * 32 + i; for (k = 0; k < P.n; k++) { Pd *d = &P.d[k]; if (n < d->base || n >= d->base + (d->nx ? d->nx : 1)) continue; if (d->msi_on) vm_msi(d->m.a, d->m.d); else if (d->nx && d->xctl >> 31) vm_msi(d->x[n - d->base].a, d->x[n - d->base].d); } } }
+        for (i = 0; i < 32; i++) if (b >> i & 1) { int n = w * 32 + i; xadd_((volatile int *)&came, 1); for (k = 0; k < P.n; k++) { Pd *d = &P.d[k]; if (n < d->base || n >= d->base + (d->nx ? d->nx : 1)) continue; if (d->msi_on) vm_msi(d->m.a, d->m.d); else if (d->nx && d->xctl >> 31) vm_msi(d->x[n - d->base].a, d->x[n - d->base].d); } } }
 }
 static volatile u32 *xt(Pd *d, int k) { return (volatile u32 *)(d->b[d->xbar].host + d->xoff + k * 16); }
 static void xput(Pd *d, int k) { volatile u32 *t = xt(d, k); Msg *m = &d->x[k]; lock(&clock_); route(d->base + k, m); clock_ = 0; t[0] = 0xFEE00000; t[1] = 0; t[2] = d->base + k; t[3] = m->ctl & 1; }
@@ -140,7 +146,7 @@ void pass_port(int p, int write, int size, u32 *x) {                          /*
     if (p < 0xCFC) { if (p == 0xCF8 && size == 4) { if (write) P.cf8 = *x; else *x = P.cf8; } else if (!write) *x = mask; return; }
     bus = P.cf8 >> 16 & 255; fn = P.cf8 >> 8 & 255; o = (P.cf8 & 0xFC) | (P.cf8 >> 16 & 0xF00); if (!write) *x = mask; if (!(P.cf8 >> 31) || bus) return;
     if (!fn) { if (!write) { u32 v = o == 0 ? 0x53491234 : o == 8 ? 0x06000000 : 0; *x = v >> sh & mask; } return; }      /* a bridge, so that Linux believes in all of it */
-    for (i = 0; i < P.n; i++) if (P.d[i].slot == fn) d = &P.d[i]; if (!d) return; lock(&plock); if (write) cfg_w(d, o, *x << sh, mask << sh); else *x = cfg_r(d, o) >> sh & mask; plock = 0;
+    for (i = 0; i < P.n; i++) if (P.d[i].slot == fn) d = &P.d[i]; if (!d || !hold()) return; trip(); if (write) cfg_w(d, o, *x << sh, mask << sh); else *x = cfg_r(d, o) >> sh & mask; plock = 0;
 }
 /* Linux touched an address of the device. 0: none of ours. 1: *host is there, may be mapped (*large: 2 MB of it). 2: we have to look at it */
 int pass_at(u64 a, u64 *host, int *large) {
@@ -149,7 +155,7 @@ int pass_at(u64 a, u64 *host, int *large) {
     if (!((b->guest ^ b->host) & 0x1FFFFF) && a - b->guest >= (a & 0x1FFFFF) && big + 0x200000 <= b->size && !(d->nx && k == d->xbar && big + 0x200000 > d->xoff && big < d->xoff + d->nx * 16)) *host = b->host + big, *large = 1; return 1;
 }
 void pass_mmio(u64 a, int write, int size, u64 *v) {
-    Pd *d; int k; volatile u8 *h; u64 o; lock(&plock); k = P.quiet ? -1 : bar_of(a, &d); if (k < 0) { if (!write) *v = ~0ULL; plock = 0; return; } o = a - d->b[k].guest; h = (volatile u8 *)d->b[k].host + o;
+    Pd *d; int k; volatile u8 *h; u64 o; if (!hold()) { if (!write) *v = ~0ULL; return; } k = P.quiet ? -1 : bar_of(a, &d); if (k < 0) { if (!write) *v = ~0ULL; plock = 0; return; } o = a - d->b[k].guest; h = (volatile u8 *)d->b[k].host + o;
     if (d->nx && k == d->xbar && o >= d->xoff && o < d->xoff + d->nx * 16) { int n = (int)(o - d->xoff) / 16, w = (int)(o - d->xoff) & 15; Msg *m = &d->x[n]; u8 t[16]; memcpy(t, &m->a, 8); memcpy(t + 8, &m->d, 4); memcpy(t + 12, &m->ctl, 4);
         if (w + size <= 16) { if (!write) { *v = 0; memcpy(v, t + w, size); } else { memcpy(t + w, v, size); memcpy(&m->a, t, 8); memcpy(&m->d, t + 8, 4); memcpy(&m->ctl, t + 12, 4); if (d->xctl >> 31) xput(d, n); } } plock = 0; return; }
     if (write) switch (size) { case 1: *h = (u8)*v; break; case 2: *(volatile u16 *)h = (u16)*v; break; case 4: *(volatile u32 *)h = (u32)*v; break; default: *(volatile u64 *)h = *v; }
@@ -177,26 +183,62 @@ static int look(Pd *d, char *why, int wn) {                                   /*
 }
 static u64 place_(u64 *at, u64 size) { u64 a = (*at + size - 1) & ~(size - 1); *at = a + (size < 4096 ? 4096 : size); return a; }
 static void config(void) {
-    char *t = read_file("/system/linux/pass.cfg", 0), *s; P.n = 0; strcpy(P.reset, "flr"); if (!t) return; cfg_get(t, "reset", P.reset, sizeof P.reset);
-    for (s = t; (s = strstr(s, "device=")) && P.n < NDEV; s++) { u32 v[5]; int i; char *q = s + 7; if (s > t && s[-1] != '\n') continue; for (i = 0; i < 5; i++) { char *e; v[i] = (u32)strtol(q, &e, 16); if (e == q) break; q = e + 1; } if (i < 5 || v[0] > 255 || v[1] > 31 || v[2] > 7) continue; memset(&P.d[P.n], 0, sizeof(Pd)); P.d[P.n].bdf = v[0] << 8 | v[1] << 3 | v[2]; P.d[P.n++].id = v[4] << 16 | v[3]; }
-    free(t);
+    char *t = read_file("/system/linux/pass.cfg", 0), *s; P.n = 0; P.reset[0] = 0; if (!t) return; cfg_get(t, "reset", P.reset, sizeof P.reset); { char f[8] = ""; cfg_get(t, "fault", f, sizeof f); P.trip = !strcmp(f, "hang"); }
+    for (s = t; (s = strstr(s, "device=")) && P.n < NDEV; s++) { u32 v[5]; int i; char *q = s + 7; if (s > t && s[-1] != '\n') continue; for (i = 0; i < 5; i++) { char *e; v[i] = (u32)strtol(q, &e, 16); if (e == q) break; q = e + 1; } if (i < 5 || v[0] > 255 || v[1] > 31 || v[2] > 7) continue; memset(&P.d[P.n], 0, sizeof(Pd)); P.d[P.n].bdf = v[0] << 8 | v[1] << 3 | v[2]; P.d[P.n++].id = v[4] << 16 | v[3]; if (!P.reset[0] && v[3] == 0x10de) strcpy(P.reset, "off"); }
+    if (!P.reset[0]) strcpy(P.reset, "flr"); free(t);
 }
+int pass_vendor(int v) { char *t = read_file("/system/linux/pass.cfg", 0), *s = t; int r = 0; while (s && !r && (s = strstr(s, "device="))) { char *e; strtol(s + 7, &e, 16); s = strchr(s, ' '); r = s && strtol(s, &e, 16) == v; } free(t); return r; }      /* is one of this maker named in it? */
 int pass_wanted(int steam) { char *t, v[8] = ""; int r; if (exists("/system/linux/pass.cfg") != 1) return 0; t = read_file("/system/linux/pass.cfg", 0); if (!t) return 0; cfg_get(t, "steam", v, sizeof v); r = strstr(t, "device=") && (!steam || !strcmp(v, "on")); free(t); return r; }
 /* before Linux gets its memory: 1 when all of the devices may go to it */
 int pass_ready(u64 mb, char *why, int wn) {
-    int i, k, ns = 0; u64 low = PASS_LOW, low2 = 0xE0000000, high = PASS_HIGH; memset(&P, 0, sizeof P); config(); if (!P.n) { snprintf(why, wn, "/system/linux/pass.cfg names no device"); return 0; }
+    int i, k, ns = 0; u64 low = PASS_LOW, low2 = 0xE0000000, high = PASS_HIGH; if (kept) { snprintf(why, wn, "a device was not given back properly. Switch the PC off, wait 30 seconds, and switch it on again"); return 0; } memset(&P, 0, sizeof P); config(); if (!P.n) { snprintf(why, wn, "/system/linux/pass.cfg names no device"); return 0; }
     acpi_wait(); if (!pci_by_memory()) { snprintf(why, wn, "this PC's PCI settings cannot be reached through memory"); return 0; }
     for (i = 0; i < P.n; i++) if (!look(&P.d[i], why, wn)) { P.n = 0; return 0; }
     for (i = 0; i < P.n; i++) { Pd *d = &P.d[i]; int left = NIRQ - P.nirq - (P.n - i - 1); for (k = 0; k < i && (P.d[k].bdf ^ d->bdf) >> 3; k++); d->slot = (k < i ? P.d[k].slot >> 3 : ++ns) << 3 | (d->bdf & 7); d->base = P.nirq; if (d->nx > 32) d->nx = 32; if (d->nx > left) d->nx = left; P.nirq += d->nx ? d->nx : 1; if (d->nx && !(d->x = calloc(d->nx, sizeof(Msg)))) return 0; for (k = 0; k < d->nx; k++) d->x[k].ctl = 1; if (d->nx && !mapped(d->b[d->xbar].host + d->xoff)) { snprintf(why, wn, "the interrupts of %s cannot be reached", name_(d->bdf)); return 0; }
         for (k = 0; k < 6; k++) { Bar *b = &d->b[k]; u64 t; if (!b->size) continue; if (b->flags & WIDE && b->flags & PREF) b->guest = place_(&high, b->size); else if ((t = low, place_(&t, b->size)) && t <= 0xD0000000) b->guest = place_(&low, b->size); else b->guest = place_(&low2, b->size); if (low2 > 0xFE000000) { snprintf(why, wn, "the windows of the devices are too large"); return 0; } d->vbar[k] = (u32)b->guest | (b->flags & WIDE ? 4 : 0) | (b->flags & PREF ? 8 : 0); if (b->flags & WIDE) d->vbar[k + 1] = (u32)(b->guest >> 32); } }
     if (!iommu_room(mb, why, wn)) return 0;
     for (i = 0; i < P.n; i++) let_go(P.d[i].bdf); if (!strcmp(P.reset, "bus")) { for (i = 1; i < P.n; i++) if ((P.d[i].bdf ^ P.d[0].bdf) >> 8) { snprintf(why, wn, "reset=bus needs all devices in one slot"); iommu_free(); return 0; } if (!first_state(P.d, P.n, why, wn)) { iommu_free(); return 0; } } else for (i = 0; i < P.n; i++) if (!first_state(&P.d[i], 1, why, wn)) { iommu_free(); return 0; }
-    pass_got[0] = pass_got[1] = 0; pass_on = 1; return 1;
+    pass_got[0] = pass_got[1] = came = 0; pass_on = 1; return 1;
 }
-int pass_begin(char *why, int wn) { int i, k; if (!iommu_go(why, wn)) return 0; P.up = 1; for (i = 0; i < P.n; i++) { Pd *d = &P.d[i]; klog("pass: %s (%04x:%04x) goes to Linux as 00:%02x.%x, %d interrupts\n", name_(d->bdf), d->id & 0xffff, d->id >> 16, d->slot >> 3, d->slot & 7, d->nx ? d->nx : d->msi != 0); for (k = 0; k < 6; k++) if (d->b[k].size) klog("pass:   window %d: %llx, %llx bytes, for Linux %llx\n", k, (unsigned long long)d->b[k].host, (unsigned long long)d->b[k].size, (unsigned long long)d->b[k].guest); } return 1; }
-/* from the first core that stops, before it can be interrupted by the device no more: it becomes silent */
-void pass_quiet(void) { int i; if (!pass_on) return; lock(&plock); if (!P.quiet) { for (i = 0; i < P.n; i++) { Pd *d = &P.d[i]; if (d->lost) continue; cw16(d->bdf, 4, 0x400); if (d->msi) cw(d->bdf, d->msi, cr(d->bdf, d->msi) & ~(1u << 16)); if (d->msix) cw(d->bdf, d->msix, cr(d->bdf, d->msix) & 0x7fffffff); } P.quiet = 1; if (I.on) { lock(&clock_); for (i = 0; i < NIRQ; i++) I.ir[i] = 0; for (i = 0; i < P.n; i++) { u64 *t = I.dt[P.d[i].bdf]; t[0] = (u64)(I.pt + 512) | 4 << 9 | 3; } forget(); clock_ = 0; } } plock = 0; }
+int pass_begin(char *why, int wn) { int i, k; if (!iommu_go(why, wn)) return 0; P.up = 1; klog("pass: reset=%s\n", P.reset); for (i = 0; i < P.n; i++) { Pd *d = &P.d[i]; klog("pass: %s (%04x:%04x) goes to Linux as 00:%02x.%x, %d interrupts\n", name_(d->bdf), d->id & 0xffff, d->id >> 16, d->slot >> 3, d->slot & 7, d->nx ? d->nx : d->msi != 0); for (k = 0; k < 6; k++) if (d->b[k].size) klog("pass:   window %d: %llx, %llx bytes, for Linux %llx\n", k, (unsigned long long)d->b[k].host, (unsigned long long)d->b[k].size, (unsigned long long)d->b[k].guest); } return 1; }
+/* from the first core that stops, before it can be interrupted by the device no more: it becomes silent. A core may hang inside the device and hold the lock: it is not waited for long. The others wait until all is done */
+static void empty(void) { int i; for (i = 0; i < NIRQ; i++) I.ir[i] = 0; for (i = 0; i < P.n; i++) I.dt[P.d[i].bdf][0] = (u64)(I.pt + 512) | 4 << 9 | 3; }
+void pass_quiet(void) {
+    int i, a, b; if (!pass_on) return; if (xchg_(&P.shut, 1)) { u64 e = rdtsc_() + tsc_ms() * 3000; while (!P.done && rdtsc_() < e) pause_(); return; }
+    P.quiet = 1; a = try_(&plock, 100); if (!a) klog("pass: a core hangs in the device: it is cut off all the same\n");
+    for (i = 0; i < P.n; i++) { Pd *d = &P.d[i]; if (d->lost) continue; cw16(d->bdf, 4, 0x400); if (d->msi) cw(d->bdf, d->msi, cr(d->bdf, d->msi) & ~(1u << 16)); if (d->msix) cw(d->bdf, d->msix, cr(d->bdf, d->msix) & 0x7fffffff); }
+    if (I.on) { b = try_(&clock_, 1200); empty(); forget(); if (b) clock_ = 0; } P.done = 1; if (a) plock = 0; }
+/* sildenOS has crashed: without waiting for anything */
+void pass_cut(void) { int i; if (!pass_on || !P.up) return; P.shut = P.quiet = 1; for (i = 0; i < P.n; i++) if (!P.d[i].lost) cw16(P.d[i].bdf, 4, 0x400); if (I.on) { empty(); for (i = 0; i < P.n; i++) order(P.d[i].bdf, 2u << 28, 0), order(P.d[i].bdf, 5u << 28, 0); order(0, 3u << 28 | 1, 0x7FFFFFFFFFFFF000ULL | 3); } P.done = 1; }
 void pass_end(void) {                                                         /* main core, all cores are back, and before the memory is given away */
-    int i; char w[120]; if (!pass_on) return; pass_quiet(); pass_poll(); if (P.up) { if (!strcmp(P.reset, "bus")) first_state(P.d, P.n, w, sizeof w); else for (i = 0; i < P.n; i++) if (!P.d[i].lost) first_state(&P.d[i], 1, w, sizeof w); klog("pass: the devices are back, %u accesses were refused\n", I.told); }
-    iommu_off(); for (i = 0; i < P.n; i++) free(P.d[i].x); memset(&P, 0, sizeof P); pass_on = 0;
+    int i; char w[120]; if (!pass_on) return; pass_quiet(); pass_poll(); if (P.up) { if (!strcmp(P.reset, "bus")) first_state(P.d, P.n, w, sizeof w); else for (i = 0; i < P.n; i++) if (!P.d[i].lost) first_state(&P.d[i], 1, w, sizeof w); klog("pass: the devices are back, %u accesses were refused, %u interrupts came\n", I.told, came); }
+    if (P.up && !strcmp(P.reset, "off") && gpu_dirty()) kept = 1, klog("pass: the devices stay cut off until the PC is switched off\n"); else iommu_off();      /* nobody knows what the card still does: it keeps its empty table */
+    for (i = 0; i < P.n; i++) free(P.d[i].x); memset(&P, 0, sizeof P); pass_on = 0;
+}
+
+/* ---- "gpu check" (gpu.c): is this PC ready for it? Only reads; nothing is written to any device, not even to find out how large its windows are. The number of obstacles, and the lines for pass.cfg ---- */
+static int owner(u64 a, u64 *from) {                                           /* whose window begins nearest below this address */
+    int b, s, f, k, r = -1; u64 best = 0; for (b = 0; b < 256; b++) for (s = 0; s < 32; s++) for (f = 0; f < 8; f++) { int x = b << 8 | s << 3 | f; if ((cr(x, 0) & 0xffff) == 0xffff) { if (!f) break; continue; }
+        if (!(cr(x, 0xC) >> 16 & 127)) for (k = 0; k < 6; k++) { u32 lo = cr(x, 0x10 + k * 4); u64 w; if (!lo || lo & 1) continue; w = lo & ~15u; if ((lo >> 1 & 3) == 2) w |= (u64)cr(x, 0x14 + ++k * 4) << 32; if (w && w <= a && w > best) best = w, r = x; } if (!f && !(cr(x, 0xC) >> 23 & 1)) break; }
+    *from = best; return r; }
+static int say_(int ok, const char *f, ...) { char t[300]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); printf("%s %s\n", ok > 0 ? T_OK "  yes " T_TEXT : ok < 0 ? T_SUB "      " T_TEXT : T_BAD "  no  " T_TEXT, t); return !ok; }
+int pass_check(const char *want, char *cfg, int cn) {
+    int vm_able(char *why, int n); char why[300]; int bad = 0, b, s, f, i, card = -1, n = 0, up, draws = -1; u64 fb, fs, at, base = 0; int fl; if (cfg) cfg[0] = 0; if (P.up) { printf("The card is in use just now.\n"); return 1; }
+    bad += say_(vm_able(why, sizeof why), "a virtual machine is possible%s%s", vm_able(why, sizeof why) ? "" : ": ", vm_able(why, sizeof why) ? "" : why); acpi_wait(); if (!pci_by_memory()) return bad + say_(0, "the settings of the PCI devices can be read (they cannot, so nothing else can be said)");
+    if (want) { u32 v[3]; char *e; const char *q = want; for (i = 0; i < 3; i++) { v[i] = (u32)strtol(q, &e, 16); if (e == q) break; q = e + 1; } if (i < 3 || v[0] > 255 || v[1] > 31) { printf("usage: gpu check [bus:slot.0]\n"); return 1; } card = v[0] << 8 | v[1] << 3; }
+    for (b = 0; b < 256; b++) for (s = 0; s < 32; s++) { int x = b << 8 | s << 3; if ((cr(x, 0) & 0xffff) == 0xffff) continue; for (f = 0; f < 8; f++) { u32 id = cr(x | f, 0); if ((id & 0xffff) == 0xffff) continue; if (cr(x | f, 8) >> 24 == 3) { say_(-1, "graphics %s  %04x:%04x%s", name_(x | f), id & 0xffff, id >> 16, (id & 0xffff) == 0x10de ? "  NVIDIA" : (id & 0xffff) == 0x1002 ? "  AMD" : ""); if (card < 0 && (id & 0xffff) == 0x10de) card = x; } if (!f && !(cr(x, 0xC) >> 23 & 1)) break; } }
+    if (card < 0 || (cr(card, 0) & 0xffff) == 0xffff) return bad + say_(0, "there is an NVIDIA card");
+    for (i = 0; i < 4; i++) { fb_range(i, &fb, &fs); if (!fb) continue; b = owner(fb, &at); if (b < 0) { say_(-1, "screen %d of sildenOS is at %llx, of no PCI device", i + 1, (unsigned long long)fb); continue; } say_(-1, "screen %d of sildenOS%s is drawn by %s (%04x:%04x)", i + 1, i == fb_lead() ? ", the one with this text," : "", name_(b), cr(b, 0) & 0xffff, cr(b, 0) >> 16); if (!((b ^ card) >> 3)) draws = i; }
+    if (draws < 0) say_(1, "sildenOS does not draw on the card %s", name_(card)); else bad += say_(0, draws == fb_lead() ? "sildenOS draws on the card %s, so it cannot be given away: in the firmware's setup the processor's own graphics has to be the first" : "the firmware has made a screen on the card %s, so it is not free: pull the cable of its monitor before the PC is switched on", name_(card));
+    for (f = 0; f < 8; f++) { int x = card | f; u32 id = cr(x, 0), cl = cr(x, 8) >> 16; int pc, rb, k; char more[120] = ""; if ((id & 0xffff) == 0xffff) continue; if (f && !(cr(card, 0xC) >> 23 & 1)) break; n++; pc = cap(x, 0x10); k = cap(x, 1);
+        if ((rb = ext(x, 0x15))) for (i = 0; i < (int)(cr(x, rb + 8) >> 5 & 7) && i < 6; i++) { u32 c = cr(x, rb + 8 + i * 8); snprintf(more + strlen(more), sizeof more - strlen(more), ", window %d %d MB", c & 7, 1 << (c >> 8 & 31)); }
+        i = cl >> 8 == 3 || cl >> 8 == 4 || cl >> 8 == 2 || cl >> 8 == 0 || cl >> 8 == 0xff; bad += say_(i, "%s  %04x:%04x  %s%s%s%s", name_(x), id & 0xffff, id >> 16, cl >> 8 == 3 ? "graphics" : cl >> 8 == 4 ? "sound" : i ? "a helper" : "something that is not given away", pc && cr(x, pc + 4) >> 28 & 1 ? ", can reset itself" : ", no reset of its own", k && cr(x, k + 4) & 3 ? ", asleep" : "", more);
+        if (cfg && (int)strlen(cfg) < cn - 40) snprintf(cfg + strlen(cfg), cn - strlen(cfg), "device=%s %04x:%04x\n", name_(x), id & 0xffff, id >> 16); }
+    if (n > NDEV) bad += say_(0, "at most %d parts", NDEV);
+    for (f = 0, i = 1; f < 8 && i; f++) { u64 one; if ((cr(card | f, 0) & 0xffff) == 0xffff || (f && !(cr(card, 0xC) >> 23 & 1))) continue; if (!find(card | f, &one, &fl, why, sizeof why)) i = 0; else if (base && one != base) i = 0, strcpy(why, "its parts go through different IOMMUs"); else base = one; }
+    bad += say_(i, "the IOMMU looks after it%s%s", i ? "" : ": ", i ? "" : why); if (i) { int m = mapped(base) && mapped(base + 0x3FFF); snprintf(why, sizeof why, "%llx", (unsigned long long)base); bad += say_(m, "the IOMMU's registers can be read (%s)", why); if (m) bad += say_(!(*(volatile u64 *)(base + R_CTL) & 1), "the IOMMU is free (otherwise: switch off DMA protection before the start in the firmware's setup)"); }
+    /* who else is behind the same IOMMU entry: other devices on its bus, and on the way up those that a switch could connect directly */
+    for (n = 0, s = 0; s < 32; s++) { int x = (card & ~255) | s << 3; if (x == card || (cr(x, 0) & 0xffff) == 0xffff) continue; n++; say_(-1, "on the same bus: %s (%04x:%04x)", name_(x), cr(x, 0) & 0xffff, cr(x, 0) >> 16); } if (!(card >> 8)) say_(-1, "it is built into the first bus, not in a slot");
+    for (up = card >> 8 ? bridge(card >> 8) : -1; up >= 0; up = up >> 8 ? bridge(up >> 8) : -1) { int pc = cap(up, 0x10), ty = pc ? cr(up, pc) >> 20 & 15 : -1, ac = ext(up, 0x0D), on = ac ? cr(up, ac + 4) >> 16 & 0x1D : 0; say_(-1, "on the way: %s (%04x:%04x), %s, %s", name_(up), cr(up, 0) & 0xffff, cr(up, 0) >> 16, ty == 4 ? "a slot of the processor or chipset" : ty == 5 || ty == 6 ? "a switch" : "a bridge", ac ? on == 0x1D ? "keeps devices apart (ACS on)" : "could keep devices apart (ACS, not switched on)" : "no ACS"); if ((ty == 5 || ty == 6) && on != 0x1D) n++; }
+    bad += say_(!n, n ? "other devices are beside the card, and it could reach them past the IOMMU" : "the card is alone behind its slot, it shares nothing"); return bad;
 }

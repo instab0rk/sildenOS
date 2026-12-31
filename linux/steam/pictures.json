@@ -1,0 +1,13 @@
+{
+  "file_format_version": "1.2.0",
+  "layer": {
+    "name": "VK_LAYER_SILDEN_pictures",
+    "type": "GLOBAL",
+    "library_path": "libsilden_pictures.so",
+    "api_version": "1.4.999",
+    "implementation_version": "1",
+    "description": "Pictures of a graphics card without a screen, for sildenOS",
+    "enable_environment": { "SILDEN_PICTURES": "1" },
+    "disable_environment": { "SILDEN_NO_PICTURES": "1" }
+  }
+}

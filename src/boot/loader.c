@@ -9,7 +9,7 @@ void *page_alloc(size_t n) { u64 a = 0; return EFI_ERR(BS->AllocatePages(0, 2, (
 void page_free(void *p, size_t n) { BS->FreePages((u64)p, (n + 4095) / 4096); }
 u64 ticks_ms(void) { return (rdtsc_() - t0) / per; }
 void cpu_idle(u64 t) {}
-void check_break(void) {} void redraw(void) {} void net_tick(void) {} void acpi_tick(void) {}
+void check_break(void) {} void gpu_alive(void) {} void redraw(void) {} void net_tick(void) {} void acpi_tick(void) {}
 
 static Snap *s; static int n, sel; static char msg[160];
 static int idx(const char *name) { int i; for (i = 0; i < n; i++) if (!strcmp(s[i].name, name)) return i; return -1; }
@@ -51,7 +51,7 @@ u64 efi_main(EFI_HANDLE h, EFI_ST *st) {
     IH = h; ST = st; BS = st->BS; t0 = rdtsc_(); BS->Stall(20000); per = (rdtsc_() - t0) / 20; if (!per) per = 1;
     BS->SetWatchdogTimer(0, 0, 0, 0);
     li = proto(IH, (EFI_GUID)G_LOADED); input_init();
-    ST->ConOut->OutputString(ST->ConOut, L"\r\nsildenOS boot manager: version 1.99, starting graphics ...\r\n");
+    ST->ConOut->OutputString(ST->ConOut, L"\r\nsildenOS boot manager: version 2.00, starting graphics ...\r\n");
     screen_hold = 1;                                              /* nothing is drawn before the splash screen */
     if (!screen_init()) { ST->ConOut->OutputString(ST->ConOut, L"sildenOS: this machine has no UEFI graphics output.\r\n"); BS->Stall(10000000); return 1; }
     if (!fs_init(li->Device)) { menu_on(); text(2, 2, C_BAD, C_BACK, "sildenOS: cannot read the disk it was started from."); flush(); BS->Stall(10000000); return 1; }

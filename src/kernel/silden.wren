@@ -225,6 +225,7 @@ class Sys {
   foreign static mouse                               // true while the pointer is shown
   foreign static battery_
   static battery { battery_ == null ? null : Battery.new_(battery_) }   // null on a PC without a battery
+  foreign static card                                // null, or [0 to 2: how hot, "GPU 45°C 30% 120W"] while an NVIDIA card is in use for Steam
   foreign static bluetooth                           // 0 not in use, 1 on, 2 a device is connected; -1 not in this start
   foreign static testLink                            // 0 off, 1 another PC may use this one (testlink on), 2 it does so now
   foreign static volume                              // 0 to 100, -1 when it is muted; null without sound
