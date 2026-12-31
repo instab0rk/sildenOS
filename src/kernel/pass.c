@@ -57,6 +57,8 @@ static int order(u32 a, u32 b, u64 c) { u64 t = rr(R_CT) & 0x7FFF0; volatile u64
 static int settle(void) {                                                     /* until all orders so far are carried out */
     u64 e = rdtsc_() + tsc_ms() * 1000, n = ++I.count; order((u32)(u64)I.seen | 1, 1u << 28 | (u32)((u64)I.seen >> 32), n); while (*I.seen != n) { if (rdtsc_() > e) return 0; pause_(); } return 1; }
 static int forget(void) { int i, r; for (i = 0; i < P.n; i++) order(P.d[i].bdf, 2u << 28, 0), order(P.d[i].bdf, 5u << 28, 0); order(0, 3u << 28 | 1, 0x7FFFFFFFFFFFF000ULL | 3); r = settle(); return r; }
+/* pages for the tables: one for each 2 MB, one for each 1 GB, and a few at the top and at the borders. Test: tests/host/pass_pages.py */
+static int pt_most(u64 mb) { return (int)(mb / 2 + mb / 1024 + 32); }
 static u64 *pt_page(void) { return I.npt < I.most ? I.pt + 512 * I.npt++ : 0; }
 int pass_dma(u64 g, u64 h) {                                                  /* 2 MB of Linux's memory: the device may use them. In pages of 4 KB: QEMU 10.2 takes an entry for 2 MB for one of 4 KB */
     u64 *t = I.pt; int l; for (l = 3; l > 0; l--) { u64 *e = &t[g >> (12 + 9 * l) & 511]; if (!*e) { u64 *n = pt_page(); if (!n) return 0; *e = (u64)n | (u64)l << 9 | 3ull << 61 | 1; } t = (u64 *)(*e & 0xFFFFFFFFFF000ULL); } for (l = 0; l < 512; l++) t[l] = (h + l * 4096ull) | 3ull << 61 | 1 | 1ull << 60; return 1;
@@ -64,7 +66,7 @@ int pass_dma(u64 g, u64 h) {                                                  /*
 static void iommu_free(void) { if (I.dt) page_free(I.dt, DT); if (I.pt) page_free(I.pt, (u64)I.most * 4096); if (I.cmd) page_free((void *)I.cmd, 4 * 4096); memset(&I, 0, sizeof I); }
 static int iommu_room(u64 mb, char *why, int wn) {
     u64 b = 0, x; int i, f; for (i = 0; i < P.n; i++) { if (!find(P.d[i].bdf, &x, &f, why, wn)) return 0; if (i && x != b) { snprintf(why, wn, "the devices go through different IOMMUs"); return 0; } b = x; }
-    if (!b || !mapped(b) || !mapped(b + 0x3FFF)) { snprintf(why, wn, "the IOMMU's registers cannot be reached (%llx)", (unsigned long long)b); return 0; } memset(&I, 0, sizeof I); I.r = (u8 *)b; I.flags = f; I.most = (int)(mb / 2) + 16;
+    if (!b || !mapped(b) || !mapped(b + 0x3FFF)) { snprintf(why, wn, "the IOMMU's registers cannot be reached (%llx)", (unsigned long long)b); return 0; } memset(&I, 0, sizeof I); I.r = (u8 *)b; I.flags = f; I.most = pt_most(mb);
     if (rr(R_CTL) & 1) { snprintf(why, wn, "the firmware uses the IOMMU itself (DMA protection in its setup)"); return 0; }
     if (!(I.dt = page_alloc(DT)) || !(I.pt = page_alloc((u64)I.most * 4096)) || !(I.cmd = page_alloc(4 * 4096))) { iommu_free(); snprintf(why, wn, "not enough memory"); return 0; }
     memset(I.dt, 0, DT); memset(I.pt, 0, (u64)I.most * 4096); memset((void *)I.cmd, 0, 4 * 4096); I.npt = 2; I.ev = I.cmd + 512; I.ir = (u32 *)(I.cmd + 1024); I.seen = I.cmd + 1536; return 1;
