@@ -1,5 +1,9 @@
 # What is new
 
+## 2.02
+- **Wi-Fi after a restart, for the MT7902, once more.** The resets of 2.01 were not enough: the card came back at one start and not at the next. Now its whole slot is reset, before a restart and at every start, which is the nearest thing to taking its power. If it still does not answer, it is tried up to six times in different ways, for about a second each instead of three. Not yet tried on the real card.
+- `wifi log` shows which way worked, and in what state the card was found.
+
 ## 2.01
 - **Wi-Fi after a restart, for the MT7902 on desktop boards.** On a Gigabyte B650E EAGLE WIFI6E it worked until the first `reboot`, and then the card did not answer any more. Now sildenOS resets the card before a restart. When a card does not answer, it is reset and tried twice more, the last time with its power off in between. Not yet tried on the real card.
 - **`steam install` no longer says "the disk is full" when it is not.** It says what the firmware answered and at which place, and tries again in small pieces.
