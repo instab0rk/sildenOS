@@ -199,7 +199,7 @@ static void commit(Surf *s) {
 rest:
     if (refit && s->raw) { if (shown(s)) around(s, &old); if (!fit(s)) { bad(c, s->o->id, "a part that is not in the picture"); return; } full = 1; }
     else if (refit && s->px && fitted && (s->raw = malloc((size_t)s->w * s->h * 4))) { memcpy(s->raw, s->px, (size_t)s->w * s->h * 4); s->rw = s->w; s->rh = s->h; if (shown(s)) around(s, &old); if (!fit(s)) { bad(c, s->o->id, "a part that is not in the picture"); return; } full = 1; }
-    if (s->role && s->role->kind == O_TOPLEVEL) { if (!s->px && !s->asked) { s->asked = 1; configure(s); } else if (s->px && !was) { s->mapped = 1; if (ntop < 64) top[ntop++] = s; place_dialog(s); redo(s); refocus(); repoint(); return; } else if (full && was) { if (old.w > 0) { place_dialog(s); around(s, &old); compose(old); } else place_dialog(s), redo(s); return; } }
+    if (s->role && s->role->kind == O_TOPLEVEL) { if (!s->px && !s->asked) { s->asked = 1; configure(s); } else if (s->px && !was) { s->mapped = 1; if (ntop < 64) top[ntop++] = s; place_dialog(s); redo(s); refocus(); repoint(); if (s->role->ver >= 5 && !s->dialog && (s->w != wl_w * s->scale || s->h != wl_h * s->scale)) configure(s); return; }      /* once more, when it came in another size: labwc does not hear the first one */ else if (full && was) { if (old.w > 0) { place_dialog(s); around(s, &old); compose(old); } else place_dialog(s), redo(s); return; } }
     else if (s->role && s->role->kind == O_POPUP) { if (!s->px && !s->asked) { s->asked = 1; menu_configure(s); } else if (s->px && !was) { s->mapped = 1; redo(s); refocus(); repoint(); return; } }
     if (full && shown(s)) { around(s, &old); compose(old); }
 }
