@@ -1,5 +1,12 @@
 # What is new
 
+## 2.13
+- **Discord.** `discord` opens a tab for Discord's own program for Linux. It runs directly on sildenOS, beside Firefox and as Firefox does: no Linux underneath and no virtual PC. The first time a button fetches it from Discord. Tried so far: installing, the page for signing in with its QR code, typing, the clipboard, and both programs side by side. **Not tried yet: signing in, calls and its sound.** Chromium's own inner sandbox is switched off in it; please read "Safety" under "Discord" in the manual.
+- **The microphone of Bluetooth headphones.** It is off until you switch it on in DEVICES, and the headphones only go over to a call while a program really records. Tested with a pretended headset so far.
+- **Keys that had to wait came in the wrong order.** When the PC was busy for a moment, F1 waited while the letters after it still went to Firefox. Now every key goes where it would have gone if nothing had been busy, with Shift and Caps Lock as they were when it was pressed.
+- Two screens are no longer drawn anew each time while only one of them has its wallpaper, and empty parts of the screen are drawn in one go.
+- **The desktop on the NVIDIA card's own connectors** (`gpu native screens`), each screen at its real size and rate. It has only run with pretended cards and screens, and NVIDIA's driver for it is not part of the release, so the command refuses for now.
+
 ## 2.12
 - **Everything stood still while the Bluetooth chip started, 21 seconds on one PC.** Its program now goes to the chip in small pieces in the background. Where the firmware's USB driver is slow, sildenOS' own driver takes the chip over, which should be much quicker.
 - **Bluetooth starts with the PC** once a chip has worked there, behind the splash screen, and nothing waits for it. A start that never ended is not tried again by itself.

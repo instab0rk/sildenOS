@@ -584,9 +584,10 @@ It is not a part of sildenOS: the PC fetches it from Discord when you ask for it
   minute. `firewall` shows how many there are at the moment.
 - **Updates**: Discord fetches them by itself when it starts.
 - **Safety, please read this**: Discord is built on Chromium, which normally locks up the part that shows messages, pictures and pages in a "sandbox" of its own. That sandbox is made of parts of Linux that sildenOS does not have, so
-  **it is switched off**. If somebody finds a hole in Discord and sends you something that uses it, there is no second wall inside Discord: he could do all that Discord can, which is to use your Discord sign-in, read and change
+  **it is switched off**. If somebody finds a hole in Discord and sends you something that uses it, there is no second wall inside Discord: they could do all that Discord can, which is to use your Discord sign-in, read and change
   `/home/downloads` and `/home/.discord`, listen to the microphone and use the internet. The wall around Discord is still there: it runs at the processor's lowest level with page tables of its own, and reaches no other files of yours,
   not Firefox' passwords, not `/system`, no devices and no computers in your own network by datagrams. It does not see the other programs either, and cannot stop them; only `/tmp` is common to all of them. Whoever does not want that uses Discord in Firefox, which has the same gap, or on another PC.
+- **Not tried yet**: signing in, calls, whether its sound is heard, and the microphone. Tests go as far as the page for signing in.
 - **Not there**: video from a camera, sharing the screen, notifications outside its window, the overlay for games, acceleration by the graphics card.
 - How it is made: `src/kernel/fox.c` (installing and starting, together with Firefox and the sound), `linux.c` (the tab), `lx.c`, `lxfs.c`, `lxsock.c`, `lxwatch.c` (what it asks an operating system for), `wl.c` and `keymap.c`
   (its window and keys). `linux.cfg` in `/system/linux` may hold `discord=` and more words for its command line, for tests. Tests: `tests/vm/discord.py` (needs the internet, signs in nowhere), `tests/vm/discfox.py` (beside Firefox), and on a PC with Linux
