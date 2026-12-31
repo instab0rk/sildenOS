@@ -95,7 +95,9 @@ int lx_apart(Th *t) { int d = cur ? job[cur->job].desk : 0; return t && d && job
 static int apart_group(int pg) { int i; for (i = 0; i < nth; i++) if (th[i] && th[i]->pgid == pg && lx_apart(th[i])) return 1; return 0; }
 /* ---- signals ---- */
 static int sig_ignored(Th *t, int s) { u64 h; if (s == 9 || s == 19) return 0; h = t->sg->h[s]; return h == 1 || (!h && (s == 17 || s == 18 || s == 23 || s == 28 || s == 19 || s == 20 || s == 21 || s == 22)); }
-void sig_to(Th *t, int s) { if (t->state == 3 || !t->sg) return; if (sig_ignored(t, s) && !(t->mask >> (s - 1) & 1)) return; t->pend |= 1ULL << (s - 1); if (t->on) { if (t->on != thread_id()) smp_ipi(t->on, 0x40F1); } else ready_(t); }
+/* signals can be read from a file instead (signalfd): sig_at says when the last one came */
+static u32 sig_at; static int nsigfd;
+void sig_to(Th *t, int s) { if (t->state == 3 || !t->sg) return; if (sig_ignored(t, s) && !(t->mask >> (s - 1) & 1)) return; t->pend |= 1ULL << (s - 1); if (nsigfd) lx_poke(&sig_at); if (t->on) { if (t->on != thread_id()) smp_ipi(t->on, 0x40F1); } else ready_(t); }
 static int sig_process(int pid, int s) { int i, n = 0; Th *a = 0; for (i = 0; i < nth; i++) if (th[i] && th[i]->pid == pid && th[i]->state != 3) { n++; if (!a || (a->mask >> (s - 1) & 1 && !(th[i]->mask >> (s - 1) & 1))) a = th[i]; } if (!n) { Th *z = th_of(pid); return z != 0; } if (s) sig_to(a, s); return 1; }
 static int sig_group(int pg, int s) { int i, n = 0; for (i = 0; i < nth; i++) if (th[i] && th[i]->tid == th[i]->pid && th[i]->pgid == pg) n += sig_process(th[i]->pid, s); return n; }
 typedef struct { u64 ret, flags, link, ssp; u32 ssf, pad; u64 ssn, r8, r9, r10, r11, r12, r13, r14, r15, rdi, rsi, rbp, rbx, rdx, rax, rcx, rsp, rip, efl; u16 cs, gs, fs, ss; u64 err, trap, oldmask, cr2, fpst, res[8], mask; int si[32]; } Sframe;
@@ -151,6 +153,9 @@ static i64 open_(const char *p, int fl, int mode, File **o) {
 void mic_want(int bit, int on), mic_pump(void); i64 mic_at(void); int mic_get(i64 *at, i16 *o, int n); static volatile int mic_on; static volatile u64 mic_seen; static u64 mic_next; static i64 mic_r;
 static int mic_here(void) { mic_seen = now_ns(); if (!mic_on) mic_on = 1, mic_r = mic_at(), mic_want(1, 1), lx_work++; return (int)(mic_at() - mic_r); }
 static i64 mic_read(File *f, u64 a, u64 n) { static i16 b[2048]; int k = mic_here(); if (n < 2) return -EINVAL; if (k < 480) return WAITS(f); k = mic_get(&mic_r, b, n / 2 > 2048 ? 2048 : (int)(n / 2)); return uput(cur->m, a, b, k * 2) ? k * 2 : -EFAULT; }
+/* the next signal of this process that the file f wants, and whose it is */
+static Th *sig_for(File *f, int *s) { int i, k; for (i = 0; i < nth; i++) if (th[i] && th[i]->pid == cur->pid && th[i]->state != 3) { u64 w = th[i]->pend & f->a; if (th[i] != cur) w &= ~th[i]->direct; if (!w) continue; for (k = 0; !(w >> k & 1); k++); *s = k + 1; return th[i]; } return 0; }
+static i64 sig_read(File *f, u64 a, u64 n) { u32 b[32]; int s; Th *t; u64 done = 0; if (n < 128) return -EINVAL; while (done + 128 <= n && (t = sig_for(f, &s))) { int si[32]; memset(b, 0, sizeof b); memset(si, 0, sizeof si); si[5] = 1000; pt_info(t, s, si); b[0] = s; b[2] = si[2]; b[4] = si[5]; if (!uput(cur->m, a + done, b, 128)) return -EFAULT; t->pend &= ~(1ULL << (s - 1)); t->direct &= ~(1ULL << (s - 1)); done += 128; } return done ? (i64)done : WAITS(f); }
 /* what could be done with it now: 1 read, 4 write, 16 the other side is gone (the numbers of poll) */
 /* What Firefox plays: PulseAudio mixes it and writes 48 kHz, 16 bits, two channels to /dev/sound, a pipe that empties as fast as it is heard. FIONREAD says how much is still to be heard, so
  * picture and sound stay together. A fifth of a second is in reserve. Starting and stopping is the main core's (snd_main) */
@@ -166,7 +171,7 @@ static int ready(File *f) {
     case F_PIPE: { int w = (f->p->cap - f->p->n >= 4096 ? 4 : 0) | (f->p->readers ? 0 : 8); return f->sub & 1 ? (f->p->n ? 1 : 0) | (f->p->writers || (f->sub & 4 && f->a == f->p->came) ? 0 : 16) | (f->sub & 2 ? w : 0) : w; }
     case F_SOCK: return sk_ready(f);
     case F_SOUND: return snd_room() >= 4096 ? 4 : 0; case F_MIC: return mic_on && mic_at() - mic_r >= 480 ? 1 : 0;
-    case F_WATCH: return wt_has(f) ? 1 : 0; case F_PROCESS: return ended_((int)f->a) ? 1 : 0; case F_EVENT: return (f->a ? 1 : 0) | 4; case F_TIMER: return f->a && now_ns() >= f->a ? 1 : 0;
+    case F_SIGNAL: { int s; return sig_for(f, &s) ? 1 : 0; } case F_WATCH: return wt_has(f) ? 1 : 0; case F_PROCESS: return ended_((int)f->a) ? 1 : 0; case F_EVENT: return (f->a ? 1 : 0) | 4; case F_TIMER: return f->a && now_ns() >= f->a ? 1 : 0;
     case F_EPOLL: { int ep_any(File *f), r; static int deep; if (deep > 4) return 0; deep++; r = ep_any(f); deep--; return r ? 1 : 0; }      /* one can be in another, or in itself */
     } return 5;
 }
@@ -182,7 +187,7 @@ static i64 rd(File *f, u64 a, u64 n, i64 at) {
     case F_TTY: if (cur->pgid != T.fgpg && T.fgpg) return -EIO; for (; done < n && T.ir != T.iw; done++) { u8 c = T.in[T.ir % IN]; if (T.lflag & 2 && done && T.in[(T.ir - 1) % IN] == '\n') break; if (!uput(cur->m, a + done, &c, 1)) return -EFAULT; T.ir++; } if (done) return (i64)done; if (T.eof) { T.eof--; return 0; } if (!(T.lflag & 2) && !T.cc[6]) return 0; return WAITS(f);
     case F_PIPE: if (!(f->sub & 1)) return -EBADF; if (!f->p->n) return f->p->writers ? WAITS(f) : 0; return pipe_get(f->p, a, n);
     case F_SOCK: return sk_io(f, a, n, 0); case F_MIC: return mic_read(f, a, n);
-    case F_WATCH: return wt_read(f, a, n);
+    case F_WATCH: return wt_read(f, a, n); case F_SIGNAL: return sig_read(f, a, n);
     case F_EVENT: if (n < 8) return -EINVAL; if (!f->a) return WAITS(f); { u64 x = f->sub ? 1 : f->a; f->a -= x; lx_poke(&f->at); return PUT(a, x) ? 8 : -EFAULT; }
     case F_TIMER: if (n < 8) return -EINVAL; if (!f->a || now_ns() < f->a) return WAITS(f); { u64 x = 1; if (f->b_) x = (now_ns() - f->a) / f->b_ + 1, f->a += x * f->b_; else f->a = 0; return PUT(a, x) ? 8 : -EFAULT; }
     } (void)r; return -EINVAL;
@@ -393,6 +398,7 @@ static i64 sys_(int nr, u64 a, u64 b, u64 c, u64 d, u64 e, u64 g) {
     case 41: case 42: case 43: case 44: case 45: case 46: case 47: case 48: case 49: case 50: case 51: case 52: case 53: case 54: case 55: case 288: case 299: case 307: return sk_call(nr, a, b, c, d, e, g);
     case 29: case 30: case 31: case 64: case 65: case 66: case 67: case 68: case 69: case 70: case 71: case 220: if (nr == 65) d = 0; if (nr == 220 || nr == 65) { if (cur->first && (r = deadline(d, 1, 0))) return r; } return ipc_call(nr, a, b, c, d, e);
     case 222: case 223: case 224: case 225: case 226: return pt_call(nr, a, b, c, d); case 449: return waitv(a, (u32)b, (u32)c, d, (int)e);
+    case 282: d = 0; case 289: { u64 m; if (c != 8 || d & ~0x80800ULL) return -EINVAL; if (!GET(m, b)) return -EFAULT; m &= ~(1ULL << 8 | 1ULL << 18); if ((int)a >= 0) { FD(a); if (f->kind != F_SIGNAL) return -EINVAL; f->a = m; lx_poke(&sig_at); return a; } if (!(f = file_new(F_SIGNAL))) return -ENOMEM; f->a = m; f->flags = (int)d & 0x800; nsigfd = 1; return fd_put(f, 0, (d & 0x80000) != 0); }
     case 434: { Th *t = th_of((int)a); if (b & ~0x800ULL || (int)a <= 0) return -EINVAL; if (!t || t->pid != t->tid) return t ? -EINVAL : -ESRCH; if (!(f = file_new(F_PROCESS))) return -ENOMEM; f->a = a; f->flags = 2 | ((int)b & 0x800); return fd_put(f, 0, 1); } case 424: FD(a); if (f->kind != F_PROCESS) return -EBADF; return ended_((int)f->a) ? -ESRCH : sig_process((int)f->a, (int)b) ? 0 : -ESRCH;
     case 253: b = 0; a = 0; case 294: return wt_new((int)a); case 254: if ((r = ustr(cur->m, p2, b, sizeof p2)) < 0) return r; FD(a); if ((r = path_at(-100, b, p, sizeof p, 0)) < 0) return r; return wt_add(f, p, (u32)c); case 255: FD(a); return wt_rm(f, (int)b);
     case 435: { u64 v[11]; if (b < 64 || b > 4096) return -EINVAL; memset(v, 0, sizeof v); if (!uget(cur->m, v, a, b > 88 ? 88 : b)) return -EFAULT; if (cur->first) { r = v[5] ? lx_clone(v[0] | v[4], v[5] + v[6], v[3], v[2], v[7]) : lx_clone(v[0] | v[4], 0, v[3], v[2], v[7]); if (r > 0 && v[0] & 0x4000) { cur->bits = (u64)r; return BLOCK; } return r; } return cur->woken ? (cur->woken = 0, (i64)cur->bits) : BLOCK; }
@@ -436,7 +442,7 @@ static void job_begin(int j) {
 /* Has something changed since t went to sleep that it waits for? Most of the 150 threads of Firefox wait at any moment, and something changes ten thousand times a second: so nobody is woken in vain */
 static int newer(u32 at, u32 since) { return (i32)(at - since) > 0; }
 static int moved_(Fds *d, File *f, u32 since, u64 now) {
-    if (!f) return 1; switch (f->kind) { case F_PIPE: return newer(f->p->at, since); case F_EVENT: return newer(f->at, since); case F_SOCK: return newer(sk_at(f), since) || (!f->x ? 1 : 0); case F_TIMER: if (f->a && now < f->a) { if (!next_dead || f->a < next_dead) next_dead = f->a; } return newer(f->at, since) || (f->a && now >= f->a); case F_TTY: return newer(net_at, since); case F_MIC: if (!mic_on) return 0; if (mic_at() - mic_r >= 480) return 1; if (!next_dead || now + 4000000 < next_dead) next_dead = now + 4000000; return 0; case F_SOUND: if (snd_room() >= 4096) return 1; if (!next_dead || now + 4000000 < next_dead) next_dead = now + 4000000; return 0;
+    if (!f) return 1; switch (f->kind) { case F_PIPE: return newer(f->p->at, since); case F_EVENT: return newer(f->at, since); case F_SIGNAL: return newer(sig_at, since); case F_SOCK: return newer(sk_at(f), since) || (!f->x ? 1 : 0); case F_TIMER: if (f->a && now < f->a) { if (!next_dead || f->a < next_dead) next_dead = f->a; } return newer(f->at, since) || (f->a && now >= f->a); case F_TTY: return newer(net_at, since); case F_MIC: if (!mic_on) return 0; if (mic_at() - mic_r >= 480) return 1; if (!next_dead || now + 4000000 < next_dead) next_dead = now + 4000000; return 0; case F_SOUND: if (snd_room() >= 4096) return 1; if (!next_dead || now + 4000000 < next_dead) next_dead = now + 4000000; return 0;
     case F_EPOLL: { Epoll *p = f->x; int i, r = newer(f->at, since); static int deep; if (deep > 4) return 1; deep++; for (i = 0; i < p->n; i++) { int k = p->e[i].fd; if (k >= d->n || d->f[k] != p->e[i].f || moved_(d, d->f[k], since, now)) r = 1; } deep--; return r; } } return 0;
 }
 static int stirred(Th *t, u64 now, int all) {
