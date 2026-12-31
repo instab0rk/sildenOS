@@ -66,8 +66,21 @@ static u8 *page(int n) { u8 *p; if (M.used + n > M.npages) return 0; p = M.pages
 static u64 *npt_leaf(u64 a) { u64 *t = M.npt; int s; for (s = 39; s > 21; s -= 9) { u64 *e = &t[a >> s & 511]; if (!*e) *e = (u64)page(1) | 7; t = (u64 *)(*e & 0xFFFFFFFFFF000ULL); } return &t[a >> 21 & 511]; }
 static int unit_of(u64 a) { if (a < M.low) return (int)(a / UNIT); if (a >= 1ull << 32 && a - (1ull << 32) < M.high) return (int)((a - (1ull << 32) + M.low) / UNIT); return -1; }
 static u64 *old_; static u32 nold;                                             /* memory of a Linux that has ended, kept for the next one */
+#ifdef NOJOIN                                                          /* a firmware that never joins them, for tests: they are lost */
+#define EDGE(p, n) ((void)(p))
+#else
+#define EDGE(p, n) page_free(p, n)
+#endif
 static u64 unit_get(void) {                                                   /* from the firmware, on a 2 MB border: ask for more, give back what sticks out */
-    u8 *p; u64 a, e; if (nold) return old_[--nold]; if (!(p = page_alloc(2 * UNIT - 4096))) return 0; a = ((u64)p + UNIT - 1) & ~(UNIT - 1); e = (u64)p + 2 * UNIT - 4096; if (a > (u64)p) page_free(p, a - (u64)p); if (e > a + UNIT) page_free((void *)(a + UNIT), e - a - UNIT); return a;
+    u8 *p; u64 a, e; if (nold) return old_[--nold]; if (!(p = page_alloc(2 * UNIT - 4096))) return 0; a = ((u64)p + UNIT - 1) & ~(UNIT - 1); e = (u64)p + 2 * UNIT - 4096; if (a > (u64)p) EDGE(p, a - (u64)p); if (e > a + UNIT) EDGE((void *)(a + UNIT), e - a - UNIT); return a;
+}
+/* so many units at once, for a Linux that gets all of its memory at the start. In pieces of 1 GB, or smaller ones when there are none: not every firmware joins what it gets back with what lies beside it,
+ * and then each unit from unit_get() costs twice as much */
+void *page_try(size_t n);
+static void gather(u32 want) {
+    u32 size = 512, i; u64 *b; if (want <= nold || !(b = calloc(want, 8))) return; memcpy(b, old_, nold * 8); free(old_); old_ = b;
+    while (nold < want && size) { u32 n = want - nold < size ? want - nold : size; u8 *p = page_try(n * UNIT + UNIT - 4096); u64 a, e; if (!p) { size /= 2; continue; } a = ((u64)p + UNIT - 1) & ~(UNIT - 1); e = (u64)p + n * UNIT + UNIT - 4096; if (a > (u64)p) EDGE(p, a - (u64)p); if (e > a + n * UNIT) EDGE((void *)(a + n * UNIT), e - a - n * UNIT); for (i = 0; i < n; i++) old_[nold++] = a + i * UNIT; }
+    klog("vm: %u of %u MB in large pieces\n", nold * 2, want * 2);
 }
 static int refill(int most) { int n = 0; while (M.npool < POOL && n < most) { u64 a = unit_get(); if (!a) break; lock(&M.mlock); if (M.npool < POOL) M.pool[M.npool++] = a, a = 0; unlock(&M.mlock); if (a) { page_free((void *)a, UNIT); break; } n++; } return n; }
 static u8 *give(int u) {
@@ -294,7 +307,7 @@ int vm_spare_free(void) { if (thread_id()) return 0; if (!nold) return disk_cach
 u64 vm_spare(void) { return nold * UNIT + disk_cached(); }
 static void vm_free(void) { pass_end(); vm_forget(); if (M.pages) page_free(M.pages, M.npages * 4096); free(M.ring); memset(&M, 0, sizeof M); }
 static int vm_memory(u64 mb) {
-    u64 total = (mb & ~1ULL) << 20; M.low = total > 3ull << 30 ? 3ull << 30 : total; M.high = total - M.low; M.nunit = (u32)(total / UNIT); if (!(M.unit = calloc(M.nunit, 8))) return 0;
+    u64 total = (mb & ~1ULL) << 20; M.low = total > 3ull << 30 ? 3ull << 30 : total; M.high = total - M.low; M.nunit = (u32)(total / UNIT); if (!(M.unit = calloc(M.nunit, 8))) return 0; if (pass_on || gpu_on()) gather(M.nunit + POOL);
     M.npages = 64 + MAXV * 8 + total / (512 * UNIT) + 16 + (pass_on ? 256 : 0); M.pages = page_alloc((M.npages + 1) * 4096); if (!M.pages) return 0; memset(M.pages, 0, M.npages * 4096); M.npt = (u64 *)page(1); refill(POOL); return M.npool == POOL;
 }
 static void msr_free(u32 m) { int o = m < 0x2000 ? 0 : m < 0xC0002000 ? 0x800 : 0x1000, b = (m & 0x1FFF) * 2; M.msrpm[o + b / 8] &= ~(3 << (b & 7)); }

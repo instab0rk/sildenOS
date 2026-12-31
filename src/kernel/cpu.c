@@ -223,6 +223,7 @@ int mapped(u64 a) { u64 *t = (u64 *)(cr3_() & PTE_ADDR); int l = cr4_() >> 12 & 
 /* ---- pages ---- */
 int vm_spare_free(void); u64 vm_spare(void);                    /* vm.c: memory of a Linux that has ended */
 void *page_alloc(size_t n) { if (thread_id()) return smp_page(0, n); { u64 a = 0, p = (n + 4095) / 4096; while (EFI_ERR(BS->AllocatePages(0, 2, p, &a))) { a = 0; if (!vm_spare_free()) return 0; } pages_used += p; return (void *)a; } }
+void *page_try(size_t n) { u64 a = 0, p = (n + 4095) / 4096; if (thread_id() || EFI_ERR(BS->AllocatePages(0, 2, p, &a))) return 0; pages_used += p; return (void *)a; }      /* the same, but nothing else is given up for it */
 void page_free(void *p, size_t n) { int i; if (thread_id()) { smp_page(p, n); return; } for (i = 0; i < 64; i++) if (region[i][0] == (u64)p) smp_forget(region[i][0], region[i][1] - region[i][0]), region[i][0] = region[i][1] = 0; n = (n + 4095) / 4096; pages_used -= n; BS->FreePages((u64)p, n); }
 void *code_alloc(size_t n) {
     u64 a = 0, p = n ? (n + 4095) / 4096 : 1; struct { void *Get, *Set; EFI_STATUS (*Clear)(void *, u64, u64, u64); } *ma;
