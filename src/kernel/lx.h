@@ -35,7 +35,7 @@ typedef struct { u64 a, n; } Iov;
 i64 sk_call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e, u64 g); int sk_ready(File *f); u32 sk_stamp(File *f), sk_at(File *f); void snd_main(int up); void sk_close(File *f); i64 sk_io(File *f, u64 a, u64 n, int write); int sk_has(File *f); void sk_start(void), sk_end(void), sk_chores(u64 now, u64 *next);
 /* lxwatch.c */
 i64 wt_new(int fl), wt_add(File *f, const char *path, u32 mask), wt_rm(File *f, int wd), wt_read(File *f, u64 a, u64 n); int wt_has(File *f); void wt_close(File *f), wt_tell(const char *p, u32 mask, u32 cookie, int dir), wt_moved(const char *a, const char *b);
-/* lxipc.c */
+int sk_line(File *f, int udp, char *b, int cap, int k); /* lxipc.c */
 i64 ipc_call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e); void ipc_end(int pid); u32 ipc_at(int id);
 void lxnet_pump(void); int lxnet_open(void);                                 /* main */
 #endif
