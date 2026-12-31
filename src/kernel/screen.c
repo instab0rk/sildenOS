@@ -810,10 +810,23 @@ static void glyph_clear(u32 *d, int w, const Cell *a, int dk) {
     u32 none[64], k = dk ? dark[C_BACK] : themes[cur].c[C_BACK], ink = dk ? dark[a->fg] : themes[cur].c[a->fg]; int r, i, fw = sys.fw; u8 *cov = letter(a->ch); if (a->bg != C_BACK || !cov) { glyph(d, w, a, dk ? -2 : -1); if (a->bg == C_BACK) for (r = 0; r < sys.fh; r++, d += w) for (i = 0; i < fw; i++) if (d[i] == k) d[i] = 0xff000000; return; }
     for (i = 0; i < fw; i++) none[i] = 0xff000000; for (r = 0; r < sys.fh; r++, d += w, cov += fw) soft_row(d, none, cov, fw, ink);
 }
+/* k empty pixels wide, one letter high, in the colour bg, or over the wallpaper from s on: the same as glyph() and glyph_wall() make of a space */
+static void blank(u32 *d, int w, int k, int bg, const u32 *s, int y0) {
+    int r, i, fh = sys.fh, per = fh >= 36 ? 6 : fh >= 24 ? 4 : 3; const u32 *lit = 0, *dim = 0;
+    for (r = 0; r < fh; r++, d += w) {
+        int dk = y0 >= 0 && scan && (y0 + r) % per == per - 1; const u32 *from = s ? dk ? 0 : s : dk ? dim : lit; if (s) s += wall_w;
+        if (from) { copy8(d, from, k >> 1); if (k & 1) d[k - 1] = from[k - 1]; continue; } if (s) { const u32 *p = s - wall_w; for (i = 0; i < k; i++) d[i] = (p[i] >> 1 & 0x7f7f7f) + (p[i] >> 2 & 0x3f3f3f); continue; }
+        { u32 c = dk ? dark[bg] : themes[cur].c[bg]; for (i = 0; i < k; i++) d[i] = c; } if (dk) dim = d; else lit = d;
+    }
+}
 /* the cells a[0..n) of row y, from column x on, into pixels: d, w numbers to a row. y0 as for glyph() */
 static void cells(u32 *d, int w, const Cell *a, int x, int n, int y, int y0) {
     int i, j, r, how, fw = sys.fw, fh = sys.fh, back = walled();
     for (i = 0; i < n; i = j) {
+        if (a[i].ch == ' ') {                                         /* most of a screen is empty: whole runs of it, not letter by letter. In a window the darker wallpaper; its edge, where both meet, goes the long way */
+            int bg = a[i].bg, wall = back && bg == C_BACK; how = wall ? tiles_wall(x + i, y) : 0; j = i; if (how < 3) for (; j < n && a[j].ch == ' ' && a[j].bg == bg && (!wall || tiles_wall(x + j, y) == how); j++);
+            if (j > i) { blank(d + i * fw, w, (j - i) * fw, bg, wall ? wall_px + (size_t)(y * fh + (how == 2 ? wall_h : 0)) * wall_w + (x + i) * fw : 0, y0); continue; }
+        }
         if (back && a[i].bg == C_BACK && a[i].ch != CV && !seat_sign(a[i].ch) && (how = tiles_wall(x + i, y))) { glyph_wall(d + i * fw, w, a + i, x + i, y, y0, how); j = i + 1; continue; }
         if (seat_sign(a[i].ch)) {
             int s_ = CV - a[i].ch; for (j = i + 1; j < n && a[j].ch == a[i].ch; j++); for (r = 0; r < fh; r++) { int px_ = (x + i - cvrs[s_].x) * fw, k = (j - i) * fw; u32 *s = cv_ons[s_] && px_ >= 0 ? seat_row(s_, (y - cvrs[s_].y) * fh + r) : 0, *q = d + r * w + i * fw; if (s) { copy8(q, s + px_, k >> 1); if (k & 1) q[k - 1] = s[px_ + k - 1]; } else { int c = themes[cur].c[C_BACK]; while (k--) *q++ = c; } } continue;
