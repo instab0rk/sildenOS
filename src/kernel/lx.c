@@ -142,7 +142,7 @@ static int ready(File *f) {
     case F_PIPE: if (f->sub & 1) return (f->p->n ? 1 : 0) | (f->p->writers ? 0 : 16); return (f->p->cap - f->p->n >= 4096 ? 4 : 0) | (f->p->readers ? 0 : 8);
     case F_SOCK: return sk_ready(f);
     case F_SOUND: return snd_room() >= 4096 ? 4 : 0;
-    case F_EVENT: return (f->a ? 1 : 0) | 4; case F_TIMER: return f->a && now_ns() >= f->a ? 1 : 0;
+    case F_WATCH: return wt_has(f) ? 1 : 0; case F_EVENT: return (f->a ? 1 : 0) | 4; case F_TIMER: return f->a && now_ns() >= f->a ? 1 : 0;
     case F_EPOLL: { int ep_any(File *f), r; static int deep; if (deep > 4) return 0; deep++; r = ep_any(f); deep--; return r ? 1 : 0; }      /* one can be in another, or in itself */
     } return 5;
 }
@@ -158,6 +158,7 @@ static i64 rd(File *f, u64 a, u64 n, i64 at) {
     case F_TTY: if (cur->pgid != T.fgpg && T.fgpg) return -EIO; for (; done < n && T.ir != T.iw; done++) { u8 c = T.in[T.ir % IN]; if (T.lflag & 2 && done && T.in[(T.ir - 1) % IN] == '\n') break; if (!uput(cur->m, a + done, &c, 1)) return -EFAULT; T.ir++; } if (done) return (i64)done; if (T.eof) { T.eof--; return 0; } if (!(T.lflag & 2) && !T.cc[6]) return 0; return WAITS(f);
     case F_PIPE: if (!(f->sub & 1)) return -EBADF; if (!f->p->n) return f->p->writers ? WAITS(f) : 0; return pipe_get(f->p, a, n);
     case F_SOCK: return sk_io(f, a, n, 0);
+    case F_WATCH: return wt_read(f, a, n);
     case F_EVENT: if (n < 8) return -EINVAL; if (!f->a) return WAITS(f); { u64 x = f->sub ? 1 : f->a; f->a -= x; lx_poke(&f->at); return PUT(a, x) ? 8 : -EFAULT; }
     case F_TIMER: if (n < 8) return -EINVAL; if (!f->a || now_ns() < f->a) return WAITS(f); { u64 x = 1; if (f->b_) x = (now_ns() - f->a) / f->b_ + 1, f->a += x * f->b_; else f->a = 0; return PUT(a, x) ? 8 : -EFAULT; }
     } (void)r; return -EINVAL;
@@ -165,7 +166,7 @@ static i64 rd(File *f, u64 a, u64 n, i64 at) {
 static i64 wr(File *f, u64 a, u64 n, i64 at) {
     u8 b[1024]; u64 done = 0, k; if (!n) return 0; if (!(f->flags & 3) && f->kind != F_TTY) return -EBADF;
     switch (f->kind) {
-    case F_NODE: { u64 p = at >= 0 ? (u64)at : f->flags & 0x400 ? f->node->size : f->pos; if (f->node->seals & 24) return -EPERM; if (f->node->seals & 4 && p + n > f->node->size) return -EPERM; while (done < n) { u64 q; k = PG - ((p + done) & (PG - 1)); if (k > n - done) k = n - done; if (p + done + k > 1ULL << 38) return done ? (i64)done : -27; if (!(q = node_page(f->node, (p + done) / PG, 1))) return done ? (i64)done : -28; if (!uget(cur->m, (u8 *)q + ((p + done) & (PG - 1)), a + done, k)) return done ? (i64)done : -EFAULT; done += k; if (p + done > f->node->size) f->node->size = p + done; } node_touch(f->node, p, done); f->node->dirty = 1; f->node->mtime = lx_wall0 / 1000 + now_ns() / 1000000000; if (at < 0) f->pos = p + done; return (i64)done; }
+    case F_NODE: { u64 p = at >= 0 ? (u64)at : f->flags & 0x400 ? f->node->size : f->pos; if (f->node->seals & 24) return -EPERM; if (f->node->seals & 4 && p + n > f->node->size) return -EPERM; while (done < n) { u64 q; k = PG - ((p + done) & (PG - 1)); if (k > n - done) k = n - done; if (p + done + k > 1ULL << 38) return done ? (i64)done : -27; if (!(q = node_page(f->node, (p + done) / PG, 1))) return done ? (i64)done : -28; if (!uget(cur->m, (u8 *)q + ((p + done) & (PG - 1)), a + done, k)) return done ? (i64)done : -EFAULT; done += k; if (p + done > f->node->size) f->node->size = p + done; } node_touch(f->node, p, done); f->node->dirty = 1; f->a = 1; if (f->path) wt_tell(f->path, 2, 0, 0); f->node->mtime = lx_wall0 / 1000 + now_ns() / 1000000000; if (at < 0) f->pos = p + done; return (i64)done; }
     case F_NULL: case F_ZERO: case F_RANDOM: return (i64)n; case F_FULL: return -28;
     case F_TTY: while (done < n && T.ow - T.or_ < OUT) { u32 w = T.ow % OUT; k = OUT - (T.ow - T.or_); if (k > OUT - w) k = OUT - w; if (k > n - done) k = n - done; if (!uget(cur->m, T.out + w, a + done, k)) return done ? (i64)done : -EFAULT; T.ow += (u32)k; done += k; } return done ? (i64)done : WAITS(f);
     case F_SOUND: return snd_write(f, a, n);
@@ -240,7 +241,7 @@ static i64 do_poll(u64 a, u32 n) { u32 i; int c = 0; if (n > NFD) return -EINVAL
 static i64 do_select(int n, u64 r, u64 w, u64 e) { u64 in[3][16], out[3][16], a[3]; int i, k, c = 0, by; if (n < 0 || n > NFD) return -EINVAL; by = (n + 63) / 64 * 8; a[0] = r; a[1] = w; a[2] = e; memset(in, 0, sizeof in); memset(out, 0, sizeof out); for (k = 0; k < 3; k++) if (a[k] && !uget(cur->m, in[k], a[k], by)) return -EFAULT; for (i = 0; i < n; i++) { int q = 0; File *f; for (k = 0; k < 3; k++) q |= (int)(in[k][i / 64] >> i % 64 & 1) << k; if (!q) continue; if (!(f = fd_of(i))) return -EBADF; { int y = ready(f); if (q & 1 && y & 17) out[0][i / 64] |= 1ULL << i % 64, c++; if (q & 2 && y & 12) out[1][i / 64] |= 1ULL << i % 64, c++; } } if (!c && !late()) return BLOCK; for (k = 0; k < 3; k++) if (a[k] && !uput(cur->m, a[k], out[k], by)) return -EFAULT; return c; }
 typedef struct { int n, cap; struct { File *f; int fd; u32 ev; u64 data; u32 last, stamp; } *e; } Epoll;      /* a file that is closed leaves it by itself: what is watched is looked up again by its number */
 /* changes whenever something new has come: who asked to be told once (EPOLLET) is told again then */
-static u32 stamp(File *f) { return f->kind == F_PIPE ? f->p->moved : f->kind == F_SOCK ? sk_stamp(f) : f->kind == F_EVENT ? (u32)f->ntext : 0; }
+static u32 stamp(File *f) { return f->kind == F_PIPE ? f->p->moved : f->kind == F_SOCK ? sk_stamp(f) : f->kind == F_EVENT || f->kind == F_WATCH ? (u32)f->ntext : 0; }
 static u32 ep_look(Epoll *p, int i) { File *f = fd_of(p->e[i].fd); int r; if (f != p->e[i].f) { p->e[i] = p->e[--p->n]; return ~0u; } r = ready(f); if (r & 1) r |= 64; if (r & 4) r |= 256; if (r & 16) r |= 0x2000; return (u32)r & (p->e[i].ev | 24); }
 int ep_any(File *f) { Epoll *p = f->x; int i; for (i = 0; i < p->n; i++) { u32 r = ep_look(p, i); if (r == ~0u) i--; else if (r) return 1; } return 0; }
 static i64 ep_wait(File *f, u64 a, int max) { Epoll *p = f->x; int i, c = 0; if (f->kind != F_EPOLL || max < 1) return -EINVAL; for (i = 0; i < p->n && c < max; i++) { u32 r = ep_look(p, i), had; u8 b[12]; if (r == ~0u) { i--; continue; } had = p->e[i].last; p->e[i].last = r; { u32 s = stamp(p->e[i].f); if (p->e[i].ev >> 31 && s == p->e[i].stamp) r &= ~had; p->e[i].stamp = s; } if (!r) continue; *(u32 *)b = r; *(u64 *)(b + 4) = p->e[i].data; if (!uput(cur->m, a + c * 12, b, 12)) return -EFAULT; if (p->e[i].ev >> 30 & 1) p->e[i].ev = 0; c++; } if (c) return c; return late() ? 0 : BLOCK; }
@@ -284,7 +285,7 @@ static i64 lx_mremap(u64 a, u64 n, u64 n2, int fl, u64 to) {
 }
 static i64 lx_ioctl(int fd, u32 q, u64 a) {
     File *f = fd_of(fd); int x; if (!f) return -EBADF; if (q == 0x5421) { if (!GET(x, a)) return -EFAULT; f->flags = x ? f->flags | 0x800 : f->flags & ~0x800; return 0; } if (q == 0x5451) { cur->fd->cloexec[fd] = 1; return 0; } if (q == 0x5450) { cur->fd->cloexec[fd] = 0; return 0; }
-    if (q == 0x541B) { x = f->kind == F_TTY ? (int)(T.iw - T.ir) : f->kind == F_SOUND ? snd_left() : f->kind == F_SOCK ? sk_has(f) : f->p && f->sub & 1 ? f->p->n : f->kind == F_NODE ? (int)(f->node->size - f->pos) : -1; if (x < 0) return -ENOTTY; return PUT(a, x) ? 0 : -EFAULT; }
+    if (q == 0x541B) { x = f->kind == F_TTY ? (int)(T.iw - T.ir) : f->kind == F_WATCH ? wt_has(f) : f->kind == F_SOUND ? snd_left() : f->kind == F_SOCK ? sk_has(f) : f->p && f->sub & 1 ? f->p->n : f->kind == F_NODE ? (int)(f->node->size - f->pos) : -1; if (x < 0) return -ENOTTY; return PUT(a, x) ? 0 : -EFAULT; }
     if (f->kind != F_TTY) return -ENOTTY;
     switch (q) {
     case 0x5401: { struct { u32 f[4]; u8 line, cc[19]; } t; memset(&t, 0, sizeof t); t.f[0] = T.iflag; t.f[1] = T.oflag; t.f[2] = T.cflag; t.f[3] = T.lflag; memcpy(t.cc, T.cc, 19); return PUT(a, t) ? 0 : -EFAULT; }
@@ -353,6 +354,7 @@ static i64 sys_(int nr, u64 a, u64 b, u64 c, u64 d, u64 e, u64 g) {
     case 319: if (b & ~31ULL || b & 4) return -EINVAL; /* no huge pages. Chromium asks with every bit set, to see whether nonsense is refused */ if ((r = ustr(cur->m, p, a, 250)) < 0) return r; { Node *n = mem_node(); if (!n || !(f = file_new(F_NODE))) return -ENOMEM; f->node = n; n->seals = b & 2 ? 0 : 1; f->flags = 2; snprintf(p2, sizeof p2, "/memfd:%s (deleted)", p); f->path = strdup(p2); return fd_put(f, 0, b & 1); }
     case 188: case 189: case 190: case 191: case 192: case 193: case 194: case 195: case 196: case 197: case 198: case 199: return -95;                              /* no extended attributes */
     case 41: case 42: case 43: case 44: case 45: case 46: case 47: case 48: case 49: case 50: case 51: case 52: case 53: case 54: case 55: case 288: case 299: case 307: return sk_call(nr, a, b, c, d, e, g);
+    case 253: b = 0; a = 0; case 294: return wt_new((int)a); case 254: if ((r = ustr(cur->m, p2, b, sizeof p2)) < 0) return r; FD(a); if ((r = path_at(-100, b, p, sizeof p, 0)) < 0) return r; return wt_add(f, p, (u32)c); case 255: FD(a); return wt_rm(f, (int)b);
     case 435: { u64 v[11]; if (b < 64 || b > 4096) return -EINVAL; memset(v, 0, sizeof v); if (!uget(cur->m, v, a, b > 88 ? 88 : b)) return -EFAULT; if (cur->first) { r = v[5] ? lx_clone(v[0] | v[4], v[5] + v[6], v[3], v[2], v[7]) : lx_clone(v[0] | v[4], 0, v[3], v[2], v[7]); if (r > 0 && v[0] & 0x4000) { cur->bits = (u64)r; return BLOCK; } return r; } return cur->woken ? (cur->woken = 0, (i64)cur->bits) : BLOCK; }
     case 140: return 20; case 251: return 0; case 252: return 4 << 13; case 324: return 0;
     } if (trace_) klog("lx %d: call %d is not known\n", cur->tid, nr); return -ENOSYS;

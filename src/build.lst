@@ -33,6 +33,7 @@ kernel/lxfs.c
 kernel/lx.c
 kernel/claude.c
 kernel/lxsock.c
+kernel/lxwatch.c
 kernel/wl.c
 kernel/fox.c
 kernel/login.c

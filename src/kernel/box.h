@@ -32,7 +32,7 @@ int ucopy(Mm *m, void *own, u64 a, u64 n, int out); int uget(Mm *m, void *own, u
 typedef struct { u8 *b; int cap, r, n, readers, writers; u32 moved, at; } Pipe;             /* a ring */
 typedef struct { char name[256]; u64 no; int type; } Ent;
 typedef struct File { int refs, kind, flags, sub; u64 pos; Node *node; Pipe *p, *q; char *path, *text; int ntext; Ent *ent; int nent; void *x; u64 a, b_; u32 at; } File;      /* at (also of a pipe): lx_poke */
-enum { F_NODE = 1, F_DIR, F_TTY, F_PIPE, F_NULL, F_ZERO, F_RANDOM, F_FULL, F_TEXT, F_EVENT, F_EPOLL, F_TIMER, F_SOCK, F_SOUND };
+enum { F_NODE = 1, F_DIR, F_TTY, F_PIPE, F_NULL, F_ZERO, F_RANDOM, F_FULL, F_TEXT, F_EVENT, F_EPOLL, F_TIMER, F_SOCK, F_SOUND, F_WATCH };
 enum { L_NONE, L_IMG, L_HOME, L_MEM, L_DEV, L_PROC };
 typedef struct { int where, type, up; char path[1024]; SqNode sq; Node *node; u64 size, no; i64 mtime; u32 mode; } Loc;      /* type as in SqNode, 0: not there. up: the folder it would be in is there */
 int lxfs_start(char *why, int n); void lxfs_end(void); int lx_find(Loc *l, const char *path, int follow); i64 lx_open(const char *path, int flags, int mode, File **o); void lx_close(File *f); File *file_new(int kind); int lx_list(File *f);
