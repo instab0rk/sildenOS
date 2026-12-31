@@ -1142,8 +1142,8 @@ Right-click, click or tap on a part of the top bar for its menu: the network (Wi
 processor and memory, heat, battery, the clock, and the rest of the bar (new terminal, search, settings). A dot marks what is in force now. The arrow keys
 and Enter work in a menu too; Esc or a click beside it closes it.
 
-The power symbol at the right end, or **Start+P**, opens a window in the middle: LOCK, SLEEP, RESTART and POWER OFF, with the arrow keys and Enter, their
-first letters (L, S, R, P) or a click. With unsaved changes in the editor, restarting and switching off ask once more; sleep keeps them.
+The power symbol at the right end, or **Start+P**, opens a window in the middle: LOCK, SLEEP, RESTART and POWER OFF, and LOOK FOR KEYBOARDS, with the arrow keys and Enter, their
+first letters (L, S, R, P, K) or a click. With unsaved changes in the editor, restarting and switching off ask once more; sleep keeps them.
 
 The menus are in `src/live/menus.wren`. `ui.wren` says where the parts of the bar are, with `Screen.hotspot(x, y, w, h, "network")`. Test: `tests/vm/topbar.py`.
 
@@ -1239,7 +1239,7 @@ the search, and SETTINGS under Sound).
 - **What has a switch**: ways out for sound, the Bluetooth chip and everything that is paired, Wi-Fi, the network cable, keyboards, mice, the touchpad, touch on the screen, each of two screens, and the other drives (off: no longer in `/drives`; a USB
   drive is ejected). Nothing on a drive is changed. Paired headphones that are switched off are let go, turned away and not called.
 - **What has none**: the disk of sildenOS, the only screen, and what nothing uses anyway: cameras, HDMI sound. The microphone of Bluetooth headphones is listed as off and stays off, see Bluetooth.
-- It asks first when it is the only keyboard, or when the test link runs over that network. When the other keyboard goes away, one that was switched off works again until there is another, unless you had said yes to that question.
+- It asks first when it is the only keyboard, or when the test link runs over that network. When the other keyboard goes away, one that was switched off works again until there is another, unless you had said yes to that question. The receiver of a mouse, which often says that it is a keyboard too, only counts as another one when somebody has typed on it.
 - Two USB keyboards of the same model count as one, also two mice.
 - **Safe mode and the installer take no notice** of what was switched off: press S at the splash screen, then everything is on. The list is `/system/devices.cfg`; deleting it switches all of that on again.
 - Files: `src/kernel/devices.c`, `src/live/devices.wren`. Test: `tests/vm/devices.py`, and for headphones `tests/vm/bluetooth.py wheel`.
@@ -1268,6 +1268,20 @@ second to notice them. `keyboard` lists them. `keyboard usb firmware` leaves the
 mice), `keyboard usb own` takes them back. A PC
 that starts fast may leave its USB ports asleep; they are woken behind the splash screen, and left alone after a start that stopped there. The installer and safe mode always use the firmware's: there the key next to Z types `'` and `*`, so use
 AltGr+, and AltGr+. for `<` and `>`. Keys for the volume on a USB keyboard, and tablets, do not work yet. Test: `tests/vm/usb.py`.
+
+**A keyboard that is plugged in and stays dead.** The firmware looks at a port once when something changes there. A keyboard that is not ready with its first answers by then, or a plug that makes bad contact for a moment, is forgotten, and only pulling it
+out helps. So sildenOS watches the ports itself (`src/kernel/usbport.c`): when nothing new has shown up four seconds after something was plugged in, the port is reset, up to eight times in three and a half minutes, by the
+firmware first and then without it. At the third time the whole controller is started anew instead, but only when no keyboard types and nothing but keyboards, unused receivers and hubs hang there. A port of a hub is reset too while there is no
+keyboard. A drive, a network adapter, Bluetooth and whatever works is never touched, nor anything at super speed (USB 3). Something at high speed that the firmware shows nothing of could be a slow drive or a keyboard: it is given 15 seconds, and reset only while no
+keyboard works. What the firmware does show, but what does not start in sildenOS, is tried again after 2, 4, 8 and more seconds, and reset in between.
+
+- **With the mouse alone:** click on ⏻ at the right end of the top bar, then on LOOK FOR KEYBOARDS (the same as `keyboard usb again`). It takes up everything anew on which nobody has typed; mice may stand still for a second or two. RESTART and POWER OFF are there too. On the
+  lock screen the same is offered to click on when no keyboard answers. The search, SETTINGS and the tabs can be clicked as well, but there is no keyboard on the screen yet.
+- **What happened:** `log usb` has a line for everything that is plugged in or out, what the firmware showed of it, with its parts, and each step that was tried. After a restart: `log last usb`. `keyboard` shows what is being tried just now.
+- Lines worth looking for: `the firmware has shown nothing new` (it does not see the keyboard, and the port is reset), `the firmware keeps it`, `cannot be listened to` or `description cannot be read` (it sees it, sildenOS gets no keys from it),
+  and no line at all after plugging it in (the controller itself saw nothing: the plug, the cable or the port).
+- Keyboards that have no simple report, only one of their own, work too, also with keys and a mouse in one part.
+- Test: `tests/vm/kbdswap.py` (needs a QEMU with usb-redir).
 
 Receivers of mice and game controllers are often a keyboard too, and some send their reports in a way of their own although the simple one was asked for: the device's description says how to read them. A Shift, Ctrl, Alt or
 Start key that one device holds for 20 seconds no longer counts once you type on another; `log usb` says which device it was, and `keyboard` which one holds such a key now. If typing goes wrong, press and let go Shift, Ctrl, Alt,

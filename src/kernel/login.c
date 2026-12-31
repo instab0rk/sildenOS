@@ -35,7 +35,7 @@ static const char *const day[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "
 static const char *const big[] = { "███ ", " █  ", "███ ", "███ ", "█ █ ", "███ ", "███ ", "███ ", "███ ", "███ ", "  ",   "█ █ ", "██  ", "  █ ", "  █ ", "█ █ ", "█   ", "█   ", "  █ ", "█ █ ", "█ █ ", "█ ",
     "█ █ ", " █  ", "███ ", "███ ", "███ ", "███ ", "███ ", "  █ ", "███ ", "███ ", "  ",   "█ █ ", " █  ", "█   ", "  █ ", "  █ ", "  █ ", "█ █ ", "  █ ", "█ █ ", "  █ ", "█ ",   "███ ", "███ ", "███ ", "███ ", "  █ ", "███ ", "███ ", "  █ ", "███ ", "███ ", "  " };
 void clock_big(int y) { Clock c = now(); int i, k, d[5]; d[0] = c.hour / 10; d[1] = c.hour % 10; d[2] = 10; d[3] = c.min / 10; d[4] = c.min % 10; for (i = 0; i < 5; i++) { int px = (sys.cols - 17) / 2; for (k = 0; k < 5; k++) text(px, y + i, C_HI, C_BACK, "%s", big[i * 11 + d[k]]), px += d[k] == 10 ? 2 : 4; } }
-void lock_draw(void) {
+int hid_keys(void); void usbhid_again(void); void lock_draw(void) {
     int w = 46, x = (sys.cols - w) / 2, y = sys.rows / 2 - 3, i, k; Clock c = now(); char t[120]; static const char *const head[] = { "", "WELCOME TO sildenOS", "NEW PASSWORD", "REMOVE THE PASSWORD", "NEW NAME", "IS IT YOU?" };
     void side_lock(void); side_lock(); hotspot_clear(); scroll_off(); fill(rect(0, 0, sys.cols, sys.rows), ' ', C_TEXT, C_BACK);
     if (kind == ENTER_) {
@@ -50,6 +50,7 @@ void lock_draw(void) {
     }
     y += nf * 4; if (ticks_ms() < wait_until) { snprintf(t, sizeof t, "Wrong password. Next try in %d s", (int)((wait_until - ticks_ms()) / 1000) + 1); mid(y, C_BAD, t); } else if (msg[0]) mid(y, C_BAD, msg);
     if (kbd_caps) mid(y + 1, C_GW, "Caps Lock is on");
+    if (kind == ENTER_ && !hid_keys() && !sys.safemode) { const char *c = "No keyboard answers. A click here looks for one again"; int n = mid(sys.rows - 4, C_GW, c); hotspot(rect((sys.cols - n) / 2, sys.rows - 4, n, 1), K_F9); }      /* a new one that stays dead, and nothing else to click on */
     snprintf(t, sizeof t, "Keyboard: %s    %s", sys.keymap, kind == ENTER_ ? fp_lock_can() ? "Enter: go on, or lay a finger on the reader" : "Enter: go on" : nf > 1 ? "Tab: next field    Enter: go on    Esc: not now" : "Enter: go on    Esc: back"); mid(sys.rows - 2, C_SUB, t);
     { int f, m, p = battery(&f, &m); if (p >= 0) { snprintf(t, sizeof t, "BAT %d%%%s", p, f & 1 ? " charging" : ""); text(sys.cols - (int)strlen(t) - 2, 0, p <= 15 && !(f & 1) ? C_BAD : C_SUB, C_BACK, "%s", t); } }
     flush();
@@ -77,7 +78,7 @@ static int form(int k) {
     locked = 1; (*nobreak)++; klog(k == ENTER_ ? "LOGIN locked\n" : "LOGIN form %d\n", k); popup_close(); set_status(C_TEXT, "Ready"); if (k == ENTER_) fp_lock(1);
     for (;;) {
         Key e; char *s = F[cur].s; lock_draw(); e = getkey(wren_tick()); brk_flag = 0; if (k == ENTER_ && testlink_unlock()) { r = 1; break; } if (k == ENTER_) { const char *t; if (fp_unlock(&t)) { r = 1; break; } if (*t) say(t); } if (!e.ch && !e.key) continue;
-        if (e.key >= K_F1 && e.key < K_F1 + nf) { cur = e.key - K_F1; continue; } if (e.key == K_ESC) { if (k != ENTER_) break; s[0] = 0; msg[0] = 0; continue; }
+        if (e.key == K_F9 && k == ENTER_ && !hid_keys()) { usbhid_again(); say("Looking for keyboards again. Try to type in a few seconds"); continue; } if (e.key >= K_F1 && e.key < K_F1 + nf) { cur = e.key - K_F1; continue; } if (e.key == K_ESC) { if (k != ENTER_) break; s[0] = 0; msg[0] = 0; continue; }
         if (e.key == K_DOWN || (e.ch == 9 && !e.shift)) { cur = (cur + 1) % nf; continue; } if (e.key == K_UP || e.ch == 9) { cur = (cur + nf - 1) % nf; continue; }
         if (e.key || e.alt || e.logo) continue; l = (int)strlen(s);
         if (e.ch == '\n') { if (done_()) { r = 1; break; } continue; } if (e.ctrl) { if (e.ch == 'u' || e.ch == 8) s[0] = 0; continue; }

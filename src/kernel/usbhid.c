@@ -155,7 +155,7 @@ static Hid *of(EFI_HANDLE h) { int k; for (k = 0; k < MOST; k++) if (hid[k].u &&
 int hid_works(u64 dev) { int k, r = 0; for (k = 0; k < MOST; k++) if (hid[k].u && hid[k].dev == dev) r |= (hid[k].n != 0) | hid[k].typed << 1; return r; }
 void hid_leave(u64 dev) { int k; for (k = 0; k < MOST; k++) if (hid[k].u && hid[k].dev == dev) leave(&hid[k]); }
 /* how many keyboards there are. The keyboard part of a mouse's receiver only counts once somebody typed on it */
-int hid_keys(void) { int k, j, n = kbd_own(); for (k = 0; k < MOST; k++) if (hid[k].u && hid[k].kind & KEYS && !hid[k].off) { for (j = 0; j < MOST && !(hid[j].u && hid[j].dev == hid[k].dev && hid[j].kind & MOUSE); j++); n += hid[k].typed || j == MOST; } for (; k < MOST + AIR; k++) n += hid[k].kind & KEYS; return n; }
+int kbd_own(void); int hid_keys(void) { int k, j, n = kbd_own(); for (k = 0; k < MOST; k++) if (hid[k].u && hid[k].kind & KEYS && !hid[k].off) { for (j = 0; j < MOST && !(hid[j].u && hid[j].dev == hid[k].dev && hid[j].kind & MOUSE); j++); n += hid[k].typed || j == MOST; } for (; k < MOST + AIR; k++) n += hid[k].kind & KEYS; return n; }
 /* resets a device that has nothing but keys and the like, when nothing of it works; the firmware gives it its number again */
 static void anew(Part *p, const char *what) {
     int i; EFI_STATUS r; u64 t = ticks_ms(); for (i = 0; i < nparts; i++) if (part[i].dev == p->dev && part[i].cls != 3) return; if (hid_works(p->dev) || !p->u->Reset || !mapped((u64)p->u->Reset)) return; hid_leave(p->dev); r = p->u->Reset(p->u);
@@ -182,8 +182,6 @@ static void look(u64 t) {
         if (p->tries >= most) { p->state = 1; if (p->cls == 3) BS->ConnectController(p->h, 0, 0, 1); }
     }
 }
-/* the firmware's word for it was not enough, or somebody wants it (the power window, keyboard usb again): everything that nobody typed on is taken up anew */
-void usbhid_again(void) { int k; if (off_ || sys.installer || sys.safemode) return; for (k = 0; k < nparts; k++) part[k].state = part[k].tries = part[k].stumbles = 0, part[k].next = 0; for (k = 0; k < MOST; k++) if (hid[k].u && hid[k].kind & KEYS && !hid[k].typed) leave(&hid[k]); usbport_again(); }
 
 /* Once, behind the splash screen. A firmware that never comes back from it would keep the PC from starting: so there is a note on the disk meanwhile, and the start after that leaves it out */
 static int ctls = -1, woke; static const char TRY[] = "/system/usb.try"; int usb_wake(int *ms);
@@ -191,6 +189,8 @@ static void wake(void) {
     if (exists(TRY)) { klog("usb: the last start stopped while the USB ports were started, so they are left alone (keyboard usb own: once more)\n"); ctls = -2; return; }
     if (!sys.readonly) write_file(TRY, "1\n", 2); ctls = usb_wake(&woke); if (!sys.readonly) remove_path(TRY); klog("usb: %d controllers, %d ms\n", ctls, woke);
 }
+/* the firmware's word for it was not enough, or somebody wants it (the power window, keyboard usb again): everything that nobody typed on is taken up anew */
+void usbhid_again(void) { int k; if (off_ || sys.installer || sys.safemode) return; if (ctls < 0) remove_path(TRY), wake(); for (k = 0; k < nparts; k++) part[k].state = part[k].tries = part[k].stumbles = 0, part[k].next = 0; for (k = 0; k < MOST; k++) if (hid[k].u && hid[k].kind & KEYS && !hid[k].typed) leave(&hid[k]); usbport_again(); }
 /* from the main loop, and once before the first prompt */
 void usbhid_tick(void) {
     static u64 at; u64 t = ticks_ms(); EFI_GUID g = G_USBIO; int k; static int asked; if (sys.installer || sys.safemode) return; if (!rep && air_any() && !EFI_ERR(BS->CreateEvent(0x80000200, 16, again, 0, &rep))) BS->SetTimer(rep, 1, 100000); if (!asked) { char *c = read_file("/system/usb.cfg", 0); asked = 1; if (c && strstr(c, "firmware")) off_ = 1; free(c); if (!off_) wake(); } if (off_) return;

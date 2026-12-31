@@ -33,6 +33,8 @@ void usbport_place(Part *p) {
 }
 void usbport_where(Part *p, char *o, int n) { if (p->ctl < 0) snprintf(o, n, ", at a port that is not known"); else snprintf(o, n, " at port %d of %02x:%02x.%d", p->port + 1, ct[p->ctl].b, ct[p->ctl].d, ct[p->ctl].f); }
 #define NAME(c) (c)->b, (c)->d, (c)->f
+static int quick(u32 s) { return (s >> 10 & 15) > 2; }                  /* high speed: hardly a keyboard, it may be a drive that takes its time. So it gets 15 s, and is left alone while a keyboard works. Super speed is never one */
+static int leave_be(u32 s) { return (s >> 10 & 15) > 3 || (quick(s) && hid_keys()); }
 static const char *fast(u32 s) { static const char *const v[] = { "speed not known yet", "full speed", "low speed", "high speed", "super speed", "super speed" }; s = s >> 10 & 15; return v[s < 6 ? s : 5]; }
 /* what has changed at the ports: only looks */
 static void sample(u64 t) {
@@ -44,12 +46,13 @@ static void sample(u64 t) {
 /* do the paths of the firmware lead to ports that have something? Then they can be believed */
 static int sure(int i) { int k, n = 0; for (k = 0; k < nparts; k++) if (part[k].ctl == i) { if (part[k].port >= ct[i].n || !(ct[i].op[0x100 + part[k].port * 4] & 1)) return 0; n++; } return n > 0; }
 /* is this part what was plugged in at port k of controller i? Also when the path of the firmware counts ports in its own way: then it is, unless it is explained by something else that was plugged in */
-static int came(Part *q, int i, int k, int known) { u64 s = ct[i].p[k].since; Port *o; if (q->born + 2000 < s) return 0; if (q->ctl < 0) return 1; if (q->ctl != i) return 0; if (!known || q->port == k || q->port >= ct[i].n) return 1; o = &ct[i].p[q->port]; return !(o->plug && q->born + 2000 >= o->plug); }
+static int came(Part *q, int i, int k, int known) { u64 s = ct[i].p[k].since; Port *o; if (q->born + 2000 < s) return 0; if (q->ctl < 0) return 1; if (q->ctl != i) return 0; if (!known || q->port == k || q->port >= ct[i].n) return 1; o = &ct[i].p[q->port]; return !(o->plug && q->born + 2000 >= o->plug && q->born < o->plug + 15000); }
 static int answers(Part *p) { u8 b[18]; return usb_ctl(p->u, 0x80, 6, 0x100, 0, b, 18) && (b[8] | b[9] << 8) == p->vid && (b[10] | b[11] << 8) == p->pid; }
 /* may the whole controller be started anew? Not with a drive, a network adapter, Bluetooth or anything but keys and hubs, nor when something works there. by: somebody asked for it: then a mouse may stand still for a second */
 static int free_(int i, int by) {
     static const EFI_GUID gb = G_BLK, gn = G_NET, gd = G_DP; Ctl *c = &ct[i]; EFI_DP *me = proto(c->h, gd); int k, j; u64 n, m; EFI_HANDLE *h; if (!me || xhci_uses(c->h, -1)) return 0;
     for (k = 0; k < nparts; k++) if (part[k].ctl == i) { if (part[k].cls != 3 && part[k].cls != 9) return 0; if (hid_works(part[k].dev) & (by ? 2 : 3)) return 0; } else if (part[k].ctl < 0) return 0;
+    for (k = 0; k < c->n; k++) { u32 s = c->op[0x100 + k * 4]; if (!(s & 1) || !quick(s)) continue; for (j = 0; j < nparts && !(part[j].ctl == i && part[j].port == k); j++); if (j == nparts) return 0; }      /* who knows what it is */
     for (j = 0; j < 2; j++) { EFI_GUID g = j ? gn : gb; int hit = 0; n = 0; if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) continue; for (m = 0; m < n; m++) hit |= below(proto(h[m], gd), me) > 0; BS->FreePool(h); if (hit) return 0; } return 1;
 }
 static void start(int i) { Ctl *c = &ct[i]; u64 t = ticks_ms(); int k; EFI_STATUS a, b; say("%02x:%02x.%d is started anew by the firmware", NAME(c)); a = BS->DisconnectController(c->h, 0, 0); b = BS->ConnectController(c->h, 0, 0, 1); c->seen = 0; for (k = 0; k < 32; k++) c->p[k].next = ticks_ms() + 6000; say("%02x:%02x.%d: %s, %s, %d ms", NAME(c), EFI_ERR(a) ? "not let go" : "let go", EFI_ERR(b) ? "not started" : "started", (int)(ticks_ms() - t)); }
@@ -75,13 +78,13 @@ void usbport_look(int slow) {
     static u64 at, alone; u64 t = ticks_ms(); int i, k, j; if (nct < 0) find(); if (!slow) { if (t - at >= 100) at = t, sample(t); return; }
     if (hid_keys()) alone = 0, helpless = 0; else if (!alone) alone = t;
     for (i = 0; i < nct; i++) { Ctl *c = &ct[i]; int known = sure(i); if (!c->seen || c->cap[0] == 0xffffffff || xhci_uses(c->h, -1) > 1) continue;
-        for (k = 0; k < c->n; k++) { Port *p = &c->p[k]; int any = 0, new_ = 0, odd = 0, ok = 1; u32 s; if (!p->since || t < p->next) continue; s = c->op[0x100 + k * 4]; if (s == 0xffffffff || !(s & 1)) continue; if (xhci_uses(c->h, k)) { p->since = 0; continue; }
+        for (k = 0; k < c->n; k++) { Port *p = &c->p[k]; int any = 0, new_ = 0, odd = 0, ok = 1; u32 s; if (!p->since || t < p->next) continue; s = c->op[0x100 + k * 4]; if (s == 0xffffffff || !(s & 1) || (quick(s) && t - p->since < 15000)) continue; if (leave_be(s) || xhci_uses(c->h, k)) { p->since = 0; continue; }
             for (j = 0; j < nparts; j++) { new_ |= came(&part[j], i, k, known); if (part[j].ctl == i && part[j].port == k) any = 1, odd |= part[j].cls != 3 && part[j].cls != 9; }
             if (new_) { if (p->tries) say("port %d of %02x:%02x.%d: the firmware has it now", k + 1, NAME(c)); p->since = 0; continue; }
             if (any) { if (odd) { p->since = 0; continue; } for (j = 0; j < nparts; j++) if (part[j].ctl == i && part[j].port == k) ok = ok && answers(&part[j]); if (ok && s & 2) { p->since = 0; continue; } if (p->tries < 1) { say("port %d of %02x:%02x.%d: what was there before does not answer", k + 1, NAME(c)); for (j = 0; j < nparts; j++) if (part[j].ctl == i && part[j].port == k) hid_leave(part[j].dev); } }
             if (!p->tries) say("port %d of %02x:%02x.%d: the firmware has shown nothing new for %d s (%x)", k + 1, NAME(c), (int)((t - p->since) / 1000), s);
             p->tries++; p->next = t + (p->tries < 4 ? 5000 : 30000); if (p->tries == 3 && !hid_keys() && free_(i, 0)) { start(i); break; }
-            if (p->tries == 4 && !hid_keys()) { helpless = 1; set_status(C_GW, "The keyboard does not start. Put it in once more, or click on the sign at the top left, LOOK FOR KEYBOARDS"); }
+            if (p->tries == 4 && !hid_keys()) { helpless = 1; set_status(C_GW, "The keyboard does not start. Put it in once more, or click on the power sign at the top right, LOOK FOR KEYBOARDS"); }
             if (p->tries > 8) { say("port %d of %02x:%02x.%d: given up, until it is pulled out", k + 1, NAME(c)); p->since = 0; continue; } kick(i, k, p->tries & 1 ? 0 : 1); } }
     if (alone && t - alone > 5000) hubs(t);
 }
@@ -89,7 +92,7 @@ void usbport_look(int slow) {
 void usbport_again(void) {
     int i, k, j; u64 t = ticks_ms(); say("looking for keyboards again: %d parts, %d keyboards", nparts, hid_keys()); lines = 0; helpless = 0; if (nct < 0) find(); sample(t);
     for (i = 0; i < nct; i++) { Ctl *c = &ct[i]; int known = sure(i), dead = 0; if (!c->seen || c->cap[0] == 0xffffffff || xhci_uses(c->h, -1) > 1) continue; if (free_(i, 1)) { start(i); continue; }
-        for (k = 0; k < c->n; k++) { int any = 0; if (!(c->op[0x100 + k * 4] & 1) || xhci_uses(c->h, k)) continue; for (j = 0; j < nparts; j++) any |= part[j].ctl == i && (part[j].port == k || !known); if (!any) c->p[k].since = t - 4000, c->p[k].next = 0, c->p[k].tries = 0, dead++; }
+        for (k = 0; k < c->n; k++) { int any = 0; u32 s = c->op[0x100 + k * 4]; if (!(s & 1) || leave_be(s) || xhci_uses(c->h, k)) continue; for (j = 0; j < nparts; j++) any |= part[j].ctl == i && (part[j].port == k || !known); if (!any) c->p[k].since = t - 4000, c->p[k].next = 0, c->p[k].tries = 0, dead++; }
         say("%02x:%02x.%d is not started anew: something else is in use there; %d ports with something that the firmware does not know", NAME(c), dead); }
 }
 int usbport_helpless(void) { return helpless; }
