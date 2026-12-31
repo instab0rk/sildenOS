@@ -23,8 +23,8 @@ void wt_tell(const char *p, u32 mask, u32 cookie, int dir) {
 /* a folder has another name now: who watches it, or something in it, goes on doing so */
 void wt_moved(const char *a, const char *b) { Ears *e; W *w; size_t k = strlen(a); for (e = ears; e; e = e->next) for (w = e->w; w; w = w->next) if (!strncmp(w->path, a, k) && (!w->path[k] || w->path[k] == '/')) { char t[2048]; snprintf(t, sizeof t, "%s%s", b, w->path + k); free(w->path); w->path = strdup(t); } }
 i64 wt_add(File *f, const char *path, u32 mask) {
-    Loc l; Ears *e = E(f); W *w; int r; if (f->kind != F_WATCH || !(mask & 0xFFF)) return -EINVAL; if ((r = lx_find(&l, path, mask & 0x2000000 ? 0 : 1))) return r; if (mask & 0x1000000 && l.type != 1) return -ENOTDIR;
-    for (w = e->w; w && strcmp(w->path, l.path); w = w->next); if (w) { w->mask = mask & 0x20000000 ? w->mask | (mask & 0xFFF) : mask & 0x80000FFF; return w->wd; } if (!(w = calloc(1, sizeof *w)) || !(w->path = strdup(l.path))) { free(w); return -ENOMEM; } w->wd = ++e->last; w->mask = mask & 0x80000FFF; w->next = e->w; e->w = w; return w->wd;
+    Loc l; Ears *e = E(f); W *w; int r, n = 0; if (f->kind != F_WATCH || !(mask & 0xFFF)) return -EINVAL; if ((r = lx_find(&l, path, mask & 0x2000000 ? 0 : 1))) return r; if (mask & 0x1000000 && l.type != 1) return -ENOTDIR;
+    for (w = e->w; w && strcmp(w->path, l.path); w = w->next) n++; if (w) { w->mask = mask & 0x20000000 ? w->mask | (mask & 0xFFF) : mask & 0x80000FFF; return w->wd; } if (n >= 65536) return -28; /* as many as /proc/sys/fs/inotify/max_user_watches says */ if (!(w = calloc(1, sizeof *w)) || !(w->path = strdup(l.path))) { free(w); return -ENOMEM; } w->wd = ++e->last; w->mask = mask & 0x80000FFF; w->next = e->w; e->w = w; return w->wd;
 }
 i64 wt_rm(File *f, int wd) { W *w; if (f->kind != F_WATCH) return -EINVAL; for (w = E(f)->w; w && w->wd != wd; w = w->next); if (!w) return -EINVAL; drop(E(f), w); return 0; }
 /* whole events, as many as fit */
