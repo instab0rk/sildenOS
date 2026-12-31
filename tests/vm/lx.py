@@ -34,7 +34,9 @@ static void waits(void) { int k, bad = 0; for (k = 0; k < 9; k++) { double a = a
     if (k == 5) t = in60(0), sem_timedwait(&s, &t); if (k == 6) poll(0, 0, 60); if (k == 7 || k == 8) { p.fd = timerfd_create(k == 7, 0); it.it_value = in60(k == 7); timerfd_settime(p.fd, TFD_TIMER_ABSTIME, &it, 0); read(p.fd, &n, 8); close(p.fd); }
     d = at(1) - a; if (d < 59 || d > 300) bad++, printf("waiting %d: %.0f ms\n", k, d); } printf("waits: %d wrong\n", bad); }
 static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER; static int sum; static void *work(void *a) { for (int i = 0; i < 1000; i++) { pthread_mutex_lock(&m); sum++; pthread_mutex_unlock(&m); } return a; }
+static void *poller(void *a) { struct pollfd p = { *(int *)a, POLLIN }; poll(&p, 1, -1); return 0; }
 int main(int c, char **v) {
+    if (c > 1 && !strcmp(v[1], "cancel")) { int i, n = 0, p[2]; pipe(p); for (i = 0; i < 20; i++) { pthread_t t; void *r = 0; pthread_create(&t, 0, poller, p); usleep(i * 1000); pthread_cancel(t); pthread_join(t, &r); n += r == PTHREAD_CANCELED; } printf("cancelled %d of 20\n", n); return 0; }
     char b[100]; int p[2], st, i; pthread_t t[4]; void *r; double x = 2;
     printf("hello from %s, %d arguments, root %.6f\n", v[0], c, sqrt(x));
     signal(SIGUSR1, on); raise(SIGUSR1); printf("signal %d\n", hits); signal(SIGSEGV, on); if (!sigsetjmp(jb, 1)) *(volatile int *)16 = 1; printf("caught %d\n", hits);
@@ -61,6 +63,7 @@ check('run /home/hello a b', 'hello from', *every)
 check('cat /home/made.txt', 'written by a program')
 check('run /home/hellod', 'hello from', *every)
 for i in range(4): check('run /home/hellod', 'hello from', 'waits: 0 wrong', 'timers: 40', 'ended with 42')      # again and again: nothing may be left over from the time before
+check('run /home/hellod cancel', 'cancelled 20 of 20')      # a thread that waits is ended by another one: Firefox does so when it ends
 check('lx ls -la /home', 'made.txt')
 check("lx bash -c 'for i in 1 2 3; do echo n$i; done | sort -r | tr n N; ls /usr/bin | wc -l'", 'N3', 'N2', 'N1')
 v.run('lx', '$ ', 90); v.shot('lx_shell'); v.run('echo $((6*7)) > /home/x.txt; cat /home/x.txt', '\n42', 30); v.run('sleep 100', None); time.sleep(2); v.key('ctrl', 'c'); v.run('echo still $?', 'still 130', 30); v.run('exit', '$ ', 30); print('  ok   its shell', flush=True)

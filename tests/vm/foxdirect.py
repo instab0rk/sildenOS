@@ -41,6 +41,7 @@ if 'look' in sys.argv:
 until(lambda: 'firefox: a picture' in v.text()[m:] or 'firefox: ended' in v.text()[m:], 200, 'a picture'); assert 'firefox: ended' not in v.text()[m:], clean(v.text())[-3000:]; print('      ', re.findall('firefox: a picture.*', v.text())[-1]); ok(f'Firefox {V} runs without a virtual machine'); time.sleep(12); shot('fd3')
 def past(): v.key('f5'); time.sleep(.5); v.key('ret'); time.sleep(2); v.key('alt', '2'); time.sleep(2)      # Firefox' own welcome covers everything the first time: Continue, then the second page
 v.key('f1'); time.sleep(1); v.run('web http://10.0.2.2/page', '$ '); until(lambda: blue(shot('fd4')) > .3 or past(), 90, 'the page from the terminal'); ok('web <address> opens the page')
+v.key('f1'); time.sleep(1); [(v.run('web http://10.0.2.2/quick%d' % i), time.sleep(.7), v.key('f1'), time.sleep(.5)) for i in range(3)]; until(lambda: all(any('/quick%d' % i in g for g in got) for i in range(3)), 60, 'three addresses one right after the other'); ok('addresses that come quickly are all opened'); v.run('web http://10.0.2.2/page', '$ '); time.sleep(6)
 time.sleep(2); v.type('Hei 123'); until(lambda: any('Hei%20123' in g for g in got), 30, 'typing'); ok('typing arrives'); v.key('ctrl', 'a'); time.sleep(.5); v.key('ctrl', 'c'); time.sleep(1)
 for i in range(10): v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': 'x', 'value': 50}}]); time.sleep(.05)
 for i in range(5):

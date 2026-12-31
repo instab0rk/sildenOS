@@ -44,6 +44,7 @@ The goal is an OS without a part that you cannot change. Do whatever you want wi
 - **Programs made for Linux**, run the same way, so far in the terminal: `lx` opens a shell, `claude connect` lets you use the PC from claude.ai/code.
 - **Tools for programmers**: `tools install` fetches git, gcc, make and Python. sildenOS can be built on sildenOS.
 - **STDfs**, the Silden Technology Drive file system, made for M.2 drives. Your files are on it: a power cut never leaves half a file, and damage is noticed. *It is new: keep copies.* The part the PC starts from stays on FAT32, because firmware reads nothing else.
+- **Swap space**, if you want it: `swap 8` lets Firefox, Steam and other programs for Linux use 8 GB of the disk when memory gets short, encrypted.
 
 ## Which PCs
 

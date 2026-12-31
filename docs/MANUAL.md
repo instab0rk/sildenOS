@@ -801,6 +801,36 @@ If it cannot be opened, sildenOS starts anyway, says why, and does not touch it.
 and the files are there again in a newer version. The system itself (`/efi`, `/system`, `/src`, Linux for Firefox) stays on FAT32, which is all that the firmware of a PC can read.
 There is no encryption and there are no snapshots of `/home` yet. On Linux, `tests/host/stdfs_look.c` lists, reads and checks such a disk.
 
+## Swap space
+
+What does not fit into the memory can go to the disk for a while. It is off until you switch it on, here or in SETTINGS (Power and cooling):
+
+| Command | |
+|---|---|
+| `swap 8` | 8 GB of the disk for it, now and after every start. 1 to 64 GB |
+| `swap` | how large it is, what uses it, and how much was written and read since the start |
+| `swap off` | brings everything back into the memory and gives the room on the disk back |
+
+- **Who uses it**: Firefox and other programs that were made for Linux (`run`, `lx`, the terminals), and Steam: when it is on at Steam's start, Steam's Linux gets a disk of its own for it, half of the room.
+  sildenOS itself always stays in the memory.
+- **When**: only when the memory gets short. As long as there is enough, nothing is written, so the SSD does not wear out from it.
+- **It is slower than memory**. It is good for tabs that nobody looks at. A program that needs more than there is, all the time, gets very slow. More memory is better.
+- When both are full, the program that wants more ends, and a notification says which one. The rest goes on.
+- It needs `/home` on STDfs (see above). At least 2 GB, and a twentieth of a large disk, stay free for your files; `swap` says how much it can have at most. `stdfs` counts its room as used.
+
+How it works (`src/kernel/swap.c` and `src/kernel/pager.c`):
+
+- **No file, no partition.** STDfs keeps free pieces of 1 MB out of use while swap space is on and says where they are (`stdfs_lend`). That is noted only in the memory. On the disk they are free room, so nothing
+  about them has to be written, a power cut can damage nothing, and no snapshot, update or copy ever contains them. After a start the room is simply taken anew.
+- **Encrypted** with AES-128, with a key that is made anew at each start and is never written anywhere. Each page has a sum in the memory, so that a page which comes back wrong ends its program and is never used.
+- **Which pages**: private memory that one program has for itself and has not used for a while; the processor notes what is used. Pages of nothing but zeros are given up without writing. What came back and was not
+  changed is not written again. Memory that programs share, also after a fork, files and page tables stay.
+- Only the main core can use the disk. A thread that needs a page sleeps until the main core has read it, and the other threads go on. Pages go out through 12 MB of buffers.
+- `MemTotal`, `MemAvailable` and `SwapFree` in `/proc/meminfo` are true. Some of the memory (a fourteenth, at least 256 MB) stays free, so that Firefox does not begin to throw tabs away.
+- Not done: files in memory are not given back early, and memory that Firefox has already is not taken away for Steam's start.
+
+Test: `tests/vm/swap.py`.
+
 ## Upgrading an installed system
 
 `update` looks for a newer version on GitHub, shows what is new, and installs it after a `y`. The new version is the next snapshot (`update1`,

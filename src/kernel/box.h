@@ -9,13 +9,19 @@ typedef struct { u64 rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r
 typedef struct Node { struct Node *next; int refs, kind, dirty, gone; char *path; SqNode sq; u64 *pg, npg, size, no; i64 mtime; u32 mode; int seals, mapped; u64 kept; u8 *db; u64 ndb, nd; } Node;      /* pg: its contents in pages of 4 KB, each brought in when somebody wants it. db: a bit for each that was changed, nd: how many; mapped: a program writes to it directly, so nobody knows which */
 enum { N_IMG = 1, N_HOME, N_MEM };
 typedef struct { u64 s, e, off; int prot, flags; Node *node; } Vma;          /* flags: 1 shared, 2 grows down (a stack) */
-typedef struct Mm { int refs; u64 *top; Vma *v; int nv, cap; u64 brk0, brk, pages, next; } Mm;
+typedef struct Mm { int refs; u64 *top; Vma *v; int nv, cap; u64 brk0, brk, pages, next; struct Mm *nx; } Mm;
 struct Box; typedef struct Box Box;
 /* box.c */
 int box_able(char *why, int n); int box_on(void); void box_off(void);        /* this helper thread becomes one that programs can run on */
 void box_go(Cx *c, void *fpu, u64 fsbase, u64 gsbase, Mm *m, int us);        /* runs it until something happens (c->why), at most so many microseconds */
 void mm_quiet(Mm *m); void pg_trim(void); void box_nap(int us); void box_fpu(void *fpu);
 u64 pg_new(int zero); void pg_free(u64 p); void pg_ref(u64 p); u32 pg_refs(u64 p); void pg_drop(void); u64 pg_used(void); u64 box_addr(void);
+u32 pg_left(void); int pg_more(void); u32 pg_slot(u64 p); void pg_slot_set(u64 p, u32 slot); int pg_slots_clear(void); u64 pg_spare(void); void mm_out(Mm *m); int mm_after(Mm *m, u64 a); extern Mm *mm_first;      /* for pager.c. pg_left: free pages, without asking the firmware; pg_slot: 1 more than the slot whose state a page still has, 0: none; mm_first, nx: all programs' memories */
+/* pager.c: a page that is in the swap space leaves its slot in the page tables, not present, and not 0 */
+#define SWAPPED(s) (((u64)(s) + 1) << 12)
+#define IS_SWAPPED(x) ((x) && !((x) & 1))
+#define SLOT_OF(x) ((u32)((x) >> 12) - 1)
+void pager_need(void), pager_gone(Mm *m), pager_drop(u32 slot), pager_share(u32 slot); int pager_in(Mm *m, Vma *v, u64 a, u64 *t); extern int pager_wait; extern u64 pager_key;
 Mm *mm_new(void); void mm_free(Mm *m); Mm *mm_copy(Mm *m); u64 *mm_pte(Mm *m, u64 a, int make);
 int mm_fault(Mm *m, u64 a, int write, int exec); int mm_unmap(Mm *m, u64 a, u64 e); u64 mm_map(Mm *m, u64 a, u64 n, int prot, int flags, Node *f, u64 off); int mm_protect(Mm *m, u64 a, u64 e, int prot); Vma *mm_at(Mm *m, u64 a); u64 mm_room(Mm *m, u64 n);
 int ucopy(Mm *m, void *own, u64 a, u64 n, int out); int uget(Mm *m, void *own, u64 a, u64 n), uput(Mm *m, u64 a, const void *own, u64 n); int ustr(Mm *m, char *own, u64 a, int cap);

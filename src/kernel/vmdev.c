@@ -6,16 +6,17 @@
 #include "vm.h"
 #include "net.h"
 #include "pass.h"
-enum { BALLOON, ROOT, DATA, NET, KEYS, PTR, GPU, RNG, SHARE, SOUND, GAMES, ND = GAMES + 4 };      /* GAMES: drives of this PC that Steam finds games on, only to read */
+enum { BALLOON, ROOT, DATA, NET, KEYS, PTR, GPU, RNG, SHARE, SOUND, GAMES, SWAPD = GAMES + 4, ND };      /* GAMES: drives of this PC that Steam finds games on, only to read. SWAPD: a part of the swap space (swap.c) */
 u8 *share_in(void); u8 *share_ask(u32 n, u32 room, u32 *len); void share_end(void);
-static const u8 id_[ND] = { 5, 2, 2, 1, 18, 18, 16, 4, 9, 25, 2, 2, 2, 2 }, irq_[ND] = { 5, 9, 10, 11, 12, 14, 3, 6, 15, 7, 13, 13, 13, 13 }, nq_[ND] = { 3, 1, 1, 2, 2, 2, 2, 1, 1, 4, 1, 1, 1, 1 };
+static const u8 id_[ND] = { 5, 2, 2, 1, 18, 18, 16, 4, 9, 25, 2, 2, 2, 2, 2 }, irq_[ND] = { 5, 9, 10, 11, 12, 14, 3, 6, 15, 7, 13, 13, 13, 13, 13 }, nq_[ND] = { 3, 1, 1, 2, 2, 2, 2, 1, 1, 4, 1, 1, 1, 1, 1 };
+u64 swap_vm_open(void); void swap_vm_close(void); int swap_vm_rw(u64 p, u8 *b, u64 n, int write); void swap_vm_took(u64 t); static u32 grab(volatile u32 *p);
 typedef struct { u32 num, ready; u64 desc, avail, used; u16 last, done; } Q;
 typedef struct { u32 on, status, fsel, dsel, qsel, gen; volatile u32 isr, kick; u64 drv; Q q[4]; u8 cfg[256]; int sel, sub; } Dev;
 static Dev dev[ND]; static int running, scrw, scrh; static volatile int ilock;
 typedef struct { u8 *p; u32 n; int w; } Seg;                                 /* a piece of a request; w: Linux wants something written there */
 int xchg_(volatile int *p, int v); void pause_(void); u64 rdtsc_(void); void or_(volatile u32 *p, u32 v);
 
-static u64 offered(int i) { u64 f = 1ull << 32; if (i == BALLOON) f |= 1 << 5; if (i == ROOT) f |= 1 << 5 | 1 << 6 | 1 << 2; if (i == DATA) f |= 1 << 6 | 1 << 9 | 1 << 2; if (i == NET) f |= 1 << 5 | 1 << 16; if (i == SHARE) f |= 1; if (i >= GAMES) f |= 1 << 5 | 1 << 6 | 1 << 2; return f; }
+static u64 offered(int i) { u64 f = 1ull << 32; if (i == BALLOON) f |= 1 << 5; if (i == ROOT) f |= 1 << 5 | 1 << 6 | 1 << 2; if (i == DATA) f |= 1 << 6 | 1 << 9 | 1 << 2; if (i == NET) f |= 1 << 5 | 1 << 16; if (i == SHARE) f |= 1; if (i == SWAPD) f |= 1 << 6 | 1 << 2; else if (i >= GAMES) f |= 1 << 5 | 1 << 6 | 1 << 2; return f; }
 /* the line of a device; those that share one are quiet when none of them has anything to say. With ilock */
 static void line_off(int i) { int k; for (k = GAMES; i >= GAMES && k < ND; k++) if (dev[k].isr) return; vm_line(irq_[i], 0); }
 static void interrupt(int i, u32 why) { while (xchg_(&ilock, 1)) pause_(); dev[i].isr |= why; vm_line(irq_[i], 1); ilock = 0; }
@@ -151,16 +152,24 @@ static int raw_read(int i, u64 p, u8 *to, u64 n) {
     static u8 *big; static const EFI_GUID g = G_BLK; EFI_BLK *b = raw_[i].b; u32 ss, al; if (proto(raw_[i].h, g) != (void *)b || !b->Media->Present || b->Media->MediaId != raw_[i].mid) return 0; ss = b->Media->BlockSize; al = b->Media->IoAlign; if (p % ss || p / ss > b->Media->LastBlock || (n + ss - 1) / ss > b->Media->LastBlock + 1 - p / ss) return 0; if (!big && !(big = page_alloc(PIECE))) return 0;
     while (n) { u64 k = n > PIECE ? PIECE : n, w = (k + ss - 1) / ss * ss; int own_ = w == k && (al < 2 || !((u64)to % al)); if (EFI_ERR(b->Read(b, raw_[i].mid, p / ss, w, own_ ? to : big))) { klog("vm: %s: reading %d KB at %d MB failed\n", raw_[i].name, (int)(k >> 10), (int)(p >> 20)); return 0; } if (!own_) memcpy(to, big, k); p += k; to += k; n -= k; } return 1;
 }
+static int swap_out(Seg *s, int n, u64 p, int write);
 static void disk(int i) {
-    static Seg s[300]; int n, head, j; u32 h[4]; u64 t0 = ticks_ms();
+    static Seg s[300]; int n, head, j, more = 0; u32 h[4]; u64 t0 = ticks_ms(), r0 = rdtsc_();
     for (;;) {
         if (i == DATA && (ndirty >= 200 || nfl == NFL)) { if (ndirty >= 200 && !resting()) put_out(dseq, 4); if (resting()) held = 1; else or_(&dev[i].kick, 1); return; }                          /* faster than the disk: it has to wait */
         if (ticks_ms() - t0 >= 5) { or_(&dev[i].kick, 1); return; }                  /* the rest next time: keys and the screen get their turn, however much Linux reads */
-        if ((n = take(&dev[i].q[0], s, 300, &head)) < 0) return;
+        if ((n = take(&dev[i].q[0], s, 300, &head)) < 0) { u64 e = rdtsc_(); if (i == SWAPD) swap_vm_took(e - r0); if (!more) return; for (e += tsc_ms() * 3 / 20; !dev[i].kick && rdtsc_() < e; ) pause_(); if (!grab(&dev[i].kick)) return; more = 0; r0 = rdtsc_(); continue; }      /* who gets a page back from the swap space wants the next one at once: 150 us for that, instead of a whole round of the main core */
         u8 st = 0; u32 wrote = 0, last; u64 p; if (n < 2 || gather(s, n, 0, h, 0, 16) < 16) { done(i, 0, head, 0); continue; } p = *(u64 *)(h + 2) * 512; last = n - 1;
+        if (i == SWAPD && h[0] < 2) { more |= !h[0]; st = !swap_out(s, n, p, h[0]); for (j = 0; j < n && !h[0]; j++) if (s[j].w) wrote += s[j].n; if (wrote) wrote--; } else
         if (h[0] == 0 || h[0] == 1) { u32 skip = h[0] ? 16 : 0; for (j = 0; j < n && !st; j++) { u8 *b = s[j].p; u32 l = s[j].n; if (s[j].w != !h[0]) continue; if (skip) { u32 k = skip > l ? l : skip; b += k; l -= k; skip -= k; } if (j == (int)last && !h[0]) l--; if (!l) continue; if (h[0] && i != DATA) st = 1; else if (!(i == ROOT ? rw(0, p, b, l, 0) : i >= GAMES ? raw_read(i - GAMES, p, b, l) : data_rw(p, b, l, h[0]))) st = 1; p += l; if (!h[0]) wrote += l; } }
-        else if (h[0] == 4) { if (i == DATA) { fl[nfl].st = &s[last].p[s[last].n - 1]; fl[nfl].head = head; fl[nfl++].upto = dseq; continue; } } else if (h[0] == 8) gather(s, n, 1, i >= GAMES ? raw_[i - GAMES].name : i == ROOT ? "silden-root\0\0\0\0\0\0\0\0" : "silden-data\0\0\0\0\0\0\0\0", 0, 20); else st = 2;
+        else if (h[0] == 4) { if (i == DATA) { fl[nfl].st = &s[last].p[s[last].n - 1]; fl[nfl].head = head; fl[nfl++].upto = dseq; continue; } } else if (h[0] == 8) gather(s, n, 1, i == SWAPD ? "silden-swap\0\0\0\0\0\0\0\0" : i >= GAMES ? raw_[i - GAMES].name : i == ROOT ? "silden-root\0\0\0\0\0\0\0\0" : "silden-data\0\0\0\0\0\0\0\0", 0, 20); else st = 2;
         s[last].p[s[last].n - 1] = st; done(i, 0, head, wrote + 1); }
+}
+
+/* the disk for its swap space: whole pages, which are encrypted on the way */
+static int swap_out(Seg *s, int n, u64 p, int write) {
+    static u8 *b; u32 all = 0, k, at = write ? 16 : 0; int i; if (!b && !(b = page_alloc(PIECE))) return 0; for (i = 0; i < n; i++) if (s[i].w == !write) all += s[i].n; if (all <= 16) return 0; all -= write ? 16 : 1; if (all & 4095) return 0;
+    for (; all; all -= k, p += k, at += k) { k = all > PIECE ? PIECE : all; if (write) { if (gather(s, n, 0, b, at, k) != k || !swap_vm_rw(p, b, k, 1)) return 0; } else { if (!swap_vm_rw(p, b, k, 0)) return 0; gather(s, n, 1, b, at, k); } } return 1;
 }
 
 /* ---- network: Linux gets a small network of its own (10.77.0.x), and sildenOS is its router. Out: its packets get our address and a port that is kept
@@ -363,7 +372,8 @@ void vmdev_start(char *cmd, int cn, const char *root, const char *data, int w, i
         for (npiece = 0, i = 0; i < (int)pieces_; i++) if (table[i] > npiece) npiece = table[i]; fend = pieces_ * 4 + (u64)npiece * PIECE; if (size > pieces_ * 4 && npiece > size / PIECE + 1) ok = 0; if (ok) { *(u64 *)dev[DATA].cfg = (u64)pieces_ * PIECE / 512; dev[DATA].on = 1; roomy(); } else klog("vm: the disk of Linux cannot be used\n"); }
     if (dev[ROOT].on) map_it(root);
     if (steam_on) for (i = 0; i < 4 && drive_raw(i, &raw_[i].h, &raw_[i].b, raw_[i].name); i++) { Dev *d = &dev[GAMES + i]; EFI_BLK *b = raw_[i].b; raw_[i].mid = b->Media->MediaId; *(u64 *)d->cfg = (b->Media->LastBlock + 1) * b->Media->BlockSize / 512; *(u32 *)(d->cfg + 12) = 126; *(u32 *)(d->cfg + 20) = b->Media->BlockSize; d->on = 1; klog("vm: %s goes to Steam, only to read\n", raw_[i].name); }
+    if (steam_on) { u64 z = swap_vm_open(); if (z) { Dev *d = &dev[SWAPD]; *(u64 *)d->cfg = z / 512; *(u32 *)(d->cfg + 12) = 126; *(u32 *)(d->cfg + 20) = 4096; d->on = 1; klog("vm: Steam gets %d MB of swap space\n", (int)(z >> 20)); } }
     for (i = ROOT; i <= DATA; i++) *(u32 *)(dev[i].cfg + 12) = 126, *(u32 *)(dev[i].cfg + 20) = 512;
     for (i = 0; i < ND; i++) if (dev[i].on) n += snprintf(cmd + n, cn - n, " virtio_mmio.device=512@0x%x:%d", (u32)VM_MMIO + i * 512, irq_[i]); running = 1;
 }
-void vmdev_stop(void) { int i; if (!running) return; { char t[200]; vm_pace(t, sizeof t); if (last_.n) klog("pictures: %s\n", t); } while (xchg_(&slock, 1)) pause_(); running = 0; npend = 0; xchg_(&slock, 0); share_end(); live_play(1, 0); live_reset(1); for (i = 0; i < 2; i++) if (file[i]) { if (i) { nfl = 0; put_out(dseq, -1); if (wbad) klog("vm: the disk did not take everything\n"); fat_sync(1); file[i]->Flush(file[i]); file_locked[0][0] = 0; own = 0; } file_same(i, 1); file[i]->Close(file[i]); file[i] = 0; } free(table); table = 0; for (i = 0; i < NRES; i++) free(res[i].e); memset(res, 0, sizeof res); shown_ = 0; free(rowbuf); rowbuf = 0; }
+void vmdev_stop(void) { int i; if (!running) return; { char t[200]; vm_pace(t, sizeof t); if (last_.n) klog("pictures: %s\n", t); } while (xchg_(&slock, 1)) pause_(); running = 0; npend = 0; xchg_(&slock, 0); share_end(); live_play(1, 0); live_reset(1); for (i = 0; i < 2; i++) if (file[i]) { if (i) { nfl = 0; put_out(dseq, -1); if (wbad) klog("vm: the disk did not take everything\n"); fat_sync(1); file[i]->Flush(file[i]); file_locked[0][0] = 0; own = 0; } file_same(i, 1); file[i]->Close(file[i]); file[i] = 0; } swap_vm_close(); free(table); table = 0; for (i = 0; i < NRES; i++) free(res[i].e); memset(res, 0, sizeof res); shown_ = 0; free(rowbuf); rowbuf = 0; }

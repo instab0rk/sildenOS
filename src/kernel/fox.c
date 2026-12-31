@@ -9,8 +9,8 @@
 #undef ERANGE
 #include "vm.h"
 #include "fox.h"
-int fox_w, fox_h; extern u32 clip_count, clip_linux; static int direct = 1, up, installing_, frozen, asked_off; static u64 off_at, off_kill; static char ended[200], went[400], first_[400], from_[400], sums_[300], tz_[60]; static u32 drawn0;
-extern volatile int fox_every; extern u32 wl_pictures;
+int fox_w, fox_h; extern u32 clip_count, clip_linux; static int direct = 1, up, installing_, frozen, asked_off; static u64 off_at, off_kill; static char ended[200], first_[400], more_[6][400], from_[400], sums_[300], tz_[60]; static u32 drawn0; static int nmore;      /* more_: addresses that wait until Firefox has a window and the one before is through */
+void job_say(int j); extern volatile int fox_every; extern u32 wl_pictures;
 size_t strcspn_(const char *s, const char *of) { size_t n = 0; while (s[n] && !strchr(of, s[n])) n++; return n; }
 static const char APP[] = "/home/.firefox/app/firefox";
 /* ---- what runs ---- */
@@ -64,13 +64,15 @@ static int fx_begin(int w, int h, const char *extra, char *why, int n) {
 static void fx_tick(void) {
     int j = installing_ ? 2 : 1; if (!up) return; lines(1); lines(2);
     if (fox_out.n) { if (is_png(fox_out.d, (int)fox_out.n)) { set_clip_image(fox_out.d, (int)fox_out.n); } else { if (strcmp(fox_out.d, clipboard())) set_clipboard(fox_out.d); free(fox_out.d); } clip_linux = clip_count; fox_out.d = 0; fox_out.n = 0; lx_wake(); }
+    { static u64 since; if (!nmore || job[2].state != J_RUNS) since = 0; else if (!since) since = ticks_ms(); else if ((i64)(ticks_ms() - since) > 5000) klog("firefox: an address waits for the one before\n"), job_say(2), since = ticks_ms() + 60000; }
+    if (nmore && !asked_off && !installing_ && fox_windows && job[1].state == J_RUNS && (job[2].state == J_FREE || job[2].state == J_DONE)) { start_(2, "exec /home/.firefox/app/firefox --profile /home/.firefox/profile --new-tab \"$1\"", more_[0], linux_view()); memmove(more_, more_ + 1, sizeof more_ - sizeof *more_); nmore--; }
     if (off_at && ticks_ms() - off_at > 8000 && !off_kill) off_kill = ticks_ms(), job[1].sig = 99, lx_wake();
     if (!job_over(j)) return; lines(j);
     if (installing_ && job[2].code == 0 && !off_at) { installing_ = 0; job[2].state = J_FREE; if (start_(1, START, first_, linux_view())) { first_[0] = 0; return; } }
-    if (job[j].why[0]) snprintf(ended, sizeof ended, "%s", job[j].why); else if (job[j].code && !asked_off && !installing_) snprintf(ended, sizeof ended, job[j].code == -1000 ? "What runs Firefox has crashed (log shows more)" : "Firefox ended unexpectedly (%d)", job[j].code); klog("firefox: ended (%d)%s%s\n", job[j].code, ended[0] ? ", " : "", ended); job[j].state = J_FREE; up = 0; installing_ = 0;
+    if (job[j].why[0]) snprintf(ended, sizeof ended, "%s", job[j].why); else if (job[j].code && !asked_off && !installing_) snprintf(ended, sizeof ended, job[j].code == -1000 ? "What runs Firefox has crashed (log shows more)" : "Firefox ended unexpectedly (%d)", job[j].code); klog("firefox: ended (%d)%s%s\n", job[j].code, ended[0] ? ", " : "", ended); job[j].state = J_FREE; up = 0; installing_ = 0; nmore = 0;
 }
 static void fx_say(const char *s) {
-    if (!up) return; if (!strncmp(s, "open ", 5)) { snprintf(went, sizeof went, "%.*s", (int)strcspn_(s + 5, "\n"), s + 5); if (job[1].state != J_RUNS || !fox_windows) { strcpy(first_, went); return; } if (job[2].state == J_FREE || job[2].state == J_DONE) start_(2, "exec /home/.firefox/app/firefox --profile /home/.firefox/profile --new-tab \"$1\"", went, linux_view()); }
+    if (!up) return; if (!strncmp(s, "open ", 5)) { char *to = job[1].state != J_RUNS && !first_[0] ? first_ : nmore < 6 ? more_[nmore++] : 0; if (to) snprintf(to, 400, "%.*s", (int)strcspn_(s + 5, "\n"), s + 5); else klog("firefox: too many addresses at once\n"); }
     else if (!strncmp(s, "clip", 4)) { int n; const u8 *d = clip_image(&n); if (fox_in.n) return; if (d) { snprintf(fox_in.mime, 40, "image/png"); if (!(fox_in.d = malloc(n))) return; memcpy(fox_in.d, d, n); fox_in.n = n; } else if (*clipboard()) { snprintf(fox_in.mime, 40, "text/plain;charset=utf-8"); fox_in.d = strdup(clipboard()); fox_in.n = (u32)strlen(clipboard()); } else return; ev(FE_CLIP, 0, 0, 0, 0); }
     else if (!strncmp(s, "off", 3)) { asked_off = 1; off_at = ticks_ms(); job[installing_ ? 2 : 1].sig = 15; lx_wake(); }
     else if (!strncmp(s, "report", 6)) { extern void lx_report(int show); extern int linux_asked(void); lx_report(linux_asked()); linux_said("report end"); }

@@ -16,7 +16,7 @@
 #else
 #include "kernel.h"
 #endif
-enum { B = 4096, HEADS = 8, HEAD0 = 8, MAP0 = 16, LEAF = 1900, INL = 1024, RUN = 128, BIG = 1 << 20, HASH = 4096, KEEP = 3000, MANY = 4096, DEEP = 12, RA = 256 << 10 };
+enum { B = 4096, HEADS = 8, HEAD0 = 8, MAP0 = 16, LEAF = 1900, INL = 1024, RUN = 128, BIG = 1 << 20, HASH = 4096, KEEP = 3000, MANY = 4096, DEEP = 12, RA = 256 << 10, LEND = 256 };
 enum { K_INODE = 1, K_NAME, K_EXT, K_DATA, K_MAP }; enum { MAGIC = 0x736e4453, VERSION = 1, ROOT = 1 };
 typedef struct { u64 id, x; } TKey;                                  /* x: the kind in the top 8 bits, then the place */
 typedef struct { TKey k; u64 at; u32 crc, gen; } Ptr;
@@ -28,7 +28,7 @@ typedef struct { u64 size, up; u8 dir, attr; u16 rest; u32 gen; u8 made[8], chan
 typedef struct { u64 at; u32 n, gen, crc[RUN]; } Ext;
 typedef struct Ino { u64 id, size, had; Inode d; int refs, gone, touched; u8 *wb; u64 wpos; u32 wn; u8 *rb; u64 rpos; u32 rn; struct Ino *next; } Ino;      /* a file that is open. had: the size that the tree knows; wb: written, but not yet on its way; rb: read ahead */
 typedef struct Stv { EFI_BLK *b; u32 mid, ss, tag; u64 base, blocks, nmap, first, nfree, waiting, hint, mhint, id, gen, wrote; u8 *map, *busy, *mdirty, *mdone, *big; u32 *mcrc; u8 *mslot; Node *h[HASH]; int nnode, ndirty, ro, bad, open, over, changed; u32 clock; Head hd; Ino *files;
-    struct { u64 at, n; } *pend; int npend, cpend; char why[80]; u32 commits, sums, moves; } Stv;      /* map: in use after the next commit. busy: free then, but not before */
+    struct { u64 at, n; } *pend; int npend, cpend; char why[80]; u32 commits, sums, moves; u64 *lent; u32 nlent; } Stv;      /* map: in use after the next commit. busy: free then, but not before. lent: free on the drive, but not to be had (stdfs_lend) */
 typedef struct { Node *n; int i; } Step;
 typedef struct { EFI_FILE f; Stv *v; Ino *i; u64 up, pos; TKey next; int wr; u16 name[260]; } Hd;
 #define E_(n) (0x8000000000000000ULL | (n))
@@ -167,7 +167,7 @@ static int commit_(Stv *v) {
     if (moves != v->moves) return broken(v, "the map has changed while it was written");
     if (!(l = malloc((v->ndirty + 1) * sizeof *l))) return broken(v, "no memory"); settle_(v, v->hd.root, &v->hd.root_crc, l, &nl); if (nl != v->ndirty) { free(l); return broken(v, "a part of the index has got lost"); } qsort(l, nl, sizeof *l, by_at);
     for (i = 0; i < nl; i = k) { for (k = i; k < nl && k - i < BIG / B && l[k]->at == l[i]->at + (k - i); k++) memcpy(v->big + (k - i) * B, l[k]->p, B); if (!io(v, l[i]->at, k - i, v->big, 1)) { free(l); return 0; } }
-    if (EFI_ERR(v->b->Flush(v->b))) { free(l); return broken(v, "the drive does not finish writing"); } v->hd.gen = v->gen; v->hd.next_id = v->id; v->hd.used = v->blocks - v->nfree - v->waiting;
+    if (EFI_ERR(v->b->Flush(v->b))) { free(l); return broken(v, "the drive does not finish writing"); } v->hd.gen = v->gen; v->hd.next_id = v->id; v->hd.used = v->blocks - v->nfree - v->waiting - (u64)v->nlent * LEND;
     if (!head_out(v)) { free(l); return 0; } if (EFI_ERR(v->b->Flush(v->b))) { free(l); return broken(v, "the drive does not finish writing"); }
     for (i = 0; i < nl; i++) l[i]->dirty = 0; free(l); v->ndirty = 0; memset(v->mdirty, 0, v->nmap); for (i = 0; i < v->npend; i++) bits(v->busy, v->pend[i].at, v->pend[i].n, 0); v->npend = 0; v->nfree += v->waiting; v->waiting = 0; v->changed = 0; v->gen++; v->commits++; trim(v);
 #ifdef STDFS_TEST
@@ -248,7 +248,7 @@ static int within(Stv *v, u64 id, u64 top) { Inode d; int n = 0; while (id != RO
 static Ino *ino_get(Stv *v, u64 id) { Ino *i; for (i = v->files; i; i = i->next) if (i->id == id && !i->gone) { i->refs++; return i; } if (!(i = calloc(1, sizeof *i))) return 0; i->id = id; if (!inode_(v, id, &i->d)) { free(i); return 0; } i->size = i->had = i->d.size; i->refs = 1; i->next = v->files; v->files = i; return i; }
 static void ino_put(Stv *v, Ino *i) { Ino **q; if (--i->refs) return; for (q = &v->files; *q && *q != i; q = &(*q)->next); if (*q) *q = i->next; if (i->wb) page_free(i->wb, BIG); if (i->rb) page_free(i->rb, RA); free(i); }
 static EFI_STATUS s_open(void *t, EFI_FILE **o, u16 *name, u64 mode, u64 attr);
-static void drop(Stv *v) { int i; if (v->open || !v->over) return; for (i = 0; i < HASH; i++) while (v->h[i]) forget_(v, v->h[i]); if (v->big) page_free(v->big, BIG); if (v->map) page_free(v->map, v->nmap * B); if (v->busy) page_free(v->busy, v->nmap * B); free(v->mdirty); free(v->mdone); free(v->mcrc); free(v->mslot); free(v->pend); free(v); }
+static void drop(Stv *v) { int i; if (v->open || !v->over) return; for (i = 0; i < HASH; i++) while (v->h[i]) forget_(v, v->h[i]); if (v->big) page_free(v->big, BIG); if (v->map) page_free(v->map, v->nmap * B); if (v->busy) page_free(v->busy, v->nmap * B); free(v->mdirty); free(v->mdone); free(v->mcrc); free(v->mslot); free(v->pend); free(v->lent); free(v); }
 static EFI_STATUS s_flush(void *t) { Hd *h = t; if (h->v->over) return E_(7); if (!h->wr) return 0; return sync_(h->v) ? 0 : E_(h->v->bad ? 7 : 11); }
 static EFI_STATUS s_close(void *t) { Hd *h = t; Stv *v = h->v; EFI_STATUS r = 0; if (!v->over && h->wr && !drain(v, h->i)) r = E_(v->bad ? 7 : 11); if (h->wr) v->wrote = ticks_ms(); ino_put(v, h->i); v->open--; free(h); drop(v); return r; }
 static EFI_STATUS s_delete(void *t) {
@@ -344,6 +344,20 @@ int stdfs_rest(EFI_FILE *root, int now_) { Stv *v = ((Hd *)root)->v; Ino *i; int
 void stdfs_shut(EFI_FILE *root) { Hd *h = (Hd *)root; Stv *v = h->v; stdfs_rest(root, 1); v->over = 1; s_close(root); }
 const char *stdfs_facts(EFI_FILE *root, u64 *o) { Stv *v = ((Hd *)root)->v; o[0] = v->blocks * B; o[1] = (v->nfree + v->waiting) * B; o[2] = v->hd.gen; o[3] = v->commits; o[4] = v->sums; o[5] = v->hd.level + 1; o[6] = v->nnode; o[7] = v->ro; return v->bad ? v->why : ""; }
 
+/* ---- room lent to swap.c. Pieces of 1 MB that are free on the drive, now and in every state that a start could find, are kept out of what take() gives. The drive never hears of it: nothing about them
+ * is written into the map or the tree. So reading and writing them needs neither, no commit goes on around them, no copy is made of them, and after a power cut they are simply free, whatever is in them ---- */
+/* up to want pieces, as long as so many bytes stay free. How many there are now */
+u32 stdfs_lend(EFI_FILE *root, u32 want, u64 leave) {
+    Stv *v = ((Hd *)root)->v; u64 c, w, n = v->nmap * 32768 / LEND; if (v->over || v->bad || v->ro || v->nlent || !want || !(v->lent = malloc((u64)want * 8))) return v->nlent; leave = leave / B + spare(v);
+    for (c = v->hint / LEND, w = 0; w < n && v->nlent < want && v->nfree >= leave + LEND; w++, c++) { const u64 *m, *b; if (c >= n) c = 0; m = (u64 *)v->map + c * 4; b = (u64 *)v->busy + c * 4; if (m[0] | m[1] | m[2] | m[3] | b[0] | b[1] | b[2] | b[3] || c * LEND < v->first || (c + 1) * LEND > v->blocks - HEADS) continue; bits(v->busy, c * LEND, LEND, 1); v->nfree -= LEND; v->lent[v->nlent++] = c * LEND; }
+    if (!v->nlent) free(v->lent), v->lent = 0; return v->nlent;
+}
+void stdfs_lend_end(EFI_FILE *root) { Stv *v = ((Hd *)root)->v; u32 i; for (i = 0; i < v->nlent; i++) bits(v->busy, v->lent[i], LEND, 0); v->nfree += (u64)v->nlent * LEND; v->nlent = 0; free(v->lent); v->lent = 0; }
+/* n blocks from block at of a piece on. Nobody waits for the drive to finish: what is in there is worth nothing after a start */
+int stdfs_lent_io(EFI_FILE *root, u32 piece, u32 at, u32 n, void *p, int wr) { Stv *v = ((Hd *)root)->v; u64 a; if (v->over || piece >= v->nlent || at + n > LEND || at + n < at || !aligned(v, p) || v->b->Media->MediaId != v->mid) return 0; a = v->base + (v->lent[piece] + at) * (B / v->ss); return !EFI_ERR(wr ? v->b->Write(v->b, v->mid, a, (u64)n * B, p) : v->b->Read(v->b, v->mid, a, (u64)n * B, p)); }
+
+u32 stdfs_sum(const void *page) { u32 s; sums_(page, 1, &s); return s; }
+
 /* ---- is everything in order? ---- */
 typedef struct { Stv *v; u8 *seen; u64 used, files, dirs, names, bytes; int deep, wrong; char *say; int nsay; } Chk;
 static void oops(Chk *c, const char *f, u64 a) { if (!c->wrong++) snprintf(c->say, c->nsay, f, (int)a); klog("stdfs: check: "); klog(f, (int)a); klog("\n"); }
@@ -360,6 +374,6 @@ static void visit(Chk *c, u64 at, u32 crc, u32 gen, int level, TKey lo, TKey hi,
 /* 0: all is well. deep: the data is read too. o: files, folders, bytes, blocks in use */
 int stdfs_check(EFI_FILE *root, int deep, u64 *o, char *say, int nsay) {
     Stv *v = ((Hd *)root)->v; Chk c; u64 i; TKey lo = { 0, 0 }; say[0] = 0; if (!v->ro && !sync_(v)) { snprintf(say, nsay, "%s", v->why[0] ? v->why : "it cannot be written to"); return 1; } memset(&c, 0, sizeof c); c.v = v; c.deep = deep; c.say = say; c.nsay = nsay; if (!(c.seen = page_alloc(v->nmap * B))) { snprintf(say, nsay, "not enough memory"); return 1; } memset(c.seen, 0, v->nmap * B);
-    bits(c.seen, 0, v->first, 1); bits(c.seen, v->blocks - HEADS, HEADS, 1); if (v->blocks & 32767) bits(c.seen, v->blocks, v->nmap * 32768 - v->blocks, 1); visit(&c, v->hd.root, v->hd.root_crc, v->hd.root_gen, v->hd.level, lo, lo, 1); if (!c.wrong) { for (i = 0; i < v->nmap * B; i++) if (c.seen[i] != v->map[i]) { oops(&c, "the map is wrong at block %d", i * 8); break; } if (c.names + 1 != c.files + c.dirs) oops(&c, "%d files have no name", c.files + c.dirs - c.names - 1); if (c.used + v->nfree + v->first + HEADS != v->blocks) oops(&c, "%d blocks are counted wrongly", v->nfree); }
+    bits(c.seen, 0, v->first, 1); bits(c.seen, v->blocks - HEADS, HEADS, 1); if (v->blocks & 32767) bits(c.seen, v->blocks, v->nmap * 32768 - v->blocks, 1); visit(&c, v->hd.root, v->hd.root_crc, v->hd.root_gen, v->hd.level, lo, lo, 1); if (!c.wrong) { for (i = 0; i < v->nmap * B; i++) if (c.seen[i] != v->map[i]) { oops(&c, "the map is wrong at block %d", i * 8); break; } if (c.names + 1 != c.files + c.dirs) oops(&c, "%d files have no name", c.files + c.dirs - c.names - 1); if (c.used + v->nfree + (u64)v->nlent * LEND + v->first + HEADS != v->blocks) oops(&c, "%d blocks are counted wrongly", v->nfree); }
     page_free(c.seen, v->nmap * B); o[0] = c.files; o[1] = c.dirs - 1; o[2] = c.bytes; o[3] = c.used; return c.wrong;
 }

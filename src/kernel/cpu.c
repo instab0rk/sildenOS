@@ -233,6 +233,10 @@ void *code_alloc(size_t n) {
     return (void *)a;
 }
 u64 mem_used(void) { u64 pg_spare(void); return pages_used * 4096 - vm_spare() - pg_spare(); }
+/* what the firmware could still give. It uses some itself, which nobody counts; so main looks at its list now and then, and in between only what we took ourselves is subtracted */
+static volatile u64 fw_own;
+u64 mem_left(void) { u64 u = pages_used * 4096 - vm_spare() + fw_own; return u < sys.mem_total ? sys.mem_total - u : 0; }
+void mem_look(void) { static u8 *m; static u64 cap; u64 n = cap, key, ds, i, t = 0; u32 v; if (EFI_ERR(BS->GetMemoryMap(&n, m, &key, &ds, &v))) { u64 k = n + 16384; u8 *q = malloc(k); if (!q) return; free(m); m = q; n = cap = k; if (EFI_ERR(BS->GetMemoryMap(&n, m, &key, &ds, &v))) return; } for (i = 0; i < n; i += ds) if (*(u32 *)(m + i) == 7) t += *(u64 *)(m + i + 24) * 4096; t += pages_used * 4096; fw_own = t < sys.mem_total ? sys.mem_total - t : 0; }
 static u64 total_memory(void) {
     u64 n = 0, key, ds, t = 0, i; u32 v; u8 *m;
     BS->GetMemoryMap(&n, 0, &key, &ds, &v); n += 4096; m = malloc(n);
@@ -322,7 +326,7 @@ void cpu_init(void) {
     cpuid_(0x80000000, c);
     if (c[0] >= 0x80000004) { char *s = sys.cpu; for (i = 0; i < 3; i++) cpuid_(0x80000002 + i, (u32 *)sys.cpu + i * 4); while (*s == ' ') s++; memmove(sys.cpu, s, strlen(s) + 1); }
     else strcpy(sys.cpu, "x86_64");
-    sys.mem_total = total_memory();
+    sys.mem_total = total_memory(); mem_look();
     { EFI_GUID g = {0x3fdda605,0xa76e,0x4f46,{0xad,0x29,0x12,0xf4,0x53,0x1b,0x3d,0x08}}; struct { EFI_STATUS (*Count)(void *, u64 *, u64 *); } *mp = locate(g); u64 all = 1, on = 1;
       if (mp && !EFI_ERR(mp->Count(mp, &all, &on))) sys.cpus = (int)all; if (sys.cpus < 1) sys.cpus = 1; }
     win_t = rdtsc_();
