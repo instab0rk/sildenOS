@@ -67,12 +67,13 @@ static const char START[] =
     "for i in 1 2 3 4 5 6 7 8 9; do [ -S /run/user/1000/bus ] && break; sleep .05; done; echo @at messages\n"
     "exec $H/app/firefox --profile $H/profile \"$@\"\n";
 /* PulseAudio, for all of them together. Each may use it without a proof of who it is: whoever reaches its socket is a program of ours */
-static const char SOUND[] = "mkdir -p $XDG_RUNTIME_DIR $HOME; rm -rf $XDG_RUNTIME_DIR/pulse; exec pulseaudio -n --daemonize=no --use-pid-file=no --exit-idle-time=-1 --realtime=no --high-priority=no --log-level=error -L 'module-native-protocol-unix auth-anonymous=1' -L 'module-pipe-sink file=/dev/sound sink_name=sildenOS format=s16le rate=48000 channels=2' -L 'module-suspend-on-idle timeout=3' 2>&1\n";
+static const char SOUND[] = "mkdir -p $XDG_RUNTIME_DIR $HOME; rm -rf $XDG_RUNTIME_DIR/pulse; a=(); [ -e /dev/mic ] && a=(-L 'module-pipe-source file=/dev/mic source_name=sildenOSmic format=s16le rate=48000 channels=1'); exec pulseaudio -n --daemonize=no --use-pid-file=no --exit-idle-time=-1 --realtime=no --high-priority=no --log-level=error -L 'module-native-protocol-unix auth-anonymous=1' -L 'module-pipe-sink file=/dev/sound sink_name=sildenOS format=s16le rate=48000 channels=2' \"${a[@]}\" -L 'module-suspend-on-idle timeout=3' 2>&1\n";
 /* Discord. What one downloads from them is only a small program that fetches the rest (updater_bootstrap): it knows size and SHA-256 of every part, and refuses what does not fit. The small one itself
  * comes over an encrypted connection from their own servers, and its size and checksum have to be those that the server names. "version" is written last: only then it is installed */
 static const char DGET[] =
     "fail() { echo \"@failed $*\"; exit 1; }; say() { echo \"@progress $*\"; }; H=/home/.discord\n"
     "get() { curl -fsSL --proto '=https' --connect-timeout 15 --retry 4 --retry-delay 2 --retry-all-errors \"$@\"; }\n"
+    "[ -e /usr/lib/x86_64-linux-gnu/libnss3.so ] || fail \"the programs for Linux on this disk are too old for Discord. Start from the USB stick and type upgrade\"\n"
     "mkdir -p $H || fail \"/home cannot be written to\"; rm -f $H/version; say 1 \"asking Discord for the newest version\"\n"
     "head=$(get -I -w '\\nurl %{url_effective}\\n' \"${FROM:-https://discord.com/api/download?platform=linux&format=tar.gz}\" 2>/tmp/derr) || fail \"Discord's server does not answer: $(tail -1 /tmp/derr | cut -c1-120)\"\n"
     "head=$(tr -d '\\r' <<<\"$head\"); url=$(sed -n 's/^url //p' <<<\"$head\" | tail -1); size=$(sed -n 's/^[Cc]ontent-[Ll]ength: *//p' <<<\"$head\" | tail -1); sum=$(sed -n 's/^x-goog-hash:.*md5=//Ip' <<<\"$head\" | tail -1)\n"
