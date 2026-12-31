@@ -72,6 +72,8 @@ int udp_to(u32 ip, int sp, int dp, const void *d, int n) { int i; for (i = 0; i 
 int lxnet_udp(u32 src, int sp, int port, const u8 *p, int len); static void udp_look(void) { u32 ip; int port; static u8 b[1500]; int i, n; for (i = 0; i < 64; i++) if (us[i].lport) while ((n = h_udp_from(us[i].f, b, 1500, &ip, &port)) > 0) lxnet_udp(port == 53 ? 0 : ip, port, us[i].lport, b, n); }
 /* ---- sound: it is heard at the right speed, by nobody ---- */
 static u64 live_n, live_t; void audio_pump(void) { } void live_reset(int k) { live_n = 0; } void live_play(int k, int on) { } int live_on(void) { return 1; } void live_put(int k, const i16 *p, int n) { if (!live_n) live_t = h_ns(); live_n += n; } i64 live_written(int k) { return live_n; } i64 live_heard(int k) { u64 n = (h_ns() - live_t) / 1000 * 48 / 1000; return live_n < n ? live_n : n; } int live_late(void) { return 0; }
+/* a microphone that hears silence, as fast as a real one */
+void mic_want(int bit, int on) { } void mic_pump(void) { } i64 mic_at(void) { return h_ns() / 1000 * 48 / 1000; } int mic_get(i64 *at, i16 *o, int n) { i64 w = mic_at(); if (n > w - *at) n = (int)(w - *at); memset(o, 0, (size_t)n * 2); *at += n; return n; }
 void kbd_keymap(char *o, int n) { snprintf(o, n, "xkb_keymap { xkb_keycodes { include \"evdev+aliases(qwerty)\" }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { include \"pc+us+inet(evdev)\" }; };"); }
 char *log_copy(const char *w) { return strdup(""); } char *wifi_logged(void) { return strdup(""); }
 static void ev(int w, int a, int b) { FoxDesk *D = &fox_[desk]; FoxEv *e = &D->ev[D->ew % FOXEV]; e->what = w; e->a = a; e->b = b; e->c = e->d = 0; D->ew++; lx_wake(); }
