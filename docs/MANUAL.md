@@ -233,7 +233,7 @@ code runs directly on the processor, and what it asks Linux for is answered by s
   libraries) is the read-only image that comes with Firefox, `/system/linux/system.img`. Without that image only programs that need no libraries work (static ones).
 - **What it cannot reach**: the memory of sildenOS, the hardware, other files. It runs at the processor's lowest level with page tables of its own, in which nothing else exists.
 - **The network** is there: programs can connect to others (TCP) and look up names. Nobody can connect to them from outside. What they do goes through sildenOS' own network and firewall.
-- **Not yet**: windows of programs other than Firefox, and full-screen programs in the terminal such as `top`.
+- **Not yet**: windows of programs other than Firefox and Discord, and full-screen programs in the terminal such as `top`.
 - **Hard and symbolic links** exist only in `/tmp` and the other places in memory, and every file in `/home` counts as one that can be run. git notices that by itself.
 - **Ctrl+V** gives the clipboard to the program that runs. The last line waits for your Enter. Ctrl+C copies when something is highlighted, and stops the program otherwise.
 - **How it is made**: `box.c` (the space, and the way in and out of it), `lx.c` (processes, signals and the calls), `lxfs.c` (files), `lxsock.c` (sockets), `vdso.c` (the clock, which programs read without
@@ -349,6 +349,7 @@ Always on, and everything is closed except this short list (`src/kernel/firewall
 | both | ICMP (at most 20 pings a second are answered; redirects are ignored) | `ping` |
 | in | answers on connections we opened | |
 | in | TCP 4747 from your own network, only while `testlink` is on | another PC that tests this one |
+| out | UDP from port 1024 on to servers in the internet, only for Discord; answers only from who was written to in the last minute | calls in Discord |
 | out | Wren programs only (`Net`): devices on your own network, any port; name and time servers | NETWORK_TOOL |
 
 Nobody can open a connection to sildenOS, except while `testlink` is on: attempts get no answer at all. IPv6 is not supported and is ignored. Packets
@@ -560,6 +561,35 @@ no Linux underneath and no virtual machine. sildenOS answers what it asks an ope
   `share.c` (shared folder, clipboard), and `linux/`: the kernel, `base.sh` for the image with the programs, `system/` with the start program and the installer. See `linux/README`.
 - `linux test` measures how well that Linux runs on this PC, `linux status` says what it uses. Tests: `tests/vm/foxdirect.py` (Firefox), `tests/vm/ffvideo.py` (a video with sound, fingers),
   `tests/vm/foxmove.py` (moving), `tests/vm/foxhang.py` (other programs beside it), `tests/vm/foxspeed.py` (how long pictures and a video take, and where the time goes), `tests/vm/lxqueue.py` (its files on the way to the disk), `tests/vm/foxstart.py` (how long Firefox takes to start, step by step), `tests/vm/filmbare.py` (how evenly pictures arrive from a program that hardly computes), `tests/host/wl_fuzz.c` (nonsense for its windows), and for the virtual machine `tests/vm/linux.py`, `tests/vm/firefox.py`, and after that one `tests/vm/share.py` (files, clipboard), `tests/vm/sharepic.py` (pictures on the clipboard) and `tests/vm/files.py` (the shared folder compared with a normal one).
+
+## Discord
+The DISCORD tab is Discord's own program for Linux, the one from discord.com, not their web page. It runs directly on sildenOS as Firefox does: no Linux underneath, no virtual machine, any 64-bit processor.
+It is not a part of sildenOS: the PC fetches it from Discord when you ask for it, and Discord's terms of service apply to it.
+
+| | |
+|---|---|
+| `discord` | opens Discord in its tab, or comes back to it. The first time the tab has a button that installs it: about 170 MB come from Discord, and need 500 MB on the disk |
+| `discord close` | ends it. Firefox goes on, and the other way round |
+| `discord report` | how it runs |
+| `discord remove` | deletes it from this PC, with its sign-in |
+
+- **Signing in**: with e-mail and password, or with the QR code and Discord on your phone. When nobody is signed in, Discord asks the browser at its start whether you are signed in there, so a page may open in Firefox. That is
+  Discord's way on every system.
+- **Keys, pointer and clipboard** work as in Firefox: F1 to F12 and the Start key stay with sildenOS, everything else goes to Discord, and there is one clipboard for all.
+- **Links** open in Firefox, if that is installed, and only while you see Discord's tab.
+- **Files**: Discord sees `/home/downloads` and its own folder `/home/.discord`, nothing else of `/home`. To send a file, put it into `/home/downloads` first.
+- **Sound** goes through the same mixer as Firefox' sound, so both can be heard at once. A microphone is there for it as "sildenOSmic", if sildenOS has one.
+- **Calls** need datagrams (UDP). The firewall lets those of Discord out to servers in the internet, from port 1024 on, never to your own network, and lets in only answers from a server that Discord wrote to in the last
+  minute. `firewall` shows how many there are at the moment.
+- **Updates**: Discord fetches them by itself when it starts.
+- **Safety, please read this**: Discord is built on Chromium, which normally locks up the part that shows messages, pictures and pages in a "sandbox" of its own. That sandbox is made of parts of Linux that sildenOS does not have, so
+  **it is switched off**. If somebody finds a hole in Discord and sends you something that uses it, there is no second wall inside Discord: he could do all that Discord can, which is to use your Discord sign-in, read and change
+  `/home/downloads` and `/home/.discord`, listen to the microphone and use the internet. The wall around Discord is still there: it runs at the processor's lowest level with page tables of its own, and reaches no other files of yours,
+  not Firefox' passwords, not `/system`, no devices and no computers in your own network by datagrams. Whoever does not want that uses Discord in Firefox, which has the same gap, or on another PC.
+- **Not there**: video from a camera, sharing the screen, notifications outside its window, the overlay for games, acceleration by the graphics card.
+- How it is made: `src/kernel/fox.c` (installing and starting, together with Firefox and the sound), `linux.c` (the tab), `lx.c`, `lxfs.c`, `lxsock.c`, `lxwatch.c` (what it asks an operating system for), `wl.c` and `keymap.c`
+  (its window and keys). `linux.cfg` in `/system/linux` may hold `discord=` and more words for its command line, for tests. Tests: `tests/vm/discord.py` (needs the internet, signs in nowhere), and on a PC with Linux
+  `tests/host/lx_host.sh` (the same layer as a program there) with `tests/host/lx_calls.c`, which has to say the same on Linux and on sildenOS.
 
 ## Steam
 | | |
