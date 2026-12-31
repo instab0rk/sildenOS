@@ -1,7 +1,11 @@
 # What is new
 
+## 2.09
+- **"only 16004 of 16010 MB of memory were to be had": the memory was there all the time.** What was short were the tables of the IOMMU, which say which memory the NVIDIA card may reach: four pages too few for 16 GB, and more for larger sizes. 2.07 and 2.08 looked for the fault in the wrong place. The tables are now tried with up to 128 GB.
+- If they should ever be too small again, the message says so.
+
 ## 2.08
-- **"only 16004 of 16010 MB of memory were to be had", right after a restart, on a PC with 32 GB.** sildenOS took the memory for Steam's Linux in small pieces and gave back what stuck out of each. Not every firmware joins such pieces again, and then all of it cost twice as much. With the NVIDIA card it is taken in pieces of 1 GB now.
+- **"only 16004 of 16010 MB of memory were to be had", right after a restart, on a PC with 32 GB.** This did not help, see 2.09. With the NVIDIA card the memory is taken in pieces of 1 GB now, which also works with a firmware that does not join small pieces again.
 
 ## 2.07
 - **"not enough memory" when Steam started with the NVIDIA card, on a PC with 32 GB.** With the card, Steam's Linux takes all its memory at once, and sildenOS asked for everything but 2 GB. Now it is half of the PC's memory at most, and an eighth of it always stays free for sildenOS and Firefox. The card was never started in that case.
