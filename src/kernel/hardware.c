@@ -99,7 +99,8 @@ void monitor_report(void) {
 }
 /* Bluetooth sits on the USB inside the laptop. The firmware's USB driver says what is there (UEFI 2.10, 17.2.4: EFI_USB_IO_PROTOCOL); nothing is sent to it but the question who it is */
 typedef struct { void *control, *bulk, *async, *sync, *iso, *asyncIso; EFI_STATUS (*Device)(void *, u8 *); void *config; EFI_STATUS (*Interface)(void *, u8 *); EFI_STATUS (*Endpoint)(void *, u8, u8 *); EFI_STATUS (*String)(void *, u16 lang, u8 id, u16 **s); } UsbIo;
-static void usb_name(UsbIo *u, int id, char *o, int n) { u16 *w = 0; int i = 0; o[0] = 0; if (!id || EFI_ERR(u->String(u, 0x409, (u8)id, &w)) || !w) return; for (; w[i] && i < n - 1; i++) o[i] = w[i] > 31 && w[i] < 127 ? (char)w[i] : '?'; o[i] = 0; BS->FreePool(w); }
+static u8 usb_d[512]; int btusb_holds(int vid, int pid);
+static void usb_name(UsbIo *u, int id, char *o, int n) { u16 *w = 0; int i = 0; o[0] = 0; if (!id || btusb_holds(usb_d[8] | usb_d[9] << 8, usb_d[10] | usb_d[11] << 8) || EFI_ERR(u->String(u, 0x409, (u8)id, &w)) || !w) return; for (; w[i] && i < n - 1; i++) o[i] = w[i] > 31 && w[i] < 127 ? (char)w[i] : '?'; o[i] = 0; BS->FreePool(w); }
 /* Some firmware writes more than a description is long, and leaves entries behind that lead nowhere: so there is plenty of room, away from everything else, and each step is looked at first */
 static int leads(void *f) { u64 a = (u64)f; return a > 0x100000 && a < 1ULL << 46 && mapped(a); }
 static u8 usb_d[512], usb_f[512], usb_e[512];
