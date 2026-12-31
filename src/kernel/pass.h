@@ -4,7 +4,7 @@
 #include "kernel.h"
 #define PASS_LOW 0xC0000000ULL                                   /* where its windows are for Linux: above the memory below 4 GB, and far above all memory */
 #define PASS_HIGH (1ULL << 38)
-extern int pass_on;                                              /* 0: nothing of all this is there */
+extern int pass_on;                                              /* 0: nothing of all this is there; 1: a virtual machine has the card; 2: sildenOS's own driver (nv.c), then the machine's code leaves it alone */
 int pass_wanted(int steam), pass_vendor(int v), pass_ready(u64 mb, char *why, int n), pass_begin(char *why, int n); void pass_end(void), pass_quiet(void), pass_poll(void), pass_irqs(void);
 int pass_dma(u64 guest, u64 host); u64 pass_vector(int v); u32 pass_refused(void);
 void pass_port(int p, int write, int size, u32 *x); int pass_at(u64 a, u64 *host, int *large); void pass_mmio(u64 a, int write, int size, u64 *v);

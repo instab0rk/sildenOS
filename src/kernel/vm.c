@@ -266,7 +266,7 @@ static int vcpu_main(void *arg) {
         xchg_(&v->inside, 1);
         if (M.frozen && !M.stop) { la_w(0x380, 0); v->armed = 0; smp_asleep(1); vm_hlt(); smp_asleep(0); v->inside = 0; continue; }      /* Linux is held: until a kick */
         if (v->state != RUNS) { if (!v->init && !v->sipi && !M.stop) smp_asleep(1), vm_hlt(), smp_asleep(0); v->inside = 0; continue; }
-        if (gpu_on()) gpu_aside(); power_here(&v->pw); vmdev_sound(); if (pass_on) pass_irqs(); deliver(v); if (v->init || M.stop) { v->inside = 0; continue; }
+        if (gpu_on()) gpu_aside(); power_here(&v->pw); vmdev_sound(); if (pass_on == 1) pass_irqs(); deliver(v); if (v->init || M.stop) { v->inside = 0; continue; }
         xchg_(&v->within, 1); VQ(0x050) = (u64)skew; { u32 g = M.tlb; VB(0x05C) = g != v->tlb; v->tlb = g; } vm_enter(v->cbp, v->r, v->host + 4096); v->exits++; v->within = 0; v->inside = 0; code = VQ(0x070);
         VQ(0x0A8) = 0; if (VQ(0x088) >> 31 & 1) { u32 e = (u32)VQ(0x088); int ty = e >> 8 & 7; if (ty != 4) VQ(0x0A8) = VQ(0x088); }      /* it was just about to handle an interrupt: again */
         switch (code) {
@@ -274,17 +274,17 @@ static int vcpu_main(void *arg) {
         case 0x61: case 0x62: case 0x63: break; case 0x64: v->count[6]++; break;
         case 0x72: v->count[1]++; do_cpuid(v); skip(v, 2); break;
         case 0x7C: v->count[2]++; if (do_msr(v, (int)VQ(0x078) & 1)) skip(v, 2); else inject_fault(v, 13, 0); break;
-        case 0x7B: { u32 q = (u32)VQ(0x078); int p = q >> 16; u64 m = q >> 4 & 1 ? 0xff : q >> 5 & 1 ? 0xffff : 0xffffffff; v->count[3]++; if (q & 4) { quit(W_ERROR, "Linux used a port in a way that is not provided (%x)", q); break; } if (pass_on && (p & ~7) == 0xCF8) { u32 x = (u32)(RAX_ & m); pass_port(p, !(q & 1), q >> 4 & 7, &x); if (q & 1) RAX_ = m == 0xffffffff ? x : (RAX_ & ~m) | (x & m); } else if (q & 1) { u32 x = port_in(p) & (u32)m; RAX_ = m == 0xffffffff ? x : (RAX_ & ~m) | x; } else port_out(v, p, (u32)(RAX_ & m)); VQ(0x578) = VQ(0x080); VD(0x068) = 0; break; }
-        case 0x78: v->count[4]++; skip(v, 1); { u64 t = rdtsc_(); v->nap = t; for (;;) { int w; xchg_(&v->inside, 1); if (gpu_on()) gpu_aside(); vmdev_sound(); if (pass_on) pass_irqs(); deliver(v); w = VQ(0x0A8) >> 31 & 1 || VD(0x00C) & 1 << 4; if (w || M.stop || M.frozen || v->init) break; smp_asleep(1); vm_hlt(); smp_asleep(0); timer_early(v); } v->inside = 0; v->nap = 0; v->halted += rdtsc_() - t; } break;
+        case 0x7B: { u32 q = (u32)VQ(0x078); int p = q >> 16; u64 m = q >> 4 & 1 ? 0xff : q >> 5 & 1 ? 0xffff : 0xffffffff; v->count[3]++; if (q & 4) { quit(W_ERROR, "Linux used a port in a way that is not provided (%x)", q); break; } if (pass_on == 1 && (p & ~7) == 0xCF8) { u32 x = (u32)(RAX_ & m); pass_port(p, !(q & 1), q >> 4 & 7, &x); if (q & 1) RAX_ = m == 0xffffffff ? x : (RAX_ & ~m) | (x & m); } else if (q & 1) { u32 x = port_in(p) & (u32)m; RAX_ = m == 0xffffffff ? x : (RAX_ & ~m) | x; } else port_out(v, p, (u32)(RAX_ & m)); VQ(0x578) = VQ(0x080); VD(0x068) = 0; break; }
+        case 0x78: v->count[4]++; skip(v, 1); { u64 t = rdtsc_(); v->nap = t; for (;;) { int w; xchg_(&v->inside, 1); if (gpu_on()) gpu_aside(); vmdev_sound(); if (pass_on == 1) pass_irqs(); deliver(v); w = VQ(0x0A8) >> 31 & 1 || VD(0x00C) & 1 << 4; if (w || M.stop || M.frozen || v->init) break; smp_asleep(1); vm_hlt(); smp_asleep(0); timer_early(v); } v->inside = 0; v->nap = 0; v->halted += rdtsc_() - t; } break;
         case 0x8D: { u64 x = (u32)RAX_ | v->r[RDX] << 32; if ((u32)v->r[RCX] || !(x & 1) || x & ~(u64)7 || (x & 6) == 4) { inject_fault(v, 13, 0); break; } xsetbv_(x); v->xcr0 = x; skip(v, 3); break; }
         case 0x89: case 0x76: skip(v, 2); break; case 0x8A: case 0x8B: case 0x8C: case 0x81: case 0x7A: case 0x80: case 0x82: case 0x83: case 0x84: case 0x85: case 0x86: inject_fault(v, 6, -1); break;
-        case 0x400: v->count[5]++; { u64 a = VQ(0x080); int u = unit_of(a); if (u >= 0) { if (!give(u) && !M.stop) quit(W_ERROR, "no memory left for Linux"); break; } if (a >= VM_MMIO && a < VM_MMIO + 8192 && mmio(v, a, (u32)VQ(0x078))) break; if (pass_on) { u64 h; int big, k = pass_at(a, &h, &big); if (k == 1 && window(a, h, big)) break; if (k == 2 && mmio(v, a, 0)) break; } }
+        case 0x400: v->count[5]++; { u64 a = VQ(0x080); int u = unit_of(a); if (u >= 0) { if (!give(u) && !M.stop) quit(W_ERROR, "no memory left for Linux"); break; } if (a >= VM_MMIO && a < VM_MMIO + 8192 && mmio(v, a, (u32)VQ(0x078))) break; if (pass_on == 1) { u64 h; int big, k = pass_at(a, &h, &big); if (k == 1 && window(a, h, big)) break; if (k == 2 && mmio(v, a, 0)) break; } }
             quit(W_ERROR, "Linux used an address where nothing is: %llx (%x) at %llx", (unsigned long long)VQ(0x080), (u32)VQ(0x078), (unsigned long long)VQ(0x578)); break;
         case 0x7F: quit(W_ERROR, "Linux crashed so badly that the pretended PC restarted (core %d at %llx)", v->id, (unsigned long long)VQ(0x578)); break;
         default: quit(W_ERROR, "the processor refused to go on: reason %llx, %llx %llx (core %d at %llx)", (unsigned long long)code, (unsigned long long)VQ(0x078), (unsigned long long)VQ(0x080), v->id, (unsigned long long)VQ(0x578)); }
     }
     if (!v->id && gpu_fault("core")) { u64 t = ticks_ms(); while (ticks_ms() - t < 9000) pause_(); }      /* gpu test core: it comes back late */
-    pass_quiet(); la_w(0x380, 0); la_w(0x320, 0x10000); vm_window(); la_w(0x3E0, tdcr); la_w(0x320, lvtt); la_w(0x350, lvt0); la_w(0xF0, svr);
+    if (pass_on == 1) pass_quiet(); la_w(0x380, 0); la_w(0x320, 0x10000); vm_window(); la_w(0x3E0, tdcr); la_w(0x320, lvtt); la_w(0x350, lvt0); la_w(0xF0, svr);
     if (x0) xsetbv_(x0); cr4_set(c4); wrmsr_(0xC0000080, efer); fpu_(); lidt_(&old); v->dead = 1; return 0;
 }
 
@@ -307,8 +307,8 @@ int vm_spare_free(void) { if (thread_id()) return 0; if (!nold) return disk_cach
 u64 vm_spare(void) { return nold * UNIT + disk_cached(); }
 static void vm_free(void) { pass_end(); vm_forget(); if (M.pages) page_free(M.pages, M.npages * 4096); free(M.ring); memset(&M, 0, sizeof M); }
 static int vm_memory(u64 mb) {
-    u64 total = (mb & ~1ULL) << 20; M.low = total > 3ull << 30 ? 3ull << 30 : total; M.high = total - M.low; M.nunit = (u32)(total / UNIT); if (!(M.unit = calloc(M.nunit, 8))) return 0; if (pass_on || gpu_on()) gather(M.nunit + POOL);
-    M.npages = 64 + MAXV * 8 + total / (512 * UNIT) + 16 + (pass_on ? 256 : 0); M.pages = page_alloc((M.npages + 1) * 4096); if (!M.pages) return 0; memset(M.pages, 0, M.npages * 4096); M.npt = (u64 *)page(1); refill(POOL); return M.npool == POOL;
+    u64 total = (mb & ~1ULL) << 20; M.low = total > 3ull << 30 ? 3ull << 30 : total; M.high = total - M.low; M.nunit = (u32)(total / UNIT); if (!(M.unit = calloc(M.nunit, 8))) return 0; if (pass_on == 1 || gpu_on()) gather(M.nunit + POOL);
+    M.npages = 64 + MAXV * 8 + total / (512 * UNIT) + 16 + (pass_on == 1 ? 256 : 0); M.pages = page_alloc((M.npages + 1) * 4096); if (!M.pages) return 0; memset(M.pages, 0, M.npages * 4096); M.npt = (u64 *)page(1); refill(POOL); return M.npool == POOL;
 }
 static void msr_free(u32 m) { int o = m < 0x2000 ? 0 : m < 0xC0002000 ? 0x800 : 0x1000, b = (m & 0x1FFF) * 2; M.msrpm[o + b / 8] &= ~(3 << (b & 7)); }
 static void mp_table(void) {                                                  /* how many processors there are, in the form of 1994 */
@@ -336,12 +336,12 @@ static int vm_start(const char *kernel, const char *image, u64 mb, int cores, co
     size_t nk, nr = 0; u8 *k, *r = 0; int i, free_ = smp_threads(); u64 b = rdmsr_(0x1B); char line[1500]; if (M.on) { snprintf(why, wn, M.stuck ? "a core of the last Linux does not come back. Restart the PC" : "it runs already"); return 0; } if (!vm_able(why, wn)) return 0;
     if (free_ < 1) { snprintf(why, wn, "the other processor threads are switched off (cores all)"); return 0; } memset(&M, 0, sizeof M); M.n = cores ? cores : free_ > 3 ? free_ - 2 : free_ > 1 ? free_ - 1 : 1; if (M.n > free_) M.n = free_; if (M.n > MAXV) M.n = MAXV;
     vm_lapic = b & 0xFFFFFF000ULL; M.tsc_khz = tsc_ms(); if (!(k = (u8 *)read_file(kernel, &nk))) { snprintf(why, wn, "%s is missing", kernel); return 0; } if (image && !(r = (u8 *)read_file(image, &nr))) { free(k); snprintf(why, wn, "%s is missing", image); return 0; }
-    if (pass_ask && !pass_ready(mb, why, wn)) { pass_on = 0; free(k); free(r); return 0; }
+    if (pass_ask && !pass_ready(mb, why, wn)) { if (pass_on == 1) pass_on = 0; free(k); free(r); return 0; }
     if (!vm_memory(mb)) { vm_free(); free(k); free(r); snprintf(why, wn, "not enough free memory for %d MB", (int)mb); return 0; }
     M.ring = malloc(RING); M.iopm = page(3); memset(M.iopm, 0xff, 3 * 4096); M.msrpm = page(2); memset(M.msrpm, 0xff, 2 * 4096);
     { static const u32 pass[] = { 0xC0000100, 0xC0000101, 0xC0000102, 0xC0000081, 0xC0000082, 0xC0000083, 0xC0000084, 0x174, 0x175, 0x176, 0xC0000103 }; for (i = 0; i < 11; i++) msr_free(pass[i]); }
     M.v = (Vcpu *)page(3); for (i = 0; i < M.n; i++) { Vcpu *v = &M.v[i]; v->id = i; v->cb = page(1); v->cbp = (u64)v->cb; v->host = (u64)page(3); core_reset(v); v->state = WAIT_INIT; } M.pic[0].imr = M.pic[1].imr = 0xff;
-    snprintf(line, sizeof line, "console=ttyS0 noapic tsc=reliable tsc_early_khz=%d no_timer_check virtio_snd.pcm_buffer_ms=500 lpj=%d panic=-1 reboot=t %s", (int)M.tsc_khz, (int)(M.tsc_khz * 4), cmd); if (pass_on || gpu_on()) { u32 u; int full = 0; for (i = 1, u = 0; i && u < M.nunit; u++) { u64 g = u * UNIT; u8 *p = give(u); if (g >= M.low) g += (1ull << 32) - M.low; i = p && (!pass_on || pass_dma(g, (u64)p)); full = p && !i; } if (full) snprintf(why, wn, "the IOMMU's tables are too small: %d of %d MB. This is a fault of sildenOS", (int)(u - 1) * 2, (int)mb), klog("vm: %s\n", why); else if (!i) snprintf(why, wn, "only %d of %d MB of memory were to be had. Close Firefox and other programs, or restart the PC", (int)(u - 1) * 2, (int)mb), klog("vm: %s\n", why); if (!i || (pass_on && !pass_begin(why, wn))) { free(k); free(r); vm_free(); return 0; } }      /* a device cannot wait for memory, and the card's guard must not: all of it now */
+    snprintf(line, sizeof line, "console=ttyS0 noapic tsc=reliable tsc_early_khz=%d no_timer_check virtio_snd.pcm_buffer_ms=500 lpj=%d panic=-1 reboot=t %s", (int)M.tsc_khz, (int)(M.tsc_khz * 4), cmd); if (pass_on == 1 || gpu_on()) { u32 u; int full = 0; for (i = 1, u = 0; i && u < M.nunit; u++) { u64 g = u * UNIT; u8 *p = give(u); if (g >= M.low) g += (1ull << 32) - M.low; i = p && (!pass_on || pass_dma(g, (u64)p)); full = p && !i; } if (full) snprintf(why, wn, "the IOMMU's tables are too small: %d of %d MB. This is a fault of sildenOS", (int)(u - 1) * 2, (int)mb), klog("vm: %s\n", why); else if (!i) snprintf(why, wn, "only %d of %d MB of memory were to be had. Close Firefox and other programs, or restart the PC", (int)(u - 1) * 2, (int)mb), klog("vm: %s\n", why); if (!i || (pass_on && !pass_begin(why, wn))) { free(k); free(r); vm_free(); return 0; } }      /* a device cannot wait for memory, and the card's guard must not: all of it now */
     vmdev_start(line, sizeof line, root, data, w, h); M.pic[0].level = 0x68; M.pic[1].level = 0xDE;
     mp_table(); i = load_linux(k, nk, r, nr, line); free(k); free(r); if (!i) { vmdev_stop(); vm_free(); snprintf(why, wn, "%s is not a Linux kernel that can be used here", kernel); return 0; }
     M.on = 1; M.start = ticks_ms(); M.wall = js_wall_ms() - (long long)M.start; for (i = 0; i < M.n; i++) M.v[i].task = spawn(vcpu_main, &M.v[i]); return 1;
@@ -367,7 +367,7 @@ void vm_rest(int ms) { static int can = -1; u64 end = rdtsc_() + M.tsc_khz * ms,
 static void vm_stop(void) {
     int i, k, left = 0; u64 t = ticks_ms(); if (!M.on) return; if (!M.stuck) vmdev_stop(); M.stop = 1;
     for (i = 0; i < M.n; i++) { int j = M.v[i].task; if (j < 0) continue; while (!task_done(j) && !M.stuck && ticks_ms() - t < 3000) { smp_serve(); for (k = 0; k < M.n; k++) kick(&M.v[k]); BS->Stall(200); } if (task_done(j)) task_join(j), M.v[i].task = -1; else { left++; kick(&M.v[i]); if (!M.stuck) klog("vm: core %d does not come back\n", i); } }
-    if (left) { pass_quiet(); M.stuck = 1; return; } if (M.stuck) klog("vm: all cores are back now\n"); M.on = 0; M.ended = ticks_ms(); pass_poll(); refused_ = pass_refused(); pass_end();
+    if (left) { if (pass_on == 1) pass_quiet(); M.stuck = 1; return; } if (M.stuck) klog("vm: all cores are back now\n"); M.on = 0; M.ended = ticks_ms(); pass_poll(); refused_ = pass_refused(); pass_end();
 }
 
 /* ---- "linux" in the terminal ---- */

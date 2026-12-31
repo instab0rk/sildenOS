@@ -106,15 +106,16 @@ void on_exception(Frame *f) {
     if (guard_on) { f->rip = (u64)crash_land; f->rsp = land_rsp; return; }
     screen_hold = 0; in_panic = 1; { void pass_cut(void); pass_cut(); }
     /* nothing to return to: show it, then reset so the boot manager can count the failure */
-    { Rect r = rect(0, 0, sys.cols, sys.rows);
+    { Rect r = rect(0, 0, sys.cols, sys.rows); int screens_panic(void); void raw_text(int row, const char *s);
       BS->RaiseTPL(31); BS->RestoreTPL(4);
+      if (screens_panic()) { char t[100]; snprintf(t, sizeof t, "KERNEL PANIC: %s, address %llx, rip %llx", exc_name((int)f->vec), last_addr, f->rip); raw_text(1, t); raw_text(2, crash_at); raw_text(4, "The graphics card was cut off. The PC is switched off in 20 seconds: leave it off for 30. log crash shows this again."); goto shown; }
       fill(r, ' ', C_TEXT, C_BACK); box(r, C_BAD, C_BACK, "KERNEL PANIC");
       text(4, 3, C_BAD, C_BACK, "%s", exc_name((int)f->vec));
       text(4, 5, C_TEXT, C_BACK, "vector %d   error %llx   address %llx   rip %llx   kernel base %llx", (int)f->vec, f->err, last_addr, f->rip, (u64)((EFI_LOADED *)proto(IH, (EFI_GUID)G_LOADED))->Base);
       text(4, 7, C_SUB, C_BACK, gpu_dirty() ? "The graphics card is cut off. The PC is switched off in 20 seconds: leave it off for 30. If this" : "Restarting in 20 seconds. If this snapshot was never confirmed as working,");
       text(4, 8, C_SUB, C_BACK, "the boot manager goes back to the previous one by itself. After that \"log crash\" shows this again.");
       text(4, 10, C_TEXT, C_BACK, "at    %s", crash_at); { char *p = crash_from, *e; int y = 11; while (*p && y < sys.rows - 2) { for (e = p; *e && *e != '\n'; e++); { char x = *e; *e = 0; text(4, y++, C_TEXT, C_BACK, "%s", p); *e = x; } p = *e ? e + 1 : e; } }
-      flush(); }
+      flush(); shown:; }
     klog("KERNEL PANIC: %s\n", exc_name((int)f->vec)); log_save(0); BS->Stall(20000000); reboot(0);
 }
 
