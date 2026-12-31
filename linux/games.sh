@@ -7,7 +7,7 @@ cd "$(dirname "$0")"; say() { printf '\e[33m==>\e[0m %s\n' "$*"; }
 [[ $EUID == 0 ]] || { echo "needs root"; exit 1; }; [[ -s system.img ]] || { echo "needs linux/system.img: tools/linux-image.sh"; exit 1; }
 W=$(mktemp -d "${TMPDIR:-/var/tmp}/silden-base.XXXXXX"); R=$W/root; trap '[[ $W == */silden-base.* ]] && rm -rf --one-file-system "$W"' EXIT
 export DEBIAN_FRONTEND=noninteractive; M=http://archive.ubuntu.com/ubuntu; eval "$(grep -E '^P\+?=' base.sh)"      # the same packages as in there, and:
-P+=,xwayland,xkb-data,x11-xkb-utils,libgl1,libglx-mesa0,libegl1,libegl-mesa0,libgles2,libgl1-mesa-dri,libgbm1,mesa-vulkan-drivers,libvulkan1,python3,libsdl2-2.0-0,libopenal1,libudev1,xz-utils,unzip,file,libcups2t64,libnss3,libgnutls30t64,libpulse0,libfreetype6,libfontconfig1,lsof
+P+=,xwayland,xkb-data,x11-xkb-utils,libgl1,libglx-mesa0,libegl1,libegl-mesa0,libgles2,libgl1-mesa-dri,libgbm1,mesa-vulkan-drivers,libvulkan1,python3,libsdl2-2.0-0,libopenal1,libudev1,xz-utils,unzip,file,libcups2t64,libnss3,libgnutls30t64,libpulse0,libfreetype6,libfontconfig1,lsof,labwc,x11-utils
 say "unpacking the packages"
 mmdebstrap --mode=root --variant=extract --extract-hook='ls "$1"/var/cache/apt/archives/*.deb | sed "s,.*/,,; s,%3a,:," > '"$PWD"'/games-packages.txt' --include=$P noble "$R" "deb $M noble main universe" "deb $M noble-updates main universe" "deb $M noble-security main universe" >"$W/log" 2>&1 || { tail -20 "$W/log"; exit 1; }
 # Wine 11 asks for a newer libwayland than Ubuntu 24.04 has (1.23). It needs nothing but the C library
