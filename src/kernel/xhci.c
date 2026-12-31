@@ -12,7 +12,7 @@ typedef struct { void *a[9]; EFI_STATUS (*Map)(void *, int op, void *host, u64 *
 typedef struct { volatile u32 *t; int at, cyc; } Ring;                 /* 256 entries of 16 bytes; the last leads back to the first */
 typedef struct { int dci, type, max, every, len, n; Ring r; u8 *buf; void (*fn)(const u8 *, int n, int bad); } Pipe;
 enum { IN = 6, P_TAB = 0, P_SCR, P_CMD, P_EV, P_INP, P_DEV, D_CTX = 0, D_EP0, D_CTL, D_PIPE, D_ALL = D_PIPE + 6, FIXED = P_DEV + 2 * D_ALL };      /* pages, and those of each device; a pipe has one for its ring and one for its data */
-typedef struct { int slot, speed, port; Ring ep0; Pipe pipe[3]; volatile u32 ctl_code, ctl_left, out_code; int busy; } Dev; static Dev dv[2];
+typedef struct { int slot, speed, port, guest, lent; u64 home[4]; Ring ep0; Pipe pipe[3]; volatile u32 ctl_code, ctl_left, out_code; int busy; } Dev; static Dev dv[2];      /* guest: it is the firmware's. lent: its pipes are ours for a while, home: where they stood */
 static PciIo *io; static EFI_HANDLE hand; static u8 *mem; static u64 seen_at, pages; static void *mapping; static volatile u32 *cap, *op, *run_, *bell; static int big, nports, bus_, dev_, fn_; static EFI_EVENT tick; static u32 legacy;
 static Ring cmd; static volatile u32 *ev; static int ev_at, ev_cyc; static volatile u32 cmd_code, cmd_slot; static volatile int dead;
 static int shared, irq, lost; static u64 table_, had;                  /* used beside the firmware; its and our ring of events; its ring of orders is not where it was; its list of devices; ports that had something when we took it over */
@@ -21,7 +21,7 @@ static int free_(void) { u64 t; if (!fib_on()) return 0; t = BS->RaiseTPL(31); B
 static void nap(int ms) { if (fib_on()) fib_sleep(ticks_ms() + ms); else sleep_ms(ms); }
 #define PAGE(n) (mem + (u64)(n) * 4096)
 #define OWN(d, n) (P_DEV + (int)((d) - dv) * D_ALL + (n))
-static u64 dev(const volatile void *p) { return seen_at + ((const u8 *)p - mem); }
+void xhci_return(int who); static u64 dev(const volatile void *p) { return seen_at + ((const u8 *)p - mem); }
 static void fence(void) { __asm__("mfence"); }
 static int until(volatile u32 *r, u32 mask, u32 want, int ms) { u64 t = ticks_ms(); do { u32 v = *r; if (v == 0xffffffff) return 0; if ((v & mask) == want) return 1; if (ticks_ms() - t > 1 && free_()) fib_sleep(ticks_ms() + 1); else BS->Stall(50); } while (ticks_ms() - t <= (u64)ms); return 0; }
 static void ring_new(Ring *r, int page) { r->t = (void *)PAGE(page); memset((void *)r->t, 0, 4096); r->at = 0; r->cyc = 1; *(volatile u64 *)(r->t + 255 * 4) = dev(r->t); }
@@ -117,11 +117,11 @@ static volatile u32 *part(int page, int i) { return (void *)(PAGE(page) + (u64)i
 /* after a refusal the pipe for questions stands still until it is told to go on (4.6.8, 4.6.10) */
 static void mend(Dev *v, int late) { u32 w = (u32)v->slot << 24 | 1 << 16; order(late ? 15 : 14, 0, w); order(16, dev(v->ep0.t + v->ep0.at * 4) | v->ep0.cyc, w); }
 
-/* a device: a question or an order (USB 2.0, 9.3). How much came or went, or -1 */
+/* a device: a question or an order (USB 2.0, 9.3). How much came or went, -1: refused, -2: no answer */
 int xhci_ctl(int who, int type, int req, int val, int idx, void *d, int len, int ms) {
     Dev *v = &dv[who]; u8 *b; int in = type & 0x80, c; if (!v->slot || dead || len > 4096) return -1; b = PAGE(OWN(v, D_CTL)); v->ctl_code = v->ctl_left = 0; if (len && !in) memcpy(b, d, len);
     trb(&v->ep0, (u64)(type & 255) | (u64)(req & 255) << 8 | (u64)(val & 0xffff) << 16 | (u64)(idx & 0xffff) << 32 | (u64)len << 48, 8, 2 << 10 | 1 << 6 | (len ? in ? 3 << 16 : 2 << 16 : 0));
-    if (len) trb(&v->ep0, dev(b), len, 3 << 10 | (in ? 1 << 16 | 4 : 0)); trb(&v->ep0, 0, 0, 4 << 10 | 1 << 5 | (len && in ? 0 : 1 << 16)); bell[v->slot] = 1; c = wait_(&v->ctl_code, ms); if (!v->slot || dead) return -1; if (c != 1) { mend(v, !c); return -1; }
+    if (len) trb(&v->ep0, dev(b), len, 3 << 10 | (in ? 1 << 16 | 4 : 0)); trb(&v->ep0, 0, 0, 4 << 10 | 1 << 5 | (len && in ? 0 : 1 << 16)); bell[v->slot] = 1; c = wait_(&v->ctl_code, ms); if (!v->slot || dead) return -1; if (c != 1) { mend(v, !c); return c ? -1 : -2; }
     len -= (int)v->ctl_left; if (len < 0) len = 0; if (len && in) memcpy(d, b, len); return len;
 }
 /* 1: gone. 0: refused. -1: the one before is still on its way, nothing was taken. One that is not gone after ms goes later, by itself: that counts as gone as well */
@@ -135,6 +135,21 @@ int xhci_pipes(int who, const int *addr, const int *max, int every) {
 }
 int xhci_hear(int who, int i, void (*fn)(const u8 *, int n, int bad)) { int k; Dev *v = &dv[who]; Pipe *p = &v->pipe[i]; u64 t; if (!v->slot || dead || !p->dci) return 0; t = BS->RaiseTPL(8); if (!p->fn && fn) { p->fn = fn; for (k = 0; k < p->n; k++) refill(p, k); bell[v->slot] = p->dci; } else p->fn = fn; BS->RestoreTPL(t); return 1; }
 
+/* ---- a device of the firmware ----
+ * Its driver may be slow: one was seen that needs 5 ms for each question, holds everything up meanwhile, and a chip that gets its program has 4000 of them. Or it does not bring what the device sends. So the pipes of the device are lent to
+ * us: each is stopped, and pointed to a ring of ours. The firmware knows nothing of it, as the answers come on our ring of events (each entry says where to). Then they are put back to the very entries where they stood (4.6.9, 4.6.10).
+ * Meanwhile nobody may use the device through the firmware. addr, max: its pipes, as for xhci_pipes() */
+static volatile u32 *v_ctx(Dev *v, int dci) { u64 a = table()[v->slot]; volatile u32 *c = shared ? T(a) : (volatile u32 *)PAGE(OWN(v, D_CTX)); return (volatile u32 *)((u8 *)c + dci * (big ? 64 : 32)); }
+static int still(Dev *v, int dci) { u32 w = (u32)v->slot << 24 | (u32)dci << 16; int s = v_ctx(v, dci)[0] & 7; if (s == 1) order(15, 0, w); else if (s == 2) order(14, 0, w); return (v_ctx(v, dci)[0] & 7) == 3; }      /* 1 it runs, 2 it was refused something, 3 it stands still */
+int xhci_lend(int who, const int *addr, const int *max) {
+    Dev *v = &dv[who]; Ring *r; int i, k, d; u64 t; if (!v->guest || dead || !same()) return 0; if (v->lent) return 1; for (i = 0; i < 4; i++) { d = i ? (addr[i - 1] & 15) * 2 + (addr[i - 1] >> 7) : 1; if (!still(v, d)) { klog("usb: pipe %d does not stop (state %u)\n", d, v_ctx(v, d)[0] & 7); return 0; } v->home[i] = two(v_ctx(v, d) + 2); if (!there(v->home[i] & ~15ULL)) return 0; }
+    t = BS->RaiseTPL(8); memset(v->pipe, 0, sizeof v->pipe); for (i = 0; i < 3; i++) { Pipe *p = &v->pipe[i]; p->dci = (addr[i] & 15) * 2 + (addr[i] >> 7); p->max = max[i]; p->type = i == 0 ? 7 : i == 1 ? 6 : 2; p->buf = PAGE(OWN(v, D_PIPE + i * 2 + 1)); ring_new(&p->r, OWN(v, D_PIPE + i * 2)); p->len = p->max > 1024 ? 1024 : p->max; p->n = 4096 / p->len; if (p->n > 16) p->n = 16; } BS->RestoreTPL(t); ring_new(&v->ep0, OWN(v, D_EP0)); v->busy = 0; fence();
+    for (v->lent = 1, i = 0; i < 4; i++) { d = i ? v->pipe[i - 1].dci : 1; r = i ? &v->pipe[i - 1].r : &v->ep0; if ((k = order(16, dev(r->t) | 1, (u32)v->slot << 24 | (u32)d << 16)) != 1) { klog("usb: pipe %d stays where it is (%d)\n", d, k); xhci_return(who); return 0; } } return 1;
+}
+void xhci_return(int who) {                                            /* if that fails nothing gets to the device any more, so the firmware has to start its controller anew */
+    Dev *v = &dv[who]; int i, k = 0, d; if (!v->lent) return; v->lent = 0; for (i = 0; i < 3; i++) v->pipe[i].fn = 0; for (i = 0; i < 4 && !dead && same(); i++) { d = i ? v->pipe[i - 1].dci : 1; if (!still(v, d) || (k = order(16, v->home[i], (u32)v->slot << 24 | (u32)d << 16)) != 1) { klog("usb: pipe %d does not go back (%d, state %u)\n", d, k, v_ctx(v, d)[0] & 7); lost = dead = 1; } }
+}
+
 /* ---- the controller ---- */
 static u32 pci(int o) { return laihost_pci_readd(0, (u8)bus_, (u8)dev_, (u8)fn_, (u16)o); }
 static void pci_set(int o, u32 v) { laihost_pci_writed(0, (u8)bus_, (u8)dev_, (u8)fn_, (u16)o, v); }
@@ -146,7 +161,7 @@ static int halt(void) { op[0] &= ~1u; if (!until(op + 1, 1, 1, 100)) return 0; o
 static void drop_(Dev *v);
 /* ours alone, and something new at another port of it, a dock for example: the firmware must have it back, or that would not work. What was there before does not count */
 static void crowd(void) { int p; if (!hand || shared || dead || !cap || !had) return; for (p = 0; p < nports && p < 64; p++) if (op[0x100 + p * 4] & 1 && !(had >> p & 1) && !(dv[0].slot && dv[0].port == p) && !(dv[1].slot && dv[1].port == p)) { klog("usb: something new at port %d of %02x:%02x.%d\n", p + 1, bus_, dev_, fn_); dead = 1; return; } }
-int xhci_there(int who) { crowd(); return hand && !dead && dv[who].slot != 0; }
+int xhci_there(int who) { crowd(); if (hand && shared && dv[who].guest && !same()) dead = 1; return hand && !dead && dv[who].slot != 0; }
 void xhci_poll(void) { drain(); }
 /* does not need its device any more. Without another one the controller goes back: the firmware starts it anew */
 static u64 finding; static int finder, closing;                                 /* one looks around, which takes a while: until when at most, and who */
@@ -180,6 +195,7 @@ static const char *begin_(void) {
 }
 #define KEEP 0x0E00C200                                                /* of a port's register: the bits that may be written back; others mean something when a 1 is written (5.4.8) */
 static void drop_(Dev *v) {
+    if (v->guest) { u64 t; xhci_return((int)(v - dv)); t = BS->RaiseTPL(8); memset(v, 0, sizeof *v); BS->RestoreTPL(t); return; }      /* its place and its port are the firmware's */
     if (v->slot) { order(10, 0, (u32)v->slot << 24); if (!shared || (!dead && same())) table()[v->slot] = 0; }
     { u64 t = BS->RaiseTPL(shared ? 16 : 8); if (shared && v->speed && same()) { volatile u32 *p = op + 0x100 + v->port * 4; *p = (*p & KEEP) | 2; until(p, 2, 0, 10); *p = (*p & KEEP) | 0xFE0000; } memset(v, 0, sizeof *v); BS->RestoreTPL(t); }      /* off again, as the firmware had left it */
 }
@@ -218,6 +234,17 @@ static int ports_(int who, int (*is)(int speed, const u8 *dev), char *say, int n
 }
 /* what was found at a controller in vain. As long as the same ports have something it is not asked again: taking it and giving it back holds up everything for a second */
 static struct { EFI_HANDLE h; u64 ports; int who; char text[200]; } vain[8];
+/* A device that the firmware's driver has at the controller h: which place it has there is seen by its pipes (dci, type, max for each of n, 0 at the end), as the firmware numbers devices in its own way. Only when exactly one fits it is taken.
+ * It stays the firmware's. 0: good, otherwise why not */
+const char *xhci_guest(int who, EFI_HANDLE h, const int (*pipes)[3]) {
+    EFI_GUID g = {0x4cf5b200,0x68b8,0x4ca5,{0x9e,0xec,0xb2,0x3e,0x3f,0x50,0x02,0x9a}}; static char o[90]; const char *bad; u64 w[4]; int k, i, n = 0, s = 0; Dev *v = &dv[who]; while (ticks_ms() < finding || closing) { if (!fib_on()) return "the USB controllers are being searched"; fib_sleep(ticks_ms() + 20); }
+    if (hand && !dead && hand != h) { if (dv[!who].slot) return "our driver is busy at another USB controller"; close_(who); } if (hand && dead) close_(who);
+    if (!hand) { io = proto(h, g); if (!io || EFI_ERR(io->Where(io, w, w + 1, w + 2, w + 3)) || w[0]) return "its USB controller is not on PCI"; bus_ = (int)w[1]; dev_ = (int)w[2]; fn_ = (int)w[3]; if (pci(8) >> 8 != 0x0C0330 || !look_at()) { cap = 0; return "its USB controller is of an older kind"; } hand = h; if ((bad = beside())) { snprintf(o, sizeof o, "beside the firmware: %s", bad); if (shared) close_(who); hand = 0; cap = 0; return o; } }
+    if (!shared) return "the controller is ours, and the device is not"; for (k = 1; k <= (int)(op[14] & 255); k++) { u64 a = table()[k]; volatile u32 *c; int fits = 1; if (!a || (a >= seen_at && a < seen_at + FIXED * 4096) || !there(a) || !there(a + 2047)) continue; c = T(a);
+        for (i = 0; pipes[i][0]; i++) { volatile u32 *e = (volatile u32 *)((volatile u8 *)c + pipes[i][0] * (big ? 64 : 32)); if (!(e[0] & 7) || (int)(e[1] >> 3 & 7) != pipes[i][1] || (int)(e[1] >> 16) != pipes[i][2]) fits = 0; } if (fits) n++, s = k; }
+    if (n != 1) { snprintf(o, sizeof o, "%s", n ? "several devices look like the chip" : "the chip is not in the controller's list"); if (!dv[!who].slot) close_(who); return o; }
+    v->guest = 1; v->slot = s; v->speed = T(table()[s])[0] >> 20 & 15; v->port = (T(table()[s])[1] >> 16 & 255) - 1; klog("usb: the chip has place %d at %02x:%02x.%d, port %d, speed %d, and stays the firmware's\n", s, bus_, dev_, fn_, v->port + 1, v->speed); return 0;
+}
 /* Looks at every controller that has something at a port which nobody uses; when one is ours already, only at that. First beside the firmware, where something is in use, for that disturbs nobody; then those that nobody uses, which are taken over.
  * is(): is this one wanted? It may ask it more. *busy: how many were left alone because something else is in use there */
 static int find_(int who, int (*is)(int speed, const u8 *dev), char *say, int n, int *busy) {
