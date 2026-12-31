@@ -276,10 +276,12 @@ static void log_save(int end) {
 int gpu_on(void); void log_tick(void) { u64 t = ticks_ms(); if (!log_at || t < log_at || logn == log_was) return; log_at = t + (gpu_on() ? 1000 : t > 180000 ? 15000 : 2000); log_save(0); }
 int log_crashed(void) { return crashed; }                       /* the start before this one did not end with reboot() */
 static char *log_last(size_t *n) { char *t = read_file(LOGF, n), *p; if (!t || *n != 2 * LOGN || !log_mark(p = t + (log_no ? !half : log_mark(t + LOGN) > log_mark(t)) * LOGN)) { free(t); return 0; } p = strchr(p, '\n') + 1; *n = strlen(p); memmove(t, p, *n + 1); return t; }
+/* a line that an earlier "log" wrote: a time, and another time after it */
+static int echo_(const char *p) { int i; for (i = 0; i < 2; i++) { while (*p == ' ') p++; if (!isdigit((u8)*p)) return 0; while (isdigit((u8)*p)) p++; if (*p++ != '.' || !isdigit((u8)*p++) || *p != ' ') return 0; } return 1; }
 int c_log(int c, char **v) {
     int crash = c > 1 && !strcmp(v[1], "crash"), last = crash || (c > 1 && !strcmp(v[1], "last")), want = c > (last ? 2 : 1) ? atoi(v[last ? 2 : 1]) : sys.rows - 8, k = 0; size_t n; char *t = crash ? read_file(CRASHF, &n) : last ? log_last(&n) : log_text(&n), *p; const char *find = want ? 0 : c > 1 ? v[c - 1] : 0;
     if (c > 1 && !strcmp(v[1], "help")) { printf("usage: log [lines]        what happened since the start, with seconds\n       log last [lines]   the start before this one (after a freeze: how far it came)\n       log crash [lines]  the last start that did not end properly\n       log [last] <word>  only lines with this word\n"); return 0; }
-    if (!t || !n) { printf("There is nothing.\n"); free(t); return 1; } if (find) { char *e; for (p = t; *p; p = e) { char *q, x; for (e = p; *e && *e != '\n'; e++); if (*e) e++; x = *e; *e = 0; q = strstr(p, find); if (q) printf("%s", p); *e = x; } free(t); return 0; }
+    if (!t || !n) { printf("There is nothing.\n"); free(t); return 1; } if (find) { char *e; for (p = t; *p; p = e) { char *q, x; for (e = p; *e && *e != '\n'; e++); if (*e) e++; x = *e; *e = 0; q = strstr(p, find); if (q && !echo_(p)) printf("%s", p); *e = x; } free(t); return 0; }
     for (p = t + n; p > t && k <= want; p--) if (p[-1] == '\n' && ++k > want) break; printf("%s\n", p); free(t); return 0;
 }
 void klog(const char *f, ...) {

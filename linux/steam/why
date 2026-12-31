@@ -1,0 +1,21 @@
+#!/usr/bin/python3
+"""A game of Steam's has ended without ever opening a window: what Steam, Proton and the game wrote about it goes into the log of sildenOS ("log why:").
+why <number of the game, 0: Steam has ended> <place in Steam's log where to begin>. After "steam trace" Proton has written its own log too (/tmp/trace)."""
+import glob, os, re, sys
+H = os.path.expanduser('~/.local/share/Steam/logs/console-linux.txt'); T = '/tmp/trace/steam-%s.log'
+BAD = re.compile(r'\berr:|error|fail|cannot|could not|unable|not found|no such|missing|unsupported|denied|abort|crash|signal|exception|exited|killed|exit code|Proton: |pictures: |DXVK: |VK_ERROR|Traceback', re.I); DULL = re.compile(r'gtk|dbus|theme|libva|wrong ELF class|gameoverlayrenderer|libgamemode|fixme:|pulse|udev', re.I)
+def clean(l):                                                       # nobody's account
+    l = re.sub(r'^(\[[^]]*\] *)+', '', l); l = re.sub(r'^[\d.]+:[0-9a-f]+:[0-9a-f]+:', '', l); l = re.sub(r'\b7656\d{13}\b|\[U:\d:\d+\]|\b[\w.+-]+@[\w-]+\.[\w.]+', '<account>', l); return re.sub(r'(userdata/)\d+', r'\1<account>', l).strip()
+def pick(b, most):                                                  # the lines that say something, each once: the first ones and the last ones
+    ls = list(dict.fromkeys(clean(l) for l in b.decode('utf8', 'replace').split('\n') if BAD.search(l) and not DULL.search(l))); ls = [l for l in ls if l]
+    return ls if len(ls) <= most else ls[:most // 2] + [f'... {len(ls) - most} more ...'] + ls[-(most // 2):]
+def part(f, at, size=8 << 20):
+    try:
+        with open(f, 'rb') as h: n = os.path.getsize(f); h.seek(at if at <= n else 0); return h.read(size)
+    except OSError: return b''
+def main():
+    g, at = sys.argv[1], int(sys.argv[2]); out = [f'steam: {l}' for l in pick(part(H, at), 30)]; f = T % g
+    if g != '0': out += [f'proton: {l}' for l in pick(part(f, 0), 60)] if os.path.exists(f) else ['Proton wrote no log. "steam trace" instead of "steam" makes it write one']
+    with open('/dev/ttyS0', 'w') as s:
+        for l in out or ['nothing was written']: s.write('why: ' + l[:230] + '\n')
+if __name__ == '__main__': main()

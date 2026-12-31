@@ -1,5 +1,13 @@
 # What is new
 
+## 2.10
+- **A black STEAM tab at the first start.** Steam fetches about 500 MB from Valve then and unpacks them, and has no window all that time. The tab now shows how far it is, until Steam's own window is there.
+- A connection that stands still while Steam is fetched is given up after 30 seconds and tried again. If it cannot be fetched, a message says why. Until now it could wait for ever. Fetching that was cut off in the middle is begun anew at the next start.
+- What goes wrong while Steam updates itself is in the log at once (`log steam:`).
+- **A game that does not start:** when one ends without ever having opened a window, what Steam wrote about it is in the log (`log why:`). `steam trace` starts Steam so that Proton writes down what it does, and that is there too. Numbers of accounts are left out.
+- `log <word>` no longer repeats what an earlier `log` wrote.
+- The manual: Steam's Linux has drawn with a real NVIDIA card (RTX 5080, Vulkan).
+
 ## 2.09
 - **"only 16004 of 16010 MB of memory were to be had": the memory was there all the time.** What was short were the tables of the IOMMU, which say which memory the NVIDIA card may reach: four pages too few for 16 GB, and more for larger sizes. 2.07 and 2.08 looked for the fault in the wrong place. The tables are now tried with up to 128 GB.
 - If they should ever be too small again, the message says so.

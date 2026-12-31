@@ -1,0 +1,28 @@
+#!/usr/bin/python3
+"""At its first start Steam fetches about 500 MB and unpacks them for minutes, and there is no window all that time. What it writes into its own log meanwhile is told to sildenOS here (@progress <percent> <text>), and what went wrong.
+progress <log>: only what is written from now on; it ends when Steam has opened its own window, or with Steam."""
+import os, re, sys, time
+F = sys.argv[1]; at = os.path.getsize(F) if os.path.exists(F) else 0; last = ''; told = 0; rest = b''; end = time.time() + 3600
+def say(s):
+    with open('/dev/ttyS0', 'w') as f: f.write(s + '\n')
+def read(l):                                                        # a line of Steam's: how far it is, or nothing
+    m = re.search(r'Downloading update \(([\d,.]+) of ([\d,.]+) KB\)', l)
+    if m:
+        a, b = (int(re.sub(r'\D', '', x)) for x in m.groups())
+        return f'{a * 100 // max(b, 1)} Steam is being fetched from Valve: {a // 1000} of {b // 1000} MB'
+    for w, t in (('Extracting package', 'Steam is being unpacked. This can take some minutes'), ('Installing update', 'Steam is being installed'), ('Checking for available update', 'Steam asks Valve for the newest version')):
+        if w in l: return '0 ' + t
+def main():
+    global at, last, told, rest
+    while time.time() < end and not os.path.exists('/run/user/1000/steam-window'):
+        try:
+            if os.path.getsize(F) < at: at = 0; rest = b''                 # a new one
+            with open(F, 'rb') as f: f.seek(at); b = f.read(); at += len(b)
+        except OSError: b = b''
+        *ls, rest = (rest + b).split(b'\n'); now = ''
+        for l in ls:
+            l = l.decode('utf8', 'replace'); now = read(l) or now
+            if re.search(r'\berror\b|fail(ed|ure)|not enough|timed? ?out', l, re.I) and 'cached hosts' not in l and told < 30: told += 1; say('steam: ' + re.sub(r'^\[[^]]*\] *', '', l)[:200])
+        if now and now != last: last = now; say('@progress ' + now)
+        time.sleep(1)
+if __name__ == '__main__': main()
