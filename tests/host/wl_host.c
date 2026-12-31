@@ -4,6 +4,8 @@
 #define _GNU_SOURCE
 #include "wl_host.h"
 #include "wl.h"
+#define KEYMAP_HOST
+#include "../../src/kernel/keymap.c"      /* with "us" or "no" as the fourth word: the whole keyboard, as Chromium wants it */
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/mman.h>
@@ -39,10 +41,10 @@ static int command(char *s) {
     case 'p': { FILE *f = fopen(s + 2, "wb"); fprintf(f, "P6 %d %d 255\n", wl_w, wl_h); for (int i = 0; i < wl_w * wl_h; i++) { u8 q[3] = { wl_pic[i] >> 16, wl_pic[i] >> 8, wl_pic[i] }; fwrite(q, 1, 3, f); } fclose(f); const u32 *p; int w, h, x, y; printf("PICTURE %s windows %d pictures %u cursor %d title %s\n", s + 2, wl_windows(), wl_pictures, wl_cursor(&p, &w, &h, &x, &y), wl_title()); } break; } return 1; }
 int main(int argc, char **v) {
     struct sockaddr_un a = { AF_UNIX }; int l = socket(AF_UNIX, SOCK_STREAM, 0), i; static char line[4096]; int nl = 0; unsigned last = 0; setlinebuf(stdout); signal(SIGPIPE, SIG_IGN); strcpy(a.sun_path, v[1]); unlink(v[1]); if (bind(l, (void *)&a, sizeof a) || listen(l, 9)) { perror("bind"); return 1; } chmod(v[1], 0777);
-    wl_start(atoi(v[2]), atoi(v[3]), 60000, "xkb_keymap { xkb_keycodes { include \"evdev+aliases(qwerty)\" }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { include \"pc+us+inet(evdev)\" }; };"); printf("READY\n");
+    wl_start(atoi(v[2]), atoi(v[3]), 60000, argc > 4 ? kbd_keymap_all(*v[4] == 'n') : "xkb_keymap { xkb_keycodes { include \"evdev+aliases(qwerty)\" }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { include \"pc+us+inet(evdev)\" }; };"); printf("READY\n");
     for (;;) {
         struct pollfd p[40]; int n = 2, y0, y1; p[0] = (struct pollfd){ l, POLLIN }; p[1] = (struct pollfd){ wlx_ms() >= until ? 0 : -1, POLLIN }; for (i = 0; i < 32; i++) if (cs[i].c) p[n++] = (struct pollfd){ cs[i].fd, POLLIN }; poll(p, n, 4);
-        if (p[0].revents) { int f = accept(l, 0, 0); for (i = 0; i < 32 && cs[i].c; i++); if (i < 32 && (cs[i].c = wl_new())) cs[i].fd = f; else close(f); }
+        if (p[0].revents) { int f = accept(l, 0, 0); for (i = 0; i < 32 && cs[i].c; i++); if (i < 32 && (cs[i].c = wl_new(0))) cs[i].fd = f; else close(f); }
         while (wlx_ms() >= until) { struct pollfd q = { 0, POLLIN }; char ch; if (poll(&q, 1, 0) <= 0) break; if (read(0, &ch, 1) != 1) goto end; line[nl++] = ch; if (ch == '\n') { line[nl] = 0; nl = 0; if (!command(line)) goto end; } }
         for (i = 0; i < 32; i++) if (cs[i].c && !in(i)) { out(i); wl_gone(cs[i].c); close(cs[i].fd); cs[i].c = 0; printf("GONE %d\n", i); } if (wlx_ms() - last >= 16) last = wlx_ms(), wl_tick(), wl_news(&y0, &y1); for (i = 0; i < 32; i++) if (cs[i].c) out(i);
     }

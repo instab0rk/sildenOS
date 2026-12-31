@@ -97,6 +97,7 @@ kernel/zip.c
 kernel/power.c
 kernel/synaptics.c
 kernel/kbd.c
+kernel/keymap.c
 kernel/usbhid.c
 kernel/btcrypt.c
 kernel/xhci.c

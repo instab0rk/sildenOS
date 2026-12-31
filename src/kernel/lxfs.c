@@ -12,9 +12,13 @@ int file_rename(const char *from, const char *to), path_ro(const char *p); u64 r
 static Node *nodes; static u64 numbers; i64 lx_wall0; static u64 tsc_at; int lx_ntalk; EFI_FILE *file_open(const char *path, int write); void random_bytes(void *p, int n); i64 js_wall_ms(void), clock_skew(void);
 typedef struct MemEnt { struct MemEnt *next; char *path, *link; Node *node; int type; u64 no; i64 mtime; } MemEnt; static MemEnt *mem; static const char *const memroot[] = { "/tmp", "/run", "/var/tmp", "/var/cache", "/dev/shm", "/etc/firefox", 0 };
 static int under(const char *p, const char *d) { size_t n = strlen(d); return !strncmp(p, d, n) && (!p[n] || p[n] == '/'); }
-/* Firefox: of /home it sees its own folder, and what the owner of the PC lets it see (browser share). To it everything else is not there */
-static int hidden(const char *p) { int v = cur ? job[cur->job].view : 0; return v && v != 3 && under(p, "/home") && p[5] && !under(p, "/home/.firefox") && !(v == 1 && under(p, "/home/downloads")); }
-static int in_host(const char *p) { return (under(p, "/home") && !hidden(p)) || under(p, "/programs"); } static int in_home(const char *p) { return under(p, "/home") && !hidden(p) && !(cur && job[cur->job].view && under(p, "/home/programs")); }      /* where it may write. Firefox changes no programs */
+static int below(const char *p, const char *d) { size_t n = strlen(d); return !strnicmp(p, d, n) && (!p[n] || p[n] == '/'); }      /* the disk does not tell .Discord from .discord */
+/* Firefox and Discord: of /home each sees its own folder, and what the owner of the PC lets it see (browser share). To it everything else is not there: above all not the other one's folder,
+ * with its passwords and sign-ins */
+static int hidden(const char *p) {
+    int v = cur ? job[cur->job].view : 0; if (!v || !below(p, "/home") || !p[5]) return 0; if (below(p, "/home/.discord")) return !(v & 4); if (below(p, "/home/.firefox")) return v >> 2 & 1; return (v & 3) != 3 && !((v & 3) == 1 && below(p, "/home/downloads"));
+}
+static int in_host(const char *p) { return (under(p, "/home") && !hidden(p)) || under(p, "/programs"); } static int in_home(const char *p) { return under(p, "/home") && !hidden(p) && !(cur && job[cur->job].view && below(p, "/home/programs")); }      /* where it may write. Firefox changes no programs */
 
 /* ---- what only the main core can do ---- */
 typedef struct { int op; const char *a, *b; void *p; u64 at, n; int type; u64 size, all; i64 mtime; Entry *e; int ne; } Talk; enum { O_STAT = 1, O_READ, O_WRITE, O_LIST, O_MKDIR, O_REMOVE, O_RENAME, O_IMG, O_MOUNT, O_END, O_FREE, O_WRITABLE, O_RND, O_PATCH, O_PUT, O_ALL };
@@ -69,7 +73,7 @@ static void dq_down(u64 left) { if (dq_busy) return; while (dq_first && dq_bytes
 void lx_disk(int all) { u64 t = ticks_ms(); if (all) { dq_down(0); return; } if (dq_busy) return; while (dq_first && ticks_ms() - t < 3) dq_one(); if (!dq_first) put_done(); }      /* main, often: at most some milliseconds of it, or all */
 static void dq_put(int op, const char *a, const char *b, u8 *d, u64 at, u64 n, u64 size) { Dq *q = calloc(1, sizeof *q); if (!q) { free(d); dq_bad = 1; return; } q->op = op; q->a = strdup(a); q->b = b ? strdup(b) : 0; q->d = d; q->at = at; q->n = n; q->size = size; while (xchg_(&dq_lock, 1)) pause_(); if (dq_last) dq_last->next = q; else dq_first = q; dq_last = q; dq_bytes += n + 200; dq_lock = 0; }
 int lx_queued(void) { return (int)(dq_bytes >> 10); }
-static int own(const char *p) { return under(p, "/home/.firefox"); } static int queued_(const char *p) { return own(p) || under(p, "/home/downloads"); }
+static int own(const char *p) { return under(p, "/home/.firefox") || under(p, "/home/.discord"); } static int queued_(const char *p) { return own(p) || under(p, "/home/downloads"); }
 /* does a question about p have to wait for the queue? Only if something in there is about the same file, a folder above it, or something below it */
 static int near_(const char *p, const char *q) { size_t n, m; if (!p || !q) return 0; n = strlen(p); m = strlen(q); if (n > m) n = m; return !strnicmp(p, q, n) && ((!p[n] && !q[n]) || p[n] == '/' || q[n] == '/'); }
 static int dq_about(const char *a) { Dq *q; int r = 0; while (xchg_(&dq_lock, 1)) pause_(); for (q = dq_first; q && !r; q = q->next) r = near_(a, q->a) || near_(a, q->b); dq_lock = 0; return r; }
@@ -97,7 +101,7 @@ static int do_talk_(void *x) {
     } return 0;
 }
 static int talk(int op, const char *a, const char *b, void *p, u64 at, u64 n, Talk *o) { Talk t; int r; memset(&t, 0, sizeof t); t.op = op; t.a = a; t.b = b; t.p = p; t.at = at; t.n = n; r = on_main(do_talk, &t); if (o) *o = t; return r; }
-/* what is in Firefox's own folder, as far as somebody has asked: nobody else changes anything there while it runs */
+/* what is in Firefox's and Discord's own folders, as far as somebody has asked: nobody else changes anything there while it runs */
 typedef struct St { struct St *next; int type, known; u64 size; i64 mtime; char path[1]; } St; static St *st_[1024]; static int can_own = -1;
 static i64 now_s(void) { return lx_wall0 / 1000 + lx_ns() / 1000000000; }
 static St **st_at(const char *p) { u32 h = 5381; const char *q; St **s; for (q = p; *q; q++) h = h * 33 ^ (u8)(*q >= 'A' && *q <= 'Z' ? *q + 32 : *q); for (s = &st_[h & 1023]; *s && stricmp((*s)->path, p); s = &(*s)->next); return s; }

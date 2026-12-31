@@ -11,7 +11,7 @@ size_t wren_bytes(WrenVM *vm) { return vm->bytesAllocated; }                  /*
 int proc_list(Proc *p, int max) {
     int i, k_, n = 0, mods, used = 0, mb, job; u64 mem = 0, ms = 0, vms = 0; char who[24];
     cpu_usage(); if (max < 3) return 0; n = 1;
-    for (k_ = 0; k_ < 2; k_++) if ((mb = web_memory(k_))) { Proc *q = &p[n++]; memset(q, 0, sizeof *q); q->id = 2; strcpy(q->name, k_ ? "Steam" : web_stands(0) ? "Firefox (rests)" : "Firefox"); strcpy(q->kind, "linux"); q->cpu = web_load(k_, &vms); q->ms = vms; q->mem = (u64)mb << 20; mem += q->mem; }
+    for (k_ = 0; k_ < 3; k_++) if ((mb = web_memory(k_))) { Proc *q = &p[n++]; memset(q, 0, sizeof *q); q->id = 2; strcpy(q->name, k_ == 2 ? "Discord" : k_ ? "Steam" : web_stands(0) ? "Firefox (rests)" : "Firefox"); strcpy(q->kind, "linux"); q->cpu = web_load(k_, &vms); q->ms = vms; q->mem = (u64)mb << 20; mem += q->mem; }
     mods = wren_procs(p + n, max - n); for (i = n; i < n + mods; i++) used += p[i].cpu, ms += p[i].ms, mem += p[i].mem; n += mods;
     for (i = 0; i < smp_count() && n < max; i++) if ((job = smp_job(i)) >= 0 && !vm_task(job)) {
         Proc *q = &p[n++]; memset(q, 0, sizeof *q); q->id = 100 + i; if (!wren_task(job, who)) strcpy(who, "sildenOS"); snprintf(q->name, sizeof q->name, "%s", who); strcpy(q->kind, "background"); q->cpu = task_load(job, &q->ms) * 10; q->busy = 1;
