@@ -646,6 +646,33 @@ At most 60 pictures a second. OpenGL is still drawn by the processor, and NVIDIA
 and `append=pictures=1` takes the layer without a card too. OpenGL is still drawn by the processor with the card, Vulkan (and with it DirectX through Proton) by the card. Tests: `tests/host/pictures_test.sh` (also with `32`), `tests/vm/steam.py pictures`, and
 `tests/vm/steam.py torment` (two programs whose windows change, disappear and which are killed; needs an image with test programs: `D3D=<folder> linux/steam.sh`). Steam's own overlay lies above the layer, so it is in the pictures.
 
+### NVIDIA's driver inside sildenOS, without a Linux (being made)
+
+The aim: a monitor on the NVIDIA card's own connectors shows sildenOS. **This is not there yet.** So far NVIDIA's core driver (their open kernel modules, version 620.73.04) runs in sildenOS itself, can take the card, read its name, temperature and power, and give it back.
+**That has only been tried with pretended cards.** Nothing of it starts by itself.
+
+| | |
+|---|---|
+| `gpu native` | the driver starts and ends, without a card |
+| `gpu native test ok` | the way with a card that is only pretended, without NVIDIA's driver. `gpu native test` alone lists what can go wrong on purpose. The real card is not touched. `gpu native test still really` ends with switching off the PC, as for a real card |
+| `gpu native look [seconds]` | the real card: start, values, end. 10 seconds without a number, 60 at most. Esc ends it |
+
+It needs `/system/nvidia/driver.snv` (`nvidia/build.sh`) and two programs that the card itself runs, `gsp_ga10x.bin` and `ucodes_ga10x.bin`. They belong to NVIDIA and are not part of sildenOS: `steam install nvidia` takes them from Steam's disk to `/system/nvidia`, also when NVIDIA's files were installed before.
+sildenOS compares their checksums before each use. The card must be allowed (`gpu allow`), and all that `gpu check` asks for has to be right. So far only cards with the chip GB203 are let through (RTX 5080, RTX 5070 Ti).
+
+**What the card may reach.** The IOMMU's table for it is empty at first. Page after page is entered when the driver asks for memory for the card, and taken out again. Its interrupts are switched off: the driver looks for itself. The driver may write to the settings of its own card only, and not move its windows there.
+
+**The guard** is on a processor core of its own, begins before the driver, and never asks the driver for anything. It ends the look at the limit of `temp=` (75 degrees), at 150 W, when no temperature came for 3 seconds, or when sildenOS itself does not go on for 10 seconds. When the driver does not end within 8 seconds,
+crashes, or the card gets 10 degrees above the limit, the guard cuts the card off: it may ask for no memory any more, and its table is empty. The PC is switched off after 30 seconds then (`gpu stay` stops that), because nobody looks after the card. Before the card's own processor runs, no temperature can be read from these cards.
+So the start may only take 10 seconds, then the end is asked for, and after 15 the card is cut off.
+
+**What it cannot do:** lower the power limit. The open driver only reads it; NVIDIA's own program for that needs a Linux. The card is without any load during the look, and the 150 W are watched.
+
+**For a first look with the real card** all that stands under "The first trial, step by step" above holds here too, with the same stop rule. `gpu look 60` has to have ended properly on this PC before. Then: switch the PC off, pull the monitor's cable from the NVIDIA card, switch it on, `steam install nvidia` (it copies the two programs),
+`gpu native`, `gpu native test ok`, `gpu native test hot`, `gpu native test still`, restart, `gpu native test still really` (the PC has to switch itself off), switch it on, answer the question, and `gpu native look 5`. It is good when it says "The card was given back". `log nvidia` and `log pass` have the rest.
+
+Files: `nvidia/` (`card.c` is the card, `glue.c` the rest that the driver asks for), `src/kernel/nv.c`, `src/kernel/pass.c`. Tests: `tests/vm/native.py`, `tests/vm/native_card.py`, `tests/host/nvidia/card.sh` (NVIDIA's real driver with a pretended RTX 5080), `tests/vm/gpu.py files`.
+
 ## Wi-Fi
 
 `wifi connect` scans, lists the networks and asks for the password (hidden). The network is saved (as its key, not
