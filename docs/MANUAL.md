@@ -687,6 +687,7 @@ The aim: a monitor on the NVIDIA card's own connectors shows sildenOS. **This is
 | `gpu native` | the driver starts and ends, without a card |
 | `gpu native test ok` | the way with a card that is only pretended, without NVIDIA's driver. `gpu native test` alone lists what can go wrong on purpose. The real card is not touched. `gpu native test still really` ends with switching off the PC, as for a real card |
 | `gpu native look [seconds]` | the real card: start, values, end. 10 seconds without a number, 60 at most. Esc ends it |
+| `gpu native screens` | the screens on the card's own connectors show sildenOS: "Screens on the NVIDIA card" below |
 
 It needs `/system/nvidia/driver.snv` (`nvidia/build.sh`) and two programs that the card itself runs, `gsp_ga10x.bin` and `ucodes_ga10x.bin`. They belong to NVIDIA and are not part of sildenOS: `steam install nvidia` takes them from Steam's disk to `/system/nvidia`, also when NVIDIA's files were installed before.
 sildenOS compares their checksums before each use. The card must be allowed (`gpu allow`), and all that `gpu check` asks for has to be right. So far only cards with the chip GB203 are let through (RTX 5080, RTX 5070 Ti).
@@ -1016,6 +1017,7 @@ They see `/home`, not `/src`. `python` is still the small MicroPython with silde
 | `monitor swap` | the workspaces of this screen and the next one change over |
 | `monitor both` | the same picture on all of them. In a resolution that they share, if there is a good one; otherwise, and always with a monitor that sildenOS lit itself, it is made larger or smaller for the monitor |
 | `monitor size` | the sizes each screen can have here, how many pictures a second it shows, and what the monitor lists. `monitor size 2 2560x1440` gives the second one another size, `monitor size 2 1920x1080@50` another rate too, where sildenOS drives the monitor itself (`monitor auto`). Everywhere else the firmware of the graphics card has a rate of its own for each size, and UEFI has no way to ask for another. The same choices are in `monitor window`. Code: `src/kernel/edid.c`, tests: `tests/host/edid_test.c`, `tests/vm/sizes.py` |
+| `monitor scale` | only for screens on the NVIDIA card's own connectors (below): how a size smaller than the screen's own is shown. `monitor scale 1 bars` keeps its shape, with black bars where nothing is left (from the start), `fill` stretches it over the whole screen, `real` shows it at its real size in the middle |
 | `monitor only` | only the monitor, in its own resolution; the laptop's screen is dark. Several monitors stay beside each other |
 | `monitor laptop` | only the laptop's own |
 | `monitor turn` | the laptop's own screen upside down, and back: for standing it up like a tent, or folded as a tablet. Touch turns with it, a monitor stays as it is. Also **Start+T**, quick settings (Start+A, or a finger on its button) and SETTINGS; it stays that way after a restart. There is no keyboard on the screen yet. Test: `tests/vm/turn.py` |
@@ -1034,6 +1036,22 @@ the two over. A workspace is on one screen at a time; when you ask for one that 
 **Start+M** takes the next one: beside each other, only the monitor, only the laptop, the same on both. Apart from `monitor auto` on AMD, sildenOS has no graphics driver of its own: it draws where the PC's
 firmware has lit a screen. So on other PCs a monitor at USB-C or HDMI should be plugged in when the PC starts, and when it is pulled out while it is the only one in use: Start+M. Tests: `tests/host/dcn_test.c` and `tests/host/mst_test.c` (a graphics chip and a dock on paper), `tests/host/hub_test.c` (the sensor hub), `tests/vm/monitor.py`, `tests/vm/screens.py`,
 `tests/host/stretch_test.c`, `tests/host/dock_test.c` and `tests/host/dcn_test.c`.
+
+### Screens on the NVIDIA card
+
+With NVIDIA's driver inside sildenOS (see "NVIDIA's driver inside sildenOS" above; so far for the chip GB203) the desktop can be on the card's own DisplayPort and HDMI connectors, each screen at its real resolution and rate. **It has not run on a real card yet**, only with pretended screens.
+
+| | |
+|---|---|
+| `gpu native screens` | takes the card and lights the screens on it, after a question. Then: what it does just now |
+| `gpu native screens off` | the firmware's screens again, and the card is given back |
+| `gpu native screens rate` | counts how many pictures a second each screen really gets |
+| `gpu native screens test` | the same with a card and two screens that are only pretended (5120x1440 at 240 Hz and 1920x1080 at 144 Hz), painted small at the lower edge. `test hot`, `test crash` and others go wrong on purpose |
+
+**The way back.** Leave the cable at the motherboard's connector, too. That screen shows a notice while the card's screens are used. When nobody presses Y within 15 seconds, when the last screen is pulled out, when the card gets too warm, or when the driver ends or crashes, the desktop is there again. Nothing starts by itself: after a restart sildenOS is on the firmware's screen, and `gpu native screens` lights the others as they were chosen last.
+
+**Sizes.** Each screen starts with the resolution it is made for, at its highest rate that the card accepts. `monitor size`, `monitor scale`, `res` and the Screens window change that, ask, and go back after 15 seconds without an answer. The screen's own timing stays; the card puts the smaller picture into it. 2560x1440 on a screen with 5120x1440 stands in the middle with a black bar of 1280 pixels on each side, at the full rate. What is chosen is remembered for each screen.
+While the card shows sildenOS, Steam cannot have it: Steam starts without it, or `gpu native screens off` first. A screen at the motherboard and one at the card cannot be one desktop, and screens behind a DisplayPort hub are not found yet. Files: `nvidia/show.c`, `src/kernel/show.c`. Test: `tests/vm/native_screens.py`.
 
 ## Screen speed
 

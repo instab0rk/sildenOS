@@ -352,11 +352,11 @@ void monitor_save(void); int pc_kind(void);
 #endif
 void monitor_load(void) {
     char *t = read_file("/system/turned.cfg", 0), *p; int i, k; screen_turned = t && !strncmp(t, "on", 2); free(t); t = read_file("/system/monitor.cfg", 0);
+    { char *s = read_file("/system/screens.cfg", 0), *q = s; nknown = 0; while (q && *q && nknown < KNOWN) { Known *k = &known[nknown]; u32 v[8]; int j; for (j = 0; j < 8; j++) { while (*q == ' ') q++; v[j] = *q == '\n' || !*q ? 0 : (u32)strtoul(q, &q, j < 2 ? 16 : 10); } k->id = v[0]; k->ref = v[1]; k->side = v[2] & 3; k->main = v[3] & 1; k->w = v[4]; k->h = v[5]; k->hz = v[6]; k->fit = v[7] < 3 ? v[7] : 0; if (k->id) nknown++; if ((q = strchr(q, '\n'))) q++; } free(s); }
 #ifndef BOOTMGR
     if (!t && ndisp > 1 && pc_kind() == 2) { int w, h, a, b; Disp *o = &disp[own_disp()], *f = &disp[far_disp()]; if (size_of(o, native_of(o), &w, &h) && size_of(f, native_of(f), &a, &b)) monitor_main = (i64)a * b > (i64)w * h; recall(); wanted = 3; monitor_set(3); monitor_save(); return; }      /* a desktop PC: two monitors stand beside each other, and the larger one comes first */
 #endif
     if (!t) return;
-    { char *s = read_file("/system/screens.cfg", 0), *q = s; nknown = 0; while (q && *q && nknown < KNOWN) { Known *k = &known[nknown]; u32 v[8]; int j; for (j = 0; j < 8; j++) { while (*q == ' ') q++; v[j] = *q == '\n' || !*q ? 0 : (u32)strtoul(q, &q, j < 2 ? 16 : 10); } k->id = v[0]; k->ref = v[1]; k->side = v[2] & 3; k->main = v[3] & 1; k->w = v[4]; k->h = v[5]; k->hz = v[6]; k->fit = v[7] < 3 ? v[7] : 0; if (k->id) nknown++; if ((q = strchr(q, '\n'))) q++; } free(s); }
     i = monitor_main; for (p = t; *p; ) { char *e = p; int k; while (*e && *e != ' ' && *e != '\n') e++; if (*e) *e++ = 0; for (k = 0; k < 4; k++) { if (p == t && !strcmp(p, shows[k])) wanted = k; if (!strcmp(p, sides[k])) monitor_side = k; } if (p != t && !strcmp(p, "monitor")) monitor_main = 1; if (*p == '@') { char *q; own_want.w = strtoul(p + 1, &q, 10); own_want.h = *q == 'x' ? strtoul(q + 1, &q, 10) : 0; own_want.hz = *q == '@' ? strtoul(q + 1, 0, 10) : 0; } if (*p >= '0' && *p <= '9') { char *q; far_w = strtoul(p, &q, 10); far_h = *q == 'x' ? strtoul(q + 1, 0, 10) : 0; } p = e; }
     free(t); recall(); for (k = 0; k < ndisp; k++) if (disp[k].want.w) i = -1; if (wanted >= 0 && ndisp > 1 && (wanted != monitor_show || (wanted >= 2 && monitor_main != i))) monitor_set(wanted);
 }
