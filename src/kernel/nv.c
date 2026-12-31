@@ -50,9 +50,10 @@ static u8 *proper(const char *p, int i) {
 static const char *place(int i, int k) { static char p[2][80]; snprintf(p[k], sizeof p[k], "%s%s", k ? "/home/.steam/nvidia/" : "/system/nvidia/", F[i].name); return p[k]; }
 static int fetch(int i, char *why, int wn) { int k; for (k = 0; k < 2; k++) if ((J.file[i] = proper(place(i, k), i))) { J.size[i] = F[i].size; return 1; } snprintf(why, wn, "%s %s", place(i, 0), exists(place(i, 0)) == 1 || exists(place(i, 1)) == 1 ? "is not the one of " FROM " (its checksum is different)" : "is not there: type steam install nvidia"); return 0; }
 int nv_there(void) { int i; for (i = 0; i < 2; i++) if (exists(place(i, 0)) != 1 && exists(place(i, 1)) != 1) return 0; return 1; }
-/* what Steam's Linux has laid down in /home/.steam/nvidia goes to /system/nvidia. When there is no room for it, it stays where it is. 1: both are right */
+/* what Steam's Linux has laid down in /home/.steam/nvidia goes to /system/nvidia. When there is no room for it (sildenOS itself needs some there, for its next version), it stays where it is. What is not whole is
+ * thrown away, so that the next steam install nvidia brings it again. 1: both are right */
 int nv_keep(void) {
-    int i, ok = 1, copy_tree(const char *a, const char *b, int quiet); u8 *m; make_dir("/system/nvidia"); for (i = 0; i < 2; i++) { const char *to = place(i, 0), *from = place(i, 1); if (exists(from) == 1) { remove_path(to); if (copy_tree(from, to, 1) && (m = proper(to, i))) { page_free(m, F[i].size + 4096); remove_path(from); continue; } remove_path(to); klog("nvidia: %s stays in /home/.steam/nvidia\n", F[i].name); to = from; } if (!(m = proper(to, i))) ok = 0; else page_free(m, F[i].size + 4096); }
+    int i, ok = 1, copy_tree(const char *a, const char *b, int quiet); u8 *m; make_dir("/system/nvidia"); for (i = 0; i < 2; i++) { const char *to = place(i, 0), *from = place(i, 1); if (exists(from) == 1) { remove_path(to); fs_stat(); if (sys.disk_free > F[i].size + (600ULL << 20) && copy_tree(from, to, 1) && (m = proper(to, i))) { page_free(m, F[i].size + 4096); remove_path(from); continue; } remove_path(to); klog("nvidia: %s stays in /home/.steam/nvidia\n", F[i].name); to = from; } if (!(m = proper(to, i))) ok = 0, remove_path(to); else page_free(m, F[i].size + 4096); }
     return ok; }
 
 /* ---- the driver's core ---- */
