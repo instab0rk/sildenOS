@@ -10,18 +10,24 @@
 int smp_threads(void);
 u64 rdmsr_(u32 m); void wrmsr_(u32 m, u64 v); u64 cr3_(void), cr4_(void), cs_(void), xgetbv_(void); void cr3_set(u64), cr4_set(u64), xsetbv_(u64), sidt_(void *), pause_(void), fpu_(void), cpuid2(u32 leaf, u32 sub, u32 *out);
 void la_w(u32 r, u32 x); u32 la_r(u32 r); extern u64 vm_lapic; void smp_asleep(int on); int thread_id(void);
-extern u8 bx_blob[], bx_data[], bx_go[], bx_sys[], bx_exc[], bx_idle[], bx_idle_end[]; void bx_ltr(void *gdt, u32 sel), sgdt_(void *), gdt_back(void *gdt, u32 cs, u32 ss); u32 ss_(void);
+extern u8 bx_blob[], bx_data[], bx_go[], bx_sys[], bx_sys32[], bx_exc[], bx_idle[], bx_idle_end[]; void bx_ltr(void *gdt, u32 sel), sgdt_(void *), gdt_back(void *gdt, u32 cs, u32 ss); u32 ss_(void);
 #define D(x) "bx_data+" #x "(%rip)"
 #define SAVE(r, o) " mov %" #r "," D(o) "\n"
 #define LOAD(r, o) " mov " D(o) ",%" #r "\n"
 asm(".text\n.align 16\n.globl bx_blob\nbx_blob:\n"
 ".globl bx_go\nbx_go:\n push %rbx\n push %rbp\n push %rdi\n push %rsi\n push %r12\n push %r13\n push %r14\n push %r15\n"
  SAVE(rsp, 176) " mov %cr3,%rax\n" SAVE(rax, 184) " lidt " D(240) "\n lgdt " D(208) "\n" LOAD(rax, 192) " mov %rax,%cr3\n"
+/* segments of its own (box_go has looked at them: a wrong one would be a fault of ours), then where fs and gs begin, which loading them has changed */
+" cmpl $0," D(304) "\n je 3f\n movzwl " D(312) ",%eax\n .byte 0x8e,0xd8\n movzwl " D(314) ",%eax\n .byte 0x8e,0xc0\n movzwl " D(316) ",%eax\n .byte 0x8e,0xe0\n movzwl " D(318) ",%eax\n .byte 0x8e,0xe8\n"
+" mov $0xC0000100,%ecx\n" LOAD(eax, 320) LOAD(edx, 324) " wrmsr\n mov $0xC0000101,%ecx\n" LOAD(eax, 328) LOAD(edx, 332) " wrmsr\n3:\n"
 " lea " D(1024) ",%rcx\n" LOAD(eax, 280) " xor %edx,%edx\n test %eax,%eax\n je 1f\n .byte 0x48,0x0f,0xae,0x29\n jmp 2f\n1:\n .byte 0x48,0x0f,0xae,0x09\n2:\n"      /* xrstor64 or fxrstor64 (%rcx) */
 " lea " D(136) ",%rsp\n" LOAD(rax, 0) LOAD(rbx, 8) LOAD(rcx, 16) LOAD(rdx, 24) LOAD(rsi, 32) LOAD(rdi, 40) LOAD(rbp, 48) LOAD(r8, 56) LOAD(r9, 64) LOAD(r10, 72) LOAD(r11, 80) LOAD(r12, 88) LOAD(r13, 96) LOAD(r14, 104) LOAD(r15, 112) " iretq\n"
 /* the program's call: the processor leaves rsp as it was, so nothing may be pushed before the lock is behind us */
-".globl bx_sys\nbx_sys:\n" SAVE(rsp, 160) SAVE(rcx, 136) SAVE(r11, 152) SAVE(rax, 0) " mov $256,%eax\n" SAVE(rax, 120) "bx_keep:\n"
+".globl bx_sys32\nbx_sys32:\n" SAVE(rsp, 160) SAVE(rcx, 136) SAVE(r11, 152) SAVE(rax, 0) " mov $0x23,%eax\n" SAVE(rax, 144) " mov $6,%eax\n" SAVE(rax, 120) " jmp bx_keep\n"      /* the same instruction in 32-bit code. Only AMD has it there, so nobody uses it: not a valid one */
+".globl bx_sys\nbx_sys:\n" SAVE(rsp, 160) SAVE(rcx, 136) SAVE(r11, 152) SAVE(rax, 0) " mov $0x33,%eax\n" SAVE(rax, 144) " mov $256,%eax\n" SAVE(rax, 120) "bx_keep:\n"
  SAVE(rbx, 8) SAVE(rcx, 16) SAVE(rdx, 24) SAVE(rsi, 32) SAVE(rdi, 40) SAVE(rbp, 48) SAVE(r8, 56) SAVE(r9, 64) SAVE(r10, 72) SAVE(r11, 80) SAVE(r12, 88) SAVE(r13, 96) SAVE(r14, 104) SAVE(r15, 112)
+" cmpl $0," D(304) "\n je 3f\n xor %eax,%eax\n .byte 0x8c,0xd8\n mov %ax," D(312) "\n .byte 0x8c,0xc0\n mov %ax," D(314) "\n .byte 0x8c,0xe0\n mov %ax," D(316) "\n .byte 0x8c,0xe8\n mov %ax," D(318) "\n"
+" mov $0xC0000100,%ecx\n rdmsr\n" SAVE(eax, 320) SAVE(edx, 324) " mov $0xC0000101,%ecx\n rdmsr\n" SAVE(eax, 328) SAVE(edx, 332) " xor %eax,%eax\n .byte 0x8e,0xd8\n .byte 0x8e,0xc0\n .byte 0x8e,0xe0\n .byte 0x8e,0xe8\n3:\n"
 " lea " D(1024) ",%rcx\n" LOAD(eax, 280) " xor %edx,%edx\n test %eax,%eax\n je 1f\n .byte 0x48,0x0f,0xae,0x21\n jmp 2f\n1:\n .byte 0x48,0x0f,0xae,0x01\n2:\n"      /* xsave64, fxsave64 */
  LOAD(rax, 184) " mov %rax,%cr3\n lgdt " D(224) "\n lidt " D(256) "\n" LOAD(rsp, 176) LOAD(eax, 296) " .byte 0x8e,0xd0\n cld\n .byte 0xdb,0xe3\n ldmxcsr " D(288) "\n"
 " pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rsi\n pop %rdi\n pop %rbp\n pop %rbx\n ret\n"
@@ -30,14 +36,14 @@ asm(".text\n.align 16\n.globl bx_blob\nbx_blob:\n"
 "4:\n pop %rax\n add $16,%rsp\n iretq\n"                                       /* an NMI on the way in or out: the helper is only being woken */
 "5:\n" SAVE(rax, 0) " pop %rax\n" SAVE(rax, 120) " pop %rax\n" SAVE(rax, 128) " pop %rax\n" SAVE(rax, 136) " pop %rax\n" SAVE(rax, 144) " pop %rax\n" SAVE(rax, 152) " pop %rax\n" SAVE(rax, 160) " pop %rax\n" SAVE(rax, 168)
 " mov %cr2,%rax\n" SAVE(rax, 272) " jmp bx_keep\n"
-".globl bx_idle\nbx_idle:\n sti\n hlt\n jmp bx_idle\n.globl bx_idle_end\nbx_idle_end:\n .skip 4096-(bx_idle_end-bx_blob)\n.globl bx_data\nbx_data:\n .skip 304\n"
+".globl bx_idle\nbx_idle:\n sti\n hlt\n jmp bx_idle\n.globl bx_idle_end\nbx_idle_end:\n .skip 4096-(bx_idle_end-bx_blob)\n.globl bx_data\nbx_data:\n .skip 336\n"
 ".globl bx_ltr\nbx_ltr:\n sub $16,%rsp\n .byte 0x0f,0x01,0x04,0x24\n lgdt (%rcx)\n mov %edx,%eax\n .byte 0x0f,0x00,0xd8\n .byte 0x0f,0x01,0x14,0x24\n add $16,%rsp\n ret\n"      /* sgdt (%rsp); lgdt; ltr %ax; lgdt (%rsp) */
 ".globl sgdt_\nsgdt_:\n .byte 0x0f,0x01,0x01\n ret\n.globl ss_\nss_:\n xor %eax,%eax\n .byte 0x8c,0xd0\n ret\n"
 ".globl gdt_back\ngdt_back:\n lgdt (%rcx)\n mov %r8d,%eax\n .byte 0x8e,0xd0\n pop %rax\n push %rdx\n push %rax\n .byte 0x48,0xcb\n");      /* lretq: back with the old code segment */
 
-enum { LOCK_PAGES = 8, P_DATA = 0x1000, P_GDT = 0x2000, P_TSS = 0x2400, P_IDT = 0x3000, P_IST1 = 0x5000, P_IST2 = 0x4800, P_STUBS = 0x6000, FPU = 1024 };      /* the stacks for exceptions and for NMIs grow down from there; the last two pages are the entries for all 256 numbers */
+enum { LOCK_PAGES = 8, P_DATA = 0x1000, P_GDT = 0x2000, P_TSS = 0x2400, P_SEG = 0x2800, P_IDT = 0x3000, P_IST1 = 0x5000, P_IST2 = 0x4800, P_STUBS = 0x6000, FPU = 1024 };      /* the stacks for exceptions and for NMIs grow down from there; the last two pages are the entries for all 256 numbers */
 #define HIGH 0xFFFFFF0000000000ULL                                           /* entry 510 of the highest page table */
-typedef struct { u8 *p; u64 high; u64 *host; u64 oldcs, oldss, cr3, cr4, efer, xcr0; struct { u16 lim; u16 b[4]; } gdt; u32 mask, ratio, k; u32 lapic[5]; volatile int on; Mm *volatile in; u64 fs, gs; } Lock; static Lock locks[65];
+typedef struct { u8 *p; u64 high; u64 *host; u64 oldcs, oldss, cr3, cr4, efer, xcr0; struct { u16 lim; u16 b[4]; } gdt; u32 mask, ratio, k; u32 lapic[5]; volatile int on; Mm *volatile in; u64 fs, gs; int tls; } Lock; static Lock locks[65];
 #define L_ (&locks[thread_id()])
 #define DQ(l, o) (*(u64 *)((l)->p + P_DATA + (o)))
 #define ADDR 0x000FFFFFFFFFF000ULL
@@ -145,15 +151,15 @@ int box_on(void) {
     /* the firmware's page tables, and the lock */
     l->cr3 = cr3_(); memcpy(l->host, (void *)(l->cr3 & ADDR), 4096); l->host[510] = (u64)high_ | 3; for (i = 0; i < LOCK_PAGES; i++) high_[1024 + (l->high >> 12 & 1023) + i] = (u64)(p + i * 4096) | 3 | (i && i < 6 ? NX : 0);
     /* segments: the firmware's, so that what it left loaded stays valid, and ours behind them */
-    sgdt_(&r); l->gdt.lim = r.lim; memcpy(l->gdt.b, r.b, 8); l->oldcs = cs_(); l->oldss = ss_(); if (r.lim > 0x200) return 0; g = (u64 *)(p + P_GDT); memcpy(g, *(void **)r.b, r.lim + 1); i = (r.lim + 8) / 8; if (i & 1) i++; l->k = i * 8;
-    g[i] = 0x00AF9B000000FFFFULL; g[i + 1] = 0x00CF93000000FFFFULL; g[i + 2] = 0x00CFFB000000FFFFULL; g[i + 3] = 0x00CFF3000000FFFFULL; g[i + 4] = 0x00AFFB000000FFFFULL; { u64 b = l->high + P_TSS; g[i + 6] = 103 | (b & 0xFFFFFF) << 16 | 0x89ULL << 40 | (b >> 24 & 255) << 56; g[i + 7] = b >> 32; }      /* kernel code, data; the program's 32-bit code, data, code; the task */
-    r.lim = (i + 8) * 8 - 1; { u64 h = l->high + P_GDT; *(u16 *)&DQ(l, 208) = r.lim; memcpy((u8 *)&DQ(l, 208) + 2, &h, 8); *(void **)r.b = g; memcpy(&DQ(l, 224), &r, 10); }
+    sgdt_(&r); l->gdt.lim = r.lim; memcpy(l->gdt.b, r.b, 8); l->oldcs = cs_(); l->oldss = ss_(); if (r.lim > 0x200) return 0; g = (u64 *)(p + P_GDT); memcpy(g, *(void **)r.b, r.lim + 1); i = (r.lim + 8) / 8; if (i & 1) i++; if (i < 16) i = 16; l->k = i * 8;
+    g[i] = 0x00AF9B000000FFFFULL; g[i + 1] = 0x00CF93000000FFFFULL; { u64 b = l->high + P_TSS; g[i + 6] = 103 | (b & 0xFFFFFF) << 16 | 0x89ULL << 40 | (b >> 24 & 255) << 56; g[i + 7] = b >> 32; }      /* kernel code, data; the task */
+    r.lim = (i + 8) * 8 - 1; { u64 *q = (u64 *)(p + P_SEG); memcpy(q + i, g + i, 64); q[4] = 0x00CFFB000000FFFFULL; q[5] = 0x00CFF3000000FFFFULL; q[6] = 0x00AFFB000000FFFFULL; }      /* the table while a program runs: its 32-bit code, data, code stand where Linux has them, and none of the firmware's */ { u64 h = l->high + P_SEG; *(u16 *)&DQ(l, 208) = r.lim; memcpy((u8 *)&DQ(l, 208) + 2, &h, 8); *(void **)r.b = g; memcpy(&DQ(l, 224), &r, 10); }
     *(u64 *)(p + P_TSS + 36) = l->high + P_IST1; *(u64 *)(p + P_TSS + 44) = l->high + P_IST2; *(u64 *)(p + P_TSS + 4) = l->high + P_IST1; *(u16 *)(p + P_TSS + 102) = 104;
-    for (i = 0; i < 256; i++) { u8 *s = p + P_STUBS + i * 16; int err = i == 8 || (i >= 10 && i <= 14) || i == 17 || i == 21 || i == 29 || i == 30, n = 0; if (!err) s[n++] = 0x6A, s[n++] = 0; s[n++] = 0x68; *(u32 *)(s + n) = i; n += 4; s[n++] = 0xE9; *(int *)(s + n) = (int)((bx_exc - bx_blob) - (P_STUBS + i * 16 + n + 4)); gate(p + P_IDT, i, l->high + P_STUBS + i * 16, l->k, i == 2 ? 2 : 1, i == 3 || i == 4 ? 3 : 0); }      /* push 0; push the number; jump */
+    for (i = 0; i < 256; i++) { u8 *s = p + P_STUBS + i * 16; int err = i == 8 || (i >= 10 && i <= 14) || i == 17 || i == 21 || i == 29 || i == 30, n = 0; if (!err) s[n++] = 0x6A, s[n++] = 0; s[n++] = 0x68; *(u32 *)(s + n) = i; n += 4; s[n++] = 0xE9; *(int *)(s + n) = (int)((bx_exc - bx_blob) - (P_STUBS + i * 16 + n + 4)); gate(p + P_IDT, i, l->high + P_STUBS + i * 16, l->k, i == 2 ? 2 : 1, i == 3 || i == 4 || i == 128 ? 3 : 0); }      /* push 0; push the number; jump */
     sidt_(&idt); memcpy(&DQ(l, 256), &idt, 10); { u64 h = l->high + P_IDT; *(u16 *)&DQ(l, 240) = 4095; memcpy((u8 *)&DQ(l, 240) + 2, &h, 8); } DQ(l, 288) = 0x1F80; DQ(l, 296) = l->k + 8;
     /* this processor thread: calls (syscall) come to bx_sys, with interrupts off */
     l->on = 1; l->cr4 = cr4_(); l->efer = rdmsr_(0xC0000080); cpuid2(1, 0, c); { u64 n = (l->cr4 | 0x600) & ~(u64)(0x80 | 0x100 | 0x10000 | 0x20000); if (c[2] >> 26 & 1) n |= 0x40000; cr4_set(n); } l->mask = 0;
-    if (c[2] >> 26 & 1) { l->xcr0 = xgetbv_(); l->mask = c[2] >> 28 & 1 ? 7 : 3; xsetbv_(l->mask); } DQ(l, 280) = l->mask; cr3_set((u64)l->host); wrmsr_(0xC0000080, l->efer | 0x801); wrmsr_(0xC0000081, l->k << 32 | (l->k + 16) << 48); wrmsr_(0xC0000082, l->high + (bx_sys - bx_blob)); wrmsr_(0xC0000083, l->high + (bx_sys - bx_blob)); wrmsr_(0xC0000084, 0x47700); wrmsr_(0x174, 0);
+    if (c[2] >> 26 & 1) { l->xcr0 = xgetbv_(); l->mask = c[2] >> 28 & 1 ? 7 : 3; xsetbv_(l->mask); } DQ(l, 280) = l->mask; cr3_set((u64)l->host); wrmsr_(0xC0000080, l->efer | 0x801); wrmsr_(0xC0000081, l->k << 32 | (l->k + 16) << 48); wrmsr_(0xC0000082, l->high + (bx_sys - bx_blob)); wrmsr_(0xC0000083, l->high + (bx_sys32 - bx_blob)); wrmsr_(0xC0000084, 0x47700); wrmsr_(0x174, 0);
     bx_ltr(&DQ(l, 224), (u32)((r.lim + 1) / 8 - 2) * 8); l->fs = l->gs = 0; wrmsr_(0xC0000100, 0); wrmsr_(0xC0000101, 0);
     /* its timer ends a turn */
     vm_lapic = rdmsr_(0x1B) & 0xFFFFFF000ULL; { static const u32 at[] = { 0x320, 0xF0, 0x3E0, 0x350 }; for (i = 0; i < 4; i++) l->lapic[i] = la_r(at[i]); } la_w(0xF0, 0x1FF); la_w(0x350, 0x10000); la_w(0x3E0, 3); la_w(0x320, 0x10000 | 0xF0);
@@ -165,13 +171,19 @@ void box_off(void) {
     if (l->mask) xsetbv_(l->xcr0 ? l->xcr0 : 1); cr4_set(l->cr4); wrmsr_(0xC0000080, l->efer); wrmsr_(0xC0000100, 0); wrmsr_(0xC0000101, 0); cr3_set(l->cr3); gdt_back(&l->gdt, (u32)l->oldcs, (u32)l->oldss); fpu_();
 }
 static void timer(Lock *l, int us) { u64 n = tsc_ms() * us / 1000 / l->ratio; la_w(0x380, n > 0xffffffff ? 0xffffffff : n ? (u32)n : 1); }
-static void cross(Lock *l) { ((void (*)(void))(l->high + (bx_go - bx_blob)))(); if (DQ(l, 120) >= 32 && DQ(l, 120) < 256) la_w(0xB0, 0); }
+static void cross(Lock *l) { ((void (*)(void))(l->high + (bx_go - bx_blob)))(); if (DQ(l, 120) >= 32 && DQ(l, 120) < 256 && DQ(l, 120) != 128) la_w(0xB0, 0); }
+/* a segment that a program may load: none, its data, its code, or one of its own that is there. Everything else becomes none */
+static u16 seg_ok(Seg *g, u16 s) { int i = s >> 3; return (s & 7) != 3 ? 0 : i >= 4 && i <= 6 ? s : i >= 12 && i <= 14 && g->tls[i - 12] >> 47 & 1 ? s : 0; }
+static u64 seg_base(Seg *g, u16 s, u64 b) { u64 d; int i = s >> 3; if (!s) return b; if (i < 12) return 0; d = g->tls[i - 12]; return (d >> 16 & 0xFFFFFF) | (d >> 56) << 24; }
 u64 box_addr(void) { return DQ(L_, 272); }                                   /* after a page fault: which address it was about */
 /* called with the lock, which is open while the program runs */
-void box_go(Cx *c, void *fpu, u64 fsbase, u64 gsbase, Mm *m, int us) {
+void box_go(Cx *c, void *fpu, u64 *fsbase, u64 *gsbase, Seg *g, Mm *m, int us) {
     if (c->rip >= UTOP) { c->why = 13; c->err = 0; return; }                  /* going back to such an address would be a fault of ours, not of the program */
-    Lock *l = L_; u8 *f = l->p + P_DATA + FPU; l->in = m; lx_unlock(); c->cs = l->k + 32 | 3; c->ss = l->k + 24 | 3; c->rflags = (c->rflags & 0xCD5) | 0x202 | (c->rflags & 0x240100); memcpy(l->p + P_DATA, c, sizeof *c); memcpy(f, fpu, 832); if (fsbase != l->fs) wrmsr_(0xC0000100, l->fs = fsbase); if (gsbase != l->gs) wrmsr_(0xC0000101, l->gs = gsbase);
-    m->top[510] = (u64)high_ | 3; DQ(l, 192) = (u64)m->top; if (us) timer(l, us); cross(l); memcpy(c, l->p + P_DATA, sizeof *c); memcpy(fpu, f, 832); l->in = 0; lx_lock();
+    Lock *l = L_; u8 *f = l->p + P_DATA + FPU; l->in = m; lx_unlock(); c->cs = c->cs == 0x23 ? 0x23 : 0x33; c->ss = 0x2B; c->rflags = (c->rflags & 0xCD5) | 0x202 | (c->rflags & 0x240100); memcpy(l->p + P_DATA, c, sizeof *c); memcpy(f, fpu, 832); *(u32 *)&DQ(l, 304) = g->on;
+    if (g->on) { u16 *q = (u16 *)&DQ(l, 312); q[0] = seg_ok(g, g->ds); q[1] = seg_ok(g, g->es); q[2] = seg_ok(g, g->fs); q[3] = seg_ok(g, g->gs); memcpy(l->p + P_SEG + 96, g->tls, 24); l->tls = 1; DQ(l, 320) = seg_base(g, q[2], *fsbase); DQ(l, 328) = seg_base(g, q[3], *gsbase); }
+    else { if (l->tls) memset(l->p + P_SEG + 96, 0, 24), l->tls = 0; if (*fsbase != l->fs) wrmsr_(0xC0000100, l->fs = *fsbase); if (*gsbase != l->gs) wrmsr_(0xC0000101, l->gs = *gsbase); }
+   
+    m->top[510] = (u64)high_ | 3; DQ(l, 192) = (u64)m->top; if (us) timer(l, us); cross(l); memcpy(c, l->p + P_DATA, sizeof *c); memcpy(fpu, f, 832); if (g->on) { memcpy(&g->ds, &DQ(l, 312), 8); *fsbase = l->fs = DQ(l, 320); *gsbase = l->gs = DQ(l, 328); } l->in = 0; lx_lock();
 }
 void box_nap(int us) { Lock *l = L_; Cx *c = (Cx *)(l->p + P_DATA); c->rip = l->high + (bx_idle - bx_blob); c->cs = l->k; c->ss = l->k + 8; c->rflags = 2; c->rsp = l->high + P_IST2 - 256; DQ(l, 192) = (u64)l->host; box_fpu(l->p + P_DATA + FPU); timer(l, us); smp_asleep(1); cross(l); smp_asleep(0); }
 void box_fpu(void *f) { memset(f, 0, 1024); *(u16 *)f = 0x37F; *(u32 *)((u8 *)f + 24) = 0x1F80; *(u32 *)((u8 *)f + 28) = 0xFFFF; }      /* as a new program finds it */

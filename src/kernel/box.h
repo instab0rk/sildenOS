@@ -4,16 +4,19 @@
 #define BOX_H
 #include "kernel.h"
 #include "sqfs.h"
-typedef struct { u64 rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r13, r14, r15, why, err, rip, cs, rflags, rsp, ss; } Cx;      /* why: the number of an exception or interrupt, 256: a call */
+typedef struct { u64 rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r13, r14, r15, why, err, rip, cs, rflags, rsp, ss; } Cx;      /* why: the number of an exception or interrupt, 128: a call as 32-bit programs make them (int 0x80), 256: a call. cs: 0x33, or 0x23 while it runs 32-bit code; the numbers of the segments are those of Linux, because programs know them by heart */
 /* something that can be opened and has contents: a file of the image, one of /home, or one in memory */
 typedef struct Node { struct Node *next; int refs, kind, dirty, gone; char *path; SqNode sq; u64 *pg, npg, size, no; i64 mtime; u32 mode; int seals, mapped; u64 kept; u8 *db; u64 ndb, nd; } Node;      /* pg: its contents in pages of 4 KB, each brought in when somebody wants it. db: a bit for each that was changed, nd: how many; mapped: a program writes to it directly, so nobody knows which */
 enum { N_IMG = 1, N_HOME, N_MEM };
 typedef struct { u64 s, e, off; int prot, flags; Node *node; } Vma;          /* flags: 1 shared, 2 grows down (a stack) */
 typedef struct Mm { int refs; u64 *top; Vma *v; int nv, cap; u64 brk0, brk, pages, next; struct Mm *nx; } Mm;
 struct Box; typedef struct Box Box;
+/* segments, for programs that want some of their own: Wine runs 32-bit Windows programs with them. tls: three entries of the table of segments (12 to 14, as in Linux), each thread has its own. on: this
+ * thread has one. Then what it has loaded is kept too; otherwise nobody looks */
+typedef struct { u16 ds, es, fs, gs; u64 tls[3]; int on; } Seg;
 /* box.c */
 int box_able(char *why, int n); int box_on(void); void box_off(void);        /* this helper thread becomes one that programs can run on */
-void box_go(Cx *c, void *fpu, u64 fsbase, u64 gsbase, Mm *m, int us);        /* runs it until something happens (c->why), at most so many microseconds */
+void box_go(Cx *c, void *fpu, u64 *fsbase, u64 *gsbase, Seg *g, Mm *m, int us);        /* runs it until something happens (c->why), at most so many microseconds */
 void mm_quiet(Mm *m); void pg_trim(void); void box_nap(int us); void box_fpu(void *fpu);
 u64 pg_new(int zero); void pg_free(u64 p); void pg_ref(u64 p); u32 pg_refs(u64 p); void pg_drop(void); u64 pg_used(void); u64 box_addr(void);
 u32 pg_left(void); int pg_more(void); u32 pg_slot(u64 p); void pg_slot_set(u64 p, u32 slot); int pg_slots_clear(void); u64 pg_spare(void); void mm_out(Mm *m); int mm_after(Mm *m, u64 a); extern Mm *mm_first;      /* for pager.c. pg_left: free pages, without asking the firmware; pg_slot: 1 more than the slot whose state a page still has, 0: none; mm_first, nx: all programs' memories */
