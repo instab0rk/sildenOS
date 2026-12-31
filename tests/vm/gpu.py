@@ -133,7 +133,7 @@ def standin(full=0):
     subprocess.run(['cp', '-r', *(str(ROOT/'linux'/n) for n in ('gpu', 'gpu.sh', 'gpu.img')), str(d)], check=True); u = d/'gpu/sum'; x = u.read_text(); u.write_text(re.sub(r'SIZE=\d+ SUM=\w+', f'SIZE={f.stat().st_size} SUM={hashlib.sha256(f.read_bytes()).hexdigest()}', x)); assert u.read_text() != x
     subprocess.run(['bash', str(d/'gpu.sh')], check=True, stdout=subprocess.DEVNULL); subprocess.run(['mcopy', '-o', '-i', disk(), str(d/'gpu.img'), '::/system/linux/gpu.img'], check=True); atexit.register(shutil.rmtree, d, True); put('/system/linux/linux.cfg', f'append=nvurl={serve(f)}\n'.encode())
 def nothing(v):                                                                  # of NVIDIA's on this PC
-    for p in ('/home/.steam/disk.img', '/home/.steam/nvidia', '/system/nvidia/' + NV[0], '/system/nvidia/' + NV[1]): out(v, 'rm ' + p)
+    for p in ('/home/.steam/disk.img', '/home/.steam/nvidia', '/system/nvidia/' + NV[0], '/system/nvidia/' + NV[1]): out(v, 'rm -f ' + p)
     t = out(v, 'ls /home/.steam') + out(v, 'ls /system/nvidia'); assert 'disk.img' not in t and 'ga10x' not in t, t; t = out(v, 'gpu check'); assert re.search(r"no +NVIDIA's files", t), t; ok("nothing of NVIDIA's is there")
 def install(v, w=r"NVIDIA's files (are|were not) installed", most=420):
     """steam install nvidia, until w is there; what came since. most: seconds, then it is stopped"""
