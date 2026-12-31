@@ -1,5 +1,11 @@
 # What is new
 
+## 2.01
+- **Wi-Fi after a restart, for the MT7902 on desktop boards.** On a Gigabyte B650E EAGLE WIFI6E it worked until the first `reboot`, and then the card did not answer any more. Now sildenOS resets the card before a restart. When a card does not answer, it is reset and tried twice more, the last time with its power off in between. Not yet tried on the real card.
+- **`steam install` no longer says "the disk is full" when it is not.** It says what the firmware answered and at which place, and tries again in small pieces.
+- **If the firmware cannot write Steam's Linux at all, it goes to `/home`**, which sildenOS writes without the firmware's file system.
+- `update` and `tools install` write the same sturdier way.
+
 ## 2.00
 - **An NVIDIA card can be lent to Steam: a first trial, and nobody has tried it with a real card yet.** For desktops with an AMD processor whose own graphics shows sildenOS. Steam's Linux gets the card and NVIDIA's own driver, sildenOS stays shut off from it by the processor. All of it is off until you type `gpu allow`; without that, nothing on your PC changes.
 - **A guard for its temperature.** Least power, temperature, fan and power in the top bar, and everything that uses the card is ended at 75 degrees or when the values stop coming. sildenOS watches the guard, and switches the PC off when nobody looks after the card. `gpu test` plays faults with a pretended card.

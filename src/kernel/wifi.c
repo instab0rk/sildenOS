@@ -505,7 +505,20 @@ static int add_dev(void) {
     return mcu_send(K_UNI, 0x02, 0, 0, b, 36, 1) == 0;
 }
 static void halt_dma(void) { if (!pci || !t17.n) return; clrb(WFDMA0_GLO_CFG, GLO_TX_DMA_EN | GLO_RX_DMA_EN); poll(WFDMA0_GLO_CFG, GLO_TX_BUSY | GLO_RX_BUSY, 0, 100); }
-void wifi_halt(void) { if (W.up) { halt_dma(); W.up = 0; } }
+/* As Linux leaves it (mt792x_dma_cleanup, mt792x_wfsys_reset): its DMA and its processor begin anew. "reboot" does not take the power from the card, and an
+ * MT7902 whose program still ran did not answer the first command of the next start (seen on a Gigabyte B650E EAGLE WIFI6E) */
+static int core_reset(void) { clrb(WFSYS_SW_RST_B, 1); doze(50); setb(WFSYS_SW_RST_B, 1); return poll(WFSYS_SW_RST_B, 16, 16, 500); }
+void wifi_halt(void) {
+    if (!pci || !dma_host || !t17.n) return; W.up = 0; if (raw_rd(0) == 0xffffffff && raw_rd(0x10000) == 0xffffffff) return;
+    own_driver(); halt_dma(); wr(WFDMA0_HOST_INT_ENA, 0); wr(PCIE_MAC_INT_ENABLE, 0); clrb(WFDMA0_RST, 3u << 4); setb(WFDMA0_RST, 3u << 4); core_reset();
+}
+/* the last way out: the card's own power state, off and on again (PCI Power Management 1.2, chapter 3.2.4), and then the settings that it may have forgotten */
+static int power_cycle(void) {
+    u32 c[16]; u8 at, id; int i, k = 0; u16 p; if (EFI_ERR(pci->PciRead(pci, 2, 0, 16, c)) || !(c[1] >> 16 & 16)) return 0;
+    for (at = c[13] & 0xfc; at && k++ < 48; at = p >> 8 & 0xfc) { if (EFI_ERR(pci->PciRead(pci, 1, at, 1, &p))) return 0; if ((id = (u8)p) == 1) break; } if (!at || k > 48) return 0;
+    if (EFI_ERR(pci->PciRead(pci, 1, at + 4, 1, &p))) return 0; p = (p & 0x7ffc) | 3; pci->PciWrite(pci, 1, at + 4, 1, &p); doze(50); p &= ~3; pci->PciWrite(pci, 1, at + 4, 1, &p); doze(50);
+    for (i = 15; i > 0; i--) if (i != 2) pci->PciWrite(pci, 2, i * 4, 1, &c[i]); doze(10); return 1;
+}
 
 static int bring_up(void) {
     EFI_STATUS s; u64 attr = 0;
@@ -526,13 +539,12 @@ static int bring_up(void) {
         wlog("DMA memory %p, card sees it at %x:%08x\n", host, (unsigned)(dev >> 32), (unsigned)dev);
         if (dev + bytes > 0x100000000ull) { strcpy(W.why, "DMA memory above 4 GB"); wlog("%s\n", W.why); return 0; }
     }
-    dma_used = 0;
+    int turn = 0; again: dma_used = 0;
     if (raw_rd(0) == 0xffffffff && raw_rd(0x10000) == 0xffffffff) { strcpy(W.why, "the card does not answer (registers read all ones)"); wlog("%s\n", W.why); return 0; }
     if (!own_driver()) { strcpy(W.why, "could not wake the card (driver own)"); wlog("%s, LPCTL %08x\n", W.why, rd(CONN_ON_LPCTL)); return 0; }
     W.chip = rd(HW_CHIPID) & 0xffff; W.rev = rd(HW_REV) & 0xff;
     wlog("chip %04x revision %02x\n", W.chip, W.rev);
-    clrb(WFSYS_SW_RST_B, 1); doze(50); setb(WFSYS_SW_RST_B, 1);
-    if (!poll(WFSYS_SW_RST_B, 16, 16, 500)) { strcpy(W.why, "Wi-Fi core did not come out of reset"); wlog("%s\n", W.why); return 0; }
+    if (!core_reset()) { strcpy(W.why, "Wi-Fi core did not come out of reset"); wlog("%s\n", W.why); return 0; }
     wr(WFDMA0_HOST_INT_ENA, 0); wr(PCIE_MAC_INT_ENABLE, 0);
     if (!dma_setup()) { wlog("%s\n", W.why); return 0; }
     wlog("DMA rings ready, %u KB used\n", (unsigned)(dma_used / 1024));
@@ -540,7 +552,10 @@ static int bring_up(void) {
     wr(TOP_LPCR_HOST_BAND0, 2);                                      /* driver own */
     if (!poll(TOP_LPCR_HOST_BAND0, 1, 0, 500)) { strcpy(W.why, "card did not give the driver control"); wlog("%s\n", W.why); return 0; }
     setb(PCIE_MAC_PM, 1u << 8);
-    if (!load_patch() || !load_ram()) { wlog("%s\n", W.why); return 0; }
+    if (!load_patch() || !load_ram()) {
+        wlog("%s\n", W.why); wlog("commands: ours %u, the card's %u; events: ours %u, the card's %u; DMA %08x, ready %08x, owner %08x, reset %08x\n", raw_rd(t17.regs + 8), raw_rd(t17.regs + 12), raw_rd(r0.regs + 8), raw_rd(r0.regs + 12), rd(WFDMA0_GLO_CFG), rd(CONN_ON_MISC), rd(CONN_ON_LPCTL), rd(WFSYS_SW_RST_B));
+        if (turn == 2) return 0; halt_dma(); wlog("try %d, after %s\n", turn + 2, turn && power_cycle() ? "its power was off" : "one more reset"); turn++; W.why[0] = 0; doze(200); goto again;
+    }
     wlog("firmware running\n");
     W.up = 1;
     if (!nic_capability()) { strcpy(W.why, "firmware did not report a MAC address"); wlog("%s\n", W.why); return 0; }
