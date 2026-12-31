@@ -1,6 +1,6 @@
 """A Bluetooth chip for the emulator, as MediaTek's MT7921 looks on USB, with a few devices around it: spoken to over QEMU's usb-redir (usbredir protocol 0.6).
 What it does is written from the standard and with another library for the sums, so it does not repeat what src/kernel/ has wrong."""
-import os, queue, socket, struct, threading, time
+import math, os, queue, random, socket, struct, subprocess, threading, time
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.cmac import CMAC
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -17,7 +17,7 @@ class Dev:
         if s.irk: r = os.urandom(2) + bytes([0x40 | os.urandom(1)[0] & 0x3F]); s.air = E(s.irk, r + bytes(13))[:3] + r
 class Chip:
     def __init__(s, path, devs, loaded=False, vid=0x0E8D, pid=0x7961, acl=1021, leacl=251):
-        s.devs = devs; s.vid = vid; s.pid = pid; s.me = bytes.fromhex('0c0b0a030201'); s.wmt = b''; s.fw = loaded; s.on = loaded or vid != 0x0E8D; s.sent = 0; s.sect = 0; s.errors = []; s.scan = 0; s.acl = acl; s.leacl = leacl; s.lk = threading.RLock(); s.q = {0x81: queue.Queue(), 0x82: queue.Queue()}; s.want = {}; s.conf = 0; s.parts = {}; s.ops = []; s.commands = 0; s.busy = {}; s.nak = 0; s.held = []; s.lazy = 0; s.ready = 0; s.deaf = False; s.tardy = s.bulks = 0; s.behind = {}; s.forget = False
+        s.devs = devs; s.vid = vid; s.pid = pid; s.me = bytes.fromhex('0c0b0a030201'); s.wmt = b''; s.fw = loaded; s.on = loaded or vid != 0x0E8D; s.sent = 0; s.sect = 0; s.errors = []; s.scan = 0; s.acl = acl; s.leacl = leacl; s.lk = threading.RLock(); s.q = {0x81: queue.Queue(), 0x82: queue.Queue()}; s.want = {}; s.conf = 0; s.parts = {}; s.ops = []; s.commands = 0; s.busy = {}; s.nak = 0; s.held = []; s.lazy = 0; s.ready = 0; s.deaf = False; s.tardy = s.bulks = 0; s.behind = {}; s.forget = False; s.alt = 0; s.six = True; s.sco = None; s.isoin = s.isoout = False; s.air = b''; s.lose = 0; s.dry = False; s.why_not = 0; s.links = []; s.oseq = 0; s.opart = b''; s.speaks = None
         s.srv = socket.socket(socket.AF_UNIX); s.srv.bind(path); s.srv.listen(1); threading.Thread(target=s.serve, daemon=True).start()
     def err(s, t): s.errors.append(t); print('  chip:', t, flush=True)
     # ---- usbredir ----
@@ -36,23 +36,30 @@ class Chip:
             try: s.talk()
             except (EOFError, OSError): pass
     def usb(s):                                                       # its speed, the kinds of its ends and how much they take at once (0 to 15 out, 16 to 31 in), its class
-        ty = [255] * 32; mx = [0] * 32; ty[0] = ty[16] = 0; ty[17] = 3; ty[2] = ty[18] = 2; mx[0] = mx[16] = 64; mx[17] = 16; mx[2] = mx[18] = 64; return 1, ty, mx, (0xE0, 1, 1)
+        ty = [255] * 32; mx = [0] * 32; ty[0] = ty[16] = 0; ty[17] = 3; ty[2] = ty[18] = 2; mx[0] = mx[16] = 64; mx[17] = 16; mx[2] = mx[18] = 64; ty[3] = ty[19] = 1 if s.alt else 255; mx[3] = mx[19] = s.MAX[s.alt]; return 1, ty, mx, (0xE0, 1, 1)
+    MAX = [0, 9, 17, 25, 33, 49, 63]                                  # the settings of interface 1: how much of a voice each takes per millisecond
+    def ends(s):
+        fast, ty, mx, cl = s.usb(); iv = [1] * 32; inf = [0] * 32; inf[3] = inf[19] = 1; two = 2 if len(s.MAX) > 1 else 1
+        s.out(4, 0, struct.pack('<I32B32B32B32B', two, *(list(range(two)) + [0] * (32 - two)), *([cl[0]] * two + [0] * (32 - two)), *([cl[1]] * two + [0] * (32 - two)), *([cl[2]] * two + [0] * (32 - two)))); s.out(5, 0, bytes(ty) + bytes(iv) + bytes(inf) + struct.pack('<32H', *mx)); return fast, cl
     def talk(s):
         caps = 1 << 1 | 1 << 4 | 1 << 5 | 1 << 6                               # device version, packet sizes, 64 bits ids, 32 bits lengths
         s.out(0, 0, b'paper chip'.ljust(64, b'\0') + struct.pack('<I', caps))
         t, l, i = struct.unpack('<III', s.rd(12)); theirs = struct.unpack('<I', s.rd(l)[64:68])[0]; s.w64 = theirs >> 5 & 1
-        fast, ty, mx, cl = s.usb(); iv = [1] * 32; inf = [0] * 32
-        s.out(4, 0, struct.pack('<I32B32B32B32B', 1, *([0] * 32), *([cl[0]] + [0] * 31), *([cl[1]] + [0] * 31), *([cl[2]] + [0] * 31)))
-        s.out(5, 0, bytes(ty) + bytes(iv) + bytes(inf) + struct.pack('<32H', *mx)); s.out(1, 0, struct.pack('<BBBBHHH', fast, *cl, s.vid, s.pid, 0x100))
+        s.alt = 0; s.isoin = s.isoout = False; fast, cl = s.ends(); s.out(1, 0, struct.pack('<BBBBHHH', fast, *cl, s.vid, s.pid, 0x100))
         while True:
             t, l = struct.unpack('<II', s.rd(8)); i = struct.unpack('<Q' if s.w64 else '<I', s.rd(8 if s.w64 else 4))[0]; b = s.rd(l)
             if t == 3:
-                s.conf = 0; s.pend = {}
+                s.conf = 0; s.pend = {}; s.alt = 0; s.isoin = s.isoout = False
                 if s.forget: s.fw = s.on = s.forget = False; s.sent = 0      # as after the power was off
             elif t == 6: s.conf = b[0]; s.out(8, i, bytes([0, b[0]]))
             elif t == 7: s.out(8, i, bytes([0, s.conf]))
-            elif t == 9: s.out(11, i, bytes([0, b[0], b[1]]))
-            elif t == 10: s.out(11, i, bytes([0, b[0], 0]))
+            elif t == 9:
+                if b[0] == 1: s.alt = b[1]; s.isoin = s.isoout = False; s.opart = b''; s.ends()
+                s.out(11, i, bytes([0, b[0], b[1]]))
+            elif t == 10: s.out(11, i, bytes([0, b[0], s.alt if b[0] else 0]))
+            elif t == 12: s.stream(b[0], True); s.out(14, i, bytes([0, b[0]]))      # voices: something every millisecond, both ways
+            elif t == 13: s.stream(b[0], False); s.out(14, i, bytes([0, b[0]]))
+            elif t == 102: s.voice(b[4:])
             elif t == 15:                                             # events, as long as QEMU listens
                 s.listen.add(b[0]); s.out(17, i, bytes([0, b[0]])); s.flush()
             elif t == 16: s.listen.discard(b[0]); s.out(17, i, bytes([0, b[0]]))
@@ -79,7 +86,7 @@ class Chip:
         ep, req, rt, st, val, idx, ln = struct.unpack('<BBBBHHH', b[:10]); d = b[10:]; r = None
         if rt == 0x80 and req == 6:
             if val >> 8 == 1: r = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x200, 0xE0, 1, 1, 64, s.vid, s.pid, 0x100, 0, 0, 0, 1)
-            elif val >> 8 == 2: x = bytes([9, 4, 0, 0, 3, 0xE0, 1, 1, 0, 7, 5, 0x81, 3, 16, 0, 1, 7, 5, 2, 2, 64, 0, 0, 7, 5, 0x82, 2, 64, 0, 0, 9, 4, 1, 0, 0, 0xE0, 1, 1, 0]); r = struct.pack('<BBHBBBBB', 9, 2, 9 + len(x), 2, 1, 0, 0xE0, 50) + x
+            elif val >> 8 == 2: x = bytes([9, 4, 0, 0, 3, 0xE0, 1, 1, 0, 7, 5, 0x81, 3, 16, 0, 1, 7, 5, 2, 2, 64, 0, 0, 7, 5, 0x82, 2, 64, 0, 0, 9, 4, 1, 0, 0, 0xE0, 1, 1, 0]); x += b''.join(bytes([9, 4, 1, a, 2, 0xE0, 1, 1, 0, 7, 5, 3, 1, m, 0, 1, 7, 5, 0x83, 1, m, 0, 1]) for a, m in enumerate(s.MAX) if a and (a < 6 or s.six)); r = struct.pack('<BBHBBBBB', 9, 2, 9 + len(x), 2, 1, 0, 0xE0, 50) + x
         elif rt == 0x80 and req == 0: r = b'\1\0'
         elif rt == 0x20: s.command(d); r = b''
         elif rt == 0xC0 and req == 0x63: r = struct.pack('<I', {0x70010200: 0x7961, 0x80021004: 1, 0x70010020: 0, 0x80000008: 0}.get(val << 16 | idx, 0))
@@ -146,6 +153,8 @@ class Chip:
             d = s.at(p[:6], 0); s.status(op); d.reset(0x20 + s.devs.index(d)); s.ev(3, b'\0' + W(d.h) + p[:6] + b'\1\0'); d.came = True
             s.lcap(d, 1, bytes([2, 1]) + W(4, 0x11, 0x70)) if d.early else None
         elif op == 0x040A: s.status(op); s.at(p[:6], 0).turned = p[6]
+        elif op == 0x0406 and s.sco and struct.unpack('<H', p[:2])[0] == s.sco: s.status(op); s.unlink(0x16)
+        elif op == 0x0428: s.link(op, p)
         elif op == 0x0406: s.status(op); d = s.byh(struct.unpack('<H', p[:2])[0]); s.cut(d, 0x16) if d else None
         elif op == 0x0411: d = s.byh(struct.unpack('<H', p[:2])[0]); s.status(op, 0 if d else 2); s.ev(0x17, d.addr) if d else s.err('asks one that is gone')
         elif op == 0x040B:
@@ -184,7 +193,40 @@ class Chip:
             for d in s.devs:
                 if d.le and d.seen and d.h is None: a = b'\2\1\5\3\3\x12\x18\3\x19' + W(0x3C1 if d.keys else 0x3C2); a += bytes([len(d.name) + 1, 9]) + d.name.encode(); s.le(2, b'\1\0' + bytes([d.kind()]) + d.air + bytes([len(a)]) + a + b'\xC0')
             time.sleep(.15)
-    def cut(s, d, why): h = d.h; d.h = None; d.enc = False; d.stk = None; s.ev(5, b'\0' + W(h) + bytes([why]))
+    def cut(s, d, why): h = d.h; s.sco and d is s.speaks and s.unlink(why); d.h = None; d.enc = False; d.stk = None; s.ev(5, b'\0' + W(h) + bytes([why]))
+    # ---- a link for voices: SCO and eSCO, over the isochronous pipes. What is in the air is 60 bytes every 7.5 ms (mSBC), or samples of 16 bits at 8 kHz ----
+    def link(s, op, p):
+        h, tx, rx, late, voice, again, typ = struct.unpack('<HIIHHBH', p); d = s.byh(h); wide = voice & 3 == 3; s.status(op); s.links.append((wide, typ, late, again))
+        if tx != 8000 or rx != 8000 or voice not in (0x60, 0x63): s.err('a strange link: ' + p.hex())
+        bad = s.why_not(wide, typ) if callable(s.why_not) else s.why_not
+        if wide != (d.codec == 2): s.err('a link for another codec than was agreed on')
+        if bad: s.later(.05, lambda: s.ev(0x2C, bytes([bad, 0, 0]) + d.addr + bytes(8))); return
+        s.speaks = d; s.wide = wide; s.sco = 0x81; s.air = b''; s.heard_ = b''; s.oseq = 0; s.t0 = None; s.count = [0] * 6; s.later(.1, lambda: s.ev(0x2C, b'\0' + W(s.sco) + d.addr + b'\2\x0c\2' + W(60, 60) + b'\3'))
+    def unlink(s, why): h, s.sco = s.sco, None; s.ev(5, b'\0' + W(h) + bytes([why]))
+    def stream(s, ep, on):
+        if ep & 0x80:
+            s.isoin = on
+            if on: threading.Thread(target=s.speak, args=(s.alt,), daemon=True).start()
+        else: s.isoout = on
+    def speak(s, alt):                                                # in: a packet for each millisecond. The rate is that of a clock of its own, a little faster or slower than the PC's
+        t = time.time(); n = 0; part = b''; most = s.MAX[alt]; size = 60 if alt == 6 else 48 if alt == 2 else 24; due = 0.
+        while s.isoin and s.alt == alt:
+            n += 1; due += 16 if alt == 2 else 8; now = time.time()
+            if t + n * .001 > now + .002: time.sleep(t + n * .001 - now)
+            if s.sco and not part and due >= size and not s.dry:
+                due -= size; x, bad = s.speaks.says(s, size); s.count[0] += 1; part = struct.pack('<HB', s.sco | bad << 12, size) + x
+            x, part = part[:most], part[most:]
+            try: s.out(102, 0, struct.pack('<BBH', 0x83, 0, len(x)), x)
+            except OSError: return
+    def voice(s, x):                                                  # out: put together again
+        s.count = getattr(s, 'count', [0] * 6); s.count[2] += 1
+        if not x: s.count[3] += 1; return
+        s.opart += x
+        while len(s.opart) >= 3:
+            h, n = struct.unpack('<HB', s.opart[:3])
+            if s.sco and (h != s.sco or n not in (24, 48, 60)): s.err('voices out of step: ' + s.opart[:8].hex()); s.opart = b''; return
+            if len(s.opart) < 3 + n: return
+            s.count[4] += 1; s.heard_ += s.opart[3:3 + n] if s.sco else b''; s.opart = s.opart[3 + n:]
     # ---- what the devices say ----
     def lcap(s, d, cid, m):
         m = W(len(m), cid) + m; most = s.leacl if d.le else s.acl; h = d.h
@@ -292,6 +334,8 @@ class Chip:
 def reset(d, h): d.h = h; d.enc = False; d.authed = False; d.stk = None; d.ch = {}; d.buf = b''; d.came = False; d.mtu = 23; d.early = getattr(d, 'early', False)
 Dev.reset = reset; Dev.snd = Dev.leads = False; Dev.most = 672; Dev.came = Dev.authed = Dev.early = False; Dev.slow = 0; Dev.turned = None; Dev.stk = None; Dev.wait = None; Dev.kind = lambda d: 1 if d.irk or d.addr[5] >> 6 == 3 else 0; Dev.idkind = lambda d: 1 if d.addr[5] >> 6 == 3 else 0
 
+def msbc_of(hz, level):                                               # 2.7 s of a tone, which can go round: 360 frames of 120 samples
+    pcm = b''.join(struct.pack('<h', int(level * math.sin(2 * math.pi * hz * i / 16000))) for i in range(48000)); r = subprocess.run(['ffmpeg', '-v', 'error', '-f', 's16le', '-ar', '16000', '-ac', '1', '-i', '-', '-c:a', 'sbc', '-msbc', '1', '-f', 'sbc', '-'], input=pcm, capture_output=True, check=True).stdout; assert r[0] == 0xAD and len(r) % 57 == 0; return r[57 * 20:57 * 380]
 class Phones(Dev):
     """Headphones: AVDTP's other side. They have AAC at the first place and SBC at the second, as Apple's do. leads: they do all the asking when they come back"""
     snd = True
@@ -303,6 +347,7 @@ class Phones(Dev):
         s.chip = c; say = lambda code, i, x: c.lcap(s, 1, bytes([code, i]) + W(len(x)) + x)
         if not s.enc: c.err('a channel for sound before the line was encrypted')
         if psm == 0x17 and s.vol is not None and 'remote' not in s.ch: s.ch['remote'] = [cid, 0x62, 0]; say(3, i, W(0x62, cid, 0, 0)); say(4, 9, W(cid, 0) + b'\1\2' + W(s.most)); return
+        if s.hf and psm in (1, 3): k = {1: 'list', 3: 'line'}[psm]; s.ch[k] = [cid, 0x65 + psm, 0]; say(3, i, W(s.ch[k][1], cid, 0, 0)); say(4, 9, W(cid, 0) + b'\1\2' + W(s.most)); s.rf = {}; return
         if psm != 0x19: say(3, i, W(0, cid, 2, 0)); return
         how = s.moods.pop(0) if s.moods and 'sig' not in s.ch else None; s.asks.append(how)
         if how == 'silent': return
@@ -335,6 +380,8 @@ class Phones(Dev):
         k = next(k for k, v in s.ch.items() if v[1] == cid); c = s.chip
         if k == 'sdp': s.found = m; return
         if k == 'media': return s.sound(m)
+        if k == 'list': return s.listed(m)
+        if k == 'line': return s.line(m)
         if k == 'remote': return s.remote(m)
         if m[0] & 3: s.ans.put(m); return
         say = lambda x=b'', bad=0: c.lcap(s, s.ch['sig'][0], bytes([m[0] & 0xF0 | (3 if bad else 2), m[1]]) + x); id = m[1]; d = m[2:]
@@ -351,6 +398,91 @@ class Phones(Dev):
         elif id == 7: (c.err('started while ' + s.state) if s.state != 'open' or s.ch.get('media', [0, 0, 0])[2] != 3 else None); s.state = 'plays'; s.starts += 1; s.last = None; say()
         elif id == 9: s.state = 'open'; s.stops += 1; say()
         else: c.err('asked for %d' % id)
+    # ---- the microphone: Hands-Free Profile, from the headset's side. hf: it has one; codecs it knows; feat; mood: what goes wrong on purpose ----
+    hf = False; codec = 1
+    def handsfree(s, codecs=(1, 2), feat=0x9C, chan=7, apple=True, mood=()): s.hf = True; s.codecs = codecs; s.feat = feat; s.chan = chan; s.apple = apple; s.mood = list(mood); s.lines = []; s.said = []; s.rf = {}; s.call = 0; s.tone = 1000; s.pos = 0; s.level = 9000; s.speech = {}
+    def listed(s, m):                                                 # what it has: 0x111E, version 1.7, on line number chan; in pieces
+        u = lambda x: b'\x19' + struct.pack('>H', x); q = lambda *a: b'\x35' + bytes([len(b''.join(a))]) + b''.join(a); n = lambda x: b'\x09' + struct.pack('>H', x)
+        if 'garbage' in s.mood: r = os.urandom(200); r = b'\x35\xc8' + r
+        else: r = q(q(n(4), q(q(u(0x100)), q(u(3), b'\x08' + bytes([s.chan]))), n(9), q(q(u(0x111E), n(0x107))), n(0x311), n(0x3f))) if s.chan else q()
+        i = m.index(b'\x09\x03\x11') + 3; cs = m[i:]; o = cs[1] if cs[0] else 0; part = r[o:o + 30]; rest = bytes([1, o + 30]) if o + 30 < len(r) else b'\0'; b = struct.pack('>H', len(part)) + part + rest; s.chip.lcap(s, s.ch['list'][0], b'\7' + m[1:3] + struct.pack('>H', len(b)) + b)
+    @staticmethod
+    def fcs(b):
+        c = 0xFF
+        for x in b:
+            c ^= x
+            for _ in range(8): c = c >> 1 ^ 0xE0 if c & 1 else c >> 1
+        return 0xFF - c
+    def rfout(s, dlci, cr, ctl, d=b'', credits=None):
+        h = bytes([dlci << 2 | cr << 1 | 1, ctl | (0x10 if credits is not None else 0), len(d) << 1 | 1]) if len(d) < 128 else bytes([dlci << 2 | cr << 1 | 1, ctl, len(d) << 1 & 255, len(d) >> 7]); s.chip.lcap(s, s.ch['line'][0], h + (bytes([credits]) if credits is not None else b'') + d + bytes([s.fcs(h[:2] if ctl == 0xEF else h[:3])]))
+    def line(s, m):                                                   # RFCOMM (07.10): it answers, or (came) has asked itself
+        a, c = m[0], m[1]; dlci = a >> 2; first = 0 if s.rf.get('led') else 1      # who opened it: the PC
+        n = m[2] >> 1 if m[2] & 1 else m[2] >> 1 | m[3] << 7; k = 3 if m[2] & 1 else 4; ctl = c & ~0x10
+        if m[-1] != s.fcs(m[:2] if ctl == 0xEF else m[:3]): s.chip.err('RFCOMM: a wrong sum ' + m.hex())
+        if ctl == 0xEF and c & 0x10 and dlci: s.rf['credit'] = s.rf.get('credit', 0) + m[k]; k += 1
+        d = m[k:-1]
+        if len(d) != n: s.chip.err('RFCOMM: a wrong length ' + m.hex())
+        cr = a >> 1 & 1; asks = cr == first if ctl != 0xEF else True
+        if ctl == 0xEF and cr != first: s.chip.err('RFCOMM: the direction is wrong ' + m.hex())
+        mine = 1 - first
+        if ctl == 0x2F: s.rf['dlci'] = dlci if dlci else None; s.rfout(dlci, first, 0x73) if not (dlci and 'refuse line' in s.mood) else s.rfout(dlci, first, 0x1F); (threading.Thread(target=s.hello, daemon=True).start() if dlci and not first == 0 and 'refuse line' not in s.mood else None)
+        elif ctl == 0x63: s.rf['ua'] = s.rf.get('ua', 0) + 1
+        elif ctl == 0x43: s.rfout(dlci, first, 0x73)
+        elif dlci == 0 and d:
+            t = d[0] >> 2; order = d[0] >> 1 & 1; v = d[2:]
+            if t == 0x20 and order: s.rfout(0, mine, 0xEF, bytes([0x81, 0x11, v[0], 0xE0, v[2], 0]) + v[4:6] + bytes([0, 7])); s.rf['credit'] = v[7]
+            elif t == 0x20: s.rf['pn'] = 1; s.rf['credit'] = v[7]
+            elif t == 0x38 and order: s.rfout(0, mine, 0xEF, bytes([0xE1, 5]) + v); s.rfout(0, mine, 0xEF, bytes([0xE3, 5, (s.rf.get('dlci') or 0) << 2 | 3, 0x8D]))
+        elif d:
+            s.rfgot = getattr(s, 'rfgot', 0) + 1
+            if s.rfgot % 4 == 0: s.rfout(s.rf['dlci'], mine, 0xEF, b'', 4)
+            s.rf['text'] = s.rf.get('text', b'') + d
+            while s.rf['text'].count(b'\r\n') >= 2:
+                _, x, s.rf['text'] = s.rf['text'].split(b'\r\n', 2); s.told(x.decode())
+    def say(s, t): s.said.append(t); s.rfout(s.rf['dlci'], 0 if not s.rf.get('led') else 1, 0xEF, t.encode() + b'\r')
+    def told(s, t):
+        s.lines.append(t); s.replies.put(t) if t in ('OK', 'ERROR') else None
+        if t.startswith('+BRSF:'): s.agfeat = int(t[6:])
+        elif t.startswith('+CIEV: 2,'): s.call = int(t[9:])
+        elif t.startswith('+BCS:'):
+            n = int(t[5:]); s.codec = n if n in s.codecs else 1
+            if 'no codec' in s.mood: return
+            threading.Thread(target=s.after, args=('AT+BCS=%d' % n if n in s.codecs else 'AT+BAC=1',), daemon=True).start()
+        elif t.startswith('+VGS:'): s.vgs = int(t[5:])
+    one = threading.Lock()                                            # an order only when the last one has its answer (HFP 1.8, 4.34)
+    def after(s, t):
+        try: s.does(t, None)
+        except (queue.Empty, KeyError, OSError): pass                  # the line has gone meanwhile
+    def does(s, t, want='OK'):
+        with s.one:
+            while not s.replies.empty(): s.replies.get()
+            s.say(t); r = s.replies.get(timeout=6)
+        if want and r != want: s.chip.err('%s: %s' % (t, r))
+        return r
+    replies = None
+    def hello(s):                                                     # the service level connection (HFP 1.8, 4.2.1)
+        s.replies = queue.Queue(); time.sleep(.2); c = s.chip
+        try:
+            if 'garbage' in s.mood:
+                for x in (b'\r\r\nAT+', b'\xff\xfe\0AT+BRSF', b'=' * 300, b'\r', b'AT+BAC=,,,9999999999999,-1,2,\r', b'AT+BCS=\r', b'AT+CMER=,,,,,,\r', b'AT+IPHONEACCEV=9,,,,1\r', b'AT+XAPL=\r', b'AT+VGS=-7\rAT+VGS=999\r', b'AT%s%n%x\r'): s.rfout(s.rf['dlci'], 0, 0xEF, x[:120])
+                bad = bytes([s.rf['dlci'] << 2 | 1, 0xEF, 0xF1]) + b'short'; c.lcap(s, s.ch['line'][0], bad); c.lcap(s, s.ch['line'][0], b'\3'); s.rfout(0, 0, 0xEF, b'\x83\xff'); s.rfout(0, 0, 0xEF, b'\x93\x03\0'); s.rfout(0, 0, 0xEF, b'\xC7\x01'); time.sleep(1.5)
+            s.does('AT+BRSF=%d' % s.feat)
+            if s.feat & 0x80: s.does('AT+BAC=' + ','.join(map(str, s.codecs)))
+            s.does('AT+CIND=?'); s.does('AT+CIND?'); s.does('AT+CMER=3,0,0,1')
+            if s.apple: s.does('AT+XAPL=ABCD-1234-0100,10'); s.does('AT+IPHONEACCEV=2,1,7,2,0')
+            s.does('AT+VGS=9'); s.does('AT+BIA=0,1,0,0,0,0,0'); s.does('AT+BVRA=1', 'ERROR'); s.does('ATD5551234;', 'ERROR')
+        except (queue.Empty, KeyError, OSError) as e: c.err('no answer to the headset: %r %s' % (e, s.said[-1:]))
+    def comes(s, chan):                                                # it opens the line by itself, to our number chan
+        s.opens(3, 0x74, 'line'); assert s.ready('line'); s.rf = {'led': 1, 'dlci': chan << 1}; s.rfout(0, 1, 0x3F); time.sleep(.3); s.rfout(0, 1, 0xEF, bytes([0x83, 0x11, chan << 1, 0xF0, 7, 0, 127, 0, 0, 7])); time.sleep(.3); s.rfout(chan << 1, 1, 0x3F); time.sleep(.4); s.hello()
+    def says(s, c, size):                                             # what its microphone hears: a tone. Lost: marked so, or marked good and empty, or the packet is gone
+        lost = c.lose and random.random() < c.lose
+        if c.wide:
+            if s.tone not in s.speech: s.speech[s.tone] = msbc_of(s.tone, s.level)
+            if len(c.air) < size:
+                f = s.speech[s.tone]; i = s.pos % (len(f) // 57); s.pos += 1; x = bytes([1, (0x08, 0x38, 0xC8, 0xF8)[c.oseq & 3]]) + f[i * 57:i * 57 + 57] + b'\0'; c.oseq += 1; c.air += x
+            x, c.air = c.air[:size], c.air[size:]
+        else: x = b''.join(struct.pack('<h', int(s.level * math.sin(2 * math.pi * s.tone * (s.pos + i) / 8000))) for i in range(size // 2)); s.pos += size // 2
+        return (bytes(size), random.choice((0, 1, 3))) if lost else (x, 0)
     # AVRCP: the wheel and the buttons. vol: 0 to 127, or None for headphones that leave the volume to the other side
     def av(s, answer, label, ctype, d): s.chip.lcap(s, s.ch['remote'][0], bytes([label << 4 | answer << 1, 0x11, 0x0E, ctype]) + d)
     def vendor(s, answer, label, ctype, pdu, d): s.av(answer, label, ctype, b'\x48\0\0\x19\x58' + bytes([pdu, 0]) + struct.pack('>H', len(d)) + d)
