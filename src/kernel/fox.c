@@ -90,11 +90,14 @@ static const char DGET[] =
 static const char DISCORD[] =
     "H=/home/.discord; trap : TERM; mkdir -p $H/bin $H/.config /home/downloads; a=$(ls -d $H/app/app-* 2>/dev/null | sort -V | tail -1); [ -n \"$a\" ] && [ -e \"$a/Discord\" ] || { rm -f $H/version; echo @missing; exit 0; }\n"
     "printf 'XDG_DOWNLOAD_DIR=\"/home/downloads\"\\n' > $H/.config/user-dirs.dirs; printf '#!/bin/sh\\nprintf \"@open %%s\\\\n\" \"$1\" > /dev/tty\\n' > $H/bin/xdg-open; echo \"${a##*app-}\" > $H/version; echo \"@version ${a##*app-}\"\n"
+    "s=$H/.config/discord/settings.json; if ! grep -q MIN_WIDTH $s 2>/dev/null; then mkdir -p ${s%/*}; j=$(cat $s 2>/dev/null | tr -d '\\n'); j=${j#*\\{}; case $j in *:*) j=\", $j\";; *) j=\"}\";; esac; printf '{\"MIN_WIDTH\": 0, \"MIN_HEIGHT\": 0%s\\n' \"$j\" > $s.new && mv $s.new $s; fi\n"      /* half a screen can be narrower than it wants to be, and what is beyond the edge cannot be clicked */
     "dbus-daemon --session --address=unix:path=/run/user/1000/bus-discord --nofork --nosyslog --nopidfile >/dev/null 2>&1 &\n"
     "for i in 1 2 3 4 5 6 7 8 9; do [ -S /run/user/1000/bus-discord ] && [ -S /run/user/1000/pulse/native ] && break; sleep .1; done\n"
     "\"$a/Discord\" --no-sandbox --no-zygote --ozone-platform=wayland --disable-gpu $MORE & p=$!; wait $p; r=$?\n"
     "there() { for i in /proc/[0-9]*/exe; do case $(readlink $i) in $H/app/*) return 0;; esac; done; return 1; }\n"
     "while kill -0 $p 2>/dev/null; do wait $p; r=$?; done; sleep .5; while there; do sleep .5; r=0; done; exit $r\n";
+/* its window was closed with its own cross: then it only hides, for the calls, and starting it once more brings it out again */
+static const char DSHOW[] = "a=$(ls -d /home/.discord/app/app-* 2>/dev/null | sort -V | tail -1); exec \"$a/Discord\" --no-sandbox --no-zygote --ozone-platform=wayland --disable-gpu\n";
 static const char *envs_[TJ][28]; static char e_from[420], e_sums[330], e_more[420];
 static const char *const base[] = { "TMPDIR=/tmp", "GDK_BACKEND=wayland", "MOZ_ENABLE_WAYLAND=1", "NO_AT_BRIDGE=1", "GTK_USE_PORTAL=0", "MOZ_CRASHREPORTER_DISABLE=1", "MOZ_DISABLE_AUTO_SAFE_MODE=1", "LIBGL_ALWAYS_SOFTWARE=1", "PULSE_SERVER=unix:/run/user/1000/pulse/native", "GSETTINGS_BACKEND=memory", "GVFS_DISABLE_FUSE=1", "GIO_USE_VFS=local", "XDG_RUNTIME_DIR=/run/user/1000", "XDG_SESSION_TYPE=wayland", 0 };
 static const char *const homes[] = { "HOME=/home/.firefox", "HOME=/home/.discord", "HOME=/tmp/sound" }, *const buses[] = { "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus-discord", "DBUS_SESSION_BUS_ADDRESS=none:" };
@@ -128,6 +131,7 @@ static void fx_tick(void) {
     if (o->n) { if (is_png(o->d, (int)o->n)) { set_clip_image(o->d, (int)o->n); } else { if (strcmp(o->d, clipboard())) set_clipboard(o->d); free(o->d); } clip_linux = clip_count; o->d = 0; o->n = 0; lx_wake(); }
     { u64 *since = &NOW.since; if (!nmore || job[x].state != J_RUNS) *since = 0; else if (!*since) *since = ticks_ms(); else if ((i64)(ticks_ms() - *since) > 5000) klog("firefox: an address waits for the one before\n"), job_say(x), *since = ticks_ms() + 60000; }
     if (nmore && !AT && !asked_off && !installing_ && DESK->windows && job[j].state == J_RUNS && (job[x].state == J_FREE || job[x].state == J_DONE)) { start_(x, "exec /home/.firefox/app/firefox --profile /home/.firefox/profile --new-tab \"$1\"", more_[0], linux_view()); memmove(more_, more_ + 1, sizeof more_ - sizeof *more_); nmore--; }
+    if (nmore && AT && !asked_off && !installing_ && !DESK->windows && job[j].state == J_RUNS && (job[x].state == J_FREE || job[x].state == J_DONE)) start_(x, DSHOW, 0, 0), nmore = 0;
     if (off_at && ticks_ms() - off_at > 8000 && !off_kill) off_kill = ticks_ms(), job[j].sig = 99, lx_wake();
     if (!job_over(j)) return; lines(j);
     if (installing_ && job[j].code == 0 && !off_at) { installing_ = 0; job[j].state = J_FREE; if (run_()) { first_[0] = 0; return; } j = APP.job; }
@@ -136,6 +140,7 @@ static void fx_tick(void) {
 static void fx_say(const char *s) {
     int j = installing_ ? APP.extra : APP.job; if (!up) return; if (!strncmp(s, "open ", 5)) { char *to = job[J_FOX].state != J_RUNS && !first_[0] ? first_ : nmore < 6 ? more_[nmore++] : 0; if (to) snprintf(to, 400, "%.*s", (int)strcspn_(s + 5, "\n"), s + 5); else klog("firefox: too many addresses at once\n"); }
     else if (!strncmp(s, "clip", 4)) { int n; const u8 *d = clip_image(&n); FoxClip *c = &DESK->in; if (c->n) return; if (d) { snprintf(c->mime, 40, "image/png"); if (!(c->d = malloc(n))) return; memcpy(c->d, d, n); c->n = n; } else if (*clipboard()) { snprintf(c->mime, 40, "text/plain;charset=utf-8"); c->d = strdup(clipboard()); c->n = (u32)strlen(clipboard()); } else return; ev(FE_CLIP, 0, 0, 0, 0); }
+    else if (!strncmp(s, "show", 4)) nmore = AT && !DESK->windows;
     else if (!strncmp(s, "off", 3)) { asked_off = 1; off_at = ticks_ms(); job[j].sig = 15; lx_wake(); }
     else if (!strncmp(s, "report", 6)) { extern void lx_report(int show); extern int linux_asked(void); lx_report(linux_asked()); linux_said("report end"); }
 }
@@ -152,6 +157,7 @@ static void fx_input(int dev, int type, int code, int val) {
 static int fx_screen(int *w, int *h) { FoxPic *p = DESK->pic; if (!up || !p || (!DESK->windows && !p->px)) { *w = *h = 0; return 0; } *w = p->w; *h = p->h; return 1; }
 static u32 *row_(int i, int y) { FoxPic *p = fox_[i].pic; return now__[i].runs && p && p->px && y >= 0 && y < p->h ? p->px + (u64)y * p->w : 0; }
 static int fx_news(int *y0, int *y1) { int r = 0; FoxDesk *f = DESK; if (!up || f->y0 >= f->y1) return 0; while (xchg_(&fox_lock, 1)) pause_(); if (f->y0 < f->y1) *y0 = f->y0, *y1 = f->y1, r = 1; f->y0 = f->y1 = 0; xchg_(&fox_lock, 0); return r; }
+int web_windows(void) { return DESK->windows; }
 int web_title(char *o, int n) { static u32 seen[DESKS]; if (seat_ == 1 || DESK->titles == seen[AT]) return 0; while (xchg_(&fox_lock, 1)) pause_(); seen[AT] = DESK->titles; snprintf(o, n, "%s", DESK->title); xchg_(&fox_lock, 0); return 1; }      /* 1: the window in front has another title now */
 /* ---- one or the other ---- */
 int vm_row_(int); u32 *vm_row(int y); int vm_screen(int *w, int *h), vm_news(int *a, int *b), linux_begin(int w, int h, const char *extra, char *why, int n), vm_able(char *why, int n), vm_running(void), vm_frozen(void), linux_memory(void), vm_load(u64 *ms); const char *linux_ended(void); void vm_painted(int seen), vm_resize(int w, int h), vm_size_tick(void), vm_say(const char *s), vm_halt(void), vm_goodbye(void), vm_freeze(int on), vm_link(int on), vm_rest(int ms), linux_quit(void), vm_input(int dev, int type, int code, int val); extern int vm_every; extern u32 vm_frames; extern u64 vm_rx, lxnet_in;
