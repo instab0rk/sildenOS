@@ -10,7 +10,7 @@
 #undef ENOENT
 #undef ERANGE
 typedef struct Msg { struct Msg *next; int n, at, nf, pid; File *f[1]; } Msg;     /* the files, then the bytes */
-typedef struct { Msg *first, *last; int n, readers, writers, msgs; u32 moved, at; } Chan; enum { CAP = 208 << 10, MAXF = 253 };
+typedef struct { Msg *first, *last; int n, readers, writers, msgs, ends; u32 moved, at; } Chan; enum { CAP = 208 << 10, MAXF = 253 };
 enum { S_NEW, S_BOUND, S_LISTEN, S_ON, S_GOES, S_FAILED };
 /* the rings of an internet socket. w: written so far, r: read; each is changed by one side only */
 enum { NRX = 1 << 18, NTX = 1 << 17, NNET = 256 }; enum { W_NOTHING, W_OPEN, W_CLOSE }; enum { N_NEW, N_GOES, N_ON, N_ERR, N_GONE };
@@ -22,8 +22,9 @@ static Sock *named; static Net_ *volatile nets[NNET]; static int nport;
 static u8 *bytes(Msg *m) { return (u8 *)&m->f[m->nf ? m->nf : 1]; } static Msg *msg_new(int n, int nf) { Msg *m = malloc(sizeof *m + (nf > 1 ? nf - 1 : 0) * 8 + n); if (m) m->next = 0, m->n = n, m->at = 0, m->nf = nf, m->pid = cur ? cur->pid : 0; return m; }
 static void put_msg(Chan *c, Msg *m) { if (c->last) c->last->next = m; else c->first = m; c->last = m; c->n += m->n; c->msgs++; c->moved++; lx_poke(&c->at); }
 static void drop_msg(Chan *c) { Msg *m = c->first; int i; c->n -= m->n - m->at; c->msgs--; c->first = m->next; if (!c->first) c->last = 0; for (i = 0; i < m->nf; i++) if (m->f[i]) lx_close(m->f[i]); free(m); }
-static Chan *chan_new(void) { Chan *c = calloc(1, sizeof *c); if (c) c->readers = c->writers = 1; return c; }
-static void chan_put(Chan *c, int reader) { if (!c) return; if (reader) { c->readers = 0; while (c->first) drop_msg(c); } else c->writers = 0; c->moved++; lx_poke(&c->at); if (!c->readers && !c->writers) { while (c->first) drop_msg(c); free(c); } }
+static Chan *chan_new(void) { Chan *c = calloc(1, sizeof *c); if (c) c->readers = c->writers = 1, c->ends = 2; return c; }
+/* one end is closed. ends: how many still have it, which is not the same as writers: shutdown() ends the writing, and the socket is still there. Dropping what was never read can close the other end, when that was in it */
+static void chan_put(Chan *c, int reader) { if (!c) return; if (reader) { c->readers = 0; while (c->first) drop_msg(c); } else c->writers = 0; c->moved++; lx_poke(&c->at); if (!--c->ends) { while (c->first) drop_msg(c); free(c); } }
 static int full(Chan *c, int n) { return c->n && (c->n + n > CAP || c->msgs > 4096); }
 static File *sk_file(int dom, int type, int fl) { File *f = file_new(F_SOCK); Sock *s; if (!f) return 0; if (!(s = calloc(1, sizeof *s))) { free(f); return 0; } s->dom = dom; s->type = type; s->pid = cur->pid; f->x = s; f->flags = 2 | (fl & 0x800); return f; }
 
@@ -48,7 +49,7 @@ int sk_ready(File *f) {
     Sock *s = SK(f); int r = 0; if (s->st == S_LISTEN) return s->nwait ? 1 : 0; if (s->dom == 16) return s->in->first ? 5 : 4; if (un(f)) { if (!s->in) return s->type == 2 ? 4 : 4 | 16; if (s->in->first || !s->in->writers || s->shut_r) r |= 1; if (!full(s->out, 4096)) r |= 4; if (!s->in->writers) r |= 16; if (!s->out->readers) r |= 4 | (s->in->writers ? 8 : 0); return r; }
     { Net_ *n = s->net; if (!n) return s->type == 2 ? 4 : 4 | 16; if (n->st == N_ERR) return 1 | 4 | 8 | 16; if (n->udp) return 4 | (n->rw != n->rr ? 1 : 0); if (n->st < N_ON) return 0; if (n->rw != n->rr || n->eof || s->shut_r) r |= 1; if (n->tw - n->tr < NTX - 2048 || n->st == N_GONE) r |= 4; if (n->st == N_GONE || (n->eof && n->shut)) r |= 16; return r; }
 }
-void sk_close(File *f) { Sock *s = SK(f), **p; int i; if (!s) return; if (s->dom == 16) s->in->writers = 0; for (p = &named; *p; p = &(*p)->next) if (*p == s) { *p = s->next; break; } for (i = 0; i < s->nwait; i++) lx_close(s->wait[i]); chan_put(s->in, 1); chan_put(s->out, 0); net_drop(s); }
+void sk_close(File *f) { Sock *s = SK(f), **p; int i; if (!s) return; for (p = &named; *p; p = &(*p)->next) if (*p == s) { *p = s->next; break; } for (i = 0; i < s->nwait; i++) lx_close(s->wait[i]); chan_put(s->in, 1); chan_put(s->out, 0); net_drop(s); }
 
 /* ---- sending, receiving ---- */
 enum { M_PEEK = 2, M_CTRUNC = 8, M_TRUNC = 0x20, M_DONTWAIT = 0x40, M_ALL = 0x100, M_NOSIGNAL = 0x4000, M_CLOEXEC = 0x40000000 };
@@ -158,7 +159,7 @@ static i64 getopt_(File *f, int lev, int o, u64 a, u64 an) {
 }
 i64 sk_call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e, u64 g) {
     File *f = 0; Sock *s = 0; int r; i64 q; char p[108], w[300]; u32 ip; int port;
-    if (nr == 41 || nr == 53) { int type = (int)b & 15, fl = (int)b & 0x80800; if (a == 16 && nr == 41 && !c && (type == 2 || type == 3) && job[cur->job].desk) { static int no; if (!(f = sk_file(16, 2, fl))) return -ENOMEM; s = SK(f); s->in = chan_new(); s->lport = 0x10000 + ++no; s->next = named; named = s; return fd_put(f, 0, fl & 0x80000); }
+    if (nr == 41 || nr == 53) { int type = (int)b & 15, fl = (int)b & 0x80800; if (a == 16 && nr == 41 && !c && (type == 2 || type == 3) && job[cur->job].desk) { static int no; if (!(f = sk_file(16, 2, fl))) return -ENOMEM; s = SK(f); if (!(s->in = chan_new())) return -ENOMEM; s->in->ends = 1; s->lport = 0x10000 + ++no; s->next = named; named = s; return fd_put(f, 0, fl & 0x80000); }
         if (a != 1 && a != 2) return -EAFNOSUPPORT; if (nr == 53 && a != 1) return -EOPNOTSUPP; if (type != 1 && type != 2 && !(type == 5 && a == 1)) return -94; if (a == 2 && c && c != 6 && c != 17) return -93;
         if (nr == 41) { if (!(f = sk_file((int)a, type, fl))) return -ENOMEM; return fd_put(f, 0, fl & 0x80000); }
         { File *x = sk_file(1, type, fl), *y = sk_file(1, type, fl); int v[2]; if (!x || !y) return -ENOMEM; SK(x)->in = SK(y)->out = chan_new(); SK(x)->out = SK(y)->in = chan_new(); SK(x)->st = SK(y)->st = S_ON; SK(x)->peerpid = SK(y)->peerpid = cur->pid; if ((v[0] = fd_put(x, 0, fl & 0x80000)) < 0) { lx_close(y); return v[0]; } if ((v[1] = fd_put(y, 0, fl & 0x80000)) < 0) { fd_close(v[0]); return v[1]; } return PUT(d, v) ? 0 : -EFAULT; } }
