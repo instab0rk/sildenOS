@@ -145,7 +145,7 @@ static u8 *raw_cfg(USBIO *u, int i, int *len) {
     *len = h[2] | h[3] << 8; if (*len < 9 || *len > 4096) return 0; c = malloc(*len);
     if (!ctl(u, 0x80, 6, 0x200 | i, 0, c, *len)) { free(c); return 0; } return c;
 }
-static void usb_str(USBIO *u, int id, char *o, int n) { u16 *s = 0; int i; o[0] = 0; if (!id || EFI_ERR(u->GetStr(u, 0x409, id, &s)) || !s) return; for (i = 0; s[i] && i < n - 1; i++) o[i] = s[i] < 127 && s[i] > 31 ? (char)s[i] : '?'; o[i] = 0; BS->FreePool(s); }
+int btusb_holds(int vid, int pid); static void usb_str(USBIO *u, int id, char *o, int n) { u16 *s = 0; int i; o[0] = 0; if (!id || EFI_ERR(u->GetStr(u, 0x409, id, &s)) || !s) return; for (i = 0; s[i] && i < n - 1; i++) o[i] = s[i] < 127 && s[i] > 31 ? (char)s[i] : '?'; o[i] = 0; BS->FreePool(s); }
 static int hexv(int c) { return isdigit(c) ? c - '0' : (c | 32) - 'a' + 10; }
 
 static int usb_open(EFI_HANDLE *h, int cnt, int ci, Nic *n) {
@@ -262,7 +262,7 @@ void nic_report(void) {
         int v = id & 0xffff, wifi = (c >> 16 & 255) == 0x80; const char *m = v == 0x14c3 ? "MediaTek" : v == 0x10ec ? "Realtek" : v == 0x8086 ? "Intel" : v == 0x168c || v == 0x17cb ? "Qualcomm" : v == 0x14e4 ? "Broadcom" : v == 0x1af4 ? "virtio" : "maker";
         printf(T_SUB "  built in  " T_TEXT "%s %04x:%04x  %s\n", m, v, id >> 16, wifi ? (v == 0x14c3 && (id >> 16 == 0x7961 || id >> 16 == 0x0608 || id >> 16 == 0x7902) ? "Wi-Fi card " T_OK "(supported: type wifi)" T_TEXT : "Wi-Fi card " T_GW "(sildenOS has no driver for this one)" T_TEXT) : proto(h[i], (EFI_GUID)G_SNP) ? "network port" : "network port"); k++; } BS->FreePool(h); }
     if (!EFI_ERR(BS->LocateHandleBuffer(2, &gw, 0, &n, &h))) { printf(T_SUB "  firmware  " T_TEXT "this firmware has its own Wi-Fi support (not used yet)\n"); BS->FreePool(h); }
-    if (!EFI_ERR(BS->LocateHandleBuffer(2, &gu, 0, &n, &h))) { for (i = 0; i < n; i++) { USBIO *u = proto(h[i], gu); USBDEV d; USBIF f; char s[40]; if (EFI_ERR(u->GetDev(u, &d)) || EFI_ERR(u->GetIf(u, &f))) continue; usb_str(u, d.iProd, s, 40);
+    if (!EFI_ERR(BS->LocateHandleBuffer(2, &gu, 0, &n, &h))) { for (i = 0; i < n; i++) { USBIO *u = proto(h[i], gu); USBDEV d; USBIF f; char s[40]; if (EFI_ERR(u->GetDev(u, &d)) || EFI_ERR(u->GetIf(u, &f))) continue; s[0] = 0; if (!btusb_holds(d.Vid, d.Pid)) usb_str(u, d.iProd, s, 40);
         printf(T_SUB "  USB       " T_TEXT "%04x:%04x interface %d class %02x/%02x/%02x  %s%s\n", d.Vid, d.Pid, f.Num, f.Class, f.Sub, f.Proto, s, usb_kind(&f) ? T_OK "  network" T_TEXT : ""); } BS->FreePool(h); }
     if (!k) printf(T_SUB "  no built-in network card" T_TEXT "\n");
 }

@@ -308,11 +308,12 @@ void kbd_init(void) {
     klog("keyboard: %s\n", why);
 }
 int kbd_own(void) { return on; } const char *kbd_why(void) { return why; }
-int usbhid_own(int own); void usbhid_show(void);
+int usbhid_own(int own), hid_keys(void); void usbhid_show(void), usbhid_again(void), usbhid_tick(void);
 int c_keyboard(int c, char **v) {
     if (c > 2 && !strcmp(v[1], "usb") && (!strcmp(v[2], "own") || !strcmp(v[2], "firmware"))) { usbhid_own(v[2][0] == 'o'); if (!write_file("/system/usb.cfg", v[2], strlen(v[2]))) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n"); return 0; }
+    if (c > 2 && !strcmp(v[1], "usb") && !strcmp(v[2], "again")) { u64 t = ticks_ms(); int i = usbhid_own(-1); if (!i) { printf("The firmware reads the keyboards on USB now: " T_HI "keyboard usb own" T_TEXT "\n"); return 1; } set_status(C_GW, "Looking for keyboards again ..."); printf("Looking for keyboards again ...\n"); redraw(); usbhid_again(); while (ticks_ms() - t < 6000) { usbhid_tick(); sleep_ms(50); } i = hid_keys(); usbhid_show(); set_status(i ? C_OK : C_GW, i ? "Keyboards: %d. Try to type" : "No keyboard answers. Put it in once more, at another port", i); return !i; }
     if (c > 1) {
-        if (strcmp(v[1], "own") && strcmp(v[1], "firmware")) { printf("usage: keyboard [own | firmware]        the laptop's own\n       keyboard usb own | firmware     keyboards and mice on USB\n"); return 1; }
+        if (strcmp(v[1], "own") && strcmp(v[1], "firmware")) { printf("usage: keyboard [own | firmware]        the laptop's own\n       keyboard usb own | firmware     keyboards and mice on USB\n       keyboard usb again              looks for them again, when a new one stays dead\n"); return 1; }
         if (v[1][0] == 'o') { if (!start()) { printf(T_BAD "%s" T_TEXT "\n", why); return 1; } } else stop();
         if (!write_file("/system/keyboard.cfg", v[1][0] == 'o' ? "keyboard=own\n" : "keyboard=firmware\n", v[1][0] == 'o' ? 13 : 18)) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n");
     }

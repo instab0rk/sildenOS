@@ -43,6 +43,8 @@ class UI {
     }
     var tooth = Sys.bluetooth                            // 0 not in use, 1 on, 2 something is connected
     if (tooth >= 0) part(1, [Color.line, Color.text, Color.hi][tooth], "ᛒ", "bluetooth")
+    var mic = Sys.listens                                // something listens: never without this sign
+    if (mic > 0) part(3, mic == 1 ? Color.bad : Color.gw, "MIC", "quick")
     var test = Sys.testLink                              // another PC may use this one (testlink.c): 1 on, 2 it does so now
     if (test > 0) part(9, test == 2 ? Color.hi : Color.gw, "TEST LINK", "network")
     var link = Sys.link

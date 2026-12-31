@@ -42,7 +42,7 @@ static const char START[] =
     "echo \"@firefox $(sed -n 's/^Version=//p' $H/app/application.ini | head -1)\"\n"
     "echo @at folders; dbus-daemon --session --address=unix:path=/run/user/1000/bus --nofork --nosyslog --nopidfile >/dev/null 2>&1 &\n"
     "for i in 1 2 3 4 5 6 7 8 9; do [ -S /run/user/1000/bus ] && break; sleep .05; done; echo @at messages\n"
-    "pulseaudio -n --daemonize=no --use-pid-file=no --exit-idle-time=-1 --realtime=no --high-priority=no --log-level=error -L module-native-protocol-unix -L 'module-pipe-sink file=/dev/sound sink_name=sildenOS format=s16le rate=48000 channels=2' -L 'module-suspend-on-idle timeout=3' 2>&1 &\nexec $H/app/firefox --profile $H/profile \"$@\"\n";
+    "pulseaudio -n --daemonize=no --use-pid-file=no --exit-idle-time=-1 --realtime=no --high-priority=no --log-level=error -L module-native-protocol-unix -L 'module-pipe-sink file=/dev/sound sink_name=sildenOS format=s16le rate=48000 channels=2' -L 'module-pipe-source file=/dev/mic source_name=sildenOSmic format=s16le rate=48000 channels=1' -L 'module-suspend-on-idle timeout=3' 2>&1 &\nexec $H/app/firefox --profile $H/profile \"$@\"\n";
 static const char *env_[24]; static char e_from[420], e_sums[330];
 static const char *const base[] = { "HOME=/home/.firefox", "TMPDIR=/tmp", "GDK_BACKEND=wayland", "MOZ_ENABLE_WAYLAND=1", "NO_AT_BRIDGE=1", "GTK_USE_PORTAL=0", "MOZ_CRASHREPORTER_DISABLE=1", "MOZ_DISABLE_AUTO_SAFE_MODE=1", "LIBGL_ALWAYS_SOFTWARE=1", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "GSETTINGS_BACKEND=memory", "GVFS_DISABLE_FUSE=1", "GIO_USE_VFS=local", "XDG_RUNTIME_DIR=/run/user/1000", 0 };
 static int start_(int j, const char *script, const char *arg, int view) {

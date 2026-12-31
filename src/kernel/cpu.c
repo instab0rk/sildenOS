@@ -225,15 +225,16 @@ int vm_spare_free(void); u64 vm_spare(void);                    /* vm.c: memory 
 void *page_alloc(size_t n) { if (thread_id()) return smp_page(0, n); { u64 a = 0, p = (n + 4095) / 4096; while (EFI_ERR(BS->AllocatePages(0, 2, p, &a))) { a = 0; if (!vm_spare_free()) return 0; } pages_used += p; return (void *)a; } }
 void *page_try(size_t n) { u64 a = 0, p = (n + 4095) / 4096; if (thread_id() || EFI_ERR(BS->AllocatePages(0, 2, p, &a))) return 0; pages_used += p; return (void *)a; }      /* the same, but nothing else is given up for it */
 void page_free(void *p, size_t n) { int i; if (thread_id()) { smp_page(p, n); return; } for (i = 0; i < 64; i++) if (region[i][0] == (u64)p) smp_forget(region[i][0], region[i][1] - region[i][0]), region[i][0] = region[i][1] = 0; n = (n + 4095) / 4096; pages_used -= n; BS->FreePages((u64)p, n); }
-void *code_alloc(size_t n) {
-    u64 a = 0, p = n ? (n + 4095) / 4096 : 1; struct { void *Get, *Set; EFI_STATUS (*Clear)(void *, u64, u64, u64); } *ma;
-    if (EFI_ERR(BS->AllocatePages(0, 1, p, &a))) return 0;
+static void *code_at(size_t n, int how, u64 a) {
+    u64 p = n ? (n + 4095) / 4096 : 1; struct { void *Get, *Set; EFI_STATUS (*Clear)(void *, u64, u64, u64); } *ma;
+    if (EFI_ERR(BS->AllocatePages(how, 1, p, &a))) return 0;
     pages_used += p;
     { int i; for (i = 0; i < 64; i++) if (!region[i][0]) { region[i][0] = a; region[i][1] = a + p * 4096; break; } }
     /* newer firmware marks fresh memory non-executable; ask for permission where that exists */
     if ((ma = locate((EFI_GUID)G_MEMATTR))) ma->Clear(ma, a, p * 4096, 0x4000 | 0x20000);
     return (void *)a;
 }
+void *code_alloc(size_t n) { return code_at(n, 0, 0); } void *code_low(size_t n) { return code_at(n, 1, 0x7fffffff); }      /* low: below 2 GB */
 u64 mem_used(void) { u64 pg_spare(void); return pages_used * 4096 - vm_spare() - pg_spare(); }
 /* what the firmware could still give. It uses some itself, which nobody counts; so main looks at its list now and then, and in between only what we took ourselves is subtracted */
 static volatile u64 fw_own;

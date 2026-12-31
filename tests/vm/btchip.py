@@ -17,7 +17,7 @@ class Dev:
         if s.irk: r = os.urandom(2) + bytes([0x40 | os.urandom(1)[0] & 0x3F]); s.air = E(s.irk, r + bytes(13))[:3] + r
 class Chip:
     def __init__(s, path, devs, loaded=False, vid=0x0E8D, pid=0x7961, acl=1021, leacl=251):
-        s.devs = devs; s.vid = vid; s.pid = pid; s.me = bytes.fromhex('0c0b0a030201'); s.wmt = b''; s.fw = loaded; s.on = loaded or vid != 0x0E8D; s.sent = 0; s.sect = 0; s.errors = []; s.scan = 0; s.acl = acl; s.leacl = leacl; s.lk = threading.RLock(); s.q = {0x81: queue.Queue(), 0x82: queue.Queue()}; s.want = {}; s.conf = 0; s.parts = {}; s.ops = []; s.commands = 0
+        s.devs = devs; s.vid = vid; s.pid = pid; s.me = bytes.fromhex('0c0b0a030201'); s.wmt = b''; s.fw = loaded; s.on = loaded or vid != 0x0E8D; s.sent = 0; s.sect = 0; s.errors = []; s.scan = 0; s.acl = acl; s.leacl = leacl; s.lk = threading.RLock(); s.q = {0x81: queue.Queue(), 0x82: queue.Queue()}; s.want = {}; s.conf = 0; s.parts = {}; s.ops = []; s.commands = 0; s.busy = {}; s.nak = 0; s.held = []; s.lazy = 0; s.ready = 0; s.deaf = False; s.tardy = s.bulks = 0; s.behind = {}; s.forget = False
         s.srv = socket.socket(socket.AF_UNIX); s.srv.bind(path); s.srv.listen(1); threading.Thread(target=s.serve, daemon=True).start()
     def err(s, t): s.errors.append(t); print('  chip:', t, flush=True)
     # ---- usbredir ----
@@ -41,12 +41,14 @@ class Chip:
         caps = 1 << 1 | 1 << 4 | 1 << 5 | 1 << 6                               # device version, packet sizes, 64 bits ids, 32 bits lengths
         s.out(0, 0, b'paper chip'.ljust(64, b'\0') + struct.pack('<I', caps))
         t, l, i = struct.unpack('<III', s.rd(12)); theirs = struct.unpack('<I', s.rd(l)[64:68])[0]; s.w64 = theirs >> 5 & 1
-        fast, ty, mx, cl = s.usb(); iv = [0] * 32; inf = [0] * 32; iv[17] = 1
+        fast, ty, mx, cl = s.usb(); iv = [1] * 32; inf = [0] * 32
         s.out(4, 0, struct.pack('<I32B32B32B32B', 1, *([0] * 32), *([cl[0]] + [0] * 31), *([cl[1]] + [0] * 31), *([cl[2]] + [0] * 31)))
         s.out(5, 0, bytes(ty) + bytes(iv) + bytes(inf) + struct.pack('<32H', *mx)); s.out(1, 0, struct.pack('<BBBBHHH', fast, *cl, s.vid, s.pid, 0x100))
         while True:
             t, l = struct.unpack('<II', s.rd(8)); i = struct.unpack('<Q' if s.w64 else '<I', s.rd(8 if s.w64 else 4))[0]; b = s.rd(l)
-            if t == 3: s.conf = 0; s.pend = {}
+            if t == 3:
+                s.conf = 0; s.pend = {}
+                if s.forget: s.fw = s.on = s.forget = False; s.sent = 0      # as after the power was off
             elif t == 6: s.conf = b[0]; s.out(8, i, bytes([0, b[0]]))
             elif t == 7: s.out(8, i, bytes([0, s.conf]))
             elif t == 9: s.out(11, i, bytes([0, b[0], b[1]]))
@@ -54,14 +56,25 @@ class Chip:
             elif t == 15:                                             # events, as long as QEMU listens
                 s.listen.add(b[0]); s.out(17, i, bytes([0, b[0]])); s.flush()
             elif t == 16: s.listen.discard(b[0]); s.out(17, i, bytes([0, b[0]]))
-            elif t == 21:                                             # not wanted any more
-                with s.lk: s.pend = {e: [x for x in l if x[0] != i] for e, l in s.pend.items()}
-            elif t == 100: s.control(i, b)
+            elif t == 21:                                             # not wanted any more. That is answered too: QEMU takes the place in the ring for a number, and it comes again
+                with s.lk:
+                    s.behind.pop(i, 0) and s.out(101, i, struct.pack('<BBHIH', 2, 1, 0, 0, 0))
+                    for e, l in s.pend.items(): [s.out(101, i, struct.pack('<BBHIH', e, 1, 0, 0, 0)) for x in l if x[0] == i]
+                    [s.out(100, i, x[1][:3] + b'\1' + x[1][4:8] + b'\0\0') for x in s.held if x[0] == i]; s.pend = {e: [x for x in l if x[0] != i] for e, l in s.pend.items()}; s.held = [x for x in s.held if x[0] != i]
+            elif t == 100: s.patient(i, b)
             elif t == 101: s.bulk(i, b)
     def flush(s):
         with s.lk:
             while 0x81 in s.listen and not s.q[0x81].empty(): s.out(103, 0, struct.pack('<BBH', 0x81, 0, len(d := s.q[0x81].get())), d)
             while s.pend.get(0x82) and (s.rest or not s.q[0x82].empty()): i, n = s.pend[0x82].pop(0); d = s.rest or s.q[0x82].get(); s.rest = d[n:]; d = d[:n]; s.out(101, i, struct.pack('<BBHIH', 0x82, 0, len(d) & 0xffff, 0, len(d) >> 16), d)
+    def patient(s, i, b):                                             # busy: {bytes of the program that are there: seconds of silence}, for a chip that does not answer at all for a while. The PC may give up meanwhile
+        for at in [k for k in s.busy if s.sent >= k]: s.nak = time.time() + s.busy.pop(at); s.later(s.nak - time.time() + .01, s.awake)
+        with s.lk:
+            if time.time() < s.nak: s.held.append((i, b)); return
+        s.control(i, b)
+    def awake(s):
+        with s.lk: h, s.held = s.held, []
+        for i, b in h: s.control(i, b)
     def control(s, i, b):
         ep, req, rt, st, val, idx, ln = struct.unpack('<BBBBHHH', b[:10]); d = b[10:]; r = None
         if rt == 0x80 and req == 6:
@@ -70,7 +83,7 @@ class Chip:
         elif rt == 0x80 and req == 0: r = b'\1\0'
         elif rt == 0x20: s.command(d); r = b''
         elif rt == 0xC0 and req == 0x63: r = struct.pack('<I', {0x70010200: 0x7961, 0x80021004: 1, 0x70010020: 0, 0x80000008: 0}.get(val << 16 | idx, 0))
-        elif rt == 0xC0 and req == 1 and val == 48: r = s.wmt; s.wmt = b''
+        elif rt == 0xC0 and req == 1 and val == 48: r, s.wmt = (s.wmt, b'') if time.time() >= s.ready else (b'', s.wmt)
         elif rt == 0x5E and req == 2: r = b''
         elif rt in (0, 1, 2): r = b''
         if s.vid != 0x0E8D and rt in (0xC0, 0x5E): r = None
@@ -81,7 +94,7 @@ class Chip:
         if ep & 0x80:
             with s.lk: s.pend.setdefault(ep, []).append((i, ln))
             s.flush(); return
-        s.out(101, i, struct.pack('<BBHIH', ep, 0, ln, stream, hi)); s.data(b[10:])
+        s.bulks += 1; r = (101, i, struct.pack('<BBHIH', ep, 0, ln, stream, hi)); (s.behind.update({i: r}), s.later(.07, lambda: s.behind.pop(i, 0) and s.out(*r))) if s.tardy and s.bulks % s.tardy == 0 else s.out(*r); s.data(b[10:])      # tardy: every so many packets it takes one, but says so only after 70 ms
     # ---- the loader ----
     def loader(s, d):
         dirn, op, l, flag = struct.unpack('<BBHB', d[:5]); d = d[5:]; ans = 0
@@ -92,7 +105,7 @@ class Chip:
                 s.sect = struct.unpack('<I', d[5:9])[0]; s.got = 0; ans = 2 if s.fw else 0
             else: s.got += len(d); s.sent += len(d); s.wrongpart = (flag == 3) != (s.got == s.sect) or (flag == 1) != (s.got == len(d)); ans = 0; (s.err('parts of the program out of order') if s.wrongpart else None)
         elif op == 6: s.on = True; ans = 0
-        s.wmt = bytes([0xE4, 7, 2, op, 3, 0, ans, 0, 0])
+        s.wmt = bytes([0xE4, 7, 2, op, 3, 0, ans, 0, 0]); s.ready = time.time() + s.lazy
     # ---- HCI ----
     def ev(s, code, d):
         d = bytes([code, len(d)]) + d
@@ -282,7 +295,7 @@ Dev.reset = reset; Dev.snd = Dev.leads = False; Dev.most = 672; Dev.came = Dev.a
 class Phones(Dev):
     """Headphones: AVDTP's other side. They have AAC at the first place and SBC at the second, as Apple's do. leads: they do all the asking when they come back"""
     snd = True
-    def __init__(s, name, addr, rates=0x30, mtu=895, pool=53, wheel=None): super().__init__(name, addr, 0, 0); s.vol = wheel; s.vols = []; s.tell = None; s.answers = queue.Queue(); s.rates = rates; s.most = mtu; s.pool = pool; s.clear()
+    def __init__(s, name, addr, rates=0x30, mtu=895, pool=53, wheel=None): super().__init__(name, addr, 0, 0); s.moods = []; s.asks = []; s.vol = wheel; s.vols = []; s.tell = None; s.answers = queue.Queue(); s.rates = rates; s.most = mtu; s.pool = pool; s.clear()
     def clear(s): s.mine = {}; s.state = 'idle'; s.conf = None; s.packets = []; s.sbc = b''; s.ans = queue.Queue(); s.found = None; s.starts = s.stops = 0; s.n = 0
     def reset(s, h): Dev.reset(s, h); s.mine = {}; s.state = 'idle'; s.ans = queue.Queue(); s.last = None
     def caps(s, k): return b'\1\0\7\x08\0\2\x80\1\x04\x83\xe8\0' if k == 1 else b'\1\0\7\6\0\0' + bytes([s.rates | 0x0F, 0xFF, 2, s.pool]) + b'\x08\0'
@@ -291,6 +304,12 @@ class Phones(Dev):
         if not s.enc: c.err('a channel for sound before the line was encrypted')
         if psm == 0x17 and s.vol is not None and 'remote' not in s.ch: s.ch['remote'] = [cid, 0x62, 0]; say(3, i, W(0x62, cid, 0, 0)); say(4, 9, W(cid, 0) + b'\1\2' + W(s.most)); return
         if psm != 0x19: say(3, i, W(0, cid, 2, 0)); return
+        how = s.moods.pop(0) if s.moods and 'sig' not in s.ch else None; s.asks.append(how)
+        if how == 'silent': return
+        if isinstance(how, int): say(3, i, W(0, cid, how, 0)); return
+        if how == 'hangup': c.cut(s, 0x13); return
+        if how == 'wait': say(3, i, W(0x60, cid, 1, 2)); threading.Timer(6, lambda: (s.ch.__setitem__('sig', [cid, 0x60, 0]), say(3, i, W(0x60, cid, 0, 0)), say(4, 9, W(cid, 0) + b'\1\2' + W(s.most)))).start(); return
+        if how == 'cross': say(3, i, W(0x6F, cid, 1, 0)); s.opens(0x19, 0x60, 'sig'); threading.Timer(1, lambda: say(3, i, W(0, cid, 4, 0))).start(); return      # they have asked at the same moment
         k = 'sig' if 'sig' not in s.ch else 'media'
         if k == 'media' and s.state != 'open': c.err('the way for the sound before it was agreed on')
         s.ch[k] = [cid, 0x60 if k == 'sig' else 0x61, 0]; say(3, i, W(s.ch[k][1], cid, 0, 0)); say(4, 9, W(cid, 0) + b'\1\2' + W(s.most))
