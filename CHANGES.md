@@ -7,6 +7,7 @@
 - The command `hardware` took the sound away from Bluetooth headphones for good.
 - **A keyboard that is plugged in while sildenOS runs no longer stays dead when it is slow to answer.** sildenOS watches the USB ports itself, and starts a port again when the PC's firmware takes no notice. If one still does not type, click on the power symbol and LOOK FOR KEYBOARDS, or on the line on the lock screen. `log usb` tells what happened.
 - Keyboards that only have a report of their own work now, also with keys and a mouse in one part.
+- **The PC could crash while Firefox was running.** When a program ended one direction of a connection and the other side then closed it, memory that was still in use was given back.
 - **Microphones.** sildenOS listens, and so do programs for Linux such as Firefox. `sound input` lists and chooses them, `record` records. **MIC** stands in the top bar while something listens, red when it hears you. It works with microphones on the sound chip, not yet with USB microphones, those of Bluetooth headphones and in Steam.
 
 ## 2.11
