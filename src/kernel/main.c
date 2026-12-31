@@ -26,6 +26,7 @@ static void kernel_main(void) {
     if (cfg_get(o, "monitor", v, 40) && v[0] >= '0' && v[0] <= '9') { void monitor_from(int n); monitor_from(atoi(v)); }
     if (!screen_init()) { u16 *m = L"sildenOS: this machine has no UEFI graphics output.\r\n"; ST->ConOut->OutputString(ST->ConOut, m); BS->Stall(10000000); reboot(0); }
     term_init(); shell_init();
+    { void disk_init(void); disk_init(); }
     if (!fs_init(li->Device)) { splash_end(); fill(rect(0, 0, sys.cols, sys.rows), ' ', C_TEXT, C_BACK); text(3, 3, C_BAD, C_BACK, "Cannot open the disk this system was started from."); flush(); BS->Stall(10000000); reboot(0); }
     /* the image built for USB sticks and discs carries /system/installer (the installer does not copy it), so any way
      * of starting it counts, Ventoy included */

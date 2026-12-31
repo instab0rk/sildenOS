@@ -57,9 +57,12 @@ static EFI_FILE *fopen_in(EFI_FILE *r, const char *path, u64 mode, u64 attr) {
 static int drive_path(const char *a, EFI_FILE **r, const char **rest, int *ro) { return 0; }
 static int drive_in(int in, int i, char *name, u64 *size, u64 *free_, int *ex, int *ro) { return 0; }
 static int home_path(const char **a) { return 0; } static EFI_FILE *home_root; static int stdfs_hold;
+EFI_STATUS file_rw(EFI_FILE *f, u64 *n, void *p, int wr) { return wr ? f->Write(f, n, p) : f->Read(f, n, p); }      /* the kernel has a longer one (disk.c) */
+static void disk_test(void) { }
 static Clock today(void) { Clock c; memset(&c, 0, sizeof c); return c; }
 #else
 #define today now
+void disk_test(void);                                                          /* disk.c */
 int home_path(const char **a); extern EFI_FILE *home_root; extern int stdfs_hold;      /* home.c, stdfs.c */
 int drive_path(const char *a, EFI_FILE **r, const char **rest, int *ro); int drive_in(int in, int i, char *name, u64 *size, u64 *free_, int *ex, int *ro);
 #endif
@@ -73,7 +76,7 @@ static char *slurp(EFI_FILE *f, size_t *len) {
     u64 b[80]; EFI_FILE_INFO *i = (void *)b; char *p; u64 n, done = 0;
     if (!info(f, i, sizeof b) || (i->Attr & 0x10)) { f->Close(f); return 0; }
     p = malloc(i->FileSize + 1);
-    while (p && done < i->FileSize) { n = i->FileSize - done; if (n > 1 << 20) n = 1 << 20; if (EFI_ERR(f->Read(f, &n, p + done)) || !n) { free(p); p = 0; } done += n; }
+    while (p && done < i->FileSize) { n = i->FileSize - done; if (n > 1 << 20) n = 1 << 20; if (EFI_ERR(file_rw(f, &n, p + done, 0)) || !n) { free(p); p = 0; } done += n; }
     f->Close(f);
     if (p) { p[done] = 0; if (len) *len = done; }
     return p;
@@ -92,7 +95,7 @@ char *read_file(const char *path, size_t *len) { EFI_FILE *f = fo(path, 1, 0); r
 static int many;                                                  /* one of many files: the disk is not asked to confirm each */
 static int spill(EFI_FILE *f, const char *d, size_t len) {
     u64 n; int ok = 1;
-    while (len && ok) { n = len > 1 << 20 ? 1 << 20 : len; ok = !EFI_ERR(f->Write(f, &n, (void *)d)) && n; d += n; len -= n; }
+    while (len && ok) { n = len > 1 << 20 ? 1 << 20 : len; ok = !EFI_ERR(file_rw(f, &n, (void *)d, 1)) && n; d += n; len -= n; }
     if (!many && EFI_ERR(f->Flush(f))) ok = 0;
     if (EFI_ERR(f->Close(f))) ok = 0;
     return ok;
@@ -180,7 +183,7 @@ void gpu_alive(void); int copy_between(EFI_FILE *from, const char *src, EFI_FILE
     }
     if (i->FileSize > 16 << 20) {                                /* a large one: in pieces */
         u64 left = i->FileSize; char *p = malloc(1 << 20); if (!p || !write_in(to, dst, "", 0) || !(d = fopen_in(to, dst, 3, 0))) { free(p); f->Close(f); return 0; }
-        while (left && ok) { u64 m = 1 << 20; gpu_alive(); if (EFI_ERR(f->Read(f, &m, p)) || !m) ok = 0; else { u64 w = m; if (EFI_ERR(d->Write(d, &w, p)) || w != m) ok = 0; left -= m; } }
+        while (left && ok) { u64 m = 1 << 20; gpu_alive(); if (EFI_ERR(file_rw(f, &m, p, 0)) || !m) ok = 0; else { u64 w = m; if (EFI_ERR(file_rw(d, &w, p, 1)) || w != m) ok = 0; left -= m; } }
         free(p); f->Close(f); if (EFI_ERR(d->Flush(d))) ok = 0; if (EFI_ERR(d->Close(d))) ok = 0; return ok;
     }
     { size_t len; char *p = slurp(f, &len); if (!p) return 0; many++; ok = write_in(to, dst, p, len); many--; free(p); }
@@ -199,7 +202,7 @@ int fs_init(EFI_HANDLE dev) {
     if (!(root = open_root(dev))) return 0;
     own = root; own_new = 0;
     if (blk && blk->Media->ReadOnly) sys.readonly = 1;
-    fs_stat();
+    fs_stat(); disk_test();
     if (!sys.readonly) { if (!write_file_raw("/system/rwtest", "x", 1)) sys.readonly = 1; else remove_path("/system/rwtest"); }
     return 1;
 }

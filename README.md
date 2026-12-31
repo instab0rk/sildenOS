@@ -43,7 +43,7 @@ The goal is an OS without a part that you cannot change. Do whatever you want wi
 - **Steam**, in a window of its own beside Firefox and a small virtual PC: `steam install`. Windows games run through Proton, on the entire screen, also those on a Windows drive in the same PC. The processor does the drawing so far, so it is for light games. AMD processors only. An NVIDIA card can be lent to it, but that is [a first trial](docs/MANUAL.md#an-nvidia-card-for-steam-a-first-trial-not-finished).
 - **Programs made for Linux**, run the same way, so far in the terminal: `lx` opens a shell, `claude connect` lets you use the PC from claude.ai/code, and read there what went wrong on it.
 - **Tools for programmers**: `tools install` fetches git, gcc, make and Python. sildenOS can be built on sildenOS.
-- **STDfs**, the Silden Technology Drive file system, made for M.2 drives. Your files are on it: a power cut never leaves half a file, and damage is noticed. *It is new: keep copies.* The part the PC starts from stays on FAT32, because firmware reads nothing else.
+- **STDfs**, the Silden Technology Drive file system, made for M.2 drives. Your files are on it: a power cut never leaves half a file, and damage is noticed. *It is new: keep copies.* When a firmware refuses to use part of the PC's memory for a disk (as it seems, on a PC with 32 GB), sildenOS goes another way. The part the PC starts from stays on FAT32, because firmware reads nothing else.
 - **Swap space**, if you want it: `swap 8` lets Firefox, Steam and other programs for Linux use 8 GB of the disk when memory gets short, encrypted.
 
 ## Which PCs

@@ -5,7 +5,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin; G=/silden/gpu
 mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t tmpfs tmpfs /run -o mode=755
 exec > /dev/ttyS0 2>&1 < /dev/null; stty -echo < /dev/ttyS0
 opt() { sed -n "s/.*\\b$1=\\([^ ]*\\).*/\\1/p" /proc/cmdline; }
-off() { sync; umount /home 2>/dev/null; printf "\\$(printf %o "$1")" | dd of=/dev/port bs=1 seek=1488 2>/dev/null; sleep 5; }
+off() { sync; umount /home 2>/dev/null; printf "\\$(printf %o "$1")" | dd of=/dev/port bs=1 seek=1488 2>/dev/null; sleep 5; exit 1; }
 # The key says to sildenOS that a line is from here, not from a program of Steam. It is asked for once, before any other program is there, and is nowhere else to be seen
 mkdir -p /silden/gpurun; printf "\n@gpukey\n"; while read -r -t 20 w K; do [ "$w" = key ] && break; done < /dev/ttyS0; ( umask 77; echo "$K" > /silden/gpurun/key )
 no() { printf "\n%s\n" "@gpu $K refused $*"; bash $G/end; off 1; }

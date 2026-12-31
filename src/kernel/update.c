@@ -85,7 +85,7 @@ static int refused_;
 static int put_(EFI_FILE *f, u64 at, const u8 *d, u64 n, char *why) {
     static u8 *b; EFI_STATUS s = 0; int turn; if (!b && !(b = page_alloc(1 << 20))) { strcpy(why, "not enough memory"); return 0; }
     for (turn = 0; turn < 3; turn++) { u64 p = 0, step = turn ? 65536 : 1 << 20, w; if (turn) { f->Flush(f); BS->Stall(300000); if (EFI_ERR(f->SetPosition(f, at))) continue; }
-        for (s = 0; p < n; p += step) { u64 k = n - p > step ? step : n - p; memcpy(b, d + p, w = k); if (test_n > 0 && at >> 20 >= (u64)test_at) test_n--, s = 0x8000000000000007ULL, w = 0; else s = f->Write(f, &w, b); if (EFI_ERR(s) || w != k) { klog("update: the firmware wrote %d of %d bytes at %d MB, error %d, try %d\n", (int)w, (int)k, (int)((at + p) >> 20), (int)(s & 255), turn + 1); if (!EFI_ERR(s)) s = 1; break; } }
+        for (s = 0; p < n; p += step) { u64 k = n - p > step ? step : n - p; memcpy(b, d + p, w = k); if (test_n > 0 && at >> 20 >= (u64)test_at) test_n--, s = 0x8000000000000007ULL, w = 0; else s = file_rw(f, &w, b, 1); if (EFI_ERR(s) || w != k) { klog("update: the firmware wrote %d of %d bytes at %d MB, error %d, try %d\n", (int)w, (int)k, (int)((at + p) >> 20), (int)(s & 255), turn + 1); if (!EFI_ERR(s)) s = 1; break; } }
         if (p >= n) return 1; }
     refused_ = 1; if ((s & 255) == 11) strcpy(why, "the disk is full"); else snprintf(why, 160, "the firmware could not write to the disk at %d MB (error %d)", (int)(at >> 20), (int)(s & 255)); return 0;
 }

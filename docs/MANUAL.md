@@ -859,6 +859,13 @@ If it cannot be opened, sildenOS starts anyway, says why, and does not touch it.
 and the files are there again in a newer version. The system itself (`/efi`, `/system`, `/src`, Linux for Firefox) stays on FAT32, which is all that the firmware of a PC can read.
 There is no encryption and there are no snapshots of `/home` yet. On Linux, `tests/host/stdfs_look.c` lists, reads and checks such a disk.
 
+### When the firmware refuses memory
+
+sildenOS reads and writes disks through the firmware. A firmware may refuse (as it seems, on a desktop with 32 GB) to move data to and from a part of the memory, at once and with "not
+supported" (error 3), although nothing is wrong with the disk. sildenOS (`src/kernel/disk.c`) therefore does what was refused once more through memory below 4 GB, for its own file system, the firmware's and
+Steam's Linux. `log disk` shows the first twelve times. If it says "refused too", or `stdfs` names damage, the reason is another one, and the disk may be failing: copy what matters to
+another one. After an error while writing, `/home` can only be read until the next start. Test: `tests/vm/highmem.py`.
+
 ## Swap space
 
 What does not fit into the memory can go to the disk for a while. It is off until you switch it on, here or in SETTINGS (Power and cooling):

@@ -1,5 +1,11 @@
 # What is new
 
+## 2.03
+- **Files that suddenly could not be read or written, on a PC with 32 GB of memory or more.** The disk was most likely well: on a desktop with 32 GB the firmware refused, at once, to move data to and from certain parts of the memory, and what lay there was chance. `/home` then stopped taking files, and Steam's Linux could not start its programs. What the firmware refuses is now done once more through memory that every firmware can use. Tried with a pretended firmware that refuses it, not yet on that PC.
+- `log disk` shows when that happened, where in the memory, and whether the second way worked.
+- **`steam install nvidia` says what was wrong first**, not what followed from it, and says so when the disk was the reason.
+- **A screenshot that cannot be saved** says why, instead of guessing that the disk is full.
+
 ## 2.02
 - **Wi-Fi after a restart, for the MT7902, once more.** The resets of 2.01 were not enough: the card came back at one start and not at the next. Now its whole slot is reset, before a restart and at every start, which is the nearest thing to taking its power. If it still does not answer, it is tried up to six times in different ways, for about a second each instead of three. Not yet tried on the real card.
 - `wifi log` shows which way worked, and in what state the card was found.
