@@ -1,5 +1,5 @@
 /* Reads a squashfs 4.0 image packed with zstd: the Linux programs and libraries in /system/linux/system.img (Documentation/filesystems/squashfs.rst in Linux
- * describes the format), and those of "tools" in tools.img, which lies over it. The lists of files and folders are unpacked once, at the start, and stay in memory; of the files' contents the last pieces of
+ * describes the format), those of "tools" in tools.img, and those for games in games.img, which lie over it. The lists of files and folders are unpacked once, at the start, and stay in memory; of the files' contents the last pieces of
  * 128 KB are kept. Everything that the image says is checked against its size before it is used. */
 #ifndef SQ_TEST
 #include "kernel.h"
@@ -7,7 +7,7 @@
 #include "sqfs.h"
 i64 zstd_unpack(const u8 *p, i64 n, u8 *out, i64 cap); int (*sq_raw)(int im, u64 at, void *b, u64 n);
 typedef struct { u8 *d; u32 n, *at; int blocks; u64 disk; } Meta;            /* a table: unpacked, and where on the disk each of its pieces of 8 KB began */
-typedef struct { Meta i, d; u64 *frag; u32 nfrag; u64 total, root; int mounted; } Image; static Image im_[SQ_IMAGES], *I = im_; static u32 bsize; enum { NUMBERS = 500000 };      /* I: the image that is being read. Its files have numbers of their own: NUMBERS more for the second one */
+typedef struct { Meta i, d; u64 *frag; u32 nfrag; u64 total, root; int mounted; } Image; static Image im_[SQ_IMAGES], *I = im_; static u32 bsize; enum { NUMBERS = 500000 };      /* I: the image that is being read. Its files have numbers of their own: NUMBERS more for each one above */
 #define mi I->i
 #define md I->d
 #define frag_ I->frag
@@ -50,9 +50,9 @@ static int node_at(u64 ref, SqNode *o) {
     case 3: case 10: o->size = G32(p + 20); o->list = (u32)at + 24; if (o->list + o->size > mi.n) return 0; break; }
     if (o->type == 2) { u64 n = o->size / bsize + (o->frag == ~0u && o->size % bsize != 0); if (n > mi.n || o->list + n * 4 > mi.n || (o->frag != ~0u && o->frag >= nfrag)) return 0; } return 1;
 }
-static int find_(const SqNode *dir, const char *name, int len, SqNode *o); static int low_(const SqNode *dir, SqNode *o) { now_(0); return dir->low && mounted && node_at(dir->low - 1, o); }
-/* both: with what lies in the second image. Without it nobody notices that there is one */
-int sq_root(SqNode *n, int both) { SqNode a; now_(0); if (!mounted || !node_at(root_, &a)) return 0; now_(1); if (!both || !mounted || !node_at(root_, n)) { *n = a; return 1; } n->low = a.ref + 1; return 1; }
+static int find_(const SqNode *dir, const char *name, int len, SqNode *o); static int low_(const SqNode *dir, int im, SqNode *o) { if (im == dir->im) { *o = *dir; return 1; } now_(im); return im < dir->im && dir->low[im] && mounted && node_at(dir->low[im] - 1, o); }
+/* all: with what lies in the images above the first one. Without it nobody notices that there are others */
+int sq_root(SqNode *n, int all) { SqNode a; int i, k = 0; for (i = all ? SQ_IMAGES - 1 : 0; i >= 0; i--) { now_(i); if (!mounted || !node_at(root_, &a)) { if (!i) return 0; continue; } if (!k++) *n = a; else n->low[i] = a.ref + 1; } return k > 0; }
 static int list_(const SqNode *dir, u32 *at, char *name, int *type, u32 *no) {    /* *at: upper part the place, and the entries left under this head in the lower one */
     i64 b = place(&md, dir->dirat, dir->diroff), e; static struct { u64 ref; u32 at, left; u32 head; int im; } c; u32 left, head; u8 *p; int n; if (dir->type != 1 || dir->size < 4 || b < 0) return 0; e = b + dir->size - 3; if (e > md.n) e = md.n;
     if (*at && c.ref == dir->ref && c.im == dir->im && c.at == *at) left = c.left, head = c.head; else { u32 want = *at, x = 0; left = head = 0; while (x < want) { if (!left) { if (b + x + 12 > e) return 0; left = G32(md.d + b + x) + 1; head = x; x += 12; } else { if (b + x + 8 > e) return 0; x += 9 + G16(md.d + b + x + 6); left--; } } if (x != want) return 0; }
@@ -60,12 +60,13 @@ static int list_(const SqNode *dir, u32 *at, char *name, int *type, u32 *no) {  
     p = md.d + b; if (b + 8 > e) return 0; n = G16(p + 6) + 1; if (n > 256 || b + 8 + n > e) return 0; memcpy(name, p + 8, n); name[n] = 0; *type = G16(p + 4); { u8 *h = md.d + place(&md, dir->dirat, dir->diroff) + head; *no = G32(h + 8) + (i16)G16(p + 2) + dir->im * NUMBERS; }
     *at += 8 + n; c.ref = dir->ref; c.im = dir->im; c.at = *at; c.left = left - 1; c.head = head; return 1;
 }
-int sq_list(const SqNode *dir, u32 *at, char *name, int *type, u32 *no) {    /* first the names of the second image, then (the highest bit of *at) what only the first one has */
-    enum { LOW = 1u << 31 }; SqNode d, x; u32 a; int r; if (!(*at & LOW)) { now_(dir->im); if (list_(dir, at, name, type, no)) return 1; if (!dir->low) return 0; *at = LOW; }
-    if (!low_(dir, &d)) return 0; for (;;) { now_(0); a = *at & ~LOW; r = list_(&d, &a, name, type, no); *at = a | LOW; if (!r) return 0; now_(dir->im); if (!find_(dir, name, (int)strlen(name), &x)) return 1; }
+int sq_list(const SqNode *dir, u32 *at, char *name, int *type, u32 *no) {    /* first the names of the uppermost image, then (the two highest bits of *at) what only those below have */
+    enum { PLACE = (1u << 30) - 1 }; SqNode d, x; for (;;) {
+        int im = dir->im - (int)(*at >> 30), k, r; u32 a = *at & PLACE; if (im < 0) return 0; r = low_(dir, im, &d); if (r) { now_(im); r = list_(&d, &a, name, type, no); } if (!r) { if (!im) return 0; *at = (u32)(dir->im - im + 1) << 30; continue; } *at = a | (u32)(dir->im - im) << 30;
+        for (k = dir->im; k > im; k--) if (low_(dir, k, &d) && (now_(k), find_(&d, name, (int)strlen(name), &x))) break; if (k == im) return 1; }
 }
 int sq_find(const SqNode *dir, const char *name, int len, SqNode *o) {
-    SqNode d, x; now_(dir->im); if (!find_(dir, name, len, o)) return low_(dir, &d) && find_(&d, name, len, o); if (o->type == 1 && low_(dir, &d) && find_(&d, name, len, &x) && x.type == 1) o->low = x.ref + 1; return 1;
+    SqNode d, x; int im, k = 0; for (im = dir->im; im >= 0; im--) { if (!low_(dir, im, &d)) continue; now_(im); if (!find_(&d, name, len, k ? &x : o)) continue; if (!k++) { if (o->type != 1) return 1; } else if (x.type != 1) return 1; else o->low[im] = x.ref + 1; } return k > 0;
 }
 static int find_(const SqNode *dir, const char *name, int len, SqNode *o) {
     i64 b = place(&md, dir->dirat, dir->diroff), e; if (dir->type != 1 || dir->size < 4 || b < 0) return 0; e = b + dir->size - 3; if (e > md.n) e = md.n;
