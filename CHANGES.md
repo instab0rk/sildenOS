@@ -1,5 +1,9 @@
 # What is new
 
+## 2.11
+- **Windows games did not start with the NVIDIA card**, they ended after a few seconds without a window. Some of NVIDIA's files come so that only the administrator may read them. Proton copies them for every game, was not allowed to, and broke off. They can be read now, also those that are installed already.
+- `log why:` looked into the wrong one of Steam's two logs, so the reason was not in it. It reads both now, and shows the last lines of Proton's own log.
+
 ## 2.10
 - **A black STEAM tab at the first start.** Steam fetches about 500 MB from Valve then and unpacks them, and has no window all that time. The tab now shows how far it is, until Steam's own window is there.
 - A connection that stands still while Steam is fetched is given up after 30 seconds and tried again. If it cannot be fetched, a message says why. Until now it could wait for ever. Fetching that was cut off in the middle is begun anew at the next start.
