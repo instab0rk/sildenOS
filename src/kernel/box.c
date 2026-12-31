@@ -106,6 +106,7 @@ static int split(Mm *m, u64 a) { Vma *v = mm_at(m, a), x; if (!v || v->s == a) r
 static void pages_out(Mm *m, u64 a, u64 e) { while (a < e) { u64 *t = m->top, *p = 0; int s; for (s = 39; s > 12; s -= 9) { u64 x = t[a >> s & 511]; if (!x) { a = (a | ((1ull << s) - 1)) + 1; break; } t = (u64 *)(x & ADDR); if (s == 21) p = t; } if (!p) continue; do { u64 *q = &p[a >> 12 & 511]; if (*q & 1) pg_free(*q & ADDR), m->pages -= m->pages != 0; else if (*q) pager_drop(SLOT_OF(*q)); *q = 0; a += 4096; } while (a < e && a >> 12 & 511); } }
 int mm_unmap(Mm *m, u64 a, u64 e) { int i, n; i = at_or_after(m, a); if (i >= m->nv || m->v[i].s >= e) return 1; mm_quiet(m); if (!split(m, a) || !split(m, e)) return 0; i = at_or_after(m, a); for (n = i; n < m->nv && m->v[n].s < e; n++) node_put(m->v[n].node); if (n > i) { memmove(m->v + i, m->v + n, (m->nv - n) * sizeof *m->v); m->nv -= n - i; pages_out(m, a, e); } return 1; }
 u64 mm_room(Mm *m, u64 n) { u64 a = m->next; int i; for (;;) { if (a < n + 0x10000) return 0; i = at_or_after(m, a - n); if (i >= m->nv || m->v[i].s >= a) { m->next = a - n; return a - n; } a = m->v[i].s; } }      /* downwards, as Linux does */
+u64 mm_low(Mm *m, u64 n) { u64 a = 0x80000000ULL; int i; for (;;) { if (a < n + 0x10000) return 0; i = at_or_after(m, a - n); if (i >= m->nv || m->v[i].s >= a) return a - n; a = m->v[i].s; } }      /* below 2 GB, for 32-bit code (MAP_32BIT) */
 u64 mm_map(Mm *m, u64 a, u64 n, int prot, int flags, Node *f, u64 off) {
     Vma x; int i; if (!a && !(a = mm_room(m, n))) return 0; if (a + n > UTOP || a + n < a || !mm_unmap(m, a, a + n)) return 0; i = at_or_after(m, a);
     if (!f && i && m->v[i - 1].e == a && !m->v[i - 1].node && m->v[i - 1].prot == prot && m->v[i - 1].flags == flags) { m->v[i - 1].e = a + n; return a; }
@@ -183,7 +184,8 @@ void box_go(Cx *c, void *fpu, u64 *fsbase, u64 *gsbase, Seg *g, Mm *m, int us) {
     if (g->on) { u16 *q = (u16 *)&DQ(l, 312); q[0] = seg_ok(g, g->ds); q[1] = seg_ok(g, g->es); q[2] = seg_ok(g, g->fs); q[3] = seg_ok(g, g->gs); memcpy(l->p + P_SEG + 96, g->tls, 24); l->tls = 1; DQ(l, 320) = seg_base(g, q[2], *fsbase); DQ(l, 328) = seg_base(g, q[3], *gsbase); }
     else { if (l->tls) memset(l->p + P_SEG + 96, 0, 24), l->tls = 0; if (*fsbase != l->fs) wrmsr_(0xC0000100, l->fs = *fsbase); if (*gsbase != l->gs) wrmsr_(0xC0000101, l->gs = *gsbase); }
    
-    m->top[510] = (u64)high_ | 3; DQ(l, 192) = (u64)m->top; if (us) timer(l, us); cross(l); memcpy(c, l->p + P_DATA, sizeof *c); memcpy(fpu, f, 832); if (g->on) { memcpy(&g->ds, &DQ(l, 312), 8); *fsbase = l->fs = DQ(l, 320); *gsbase = l->gs = DQ(l, 328); } l->in = 0; lx_lock();
+    m->top[510] = (u64)high_ | 3; DQ(l, 192) = (u64)m->top; if (us) timer(l, us); cross(l); memcpy(c, l->p + P_DATA, sizeof *c); memcpy(fpu, f, 832); if (g->on) { memcpy(&g->ds, &DQ(l, 312), 8); *fsbase = DQ(l, 320); *gsbase = DQ(l, 328); l->fs = l->gs = ~0ULL; }      /* what is in the processor is no longer known: Intel's forget the base with the number, AMD's keep it */
+    l->in = 0; lx_lock();
 }
 void box_nap(int us) { Lock *l = L_; Cx *c = (Cx *)(l->p + P_DATA); c->rip = l->high + (bx_idle - bx_blob); c->cs = l->k; c->ss = l->k + 8; c->rflags = 2; c->rsp = l->high + P_IST2 - 256; DQ(l, 192) = (u64)l->host; box_fpu(l->p + P_DATA + FPU); timer(l, us); smp_asleep(1); cross(l); smp_asleep(0); }
 void box_fpu(void *f) { memset(f, 0, 1024); *(u16 *)f = 0x37F; *(u32 *)((u8 *)f + 24) = 0x1F80; *(u32 *)((u8 *)f + 28) = 0xFFFF; }      /* as a new program finds it */
