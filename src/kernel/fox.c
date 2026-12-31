@@ -114,7 +114,7 @@ static void sound_job(void) {
 static void ev(int what, int a, int b, int c, int d) { FoxDesk *f = DESK; u32 w = f->ew; FoxEv *v = &f->ev[w % FOXEV]; if (!up || w - f->er >= FOXEV) return; v->what = what; v->a = a; v->b = b; v->c = c; v->d = d; f->ew = w + 1; lx_wake(); }
 /* ---- called by the tab ---- */
 /* what linux.cfg says, for tests: other servers, and more words for Discord's command line */
-static void test_cfg(const char *t, const char *what, char *o, int n) { const char *a = t ? strstr(t, what) : 0; o[0] = 0; if (a && (a == t || a[-1] == '\n')) snprintf(o, n, "%.*s", (int)strcspn_(a + strlen(what), "\r\n"), a + strlen(what)); }
+static void test_cfg(const char *t, const char *what, char *o, int n) { const char *a; o[0] = 0; for (a = t; a && (a = strstr(a, what)); a++) if (a == t || strchr("\n =", a[-1])) { a += strlen(what); snprintf(o, n, "%.*s", (int)strcspn_(a, o == more__ ? "\r\n" : " \r\n"), a); return; } }
 static int run_(void) { return start_(installing_ ? APP.extra : APP.job, installing_ ? AT ? DGET : INSTALL : AT ? DISCORD : START, installing_ || AT ? 0 : first_, linux_view()); }
 static int fx_begin(int w, int h, const char *extra, char *why, int n) {
     char *t = read_file("/system/linux/linux.cfg", 0); int inst = strstr(extra, "install=1") != 0; ended[0] = 0; if (up) return 1; test_cfg(t, AT ? "discord_from=" : "from=", from_, sizeof from_); test_cfg(t, "sums=", sums_, sizeof sums_); test_cfg(t, "discord=", more__, sizeof more__); free(t); snprintf(e_from, sizeof e_from, "FROM=%s", from_); snprintf(e_sums, sizeof e_sums, "SUMS=%s", sums_); snprintf(e_more, sizeof e_more, "MORE=%s", more__);
