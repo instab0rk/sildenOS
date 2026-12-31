@@ -34,7 +34,7 @@ static int limit(void) { char *t = read_file(CFG, 0), v[12] = ""; int n = 75; if
 static int looks(void) { char *t = read_file(LOOKS, 0); int n = t ? atoi(t) : 0; free(t); return n; }
 int gpu_there(void) { return exists("/system/linux/kernel-nvidia") == 1 && exists("/system/linux/gpu.img") == 1; }
 int gpu_ready(char *why, int n) {
-    char *t; int ok; if (!gpu_there()) { snprintf(why, n, "/system/linux/kernel-nvidia or gpu.img is missing"); return 0; } if (gpu_pretend[0]) return 1;
+    int nv_held(void); char *t; int ok; if (nv_held()) { snprintf(why, n, "the graphics card shows sildenOS itself just now (gpu native screens off)"); return 0; } if (!gpu_there()) { snprintf(why, n, "/system/linux/kernel-nvidia or gpu.img is missing"); return 0; } if (gpu_pretend[0]) return 1;
     if (spoiled) { snprintf(why, n, "the graphics card was not given back properly. Switch the PC off, wait 30 seconds, and switch it on again"); return 0; } if (exists(USED) == 1) { snprintf(why, n, "the graphics card was not given back properly the last time: type gpu look first"); return 0; }
     t = read_file(HAVE, 0); ok = t && !strncmp(t, VERSION, strlen(VERSION)); free(t); if (!ok) snprintf(why, n, "NVIDIA's files are not there: type steam install nvidia"); return ok; }
 /* what that Linux gets to know at its start; the guard begins */
@@ -82,8 +82,8 @@ void gpu_said(const char *s) {
     else if (!strncmp(s, "stopped ", 8) && G.state != OFF && G.state < REFUSED) { int n = (int)strtol(s + 8, &e, 10); while (*e == ' ') e++; if (G.state != ENDING) { tell(e); notify(C_BAD, "", "Graphics card", "The load was ended: %s", e); } G.state = ENDED; G.at = t; klog("gpu: that Linux has ended %d programs: %s\n", n, e); set_status(C_BAD, "The graphics card's load was ended: %s", G.why); }
 }
 /* main loop, all the time, after the lines of that Linux were read (vm_poll) */
-void gpu_tick(void) {
-    static int went; u64 t = ticks_ms(); char w[140]; int hot = G.t, h; if (G.state == OFF) { if (dog) dog = 0, BS->SetWatchdogTimer(0, 0, 0, 0); return; } S.tick = t; gpu_alive(); if (!G.n) went = 0;
+int nv_tick(void), nv_held(void); void gpu_tick(void) {
+    static int went; if (nv_held()) nv_tick(); u64 t = ticks_ms(); char w[140]; int hot = G.t, h; if (G.state == OFF) { if (dog) dog = 0, BS->SetWatchdogTimer(0, 0, 0, 0); return; } S.tick = t; gpu_alive(); if (!G.n) went = 0;
     if (G.n > 3 && !went) { went = 1; if (gpu_fault("freeze")) { klog("gpu: a test: sildenOS hangs now\n"); for (;;) pause_(); } if (gpu_fault("stall") || gpu_fault("blind")) { klog("gpu: a test: the main core is busy for 20 s\n"); while (ticks_ms() - t < 20000) pause_(); klog("gpu: a test: it goes on\n"); return; } }
     if (G.state == ALONE) { int left = 30 - (int)((t - G.at) / 1000); if (left > 0) { if (left != G.shown) G.shown = left, set_status(C_BAD, "%s. The PC is switched off in %d s (gpu stay stops that)", G.why, left), redraw(); return; } G.state = OFF; if (G.real || really) { klog("gpu: the PC is switched off\n"); reboot(2); } klog("gpu: the PC would be switched off now, but the card is only pretended\n"); set_status(C_TEXT, "Ready"); return; }
     if (!vm_running()) { ended(S.why[0] ? S.why : !strstr(linux_ended(), "itself") ? linux_ended()[0] ? "The Linux with the graphics card has crashed" : "The Linux with the graphics card was switched off without a proper end" : "NVIDIA's driver did not let go of the graphics card"); return; }
@@ -124,6 +124,7 @@ int gpu_install(void) {                                           /* steam insta
 }
 /* may the real card be used now? For gpu look and gpu native look */
 int gpu_may(void) {
+    if (nv_held()) { printf("The graphics card shows sildenOS itself just now. First: " T_HI "gpu native screens off" T_TEXT "\n"); return 0; }
     if (!pass_wanted(0)) { printf("The card is not allowed. First " T_HI "gpu check" T_TEXT ", then " T_HI "gpu allow" T_TEXT ".\n"); return 0; } if (spoiled) { printf(T_BAD "The card was not given back properly." T_TEXT " Switch the PC off, wait 30 seconds, and switch it on again. A restart is not enough.\n"); return 0; }
     if (exists(USED) == 1) { char *a = read_line(T_GW "The last time the card was not given back properly." T_TEXT " Was the PC switched off since then, for 30 seconds or more? A restart is not enough. (y/n) "); if (*a != 'y' && *a != 'Y') { printf("Do that first: " T_HI "poweroff" T_TEXT "\n"); return 0; } remove_path(USED); } return 1; }
 /* sildenOS's own driver (nv.c) has the card, or has given it back, or it was not given back: then the same as with that Linux, the PC is switched off */

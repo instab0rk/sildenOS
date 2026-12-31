@@ -154,6 +154,8 @@ void tiles_close(void) {
     else { t = tab_find(w.name); if (linux_tab()) firefox_rest(); else if (t > 0 && sys.tabs[t].owner && is_program(sys.tabs[t].owner)) program_close(sys.tabs[t].owner); }
     if (find(&w, &s, &i)) lose(s, i); apply();
 }
+/* a program has put its own window away: out of sight, its tab stays */
+void tiles_away(const char *name) { Win w; int s, i; memset(&w, 0, sizeof w); snprintf(w.name, sizeof w.name, "%s", name); if (find(&w, &s, &i)) lose(s, i), apply(); }
 /* a click, a finger: that window gets the keys */
 int tiles_touch(int x, int y) { int i = at_cell(x, y); if (i < 0 || i == sp[mine].at) return 0; sp[mine].at = i; apply(); snap_refresh(); return 1; }
 /* the wheel turns what is under the pointer, whoever has the keys */

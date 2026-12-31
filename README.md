@@ -40,6 +40,7 @@ The goal is an OS without a part that you cannot change. Do whatever you want wi
 - **Tested from afar**: `testlink on` lets another PC on your network type, look at the screen and install builds on a test machine. Off by default, encrypted, and only with a code.
 - **USB drives and zip files**, FAT32 and exFAT, and NTFS to read. The other drives in the PC can be added: `drives`.
 - **Firefox**, the genuine one, as a program among the others: no Linux underneath and no virtual PC to start. With sound, and shut in a space of its own.
+- **Discord**, its own program for Linux, in a tab beside Firefox and run in the same way: `discord`. New, and not tried with a real sign-in or a call yet.
 - **Steam**, in a window of its own beside Firefox and a small virtual PC: `steam install`. Windows games run through Proton, on the entire screen, also those on a Windows drive in the same PC. The processor does the drawing so far, so it is for light games. AMD processors only. An NVIDIA card can be lent to it, but that is [a first trial](docs/MANUAL.md#an-nvidia-card-for-steam-a-first-trial-not-finished).
 - **Programs made for Linux**, run the same way, so far in the terminal: `lx` opens a shell, `claude connect` lets you use the PC from claude.ai/code, and read there what went wrong on it.
 - **Tools for programmers**: `tools install` fetches git, gcc, make and Python. sildenOS can be built on sildenOS.

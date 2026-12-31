@@ -94,7 +94,7 @@ asm(".text\n.align 8\n.globl vm_devs\nvm_devs:\n" S4(0,1,2,3) S4(4,5,6,7) S4(8,9
 ".globl vm_dev\nvm_dev:\n push %rax\n push %rcx\n push %rdx\n mov 24(%rsp),%rcx\n lea pass_got(%rip),%rax\n .byte 0xf0,0x0f,0xab,0x08\n"              /* lock bts %ecx,(%rax) */
 " mov $0x1b,%ecx\n rdmsr\n test $0x400,%eax\n jne 1f\n mov vm_lapic(%rip),%rax\n xor %ecx,%ecx\n mov %ecx,0xb0(%rax)\n jmp 2f\n1:\n mov $0x80b,%ecx\n xor %eax,%eax\n xor %edx,%edx\n wrmsr\n2:\n pop %rdx\n pop %rcx\n pop %rax\n add $8,%rsp\n iretq\n");
 extern char vm_devs[];
-u64 pass_vector(int v) { return pass_on && v >= VEC && v < VEC + NIRQ ? (u64)vm_devs + (v - VEC) * 8 : 0; }
+u64 pass_vector(int v) { return pass_on == 1 && v >= VEC && v < VEC + NIRQ ? (u64)vm_devs + (v - VEC) * 8 : 0; }
 static void route(int n, Msg *m) { u32 v = m->a ? 1 | vm_phys((int)(m->a >> 12 & 255), (int)(m->a >> 2 & 1)) << 8 | (VEC + n) << 16 : 0; int i; if (I.ir[n] == v || P.quiet) return; I.ir[n] = v; for (i = 0; i < P.n; i++) order(P.d[i].bdf, 5u << 28, 0); if (!settle()) klog("pass: the IOMMU does not answer\n"); }
 void pass_irqs(void) {
     int w, i, k; for (w = 0; w < NIRQ / 32; w++) { u32 b; if (!pass_got[w]) continue; b = (u32)xchg_((volatile int *)&pass_got[w], 0);
@@ -206,6 +206,7 @@ int pass_vendor(int v) { char *t = read_file("/system/linux/pass.cfg", 0), *s = 
 int pass_wanted(int steam) { char *t, v[8] = ""; int r; if (exists("/system/linux/pass.cfg") != 1) return 0; t = read_file("/system/linux/pass.cfg", 0); if (!t) return 0; cfg_get(t, "steam", v, sizeof v); r = strstr(t, "device=") && (!steam || !strcmp(v, "on")); free(t); return r; }
 /* before Linux gets its memory: 1 when all of the devices may go to it */
 int pass_ready(u64 mb, char *why, int wn) {
+    if (pass_on == 2) { snprintf(why, wn, "sildenOS itself uses the card just now: gpu native screens off"); return 0; }
     int i, k, ns = 0; u64 low = PASS_LOW, low2 = 0xE0000000, high = PASS_HIGH; if (kept) { snprintf(why, wn, "a device was not given back properly. Switch the PC off, wait 30 seconds, and switch it on again"); return 0; } memset(&P, 0, sizeof P); config(); if (!P.n) { snprintf(why, wn, "/system/linux/pass.cfg names no device"); return 0; }
     acpi_wait(); if (!pci_by_memory()) { snprintf(why, wn, "this PC's PCI settings cannot be reached through memory"); return 0; }
     for (i = 0; i < P.n; i++) if (!look(&P.d[i], why, wn)) { P.n = 0; return 0; }
@@ -226,7 +227,7 @@ void pass_quiet(void) {
 /* sildenOS has crashed: without waiting for anything */
 void pass_cut(void) { int i; if (!pass_on || !P.up) return; P.shut = P.quiet = 1; for (i = 0; i < P.n; i++) if (!P.d[i].lost) cw16(P.d[i].bdf, 4, 0x400); if (I.on) { empty(); for (i = 0; i < P.n; i++) order(P.d[i].bdf, 2u << 28, 0), order(P.d[i].bdf, 5u << 28, 0); order(0, 3u << 28 | 1, 0x7FFFFFFFFFFFF000ULL | 3); } P.done = 1; }
 void pass_end(void) {                                                         /* main core, all cores are back, and before the memory is given away */
-    int i; char w[120]; if (!pass_on) return; pass_quiet(); pass_poll(); if (P.up) { if (!strcmp(P.reset, "bus")) first_state(P.d, P.n, w, sizeof w); else for (i = 0; i < P.n; i++) if (!P.d[i].lost) first_state(&P.d[i], 1, w, sizeof w); klog("pass: the devices are back, %u accesses were refused, %u interrupts came\n", I.told, came); }
+    int i; char w[120]; if (pass_on != 1) return; pass_quiet(); pass_poll(); if (P.up) { if (!strcmp(P.reset, "bus")) first_state(P.d, P.n, w, sizeof w); else for (i = 0; i < P.n; i++) if (!P.d[i].lost) first_state(&P.d[i], 1, w, sizeof w); klog("pass: the devices are back, %u accesses were refused, %u interrupts came\n", I.told, came); }
     if (P.up && !strcmp(P.reset, "off") && gpu_dirty()) kept = 1, klog("pass: the devices stay cut off until the PC is switched off\n"); else iommu_off();      /* nobody knows what the card still does: it keeps its empty table */
     for (i = 0; i < P.n; i++) free(P.d[i].x); memset(&P, 0, sizeof P); pass_on = 0;
 }
@@ -255,7 +256,7 @@ int pass_own(char *why, int wn) {
     for (i = 0; i < P.n; i++) if (!look(&P.d[i], why, wn)) { P.n = 0; return 0; } if (P.d[0].bdf & 7) { snprintf(why, wn, "the first device in pass.cfg has to be the card itself (.0)"); P.n = 0; return 0; }
     for (k = 0; k < 6; k++) { Bar *b = &P.d[0].b[k]; int kind; if (!b->size) continue; if (!map_add(b->host, b->size)) { snprintf(why, wn, "window %d of the card cannot be reached", k); P.n = 0; return 0; } kind = mem_kind(b->host) | mem_kind(b->host + b->size - 1) << 4;      /* 0: every access goes to the card, 1: writes may be collected */
         if (k ? kind & ~0x11 : kind) { snprintf(why, wn, "the processor would keep window %d of the card in its cache (%x)", k, kind); P.n = 0; return 0; } }
-    if (!iommu_room(ROOM, why, wn)) { P.n = 0; return 0; } for (i = 0; i < P.n; i++) let_go(P.d[i].bdf); for (i = 0; i < P.n; i++) if (!first_state(&P.d[i], 1, why, wn)) goto bad; pass_on = 1; shy = 0; if (!iommu_go(why, wn)) { iommu_off(); pass_on = 0; goto bad; }
+    if (!iommu_room(ROOM, why, wn)) { P.n = 0; return 0; } for (i = 0; i < P.n; i++) let_go(P.d[i].bdf); for (i = 0; i < P.n; i++) if (!first_state(&P.d[i], 1, why, wn)) goto bad; pass_on = 2; shy = 0; if (!iommu_go(why, wn)) { iommu_off(); pass_on = 0; goto bad; }
     P.up = 1; klog("pass: %s (%04x:%04x) belongs to sildenOS's own driver, reset=%s. It reaches no memory yet\n", name_(P.d[0].bdf), P.d[0].id & 0xffff, P.d[0].id >> 16, P.reset); return 1;
 bad: iommu_free(); memset(&P, 0, sizeof P); return 0;
 }

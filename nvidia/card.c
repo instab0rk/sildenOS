@@ -139,10 +139,13 @@ static int fresh(volatile NvU64 *t) { return *t && *t != RUSD_TIMESTAMP_WRITE_IN
 static void show(int t) { if (page) { if (fresh(&page->instPowerUsage.lastModifiedTimestamp)) S->watt = (page->instPowerUsage.info.instGpuPower + 500) / 1000; else if (fresh(&page->avgPowerUsage.lastModifiedTimestamp)) S->watt = (page->avgPowerUsage.info.averageGpuPower + 500) / 1000; if (fresh(&page->powerLimitGpu.lastModifiedTimestamp)) S->most = page->powerLimitGpu.info.enforcedmW / 1000; }
     if (page && fresh(&page->temperatures[RUSD_TEMPERATURE_TYPE_GPU].lastModifiedTimestamp)) { int p = page->temperatures[RUSD_TEMPERATURE_TYPE_GPU].temperature >> 8; if (p > t && p < 150) t = p; }      /* two ways to the same value: the higher one counts */
     S->temp = t; __atomic_store_n(&S->at, A->ns(), 5); __atomic_add_fetch(&S->count, 1, 5); }
+/* The same page read once more while the driver is busy for long (show.c). Only what the card has written since the last look counts, and it is as old as that look */
+void glance(void) { static NvU64 was, last; NvU64 t = A->ns(), n; int p; if (!page || S->step != N_RUN || t - last < 50000000) return; n = page->temperatures[RUSD_TEMPERATURE_TYPE_GPU].lastModifiedTimestamp; p = page->temperatures[RUSD_TEMPERATURE_TYPE_GPU].temperature >> 8; if (fresh(&n) && n != was && p > 0 && p < 150) { if (was && last > S->at) { S->temp = p; __atomic_store_n(&S->at, last, 5); __atomic_add_fetch(&S->count, 1, 5); } was = n; } last = t; }
+void card_place(unsigned char *bus, unsigned char *slot, unsigned char *fn) { *bus = C->bdf >> 8; *slot = C->bdf >> 3 & 31; *fn = C->bdf & 7; }
 static void name(void) { static NV2080_CTRL_GPU_GET_NAME_STRING_PARAMS p; memset(&p, 0, sizeof p); p.gpuNameStringFlags = NV2080_CTRL_GPU_GET_NAME_STRING_FLAGS_TYPE_ASCII; if (ask(NV2080_CTRL_CMD_GPU_GET_NAME_STRING, &p, sizeof p) == NV_OK) { p.gpuNameString.ascii[sizeof S->name - 1] = 0; memcpy(S->name, p.gpuNameString.ascii, sizeof S->name); } }
 
 /* ---- only pretended: everything up to here without RM, so that the guard and the IOMMU can be tried (gpu native test). With QEMU's device "edu" the DMA is real ---- */
-static int playing(const char *s) { return !strcmp(C->play, s); }
+int playing(const char *s) { return !strcmp(C->play, s); }
 static int edu(NvU64 from, NvU64 to, int n) { volatile NvU32 *r = (void *)C->window[0]; NvU64 e = A->ns() + 3000000000ull; *(volatile NvU64 *)(r + 0x20) = from; *(volatile NvU64 *)(r + 0x22) = to; r[0x24] = n; r[0x26] = from == 0x40000 ? 3 : 1; while (r[0x26] & 1) if (A->ns() > e) return 0; else A->delay(200); return 1; }      /* its own memory is at 40000; 1 = into it, 3 = out of it */
 static int reach(void) {                                                      /* what is shown to the card it can reach, and nothing else, and not any more later */
     NvU64 one[1], two[4], hid[1]; void *a, *b, *c, *m, *k; NvU32 *x, *y, *z, x0; int i; if (nv_alloc_pages(&nv, 1, 4096, 1, 0, 1, 0, -1, one, &a) || nv_alloc_pages(&nv, 4, 4096, 0, 0, 1, 0, -1, two, &b) || nv_alloc_pages(&nv, 1, 4096, 1, 0, 1, 0, -1, hid, &c)) return no("no memory"); x = (void *)one[0]; y = (void *)two[1]; z = (void *)hid[0];
@@ -153,9 +156,9 @@ static int reach(void) {                                                      /*
     if (k) nv_dma_unmap_alloc(0, 4, two, &k); nv_dma_unmap_alloc(0, 1, one, &m); nv_free_pages(&nv, 1, 1, 0, a); nv_free_pages(&nv, 4, 0, 0, b); nv_free_pages(&nv, 1, 1, 0, c); return 0;
 }
 static int play(void) {
-    int i, r = 0, n = C->seconds * 4; NvU64 e; S->step = N_PROBE; if (reach()) return 1; S->step = N_START; S->touched = 1; S->clean = 0; if (playing("stuck")) for (;;) A->delay(1000); if (playing("slow")) A->delay(8000000); A->delay(300000); memcpy(S->name, "a pretended card", 17); S->most = 250; S->step = N_RUN;
-    for (i = 0; i < n && !A->asked(); i++) { S->watt = playing("power") && i > 12 ? 300 : 20; if (!playing("silent") || i < 12) show(playing("hot") || playing("fire") ? 40 + i * 2 : 35); if (playing("still") && i > 12) for (;;) asm volatile("pause"); if (playing("crash") && i > 12) *(volatile int *)0xdead00000000ull = 1; e = A->ns() + 250000000; while (A->ns() < e && !A->asked()) A->delay(1000); }
-    S->step = N_END; if (playing("keep") || playing("fire")) for (;;) A->delay(1000); if (playing("dirty")) r = no("the pretended card was not ended properly"); else S->clean = 1; return r;
+    int i, r = 0, n = C->seconds * 4; NvU64 e; S->step = N_PROBE; if (reach()) return 1; S->step = N_START; S->touched = 1; S->clean = 0; if (playing("stuck")) for (;;) A->delay(1000); if (playing("slow")) A->delay(8000000); A->delay(300000); memcpy(S->name, "a pretended card", 17); S->most = 250; S->step = N_RUN; if (C->show) show_begin(C->show, 0x4242, 1);
+    for (i = 0; (i < n || !n) && !A->asked(); i++) { S->watt = playing("power") && i > 12 ? 300 : 20; if (!playing("silent") || i < 12) show(playing("hot") || playing("fire") ? 40 + i * 2 : 35); if (playing("still") && i > 12) for (;;) asm volatile("pause"); if (playing("crash") && i > 12) *(volatile int *)0xdead00000000ull = 1; e = A->ns() + 250000000; while (A->ns() < e && !A->asked()) show_tick(), A->delay(1000); }
+    S->step = N_END; show_end(); if (playing("keep") || playing("fire")) for (;;) A->delay(1000); if (playing("dirty")) r = no("the pretended card was not ended properly"); else S->clean = 1; return r;
 }
 
 /* The whole of it, on the driver's own core. 0: right */
@@ -163,8 +166,8 @@ int rm_begin(void); void rm_end(void);
 int look(const Card *c, Seen *s) {
     int r, t, bad = 0; NvU64 e, next = 0; C = c; S = s; if (c->play[0]) { r = play(); S->step = N_DONE; return r; }
     S->step = N_CORE; if (!rm_begin()) { S->step = N_DONE; return no("the driver's core does not start"); } S->step = N_PROBE; if ((r = probe())) goto out; if (A->asked()) { r = no("the end was asked for before the card was started"); unprobe(); goto out; }
-    S->step = N_START; if ((r = begin())) { unprobe(); goto out; } { NV_STATUS q = heat(&t); if (q != NV_OK) r = no("the card says no temperature (%x)", q); else show(t); } if (!r) { name(); power_on(); S->step = N_RUN; say("%s, %d degrees, %llu pages of memory can be reached by it", S->name, t, reached); e = A->ns() + c->seconds * 1000000000ull; }
-    while (!r && A->ns() < e && !A->asked()) { work_here(); if (A->ns() >= next) { NV_STATUS q = heat(&t); next = A->ns() + 250000000; if (q == NV_OK) show(t), bad = 0; else if (++bad == 1) say("no temperature this time (%x)", q); } A->delay(500); }
-    S->step = N_END; power_off(); work_here(); finish(); if (!S->clean) r = 1; unprobe();
+    S->step = N_START; if ((r = begin())) { unprobe(); goto out; } { NV_STATUS q = heat(&t); if (q != NV_OK) r = no("the card says no temperature (%x)", q); else show(t); } if (!r) { name(); power_on(); S->step = N_RUN; say("%s, %d degrees, %llu pages of memory can be reached by it", S->name, t, reached); e = c->seconds ? A->ns() + c->seconds * 1000000000ull : ~0ull; if (c->show) show_begin(c->show, nv.gpu_id, 0); }
+    while (!r && A->ns() < e && !A->asked()) { work_here(); show_tick(); if (A->ns() >= next) { NV_STATUS q = heat(&t); next = A->ns() + 250000000; if (q == NV_OK) show(t), bad = 0; else if (++bad == 1) say("no temperature this time (%x)", q); } A->delay(500); }
+    S->step = N_END; show_end(); power_off(); work_here(); finish(); if (!S->clean) r = 1; unprobe();
 out: rm_end(); memset(&nv, 0, sizeof nv); S->step = N_DONE; return r;
 }

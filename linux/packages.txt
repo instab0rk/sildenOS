@@ -52,6 +52,7 @@ libasound2t64_1.2.11-1ubuntu0.6_amd64.deb
 libasyncns0_0.8-6build4_amd64.deb
 libatk-bridge2.0-0t64_2.52.0-1build1_amd64.deb
 libatk1.0-0t64_2.52.0-1build1_amd64.deb
+libatomic1_14.2.0-4ubuntu2~24.04.2_amd64.deb
 libatspi2.0-0t64_2.52.0-1build1_amd64.deb
 libattr1_1:2.5.2-1ubuntu0.1_amd64.deb
 libaudit-common_1:3.1.2-2.1ubuntu0.1_all.deb
@@ -174,6 +175,8 @@ libmtdev1t64_1.1.6-1.1build1_amd64.deb
 libncursesw6_6.4+20240113-1ubuntu2.2_amd64.deb
 libnettle8t64_3.9.1-2.2build1.1_amd64.deb
 libnghttp2-14_1.59.0-1ubuntu0.5_amd64.deb
+libnspr4_2:4.35-1.1build1_amd64.deb
+libnss3_2:3.98-1ubuntu0.3_amd64.deb
 libnuma1_2.0.18-1ubuntu0.24.04.1_amd64.deb
 libogg0_1.3.5-3build1_amd64.deb
 libopenjp2-7_2.5.0-2ubuntu0.6_amd64.deb

@@ -70,5 +70,3 @@ int c_record(int c, char **v) {
     h = (u32 *)p; memcpy(p, "RIFF", 4); h[1] = 36 + n * 2; memcpy(h + 2, "WAVEfmt ", 8); h[4] = 16; h[5] = 1 << 16 | 1; h[6] = RATE; h[7] = RATE * 2; h[8] = 16 << 16 | 2; memcpy(h + 9, "data", 4); h[10] = n * 2;
     k = n ? write_file(f, p, (size_t)n * 2 + 44) : 0; free(p); if (!k) { printf(n ? "It could not be saved.\n" : "Nothing came.\n"); return 1; } printf("%d.%d s in %s, as loud as %d of 100%s\n", n / RATE, n % RATE * 10 / RATE, f, loud * 100 / 32768, loud < 200 ? ". That is silence: is the right one chosen? " T_HI "sound input" T_TEXT : loud > 32000 ? ". That is too loud: " T_HI "sound input level" T_TEXT : ""); return 0;
 }
-/* until bluetooth.c has them */
-int bt_mic(int on) { return 0; } int bt_mic_there(char *name, int n) { return 0; }

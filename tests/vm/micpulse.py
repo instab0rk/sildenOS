@@ -9,13 +9,13 @@ def ok(t): print('  ok  ', t, flush=True)
 VM.more = source(B)
 subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); subprocess.run(['cp', str(B/'sildenOS.iso'), str(B/'usb.img')], check=True)
 E = f"{B/'usb.img'}@@{int(re.search(r'First sector: (\d+)', subprocess.run(['sgdisk', '-i', '2', str(B/'usb.img')], capture_output=True, text=True).stdout)[1]) * 512}"
-line = re.search(r'"(pulseaudio .*?) 2>&1 &', (ROOT/'src/kernel/fox.c').read_text())[1]                # exactly what Firefox gets
+line = re.search(r'SOUND\[\] = "(.*?)\\n";', (ROOT/'src/kernel/fox.c').read_text())[1].replace('\\"', '"'); line = line[line.index('a=();'):].replace('exec pulseaudio', 'pulseaudio')      # exactly what Firefox and Discord get
 (B/'pa.sh').write_text(f"""export HOME=/tmp XDG_RUNTIME_DIR=/tmp PULSE_RUNTIME_PATH=/tmp
-{line} 2>&1 &
+{line} &
 P=$!; sleep 4; pactl list short sources; echo "=QUIET="; sleep 2; echo "=RECORD="; timeout 6 parec -d sildenOSmic --format=s16le --rate=48000 --channels=1 --raw > /home/p.pcm; echo "=DONE="; sleep 2; ls -l /home/p.pcm; kill $P; echo "=END="
 """); subprocess.run(['mcopy', '-o', '-i', E, str(B/'pa.sh'), '::/home/pa.sh'], check=True)
 v = VM('usb', '--full', '--kbd', 'ps2', '--mem', '3000', *(['--cpu', 'max'] if SLOW else [])); v.wait('READY', T(120)); v.wait('$ ', T(30)); v.run('keymap us', '$ '); v.run('sound input 1', '$ '); m = len(v.text())
-v.run('lx sh /home/pa.sh', None)
+v.run('lx bash /home/pa.sh', None)
 try: v.wait('=END=', 150)
 except BaseException as e: print('no end:', type(e))
 t = re.sub('\x01.|\x1b\\[[0-9;]*m', '', v.text()[m:]); print('\n'.join('       ' + l[:170] for l in t.split('\n') if 'lag:' not in l and l.strip())); v.shot('micpulse'); time.sleep(1); v.quit(); time.sleep(1)

@@ -12,7 +12,6 @@ int utf8_next(const char **s);
 int set_keymap(const char *n) { int i; for (i = 0; i < 2; i++) if (!stricmp(n, maps[i].name)) { map = i; strcpy(sys.keymap, maps[i].name); return 1; } return 0; }
 static int look(const char *m, int c) { while (*m) { int a = utf8_next(&m), b = utf8_next(&m); if (a == c) return b; } return 0; }
 
-int key_own;                                                    /* the last key came from the built-in keyboard, whose keys Linux gets directly (kbd.c) */
 #ifndef BOOTMGR
 void outb_(int port, int v); int inb_(int port);
 static int kbc_wait_in(void) { int i; for (i = 0; i < 100000; i++) if (!(inb_(0x64) & 2)) return 1; return 0; }
@@ -44,9 +43,9 @@ static int try_key(Key *k) {
     EFI_KEYEX e; int c, r;
     memset(k, 0, sizeof *k); memset(&e, 0, sizeof e);
 #ifndef BOOTMGR
-    { int testlink_key(Key *k); if (testlink_key(k)) { key_own = 0; return 1; } }
+    { int testlink_key(Key *k); if (testlink_key(k)) return 1; }
 #endif
-    if (kbd_get(k)) { key_own = 1; return 1; } key_own = 0;                                  /* the built-in keyboard, read by kbd.c */
+    if (kbd_get(k)) return 1;                               /* the built-in keyboard, read by kbd.c */
     if (ex) { if (EFI_ERR(ex->ReadKeyEx(ex, &e))) return 0; }
     else if (EFI_ERR(ST->ConIn->ReadKey(ST->ConIn, &e.Key))) return 0;
     if (!e.Key.ScanCode && !e.Key.UnicodeChar) return 0;

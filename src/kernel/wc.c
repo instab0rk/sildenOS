@@ -17,12 +17,12 @@ asm(".text\n"
 static u64 *tab_[200]; static int ntab;
 /* the entry of the page tables that leads to an address, and its level: 1 for 4 KB, 2 for 2 MB. 0: nothing is there. e: all of them on the way, for the log */
 int page_walk(u64 a, u64 *e) { u64 *t = (u64 *)(cr3_() & PTE_ADDR), v; int l = cr4_() >> 12 & 1 ? 5 : 4; for (; l >= 1; l--) { v = t[a >> (12 + 9 * (l - 1)) & 511]; if (e) e[l - 1] = v; if (!(v & 1)) return 0; if (l == 1 || v & 0x80) return l; t = (u64 *)(v & PTE_ADDR); } return 0; }
-static int wc_page(u64 a, int levels) {
+static int wc_page(u64 a, int levels, int on) {
     u64 *t = (u64 *)(cr3_() & PTE_ADDR), *e = 0; int l, shift;
     for (l = levels; l >= 1; l--) {
         shift = 12 + 9 * (l - 1); e = &t[(a >> shift) & 511];
         if (!(*e & 1)) return 0;
-        if (l == 1) { *e = (*e & ~(u64)0x98) | 0x88; return 1; }                        /* 4 KB: PAT(7)=1 PCD=0 PWT=1 */
+        if (l == 1) { *e = (*e & ~(u64)0x98) | (on ? 0x88 : 0x18); return 1; }           /* 4 KB: PAT(7)=1 PCD=0 PWT=1; or not collected any more: PCD=1 PWT=1 */
         if (*e & 0x80) {                                                                /* large page */
             u64 big = (u64)1 << shift, base = *e & PTE_ADDR & ~(big - 1), flags = *e & ~(PTE_ADDR & ~(big - 1)) & ~((u64)1 << 12), *n; int i;
             if (l > 3) return 0;
@@ -37,18 +37,21 @@ static int wc_page(u64 a, int levels) {
     }
     return 0;
 }
-int video_wc(void) {
-    u64 pat, cr0, base, size, a, old; int i, k, ok = 1, levels = cr4_() >> 12 & 1 ? 5 : 4;
+static int wc_do(const u64 *r, int n, int on) {                                 /* r: address and size of each piece */
+    u64 pat, cr0, a, old; int i, k, ok = 1, levels = cr4_() >> 12 & 1 ? 5 : 4;
     if (!(cpuid1d_() >> 16 & 1)) return 0;
-    for (i = 0; i < 5; i++) { fb_range(i, &base, &size); if (!base) continue; for (a = base & ~0x1FFFFFULL; a < base + size; a += 0x200000) for (k = page_walk(a, 0); k > 1 && ntab < 200; k--) if (!(tab_[ntab] = page_alloc(4096))) break; else ntab++; }
+    for (i = 0; i < n; i++) for (a = r[i * 2] & ~0x1FFFFFULL; a < r[i * 2] + r[i * 2 + 1]; a += 0x200000) for (k = page_walk(a, 0); k > 1 && ntab < 200; k--) if (!(tab_[ntab] = page_alloc(4096))) break; else ntab++;
     old = BS->RaiseTPL(31);
     cr0 = cr0_(); cr0_set(cr0 & ~((u64)1 << 16));                                   /* page tables may be write-protected */
     cr0_set((cr0 & ~((u64)1 << 16)) | 1u << 30); wbinvd_();                         /* caches off while PAT changes (as the manuals say) */
     pat = rdmsr_(0x277); pat = (pat & ~((u64)0xff << 40)) | (u64)0x01 << 40; wrmsr_(0x277, pat);
     wbinvd_(); cr0_set(cr0 & ~((u64)1 << 16));
-    for (i = 0; i < 5; i++) { fb_range(i, &base, &size); if (!base) continue; for (a = base & ~4095ULL; a < base + size; a += 4096) if (!wc_page(a, levels)) ok = 0; }
+    for (i = 0; i < n; i++) for (a = r[i * 2] & ~4095ULL; a < r[i * 2] + r[i * 2 + 1]; a += 4096) if (!wc_page(a, levels, on)) ok = 0;
     cr3_set(cr3_()); wbinvd_(); cr0_set(cr0);
     BS->RestoreTPL(old); while (ntab) page_free(tab_[--ntab], 4096);
-    for (i = 0; i < 5; i++) { fb_range(i, &base, &size); if (!base) continue; for (a = base & ~4095ULL; a < base + size; a += 4096) if (!page_walk(a, 0)) return 0; }      /* is all of it still there? */
+    for (i = 0; i < n; i++) for (a = r[i * 2] & ~4095ULL; a < r[i * 2] + r[i * 2 + 1]; a += 4096) if (!page_walk(a, 0)) return 0;      /* is all of it still there? */
     return ok;
 }
+int video_wc(void) { u64 r[10]; int i, n = 0; for (i = 0; i < 5; i++) { fb_range(i, &r[n * 2], &r[n * 2 + 1]); if (r[n * 2]) n++; } return wc_do(r, n, 1); }
+/* a picture in the window of the graphics card (show.c); on 0: its place belongs to the driver again, where every access has to arrive by itself and in order */
+int wc_range(u64 base, u64 size, int on) { u64 r[2]; r[0] = base; r[1] = size; return wc_do(r, 1, on); }

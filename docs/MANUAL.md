@@ -233,7 +233,7 @@ code runs directly on the processor, and what it asks Linux for is answered by s
   libraries) is the read-only image that comes with Firefox, `/system/linux/system.img`. Without that image only programs that need no libraries work (static ones).
 - **What it cannot reach**: the memory of sildenOS, the hardware, other files. It runs at the processor's lowest level with page tables of its own, in which nothing else exists.
 - **The network** is there: programs can connect to others (TCP) and look up names. Nobody can connect to them from outside. What they do goes through sildenOS' own network and firewall.
-- **Not yet**: windows of programs other than Firefox, and full-screen programs in the terminal such as `top`.
+- **Not yet**: windows of programs other than Firefox and Discord, and full-screen programs in the terminal such as `top`.
 - **Hard and symbolic links** exist only in `/tmp` and the other places in memory, and every file in `/home` counts as one that can be run. git notices that by itself.
 - **Ctrl+V** gives the clipboard to the program that runs. The last line waits for your Enter. Ctrl+C copies when something is highlighted, and stops the program otherwise.
 - **How it is made**: `box.c` (the space, and the way in and out of it), `lx.c` (processes, signals and the calls), `lxfs.c` (files), `lxsock.c` (sockets), `vdso.c` (the clock, which programs read without
@@ -349,6 +349,7 @@ Always on, and everything is closed except this short list (`src/kernel/firewall
 | both | ICMP (at most 20 pings a second are answered; redirects are ignored) | `ping` |
 | in | answers on connections we opened | |
 | in | TCP 4747 from your own network, only while `testlink` is on | another PC that tests this one |
+| out | UDP from port 1024 on to servers in the internet, only for Discord; answers only from who was written to in the last minute | calls in Discord |
 | out | Wren programs only (`Net`): devices on your own network, any port; name and time servers | NETWORK_TOOL |
 
 Nobody can open a connection to sildenOS, except while `testlink` is on: attempts get no answer at all. IPv6 is not supported and is ignored. Packets
@@ -561,6 +562,37 @@ no Linux underneath and no virtual machine. sildenOS answers what it asks an ope
 - `linux test` measures how well that Linux runs on this PC, `linux status` says what it uses. Tests: `tests/vm/foxdirect.py` (Firefox), `tests/vm/ffvideo.py` (a video with sound, fingers),
   `tests/vm/foxmove.py` (moving), `tests/vm/foxhang.py` (other programs beside it), `tests/vm/foxspeed.py` (how long pictures and a video take, and where the time goes), `tests/vm/lxqueue.py` (its files on the way to the disk), `tests/vm/foxstart.py` (how long Firefox takes to start, step by step), `tests/vm/filmbare.py` (how evenly pictures arrive from a program that hardly computes), `tests/host/wl_fuzz.c` (nonsense for its windows), and for the virtual machine `tests/vm/linux.py`, `tests/vm/firefox.py`, and after that one `tests/vm/share.py` (files, clipboard), `tests/vm/sharepic.py` (pictures on the clipboard) and `tests/vm/files.py` (the shared folder compared with a normal one).
 
+## Discord
+The DISCORD tab is Discord's own program for Linux, the one from discord.com, not their web page. It runs directly on sildenOS as Firefox does: no Linux underneath, no virtual machine, any 64-bit processor.
+It is not a part of sildenOS: the PC fetches it from Discord when you ask for it, and Discord's terms of service apply to it.
+
+| | |
+|---|---|
+| `discord` | opens Discord in its tab, or comes back to it. The first time the tab has a button that installs it: about 170 MB come from Discord, and need 500 MB on the disk |
+| `discord close` | ends it. Firefox goes on, and the other way round |
+| `discord report` | how it runs |
+| `discord remove` | deletes it from this PC, with its sign-in |
+
+- **Signing in**: with e-mail and password, or with the QR code and Discord on your phone. When nobody is signed in, Discord asks the browser at its start whether you are signed in there, so a page may open in Firefox. That is
+  Discord's way on every system.
+- **Keys, pointer and clipboard** work as in Firefox: F1 to F12 and the Start key stay with sildenOS, everything else goes to Discord, and there is one clipboard for all.
+- **Its own cross only hides it**, so that messages and calls still arrive: the tab goes out of sight, `discord` brings it back, `discord close` ends it. A new message is told in the corner while you do not see Discord.
+- **Links** open in Firefox, if that is installed, and only while you see Discord's tab.
+- **Files**: Discord sees `/home/downloads` and its own folder `/home/.discord`, nothing else of `/home`. To send a file, put it into `/home/downloads` first.
+- **Sound** goes through the same mixer as Firefox' sound, so both can be heard at once. A microphone is there for it as "sildenOSmic", if sildenOS has one.
+- **Calls** need datagrams (UDP). The firewall lets those of Discord out to servers in the internet, from port 1024 on, never to your own network, and lets in only answers from a server that Discord wrote to in the last
+  minute. `firewall` shows how many there are at the moment.
+- **Updates**: Discord fetches them by itself when it starts.
+- **Safety, please read this**: Discord is built on Chromium, which normally locks up the part that shows messages, pictures and pages in a "sandbox" of its own. That sandbox is made of parts of Linux that sildenOS does not have, so
+  **it is switched off**. If somebody finds a hole in Discord and sends you something that uses it, there is no second wall inside Discord: they could do all that Discord can, which is to use your Discord sign-in, read and change
+  `/home/downloads` and `/home/.discord`, listen to the microphone and use the internet. The wall around Discord is still there: it runs at the processor's lowest level with page tables of its own, and reaches no other files of yours,
+  not Firefox' passwords, not `/system`, no devices and no computers in your own network by datagrams. It does not see the other programs either, and cannot stop them; only `/tmp` is common to all of them. Whoever does not want that uses Discord in Firefox, which has the same gap, or on another PC.
+- **Not tried yet**: signing in, calls, whether its sound is heard, and the microphone. Tests go as far as the page for signing in.
+- **Not there**: video from a camera, sharing the screen, notifications outside its window, the overlay for games, acceleration by the graphics card.
+- How it is made: `src/kernel/fox.c` (installing and starting, together with Firefox and the sound), `linux.c` (the tab), `lx.c`, `lxfs.c`, `lxsock.c`, `lxwatch.c` (what it asks an operating system for), `wl.c` and `keymap.c`
+  (its window and keys). `linux.cfg` in `/system/linux` may hold `discord=` and more words for its command line, for tests. Tests: `tests/vm/discord.py` (needs the internet, signs in nowhere), `tests/vm/discfox.py` (beside Firefox), and on a PC with Linux
+  `tests/host/lx_host.sh` (the same layer as a program there) with `tests/host/lx_calls.c`, which has to say the same on Linux and on sildenOS.
+
 ## Steam
 | | |
 |---|---|
@@ -656,6 +688,7 @@ The aim: a monitor on the NVIDIA card's own connectors shows sildenOS. **This is
 | `gpu native` | the driver starts and ends, without a card |
 | `gpu native test ok` | the way with a card that is only pretended, without NVIDIA's driver. `gpu native test` alone lists what can go wrong on purpose. The real card is not touched. `gpu native test still really` ends with switching off the PC, as for a real card |
 | `gpu native look [seconds]` | the real card: start, values, end. 10 seconds without a number, 60 at most. Esc ends it |
+| `gpu native screens` | the screens on the card's own connectors show sildenOS: "Screens on the NVIDIA card" below |
 
 It needs `/system/nvidia/driver.snv` (`nvidia/build.sh`) and two programs that the card itself runs, `gsp_ga10x.bin` and `ucodes_ga10x.bin`. They belong to NVIDIA and are not part of sildenOS: `steam install nvidia` takes them from Steam's disk to `/system/nvidia`, also when NVIDIA's files were installed before.
 sildenOS compares their checksums before each use. The card must be allowed (`gpu allow`), and all that `gpu check` asks for has to be right. So far only cards with the chip GB203 are let through (RTX 5080, RTX 5070 Ti).
@@ -736,7 +769,12 @@ Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the
 - Volume and buttons of headphones (AVRCP 1.6 in `bluetooth.c`): if they set their volume themselves, sildenOS tells them how loud, and turning the wheel on them moves the volume here. The sound goes to them at full level
   only after they have said yes to a volume from here, so nothing is suddenly loud; all others get it made quieter here, as before. Play, pause, stop, louder and quieter on them work for what `play` plays. Tested with headphones written
   in Python, and sound and wheel with real AirPods Max; other real ones may do some of it differently.
-- Their microphone is always off: sildenOS does not have the way for calls (HFP). That is also why the sound stays in the good quality; other systems switch to a worse one as soon as a program listens.
+- Their microphone is off until you switch it on, for each pair, in the window DEVICES (or `devices on <number>`). Even then nothing listens and the sound stays in the good quality, until a program really records. Then the headphones go over to
+  a call: sound and microphone share one link of 16 kHz (mSBC), or 8 kHz with old ones, in mono. When the last program stops listening they go back by themselves, and music goes on. That is so on every system, as the good way (A2DP) goes in one direction only.
+  How it works (HFP 1.7, sildenOS is the phone): `bthands.h` finds the headset's line for calls (SDP, RFCOMM), answers its orders and agrees on the codec; the link itself (eSCO, or SCO) is tried in the ways the standard names, the best first. `btvoice.h` cuts
+  the voice into packets and fills lost ones from the sound before; `sbc.c` has mSBC. The voice goes over the chip's second USB interface at a fixed pace (isochronous, `xhci_voice()`), which firmware cannot do at all, so sildenOS' own driver takes the
+  chip over for it. If nothing comes in after three seconds the next way is tried, and in the end it says so. `log bluetooth` shows every order of the headset and the numbers of each call, `bluetooth report` those of the one that runs.
+  Tests: `tests/vm/bluetooth.py talks`, `talks2` (both with `-DMIC_TEST` in `src/build.lst`) and `talkown` (`-DMIC_TEST -DBT_OWN=16`), `tests/host/msbc_test.sh`, `tests/host/voice_test.sh`. Tested only with a headset written in Python so far.
 - Only what is paired gets in, and nothing counts as a key before the line is encrypted. Keys for that stand in `/system/bluetooth.cfg`; like Wi-Fi's they are readable for whoever has the disk.
 - Keyboards: a few media keys work: louder, quieter, mute.
 - Test: `tests/vm/bluetooth.py`, with a chip, keyboards, mice and headphones written in Python (what these hear is decoded by `sbcdec`, from sbc-tools) (needs python-cryptography and a QEMU with usb-redir), `tests/host/btcrypt_test.c` with the examples of the standard, and
@@ -859,7 +897,7 @@ the emulator; `--acpi file.aml` adds such tables to `run.sh`), `tests/host/touch
 pretend ACPI tables, I2C controller, touchpad and firmware driver, since the emulator has no I2C touchpad; needs iasl from
 `acpica`), `tests/vm/takeover.py` (with `tests/vm/fakefw.c`, pretend laptop firmware that keeps using the I2C buses),
 `tests/vm/live.py` (a kernel with pretend I2C hardware, fingers on it, and five kinds of firmware that is in the way),
-`tests/host/gesture_test.c` (pretend fingers), `tests/host/synaptics_test.c` (a pretend touchpad of a ThinkPad), `tests/host/gesture_feel.c` (how scrolling feels, in numbers), `tests/vm/zoom.py` (text sizes), `tests/vm/scroll.py` (smooth scrolling, measured in pictures), `tests/vm/splash.py` (the start and the zoom, in pictures), `tests/vm/select.py` (copy and paste), `tests/vm/touch.py`
+`tests/host/gesture_test.c` (pretend fingers), `tests/host/synaptics_test.c` (a pretend touchpad of a ThinkPad), `tests/host/gesture_feel.c` (how scrolling feels, in numbers), `tests/vm/zoom.py` (text sizes), `tests/vm/scroll.py` (smooth scrolling, measured in pictures), `tests/vm/splash.py` (the start and the zoom, in pictures), `tests/vm/selecting.py` (copy and paste), `tests/vm/touch.py`
 (fingers in the running system: `mouse play <file>` plays them back).
 
 ## Files and aliases
@@ -985,6 +1023,7 @@ They see `/home`, not `/src`. `python` is still the small MicroPython with silde
 | `monitor swap` | the workspaces of this screen and the next one change over |
 | `monitor both` | the same picture on all of them. In a resolution that they share, if there is a good one; otherwise, and always with a monitor that sildenOS lit itself, it is made larger or smaller for the monitor |
 | `monitor size` | the sizes each screen can have here, how many pictures a second it shows, and what the monitor lists. `monitor size 2 2560x1440` gives the second one another size, `monitor size 2 1920x1080@50` another rate too, where sildenOS drives the monitor itself (`monitor auto`). Everywhere else the firmware of the graphics card has a rate of its own for each size, and UEFI has no way to ask for another. The same choices are in `monitor window`. Code: `src/kernel/edid.c`, tests: `tests/host/edid_test.c`, `tests/vm/sizes.py` |
+| `monitor scale` | only for screens on the NVIDIA card's own connectors (below): how a size smaller than the screen's own is shown. `monitor scale 1 bars` keeps its shape, with black bars where nothing is left (from the start), `fill` stretches it over the whole screen, `real` shows it at its real size in the middle |
 | `monitor only` | only the monitor, in its own resolution; the laptop's screen is dark. Several monitors stay beside each other |
 | `monitor laptop` | only the laptop's own |
 | `monitor turn` | the laptop's own screen upside down, and back: for standing it up like a tent, or folded as a tablet. Touch turns with it, a monitor stays as it is. Also **Start+T**, quick settings (Start+A, or a finger on its button) and SETTINGS; it stays that way after a restart. There is no keyboard on the screen yet. Test: `tests/vm/turn.py` |
@@ -1003,6 +1042,22 @@ the two over. A workspace is on one screen at a time; when you ask for one that 
 **Start+M** takes the next one: beside each other, only the monitor, only the laptop, the same on both. Apart from `monitor auto` on AMD, sildenOS has no graphics driver of its own: it draws where the PC's
 firmware has lit a screen. So on other PCs a monitor at USB-C or HDMI should be plugged in when the PC starts, and when it is pulled out while it is the only one in use: Start+M. Tests: `tests/host/dcn_test.c` and `tests/host/mst_test.c` (a graphics chip and a dock on paper), `tests/host/hub_test.c` (the sensor hub), `tests/vm/monitor.py`, `tests/vm/screens.py`,
 `tests/host/stretch_test.c`, `tests/host/dock_test.c` and `tests/host/dcn_test.c`.
+
+### Screens on the NVIDIA card
+
+With NVIDIA's driver inside sildenOS (see "NVIDIA's driver inside sildenOS" above; so far for the chip GB203) the desktop can be on the card's own DisplayPort and HDMI connectors, each screen at its real resolution and rate. **It has not run on a real card yet**, only with pretended screens.
+
+| | |
+|---|---|
+| `gpu native screens` | takes the card and lights the screens on it, after a question. Then: what it does just now |
+| `gpu native screens off` | the firmware's screens again, and the card is given back |
+| `gpu native screens rate` | counts how many pictures a second each screen really gets |
+| `gpu native screens test` | the same with a card and two screens that are only pretended (5120x1440 at 240 Hz and 1920x1080 at 144 Hz), painted small at the lower edge. `test hot`, `test crash` and others go wrong on purpose |
+
+**The way back.** Leave the cable at the motherboard's connector, too. That screen shows a notice while the card's screens are used. When nobody presses Y within 15 seconds, when the last screen is pulled out, when the card gets too warm, or when the driver ends or crashes, the desktop is there again. Nothing starts by itself: after a restart sildenOS is on the firmware's screen, and `gpu native screens` lights the others as they were chosen last.
+
+**Sizes.** Each screen starts with the resolution it is made for, at its highest rate that the card accepts. `monitor size`, `monitor scale`, `res` and the Screens window change that, ask, and go back after 15 seconds without an answer. The screen's own timing stays; the card puts the smaller picture into it. 2560x1440 on a screen with 5120x1440 stands in the middle with a black bar of 1280 pixels on each side, at the full rate. What is chosen is remembered for each screen.
+While the card shows sildenOS, Steam cannot have it: Steam starts without it, or `gpu native screens off` first. A screen at the motherboard and one at the card cannot be one desktop, and screens behind a DisplayPort hub are not found yet. Files: `nvidia/show.c`, `src/kernel/show.c`. Test: `tests/vm/native_screens.py`.
 
 ## Screen speed
 
@@ -1238,7 +1293,7 @@ the search, and SETTINGS under Sound).
 
 - **What has a switch**: ways out for sound, the Bluetooth chip and everything that is paired, Wi-Fi, the network cable, keyboards, mice, the touchpad, touch on the screen, each of two screens, and the other drives (off: no longer in `/drives`; a USB
   drive is ejected). Nothing on a drive is changed. Paired headphones that are switched off are let go, turned away and not called.
-- **What has none**: the disk of sildenOS, the only screen, and what nothing uses anyway: cameras, HDMI sound. The microphone of Bluetooth headphones is listed as off and stays off, see Bluetooth.
+- **What has none**: the disk of sildenOS, the only screen, and what nothing uses anyway: cameras, HDMI sound. The microphone of Bluetooth headphones has a switch, which is off at first, see Bluetooth.
 - It asks first when it is the only keyboard, or when the test link runs over that network. When the other keyboard goes away, one that was switched off works again until there is another, unless you had said yes to that question. The receiver of a mouse, which often says that it is a keyboard too, only counts as another one when somebody has typed on it.
 - Two USB keyboards of the same model count as one, also two mice.
 - **Safe mode and the installer take no notice** of what was switched off: press S at the splash screen, then everything is on. The list is `/system/devices.cfg`; deleting it switches all of that on again.
@@ -1306,7 +1361,7 @@ GitHub does the rest (`.github/workflows/release.yml`): it builds the ISO, start
   makes it work on ordinary PCs. The price: one program on the screen at a time (its helpers run beside it, `src/kernel/smp.c`), no memory protection between programs.
   The Wi-Fi driver (`src/kernel/wifi.c`) is ported from Linux mt76.
 
-Tests: `tests/vm/web.py` (the browser), `tests/vm/js.py` (JavaScript; `tests/data/js/*.txt` are Chrome's answers), `tests/vm/linux.py`, `tests/vm/e2e.py`, `tests/vm/extra.py`, `tests/vm/net.py` (needs root and openssl), `tests/vm/firewall.py` (needs root), `tests/vm/new11.py`, `tests/vm/sleep.py`, `tests/vm/kbd.py`, `tests/vm/mouse.py`, `tests/vm/hang.py`, `tests/vm/battery.py`, `tests/vm/fan.py`, `tests/vm/cores.py`, `tests/vm/lag.py`, `tests/vm/zoom.py`, `tests/vm/select.py`, `tests/vm/touch.py`, `tests/vm/takeover.py`. They reset the virtual machine.
+Tests: `tests/vm/web.py` (the browser), `tests/vm/js.py` (JavaScript; `tests/data/js/*.txt` are Chrome's answers), `tests/vm/linux.py`, `tests/vm/e2e.py`, `tests/vm/extra.py`, `tests/vm/net.py` (needs root and openssl), `tests/vm/firewall.py` (needs root), `tests/vm/new11.py`, `tests/vm/sleep.py`, `tests/vm/kbd.py`, `tests/vm/mouse.py`, `tests/vm/hang.py`, `tests/vm/battery.py`, `tests/vm/fan.py`, `tests/vm/cores.py`, `tests/vm/lag.py`, `tests/vm/zoom.py`, `tests/vm/selecting.py`, `tests/vm/touch.py`, `tests/vm/takeover.py`. They reset the virtual machine.
 **A fast PC for the tests**: `tools/testpc.sh setup` makes one of any Linux with KVM, also of Ubuntu inside Windows (WSL 2, started as root). It installs the packages, fetches the source and
 builds it; `tools/testpc.sh go main a:smoke,tiles b:lx` then builds the newest source and runs tests side by side, each letter in a copy of its own. Without words after it, it says what else it does.
 

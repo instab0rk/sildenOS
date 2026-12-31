@@ -2,6 +2,7 @@
  *     gpu native              both parts are started and ended on a helper core. No device is touched
  *     gpu native look [s]     the core of it takes the real card, the one in pass.cfg, reads its name, temperature and power, and gives it back. No picture
  *     gpu native test <what>  the same way without NVIDIA's driver, with a card that is only pretended, and something goes wrong on purpose. "really" behind it: as if the card were real, up to switching off the PC
+ *     gpu native screens      the same as look, but without an end: the screens on the card's own connectors show sildenOS (show.c), until "gpu native screens off", or until something is not right. The firmware's screens are the way back
  * Nothing of this ever starts by itself. Three cores take part:
  *  - the driver has one for itself (work). It asks here for memory, for what the card may reach (pass.c: the IOMMU's table starts empty), and for the card's settings.
  *  - the guard has another one. It is there before the driver, never asks the driver for anything, and only reads what that writes down (Seen). At the limit, or when no value came for 3 seconds, or when something takes too long,
@@ -18,7 +19,7 @@ u64 rdtsc_(void); void random_bytes(void *p, int n), pause_(void); i64 zstd_unpa
 enum { START = 10, PATIENCE = 5, FINISH = 8, SILENT = 3, WATTS = 150 };       /* seconds: how long the start may take before the end is asked for; then how long until the card is cut off; the end; without a value. Without load it needs 10 to 50 W */
 static struct { u8 *at; u64 size; const Drv *d; volatile int step, result; u64 t0, t1, t2; } N;
 /* one card: what is asked of it (c), what is seen of it (s) */
-static struct { Card c; Seen s; int real, card, limit, id, core; volatile int run, done, want, cut, over; volatile u64 beat, main; const char *volatile why; char text[120], late[120]; u8 *file[2]; u32 size[2]; } J; static int broken, leak;
+static struct { Card c; Seen s; int real, how, live, stands, result, guard, card, limit, id, core; volatile int run, done, want, cut, over; volatile u64 beat, main; u64 t0, cut_at, dog; const char *volatile why; char text[120], late[120]; u8 *file[2]; u32 size[2]; } J; static int broken, leak;
 static const struct { const char *name, *sum; u32 size; } F[2] = { { "gsp_ga10x.bin", "db14c665049472a75bc2f1f1ba8f96345da76188aa9debc287c694445a3f19f2", 18278552 }, { "ucodes_ga10x.bin", "bbd68cb1b51f074e2d91107ed3dd10e813bbeadc6947859690f92331625cf58c", 56128512 } };      /* the program of the card's own processor, and its helpers. They are NVIDIA's and not part of sildenOS */
 
 /* ---- what the driver may ask for ---- */
@@ -58,11 +59,13 @@ int nv_keep(void) {
 
 /* ---- the driver's core ---- */
 static int work(void *a) { N.step = 1; N.t0 = a_ns(); N.result = N.d->start(); N.t1 = a_ns(); N.step = 2; if (!N.result) N.d->stop(); N.t2 = a_ns(); N.step = 3; return 0; }
-static int card_work(void *a) { int r = N.d->look(&J.c, &J.s); J.done = 1; return r; }
+u64 cr3_(void); void cr3_set(u64);      /* show.c changes how the card's window is reached, and only the main core hears of that at once: whoever drives the card begins with a clean slate */
+static int card_work(void *a) { int r; cr3_set(cr3_()); r = N.d->look(&J.c, &J.s); J.done = 1; return r; }
 
 /* ---- the guard's core ---- */
 static void ask_end(const char *why) { if (!J.want) { J.why = why; J.want = 1; klog("nvidia: the end is asked for: %s\n", why); } }
-static void cut_off(const char *why) { u64 t = ticks_ms(); if (J.cut) return; J.cut = 1; J.why = why; J.want = 1; klog("nvidia: THE CARD IS CUT OFF: %s\n", why); pass_quiet(); klog("nvidia: it reaches nothing any more, after %d ms\n", (int)(ticks_ms() - t)); }
+int xchg_(volatile int *p, int v);      /* the main core may see it in the same moment as the guard */
+static void cut_off(const char *why) { u64 t = ticks_ms(); if (xchg_(&J.cut, 1)) return; J.why = why; J.want = 1; klog("nvidia: THE CARD IS CUT OFF: %s\n", why); pass_quiet(); klog("nvidia: it reaches nothing any more, after %d ms\n", (int)(ticks_ms() - t)); }
 static int guard(void *a) {
     u64 t0 = ticks_ms(), since = t0, asked = 0, good = 0, t, w, x; int was = N_IDLE, s; u32 n = 0; J.main = t0; J.core = thread_id();
     for (;; udelay(10000)) { J.beat = t = ticks_ms(); if (J.over) return 0; if (!J.run || J.cut) continue; s = J.s.step; if (s != was) was = s, since = t; if (J.want && !asked) asked = t;
@@ -72,7 +75,7 @@ static int guard(void *a) {
         if (n && J.s.temp >= J.limit && !J.want) { snprintf(J.text, sizeof J.text, "%d degrees", J.s.temp); ask_end(J.text); } if (J.s.watt >= WATTS && !J.want) { snprintf(J.text, sizeof J.text, "it takes %d W without any load", J.s.watt); ask_end(J.text); }
         if (s < N_START) { if (t - since > 20000) cut_off("NVIDIA's driver stands still before the start of the card"); }
         else if (s == N_START) { if (t - since > START * 1000) ask_end("the start takes too long, and nobody knows the temperature yet"); if (t - since > (START + PATIENCE) * 1000) cut_off("the start of the card does not come to an end"); }
-        else if (s == N_RUN) { if (!good) good = since; if (t > good && t - good > SILENT * 1000) ask_end("no temperature for 3 seconds"); if (t - since > (u64)(J.c.seconds + 5) * 1000) ask_end("it takes longer than it should"); if (asked && t - asked > FINISH * 1000) cut_off("NVIDIA's driver does not end"); }
+        else if (s == N_RUN) { if (!good) good = since; if (t > good && t - good > SILENT * 1000) ask_end("no temperature for 3 seconds"); if (J.c.seconds && t - since > (u64)(J.c.seconds + 5) * 1000) ask_end("it takes longer than it should"); if (asked && t - asked > FINISH * 1000) cut_off("NVIDIA's driver does not end"); }
         else if (s == N_END && t - since > FINISH * 1000) cut_off("NVIDIA's driver does not let go of the card");
         if (t > J.main && t - J.main > 10000) ask_end("sildenOS itself does not go on"); }
 }
@@ -80,23 +83,64 @@ static int guard(void *a) {
 /* ---- the main core ---- */
 int nv_card(void) { return J.run && J.real && J.s.touched && !J.s.clean; }    /* for the end of the PC (gpu_dirty) */
 static void unload(void) { int i; for (i = 0; i < 2; i++) if (J.file[i]) { if (!J.cut && !pass_own_shy()) page_free(J.file[i], J.size[i] + 4096); J.file[i] = 0; } }
-/* one card, from the start to the end. how 0: the real one; 1: the way that the real one goes, with another device; 2: pretended. 1: it was given back */
-static int go(int how, const char *play, int secs, int really, char *why, int wn) {
-    int g, k, last = -1, stands = 0, clean, fine; u32 n = 0; u64 t0, t, cut = 0, dog = 0; char say[160] = ""; if (cores() < 3) { snprintf(why, wn, "this needs three cores: one for the driver, one for the guard, one for sildenOS"); return -1; } if (N.step == 1 || N.step == 2 || (broken && how < 2)) { snprintf(why, wn, "the driver stands still since an earlier try. Restart the PC first"); return -1; }
-    memset(&J, 0, sizeof J); J.real = !how || really; J.limit = gpu_limit(); J.card = how < 2 || (pass_wanted(0) && !pass_vendor(0x10de)); if (!load(why, wn) || (how < 2 && !(fetch(0, why, wn) && fetch(1, why, wn)))) { unload(); return -1; }
-    if ((g = spawn(guard, 0)) < 0) { unload(); snprintf(why, wn, "no core is free for the guard"); return -1; } for (t0 = ticks_ms(); !J.beat && ticks_ms() - t0 < 2000;) getkey(1); if (!J.beat) { J.over = 1; task_stop(g); unload(); snprintf(why, wn, "the guard does not start"); return -1; }
-    if (J.card) { if (!pass_own(why, wn)) { J.over = 1; task_join(g); unload(); return -1; } pass_own_card(&J.c.bdf, &J.c.id, &J.c.sub, J.c.window, J.c.size); } J.c.seconds = secs; snprintf(J.c.play, sizeof J.c.play, "%s", play); J.s.watt = -1; if (J.real) gpu_used(1);
-    klog("nvidia: the guard is on core %d, %d degrees and %d W at most, %d s for the start\n", J.core, J.limit, WATTS, START); J.main = t0 = ticks_ms(); if ((J.id = spawn(card_work, 0)) < 0) J.done = 1, snprintf(why, wn, "no core is free for the driver"); J.run = 1;
-    for (;;) { Key q = getkey(J.s.step == N_RUN ? 20 : 1); J.main = t = ticks_ms(); pass_poll(); if (J.real && t - dog > 5000) dog = t, BS->SetWatchdogTimer(60, 0x10002, 0, 0);      /* sildenOS hangs for good: the guard ends it, then the firmware restarts the PC */
-        if (q.key == K_ESC || q.ch == 'q' || q.ch == 3 || (q.ctrl && q.ch == 'c')) ask_end("you said so");
-        if (t > J.beat && t - J.beat > 3000 && !J.cut) cut_off("the guard itself stands still"); if (J.s.step != last) { last = J.s.step; if (last == N_START) set_status(C_TEXT, "The card is started ..."); if (last == N_END) set_status(C_TEXT, "The card is given back ..."); redraw(); }
-        if (J.s.count != n) { if (!n) printf(T_SUB "%s. Esc ends it." T_TEXT "\n", J.s.name[0] ? J.s.name : "The card answers"); if (n / 4 != J.s.count / 4 || !n) printf("%5d s  %4d\xc2\xb0""C  %4d W\n", (int)((t - t0) / 1000), J.s.temp, J.s.watt), redraw(); n = J.s.count; if (n > 8 && !strcmp(play, "busy") && !J.want) { klog("nvidia: a test: the main core is busy for 14 s\n"); while (ticks_ms() - t < 14000) pause_(); } }
-        if (J.id < 0 || task_done(J.id)) break; if (J.cut) { if (!cut) cut = t; if (t - cut > 3000) { stands = 1; break; } } }
-    if (J.id >= 0) { if (stands) task_stop(J.id); k = task_join(J.id); if (k == -1000) broken = 1; } else k = 1; if (dog) BS->SetWatchdogTimer(0, 0, 0, 0); if (stands || !J.done) broken = 1; J.over = 1; for (t = ticks_ms(); !task_done(g) && ticks_ms() - t < 2000;) getkey(1); if (task_done(g)) task_join(g); else task_stop(g);
-    clean = !J.cut && J.done && (!J.s.touched || J.s.clean); if (J.why) snprintf(say, sizeof say, "%s", J.why); fine = clean || (how == 2 && !J.real && strcmp(play, "dirty")); pass_own_end(fine); if (J.cut || pass_own_shy()) leak += 1; J.run = 0; unload(); set_status(C_TEXT, "Ready");
+/* One card. how 0: the real one; 1: the way that the real one goes, with another device; 2: pretended; really: as if it were real. show: where the screens are to be. First it is started (0: that did not work, and why says it), then step_ is called again and again until it says 0, then finish_ */
+static int start_(int how, const char *play, int secs, int really, Show *show, char *why, int wn) {
+    int g; u64 t0; if (cores() < 3) { snprintf(why, wn, "this needs three cores: one for the driver, one for the guard, one for sildenOS"); return 0; } if (J.live) { snprintf(why, wn, "the driver runs already: gpu native screens"); return 0; } if (N.step == 1 || N.step == 2 || (broken && how < 2)) { snprintf(why, wn, "the driver stands still since an earlier try. Restart the PC first"); return 0; }
+    memset(&J, 0, sizeof J); J.how = how; J.real = !how || really; J.limit = gpu_limit(); J.card = how < 2 || (pass_wanted(0) && !pass_vendor(0x10de)); if (!load(why, wn) || (how < 2 && !(fetch(0, why, wn) && fetch(1, why, wn)))) { unload(); return 0; }
+    if ((g = spawn(guard, 0)) < 0) { unload(); snprintf(why, wn, "no core is free for the guard"); return 0; } for (t0 = ticks_ms(); !J.beat && ticks_ms() - t0 < 2000;) getkey(1); if (!J.beat) { J.over = 1; task_stop(g); unload(); snprintf(why, wn, "the guard does not start"); return 0; }
+    if (J.card) { if (!pass_own(why, wn)) { J.over = 1; task_join(g); unload(); return 0; } pass_own_card(&J.c.bdf, &J.c.id, &J.c.sub, J.c.window, J.c.size); } J.guard = g; J.c.seconds = secs; J.c.show = show; snprintf(J.c.play, sizeof J.c.play, "%s", play); J.s.watt = -1; if (J.real) gpu_used(1);
+    klog("nvidia: the guard is on core %d, %d degrees and %d W at most, %d s for the start\n", J.core, J.limit, WATTS, START); J.main = J.t0 = ticks_ms(); J.live = 1; if ((J.id = spawn(card_work, 0)) < 0) J.done = 1, snprintf(why, wn, "no core is free for the driver"); J.run = 1; return 1;
+}
+/* the main core lives. If sildenOS hangs for good, the guard ends the card, and then the firmware restarts the PC */
+void nv_beat(void) { u64 t; if (!J.live) return; J.main = t = ticks_ms(); if (J.real && t - J.dog > 5000) J.dog = t, BS->SetWatchdogTimer(60, 0x10002, 0, 0); }
+static int step_(void) {
+    u64 t = ticks_ms(); nv_beat(); pass_poll(); if (t > J.beat && t - J.beat > 3000 && !J.cut) cut_off("the guard itself stands still"); if (J.id < 0) return 0; if (task_done(J.id)) { if (!J.done) cut_off("NVIDIA's driver has crashed"); return 0; } if (J.cut) { if (!J.cut_at) J.cut_at = t; if (t - J.cut_at > 3000) { J.stands = 1; return 0; } } return 1; }
+/* say: how it went, for people. 1: the card was given back */
+static int finish_(char *say, int n) {
+    int k, clean, fine; u64 t; if (J.id >= 0) { if (J.stands) task_stop(J.id); k = task_join(J.id); if (k == -1000) broken = 1; } else k = 1; J.result = k; if (J.dog) BS->SetWatchdogTimer(0, 0, 0, 0); if (J.stands || !J.done) broken = 1; J.over = 1; for (t = ticks_ms(); !task_done(J.guard) && ticks_ms() - t < 2000;) BS->Stall(1000); if (task_done(J.guard)) task_join(J.guard); else task_stop(J.guard);
+    clean = !J.cut && J.done && (!J.s.touched || J.s.clean); snprintf(say, n, "%s", J.why ? J.why : ""); fine = clean || (J.how == 2 && !J.real && strcmp(J.c.play, "dirty")); pass_own_end(fine); if (J.cut || pass_own_shy()) leak += 1; J.run = J.live = 0; unload(); set_status(C_TEXT, "Ready");
     klog("nvidia: %s, result %d, %u values, its own limit is %d W, %d bytes of the driver did not come back, %d functions are lacking%s%s\n", clean ? "the card was given back" : "the card was NOT given back", k, J.s.count, J.s.most, J.s.left, N.d->lacking(), leak ? ", memory was given up" : "", J.s.touched ? "" : ", the card was never started");
-    if (say[0]) printf(J.cut ? T_BAD "The card was cut off: %s." T_TEXT "\n" : T_GW "It was ended: %s." T_TEXT "\n", say); if (k && J.s.why[0]) printf(T_BAD "%s." T_TEXT "\n", J.s.why);
-    if (J.real) { if (clean) gpu_used(0); else gpu_lost(say[0] ? say : "NVIDIA's driver did not end the card properly"); } if (clean) printf(T_OK "The card was given back%s." T_TEXT "%s\n", J.s.touched ? "" : ", it was never started", how == 2 ? " It was only pretended." : ""); else printf(T_BAD "The card was not given back properly.%s" T_TEXT "\n", J.real ? " Switch the PC off, wait 30 seconds, and switch it on again." : ""); why[0] = 0; return clean && !k && !J.want;
+    if (J.real) { if (clean) gpu_used(0); else gpu_lost(say[0] ? say : "NVIDIA's driver did not end the card properly"); } return clean;
+}
+static void ended_(int clean, const char *say) {
+    if (say[0]) printf(J.cut ? T_BAD "The card was cut off: %s." T_TEXT "\n" : T_GW "It was ended: %s." T_TEXT "\n", say); if (J.result && J.s.why[0]) printf(T_BAD "%s." T_TEXT "\n", J.s.why);
+    if (clean) printf(T_OK "The card was given back%s." T_TEXT "%s\n", J.s.touched ? "" : ", it was never started", J.how == 2 ? " It was only pretended." : ""); else printf(T_BAD "The card was not given back properly.%s" T_TEXT "\n", J.real ? " Switch the PC off, wait 30 seconds, and switch it on again." : ""); }
+static void steps_said(int *last) { if (J.s.step != *last) { *last = J.s.step; if (*last == N_START) set_status(C_TEXT, "The card is started ..."); if (*last == N_END) set_status(C_TEXT, "The card is given back ..."); redraw(); } }
+/* from the start to the end, without pictures. 1: it was given back, and nothing was wrong */
+static int go(int how, const char *play, int secs, int really, char *why, int wn) {
+    int last = -1, clean; u32 n = 0; char say[160]; if (!start_(how, play, secs, really, 0, why, wn)) return -1;
+    for (;;) { u64 t; Key q = getkey(J.s.step == N_RUN ? 20 : 1); if (q.key == K_ESC || q.ch == 'q' || q.ch == 3 || (q.ctrl && q.ch == 'c')) ask_end("you said so"); if (!step_()) break; steps_said(&last); t = ticks_ms();
+        if (J.s.count != n) { if (!n) printf(T_SUB "%s. Esc ends it." T_TEXT "\n", J.s.name[0] ? J.s.name : "The card answers"); if (n / 4 != J.s.count / 4 || !n) printf("%5d s  %4d\xc2\xb0""C  %4d W\n", (int)((t - J.t0) / 1000), J.s.temp, J.s.watt), redraw(); n = J.s.count; if (n > 8 && !strcmp(play, "busy") && !J.want) { klog("nvidia: a test: the main core is busy for 14 s\n"); while (ticks_ms() - t < 14000) pause_(); } } }
+    clean = finish_(say, sizeof say); ended_(clean, say); why[0] = 0; return clean && !J.result && !J.want;
+}
+
+/* ---- the screens on the card's own connectors. All of the above, but behind sildenOS's back: nv_tick() comes from getkey() ---- */
+Show *cards_show(void); int cards_begin(char *why, int wn), cards_on(void), cards_plugged(void), cards_rate(void), cards_play(int which, int on); void cards_end(void), cards_tick(void), monitor_save(void); int monitor_list(void); int keep_it(int secs); static int busy_; static char last_say[160]; static int last_clean;
+int nv_goes(void) { return J.live && !J.want && !J.cut && !J.done && J.s.step == N_RUN; } int nv_real(void) { return J.how < 2; } int nv_held(void) { return J.live; } void nv_stop(const char *why) { ask_end(why); }
+/* 1: it has ended now */
+int nv_tick(void) {
+    if (!J.live || !J.c.show || busy_) return 0; busy_ = 1; if (cards_on() && !nv_goes()) { cards_end(); last_clean = 0; } if (!nv_goes()) J.c.show->gone = 1;
+    if (!step_()) { last_clean = finish_(last_say, sizeof last_say); busy_ = 0; klog("cards: ended: %s\n", last_say); if (!last_clean) set_status(C_BAD, "The graphics card was not given back: %s", last_say[0] ? last_say : J.s.why), notify(C_BAD, "", "Graphics card", "Its screens are off: %s. Switch the PC off for 30 seconds", last_say[0] ? last_say : J.s.why);
+        else if (last_say[0] && strcmp(last_say, "you said so")) set_status(C_GW, "The graphics card's screens are off: %s", last_say), notify(C_GW, "", "Graphics card", "Its screens are off: %s", last_say); redraw(); return 1; }
+    busy_ = 0; cards_tick(); return 0;
+}
+/* before the PC goes off, and when somebody wants it: everything back, however long it takes (the guard sees to it that it is not long) */
+void nv_bye(void) { u64 t = ticks_ms(); if (!J.live || !J.c.show) return; ask_end("you said so"); while (J.live && ticks_ms() - t < 25000) { nv_tick(); BS->Stall(1000); } }
+/* is everything there that a real card needs? Says what is not */
+static int native_ready(void) { if (!gpu_may()) return 0; if (!pass_vendor(0x10de)) { printf(T_BAD "The device in /system/linux/pass.cfg is no NVIDIA card." T_TEXT "\n"); return 0; } if (pass_own_check()) { printf(T_BAD "This PC is not ready for it." T_TEXT " " T_HI "gpu check" T_TEXT " says more.\n"); return 0; } if (pass_chip() >> 24 != 0x2C) { printf(T_BAD "So far this is only for cards with the chip GB203 (RTX 5080 and 5070 Ti)." T_TEXT "\n"); return 0; } return 1; }
+static int screens(int c, char **v) {                                         /* gpu native screens [off | rate | test [how] | plug n | unplug n] */
+    static const char *const how[] = { "ok", "hot", "fire", "power", "silent", "still", "crash", "slow", "keep", "dirty", "narrow", "rigid", "refuse", "late" }; const char *x = c > 3 ? v[3] : "", *p = "ok"; int test = !strcmp(x, "test"), i, last = -1; char why[300], *a; Show *S;
+    if (J.live && !J.c.show) { printf("The driver is busy.\n"); return 1; }
+    if (J.live) { if (!strcmp(x, "off")) { nv_bye(); ended_(last_clean, !strcmp(last_say, "you said so") ? "" : last_say); return !last_clean; } if (!strcmp(x, "rate")) return !cards_rate();
+        if (J.how == 2 && c > 4) { if (!strcmp(x, "plug") || !strcmp(x, "unplug")) return !cards_play(atoi(v[4]) - 1, x[0] == 'p'); if (!strcmp(x, "play")) { snprintf(J.c.play, sizeof J.c.play, "%s", v[4]); return 0; } }
+        printf("%s, %d\xc2\xb0""C, %d W. ", J.s.name, J.s.temp, J.s.watt); printf(cards_on() ? "Its screens show sildenOS.\n" : "It shows nothing yet.\n"); printf(T_SUB "gpu native screens off    the firmware's screens again\ngpu native screens rate   counts how many pictures a second they really show\nmonitor size, monitor scale, monitor window   sizes, rates, and how a smaller size is shown" T_TEXT "\n"); return 0; }
+    if (!strcmp(x, "off")) { printf("They are off.\n"); return 0; } if (test && c > 4) { for (i = 0; i < (int)(sizeof how / sizeof *how) && strcmp(v[4], how[i]); i++); if (i == (int)(sizeof how / sizeof *how)) { printf("usage: gpu native screens test"); for (i = 0; i < (int)(sizeof how / sizeof *how); i++) printf("%s %s", i ? " |" : "", how[i]); printf("\n"); return 1; } p = how[i]; } else if (*x && !test) { printf("usage: gpu native screens [off | rate | test]\n"); return 1; }
+    if (!test) { if (!native_ready()) return 1; printf("NVIDIA's driver takes the card inside sildenOS itself and lights the screens on the card's own connectors. This is new: stay beside the PC, and save your work first. Leave the cable at the motherboard: its screen is the way back.\nWhen the new picture is good, press Y within 15 seconds; without an answer everything comes back to this screen. The card ends at %d W or %d degrees.\n", WATTS, gpu_limit()); a = read_line(T_HI "Start it? (y/n) "); if (*a != 'y' && *a != 'Y') { printf("Nothing was done.\n"); return 0; } }
+    S = cards_show(); last_say[0] = 0; busy_ = 1; if (test) { void fb_view(u64 *at, int *w, int *h, int *pitch); fb_view(&S->view, &S->vw, &S->vh, &S->vpitch); } if (!start_(test ? 2 : 0, test ? p : "", 0, 0, S, why, sizeof why)) { busy_ = 0; printf(T_BAD "That does not work: %s." T_TEXT "\n", why); return 1; } busy_ = 0;
+    while (J.live && !S->ready && !(J.s.step == N_RUN && S->why[0])) { Key q = getkey(5); if (q.key == K_ESC || q.ch == 3 || (q.ctrl && q.ch == 'c')) ask_end("you said so"); steps_said(&last); } if (!J.live) { ended_(last_clean, last_say); return 1; }
+    if (!S->ready) { printf(T_BAD "%s." T_TEXT "\n", S->why); goto back; } printf("%s, %d\xc2\xb0""C, %d W, %d of its %d ways out have a screen.\n", J.s.name, J.s.temp, J.s.watt, cards_plugged(), S->n); redraw(); if (!cards_begin(why, sizeof why)) { printf(T_BAD "%s." T_TEXT "\n", why); goto back; }
+    monitor_list(); if (!keep_it(15)) { if (J.live) printf(T_GW "Nobody said that it is good." T_TEXT "\n"); goto back; } if (!J.live || !cards_on()) goto back; monitor_save(); printf(T_OK "The graphics card shows sildenOS now." T_TEXT " " T_HI "gpu native screens off" T_TEXT " goes back. Sizes and rates: " T_HI "monitor size" T_TEXT ", or Start+Shift+M\n"); return 0;
+back: nv_bye(); ended_(last_clean, !strcmp(last_say, "you said so") ? "" : last_say); return 1;
 }
 static int without(void) {
     char why[200]; int id, k; u64 t = ticks_ms(); static int stuck; if (stuck || broken) { printf("The driver stands still since an earlier try. Restart the PC first.\n"); return 1; } if (cores() < 2) { printf("This needs more than one core.\n"); return 1; }
@@ -109,11 +153,12 @@ static int without(void) {
 }
 int nv_try(int c, char **v) {                                                 /* gpu native ... */
     static const char *const how[] = { "ok", "hot", "fire", "power", "silent", "still", "crash", "stuck", "slow", "keep", "dirty", "guard", "busy", "attach" }; enum { NHOW = sizeof how / sizeof *how }; char why[300]; int i, r; const char *x = c > 2 ? v[2] : ""; if (!*x) return without();
-    if (vm_running() || gpu_on()) { if (!gpu_busy()) printf("Steam or Firefox has the virtual machine just now. Close it first.\n"); return 1; } if (sys.installer || sys.readonly) { printf("This needs an installed sildenOS.\n"); return 1; }
-    if (!strcmp(x, "look")) { char *a; if (!gpu_may()) return 1; if (!pass_vendor(0x10de)) { printf(T_BAD "The device in /system/linux/pass.cfg is no NVIDIA card." T_TEXT "\n"); return 1; } if (pass_own_check()) { printf(T_BAD "This PC is not ready for it." T_TEXT " " T_HI "gpu check" T_TEXT " says more.\n"); return 1; } if (pass_chip() >> 24 != 0x2C) { printf(T_BAD "So far this is only for cards with the chip GB203 (RTX 5080 and 5070 Ti)." T_TEXT "\n"); return 1; }
+    if (!J.live && (vm_running() || gpu_on())) { if (!gpu_busy()) printf("Steam or Firefox has the virtual machine just now. Close it first.\n"); return 1; } if (sys.installer || sys.readonly) { printf("This needs an installed sildenOS.\n"); return 1; }
+    if (!strcmp(x, "screens")) return screens(c, v); if (J.live) { printf("The driver runs already: gpu native screens\n"); return 1; }
+    if (!strcmp(x, "look")) { char *a; if (!native_ready()) return 1;
         printf("NVIDIA's driver takes the card inside sildenOS itself, without a Linux, reads its name, temperature and power, and gives it back. No picture, no load. This is new: stay beside the PC, and save your work first.\nThe power limit cannot be lowered this way yet; the card ends at %d W or %d degrees.\n", WATTS, gpu_limit()); a = read_line(T_HI "Start it? (y/n) "); if (*a != 'y' && *a != 'Y') { printf("Nothing was done.\n"); return 0; }
         i = c > 3 ? atoi(v[3]) : 10; r = go(0, "", i < 2 ? 2 : i > 60 ? 60 : i, 0, why, sizeof why); goto end; }
     if (!strcmp(x, "test")) { for (i = 0; i < NHOW && (c < 4 || strcmp(v[3], how[i])); i++); if (i < NHOW) { if (!strcmp(how[i], "attach")) { if (!pass_wanted(0) || pass_vendor(0x10de)) { printf("attach is for a device in pass.cfg that is no NVIDIA card.\n"); return 1; } if (pass_own_check()) return 1; r = go(1, "", 3, 0, why, sizeof why); } else r = go(2, how[i], strcmp(how[i], "busy") ? 8 : 16, c > 4 && !strcmp(v[4], "really"), why, sizeof why); goto end; } }
-    printf("usage: gpu native                  NVIDIA's driver starts and ends inside sildenOS, without a card\n       gpu native look [seconds]   it takes the card, reads its values and gives it back\n       gpu native test"); for (i = 0; i < NHOW; i++) printf("%s %s", i ? " |" : "", how[i]); printf("      with a card that is only pretended\n       gpu native test still really     and the PC is really switched off\n"); return 1;
+    printf("usage: gpu native                  NVIDIA's driver starts and ends inside sildenOS, without a card\n       gpu native look [seconds]   it takes the card, reads its values and gives it back\n       gpu native screens [off]    the screens on its own connectors show sildenOS\n       gpu native test"); for (i = 0; i < NHOW; i++) printf("%s %s", i ? " |" : "", how[i]); printf("      with a card that is only pretended\n       gpu native test still really     and the PC is really switched off\n"); return 1;
 end: if (r < 0) printf(T_BAD "That does not work: %s." T_TEXT "\n", why); return r != 1;
 }

@@ -322,7 +322,7 @@ void smp_stop(void) {                                                       /* b
 /* ---- for programs ---- */
 static struct { void (*fn)(void *, int); void *arg; volatile int next; int n; } P; static volatile int p_on; static int p_depth, p_limit;
 static int p_help(void *a) { int i; while ((i = xadd_(&P.next, 1)) < P.n) P.fn(P.arg, i); return 0; }
-static void breathe(void) { static u64 last; u64 t; smp_serve(); check_break(); if ((t = ticks_ms()) - last > 250) { last = t; if (!sys.safemode) { acpi_tick(); thermal_tick(); } } }
+static void breathe(void) { static u64 last; u64 t; smp_serve(); check_break(); if ((t = ticks_ms()) - last > 250) { last = t; if (!sys.safemode) { void nv_beat(void); nv_beat(); acpi_tick(); thermal_tick(); } } }
 void parallel(void (*fn)(void *arg, int i), void *arg, int n) {
     Task *k[MAXT]; int i, m, whole = p_limit < 0, bad = 0;
     if (n < 2 || me() || p_on || !start() || p_limit == 1) { for (i = 0; i < n; i++) { fn(arg, i); if (!me()) breathe(); } return; }

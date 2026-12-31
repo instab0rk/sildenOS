@@ -19,6 +19,7 @@ kernel/vm.c
 kernel/pass.c
 kernel/gpu.c
 kernel/nv.c
+kernel/show.c
 kernel/fatmap.c
 kernel/disk.c
 kernel/vmdev.c
@@ -33,6 +34,7 @@ kernel/lxfs.c
 kernel/lx.c
 kernel/claude.c
 kernel/lxsock.c
+kernel/lxwatch.c
 kernel/wl.c
 kernel/fox.c
 kernel/login.c
@@ -97,6 +99,7 @@ kernel/zip.c
 kernel/power.c
 kernel/synaptics.c
 kernel/kbd.c
+kernel/keymap.c
 kernel/usbhid.c
 kernel/usbport.c
 kernel/btcrypt.c
@@ -105,6 +108,7 @@ kernel/fpmatch.c
 kernel/fingerprint.c
 kernel/btusb.c
 kernel/bluetooth.c
+kernel/micstub.c
 kernel/sbc.c
 kernel/fold.c
 kernel/hub.c
