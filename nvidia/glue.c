@@ -1,9 +1,8 @@
 /* The layer between NVIDIA's open kernel modules (nv-kernel.o, nv-modeset-kernel.o: the parts that know nothing of Linux) and sildenOS. In Linux, kernel-open/nvidia/ and kernel-open/nvidia-modeset/ do this.
- * What is not here yet says its name when the driver asks for it (build.sh makes those). Nothing in here touches a device. */
+ * What is not here yet says its name when the driver asks for it (build.sh makes those). Nothing in here touches a device: that is card.c. */
 #include <stdarg.h>
-#include <stddef.h>
-#include "../src/kernel/nvapi.h"
-typedef unsigned long long u64; typedef unsigned u32; typedef unsigned short u16; typedef unsigned char u8; static const Api *A;
+#include "glue.h"
+typedef unsigned long long u64; typedef unsigned u32; typedef unsigned short u16; typedef unsigned char u8; const Api *A; int who, spins;
 enum { OK = 0, NO_MEMORY = 0x51, AGAIN = 0x66 };                            /* nvstatuscodes.h */
 void *memcpy(void *d, const void *s, size_t n) { void *r = d; asm volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(n) :: "memory"); return r; } void *memset(void *d, int c, size_t n) { void *r = d; asm volatile("rep stosb" : "+D"(d), "+c"(n) : "a"(c) : "memory"); return r; }
 void *memmove(void *d, const void *s, size_t n) { if ((u8 *)d <= (u8 *)s || (u8 *)d >= (u8 *)s + n) return memcpy(d, s, n); while (n--) ((u8 *)d)[n] = ((u8 *)s)[n]; return d; } int memcmp(const void *a, const void *b, size_t n) { const u8 *x = a, *y = b; for (; n; n--, x++, y++) if (*x != *y) return *x - *y; return 0; }
@@ -30,7 +29,7 @@ static int format(char *d, size_t n, const char *f, va_list a) {
         text: if (!left) for (; w > len; w--) out(d, n, &k, ' '); for (i = 0; i < len; i++) out(d, n, &k, s[i]); for (; w > len; w--) out(d, n, &k, ' '); }
     if (n) d[k < n ? k : n - 1] = 0; return (int)k;
 }
-static void sayv(const char *f, va_list a) { char t[400]; size_t n; format(t, sizeof t, f, a); n = strlen(t); while (n && t[n - 1] == '\n') t[--n] = 0; if (n) A->say(t); } static void say(const char *f, ...) { va_list a; va_start(a, f); sayv(f, a); va_end(a); }
+static void sayv(const char *f, va_list a) { char t[400]; size_t n; format(t, sizeof t, f, a); n = strlen(t); while (n && t[n - 1] == '\n') t[--n] = 0; if (n) A->say(t); } void say(const char *f, ...) { va_list a; va_start(a, f); sayv(f, a); va_end(a); }
 int os_vsnprintf(char *d, u32 n, const char *f, va_list a) { return format(d, n, f, a); } int os_snprintf(char *d, u32 n, const char *f, ...) { va_list a; int r; va_start(a, f); r = format(d, n, f, a); va_end(a); return r; }
 int nv_printf(u32 level, const char *f, ...) { va_list a; va_start(a, f); sayv(f, a); va_end(a); return 0; } int nv_vprintf(u32 level, const char *f, va_list a) { sayv(f, a); return 0; } void os_log_error(const char *f, va_list a) { sayv(f, a); } void out_string(const char *s) { say("%s", s); }
 char *os_string_copy(char *d, const char *s) { memcpy(d, s, strlen(s) + 1); return d; } u32 os_string_length(const char *s) { return (u32)strlen(s); } int os_string_compare(const char *a, const char *b) { return strcmp(a, b); }
@@ -38,17 +37,17 @@ u32 os_strtoul(const char *s, char **e, u32 b) { u32 v = 0; if ((!b || b == 16) 
 static int lack; void missing(const char *n) { static const char *seen[600]; static int k; int i; for (i = 0; i < k; i++) if (seen[i] == n) return; if (k < 600) seen[k++] = n; lack++; say("not there yet: %s", n); }
 
 /* ---- memory: every piece knows its size, so that it can be seen at the end whether all came back ---- */
-static volatile u64 live; static void *get(u64 n) { u64 *p = A->mem(n + 16); if (!p) return 0; p[0] = n; p[1] = 0x534e56; memset(p + 2, 0, n); __atomic_add_fetch(&live, n, 5); return p + 2; }
-static void put(void *q) { u64 *p = (u64 *)q - 2; if (!q) return; if (p[1] != 0x534e56) { say("a piece of memory is given back that is none: %p", q); return; } p[1] = 0; __atomic_sub_fetch(&live, p[0], 5); A->unmem(p); }
+static volatile u64 live; void *get(u64 n) { u64 *p = A->mem(n + 16); if (!p) return 0; p[0] = n; p[1] = 0x534e56; memset(p + 2, 0, n); __atomic_add_fetch(&live, n, 5); return p + 2; }
+void put(void *q) { u64 *p = (u64 *)q - 2; if (!q) return; if (p[1] != 0x534e56) { say("a piece of memory is given back that is none: %p", q); return; } p[1] = 0; __atomic_sub_fetch(&live, p[0], 5); A->unmem(p); }
 u32 os_alloc_mem(void **p, u64 n) { return (*p = get(n)) ? OK : NO_MEMORY; } void os_free_mem(void *p) { put(p); } void *os_mem_copy(void *d, const void *s, u32 n) { return memcpy(d, s, n); } void *os_mem_set(void *d, u8 c, u32 n) { return memset(d, c, n); } int os_mem_cmp(const u8 *a, const u8 *b, u32 n) { return memcmp(a, b, n); }
 
 /* ---- time ---- */
 u64 os_get_monotonic_time_ns(void) { return A->ns(); } u64 os_get_monotonic_time_ns_hr(void) { return A->ns(); } u64 os_get_monotonic_tick_resolution_ns(void) { return 1; } u32 os_get_system_time(u32 *s, u32 *us) { *s = A->date(); *us = 0; return OK; }
-u32 os_delay(u32 ms) { A->delay((u64)ms * 1000); return OK; } u32 os_delay_us(u32 us) { A->delay(us); return OK; } u64 os_get_cpu_frequency(void) { return 4000000000ull; }
+u32 os_delay_us(u32 us) { u64 e = A->ns() + us * 1000ull; pause_here(); for (;;) { u64 t = A->ns(); if (t >= e) return OK; t = (e - t + 999) / 1000; A->delay(t > 200 ? 200 : t); pause_here(); } } u32 os_delay(u32 ms) { while (ms--) os_delay_us(1000); return OK; } u64 os_get_cpu_frequency(void) { return 4000000000ull; }
 
 /* ---- who asks: always sildenOS itself ---- */
-u32 os_get_current_process(void) { return 1; } void os_get_current_process_name(char *d, u32 n) { os_snprintf(d, n, "sildenOS"); } u32 os_get_current_thread(u64 *t) { *t = A->thread() + 1; return OK; } u32 os_get_cpu_count(void) { return A->cores(); } u32 os_get_cpu_number(void) { return A->thread(); }
-u8 os_is_administrator(void) { return 1; } u8 os_check_access(int r) { return 1; } u8 os_is_isr(void) { return 0; } u8 os_semaphore_may_sleep(void) { return 1; } u8 os_is_init_ns(void) { return 1; } u32 os_get_euid(u32 *e) { *e = 0; return OK; } u32 os_schedule(void) { return OK; }
+u32 os_get_current_process(void) { return 1; } void os_get_current_process_name(char *d, u32 n) { os_snprintf(d, n, "sildenOS"); } u32 os_get_current_thread(u64 *t) { *t = A->thread() + 1 + who * 1000; return OK; } u32 os_get_cpu_count(void) { return A->cores(); } u32 os_get_cpu_number(void) { return A->thread(); }
+u8 os_is_administrator(void) { return 1; } u8 os_check_access(int r) { return 1; } u8 os_is_isr(void) { return who == ISR; } u8 os_semaphore_may_sleep(void) { return who != ISR && !spins; } u8 os_is_init_ns(void) { return 1; } u32 os_get_euid(u32 *e) { *e = 0; return OK; } u32 os_schedule(void) { return OK; }
 u8 os_is_efi_enabled(void) { return 1; } u32 os_get_is_openrm(u8 *b) { *b = 1; return OK; } u32 os_registry_init(void) { return OK; } void os_dbg_init(void) {} u64 os_get_max_user_va(void) { return 1ull << 47; } u32 os_get_random_bytes(u8 *p, u16 n) { A->random(p, n); return OK; }
 u8 os_is_vgx_hyper(void) { return 0; } u8 os_is_nvswitch_present(void) { return 0; } u8 nv_is_chassis_notebook(void) { return 0; } u8 nv_acpi_is_battery_present(void) { return 0; } u8 nv_platform_supports_s0ix(void) { return 0; } void *os_get_pid_info(void) { return 0; } void os_put_pid_info(void *p) {}
 void *os_nv_cap_init(const char *p) { return get(16); } void *os_nv_cap_create_dir_entry(void *p, const char *n, int m) { return get(16); } void *os_nv_cap_create_file_entry(void *p, const char *n, int m) { return get(16); } void os_nv_cap_destroy_entry(void *p) { put(p); }
@@ -56,7 +55,7 @@ void *os_nv_cap_init(const char *p) { return get(16); } void *os_nv_cap_create_d
 /* ---- locks: one word each. A helper core of sildenOS has nothing else to do, so waiting is waiting ---- */
 typedef struct { volatile int n, readers; } Sem; static void *sem(int n) { Sem *s = get(sizeof *s); if (s) s->n = n; return s; } static void relax(void) { asm volatile("pause"); }
 static int try_(Sem *s) { int v = s->n; while (v > 0) if (__atomic_compare_exchange_n(&s->n, &v, v - 1, 0, 5, 5)) return 1; return 0; } static void down(Sem *s) { u64 e = 0; while (!try_(s)) { relax(); if (!e) e = A->ns() + 20000000000ull; else if (A->ns() > e) say("waiting for a lock for 20 s"), e = ~0ull; } } static void up(Sem *s) { __atomic_add_fetch(&s->n, 1, 5); }
-u32 os_alloc_spinlock(void **p) { return (*p = sem(1)) ? OK : NO_MEMORY; } void os_free_spinlock(void *p) { put(p); } u64 os_acquire_spinlock(void *p) { down(p); return 0; } void os_release_spinlock(void *p, u64 f) { up(p); }
+u32 os_alloc_spinlock(void **p) { return (*p = sem(1)) ? OK : NO_MEMORY; } void os_free_spinlock(void *p) { put(p); } u64 os_acquire_spinlock(void *p) { down(p); __atomic_add_fetch(&spins, 1, 5); return 0; } void os_release_spinlock(void *p, u64 f) { __atomic_sub_fetch(&spins, 1, 5); up(p); }
 u32 os_alloc_mutex(void **p) { return (*p = sem(1)) ? OK : NO_MEMORY; } void os_free_mutex(void *p) { put(p); } u32 os_acquire_mutex(void *p) { down(p); return OK; } u32 os_cond_acquire_mutex(void *p) { return try_(p) ? OK : AGAIN; } void os_release_mutex(void *p) { up(p); }
 void *os_alloc_semaphore(u32 n) { return sem(n); } void os_free_semaphore(void *p) { put(p); } u32 os_acquire_semaphore(void *p) { down(p); return OK; } u32 os_cond_acquire_semaphore(void *p) { return try_(p) ? OK : AGAIN; } u32 os_release_semaphore(void *p) { up(p); return OK; }
 void *os_alloc_rwlock(void) { return sem(1 << 20); } void os_free_rwlock(void *p) { put(p); }                                             /* a reader takes one, a writer all */
@@ -72,8 +71,9 @@ typedef struct { volatile int n; void *p; } Ref; void *nvkms_alloc_ref_ptr(void 
 u32 rm_kernel_rmapi_op(void *stack, void *ops); void nvkms_call_rm(void *ops) { struct { u32 size; void *top; u8 room[4096] __attribute__((aligned(16))); } s = { sizeof s.room, s.room + sizeof s.room }; rm_kernel_rmapi_op(&s, ops); }
 
 /* ---- the start ---- */
-static struct { u32 size; void *top; u8 room[12288 - 16] __attribute__((aligned(16))); } stack; static int on;                             /* nvidia_stack_t of nv.h */
+struct Stack stack; static int on;
 u8 rm_init_rm(void *), nvKmsModuleLoad(void); void rm_shutdown_rm(void *), nvKmsModuleUnload(void);
-static MS int start(void) { stack.size = sizeof stack.room; stack.top = stack.room + sizeof stack.room; if (on) return 0; if (!rm_init_rm(&stack)) return 1; if (!nvKmsModuleLoad()) { rm_shutdown_rm(&stack); return 2; } on = 1; return 0; }
-static MS void stop(void) { if (!on) return; on = 0; nvKmsModuleUnload(); rm_shutdown_rm(&stack); } static MS int lacking(void) { return lack; } static MS u64 memory(void) { return live; }
-MS const Drv *drv_entry(const Api *a) { static const Drv d = { API_VERSION, start, stop, lacking, memory }; if (a->version != API_VERSION) return 0; A = a; return &d; }
+int rm_begin(void) { stack.size = sizeof stack.room; stack.top = stack.room + sizeof stack.room; return rm_init_rm(&stack); } void rm_end(void) { rm_shutdown_rm(&stack); }
+static MS int start(void) { if (on) return 0; if (!rm_begin()) return 1; if (!nvKmsModuleLoad()) { rm_shutdown_rm(&stack); return 2; } on = 1; return 0; }
+static MS void stop(void) { if (!on) return; on = 0; nvKmsModuleUnload(); rm_shutdown_rm(&stack); } static MS int lacking(void) { return lack; } static MS u64 memory(void) { return live; } static MS int look_(const Card *c, Seen *s) { int r; if (on) return 1; r = look(c, s); s->left = (int)live; return r; }
+MS const Drv *drv_entry(const Api *a) { static const Drv d = { API_VERSION, start, stop, lacking, memory, look_ }; if (a->version != API_VERSION) return 0; A = a; return &d; }
