@@ -5,7 +5,7 @@
 #include "kernel.h"
 #include "fiber.h"
 #define FSTACK (384 * 1024)
-struct Fib { u64 sp; u8 *stk; void (*fn)(void *); void *arg; int state, cancel, size, net; u64 wake; struct Fib *next; void (*dead)(void *); };       /* state: 1 can run, 2 finished */
+struct Fib { u64 sp; u8 *stk; void (*fn)(void *); void *arg; int state, cancel, size, net; u64 wake; struct Fib *next; void (*dead)(void *); const char *doing, *held_at; int held, told; };       /* state: 1 can run, 2 finished */
 void fib_switch(u64 *save, u64 to);
 asm(".text\n.globl fib_switch\nfib_switch:\n push %rbp\n push %rbx\n push %rdi\n push %rsi\n push %r12\n push %r13\n push %r14\n push %r15\n sub $168,%rsp\n"
     " movups %xmm6,(%rsp)\n movups %xmm7,16(%rsp)\n"
@@ -31,11 +31,13 @@ void fib_rest(u64 until) { if (cur) { cur->net = 1; fib_sleep(until); cur->net =
 void fib_poke(void) { Fib *f; for (f = all; f; f = f->next) if (f->net) f->wake = 0; }
 int fib_due(void) { Fib *f; u64 t = ticks_ms(); int d = 1000; for (f = all; f; f = f->next) if (f->state == 1) { int k = f->wake > t ? (int)(f->wake - t) : 0; if (k < d) d = k; } return d; }      /* ms until one of them has something to do */
 void fib_yield(void) { if (cur) fib_switch(&cur->sp, main_sp); }
+void fib_doing(const char *w) { if (cur) cur->doing = w; } int fib_held(const char **w) { if (w) *w = cur && cur->held_at ? cur->held_at : "nothing"; return cur ? cur->held / 1000 : 0; }
+static void held(Fib *f, u64 us) { if (!f->doing) return; if (us > (u64)f->held) f->held = (int)us, f->held_at = f->doing; if (us > 60000 && f->told++ < 10) klog("held up for %d ms: %s\n", (int)(us / 1000), f->doing); }      /* only those that say what they are at. Everything stands still meanwhile, so it should be a few ms */
 static int resume(void *a) { fib_switch(&main_sp, ((Fib *)a)->sp); return 0; }
 /* everyone gets a turn. Called where the system waits: for a key, or for the network */
 int fib_run(void) {
     Fib *f, **p; int n = 0; u64 t = ticks_ms(); if (inside || cur || !all || thread_id()) return 0; inside = 1;
-    for (f = all; f; f = f->next) if (f->state == 1 && f->wake <= t) { cur = f; f->wake = 0; if (guarded(resume, f, "work in the background") == -1000) { f->state = 2; if (f->dead) f->dead(f->arg); } cur = 0; n++; }      /* a crash or Ctrl+C ends only this one */
+    for (f = all; f; f = f->next) if (f->state == 1 && f->wake <= t) { u64 a = ticks_us(); cur = f; f->wake = 0; if (guarded(resume, f, "work in the background") == -1000) { f->state = 2; if (f->dead) f->dead(f->arg); } cur = 0; n++; held(f, ticks_us() - a); }      /* a crash or Ctrl+C ends only this one */
     for (p = &all; (f = *p); ) if (f->state == 2) { *p = f->next; if (nspare < 16 && f->size == FSTACK) spare[nspare++] = f->stk; else page_free(f->stk, f->size); free(f); } else p = &f->next;
     inside = 0; return n;
 }
