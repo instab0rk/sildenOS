@@ -172,7 +172,7 @@ static void tcp_in(u32 src, const u8 *p, int n) {
     if ((fl & 1) && !t->fin_in && (i32)(seq + (n - h) - t->rcv) == 0) { t->rcv++; t->fin_in = 1; t->need_ack = 1; }
 }
 
-int lxnet_udp(int port, const u8 *p, int len), lxnet_open(void), lxnet_busy(void); void lxnet_pump(void);      /* lxsock.c */
+int lxnet_udp(u32 src, int sp, int port, const u8 *p, int len), lxnet_open(void), lxnet_busy(void); void lxnet_pump(void);      /* lxsock.c */
 
 /* ---- receive ---- */
 static void rx_frame(u8 *f, int n) {
@@ -184,12 +184,12 @@ static void rx_frame(u8 *f, int n) {
     src = *(u32 *)(ip + 12); dst = *(u32 *)(ip + 16); p = ip + h; len -= h;
     if (net.state == 2 && dst != net.ip && dst != 0xffffffff) { fw_other(); return; }
     if (net.state == 2 && dst == 0xffffffff && !(ip[9] == 17 && len >= 8 && p[2] == 0 && p[3] == 68)) { fw_other(); return; }          /* calls to everybody: only an answer about our address is for us */
-    if (ip[9] == 17 && src == net.dns && len >= 8 && p[0] == 0 && p[1] == 53 && lxnet_open() && (p[4] << 8 | p[5]) >= 8 && (p[4] << 8 | p[5]) <= len && lxnet_udp(p[2] << 8 | p[3], p + 8, (p[4] << 8 | p[5]) - 8)) return;      /* to a program of lx.c */
+    if (ip[9] == 17 && src == net.dns && len >= 8 && p[0] == 0 && p[1] == 53 && lxnet_open() && (p[4] << 8 | p[5]) >= 8 && (p[4] << 8 | p[5]) <= len && lxnet_udp(0, 53, p[2] << 8 | p[3], p + 8, (p[4] << 8 | p[5]) - 8)) return;      /* to a program of lx.c */
     if (vm_net_in(ip, p, len)) return;                            /* an answer to Linux (vmdev.c), which only gets answers */
     if (ip[9] == 17 && src == net.dns && len >= 8 && (p[2] << 8 | p[3]) < 61000 ? 0 : probe_in(ip[9], src, p, len, ip[8])) return;            /* an answer to a Wren program's question */
     if (!fw_in(ip[9], src, p, len)) return;
     if (net.state == 2 && ((src ^ net.ip) & net.mask) == 0) arp_met(src, f + 6);
-    if (ip[9] == 17 && len >= 8) { int ul = p[4] << 8 | p[5], dp = p[2] << 8 | p[3]; if (ul < 8 || ul > len) return; if (dp == 68) dhcp_in(p + 8, ul - 8); else if (src == net.dns && !dns_in(dp, p + 8, ul - 8) && dp < 20000) fw_stray(17, src, dp); }
+    if (ip[9] == 17 && len >= 8) { int ul = p[4] << 8 | p[5], dp = p[2] << 8 | p[3]; if (ul < 8 || ul > len) return; if (dp == 68) dhcp_in(p + 8, ul - 8); else if (src == net.dns && !dns_in(dp, p + 8, ul - 8) && dp < 20000) fw_stray(17, src, dp); else if (src != net.dns) lxnet_udp(src, p[0] << 8 | p[1], dp, p + 8, ul - 8); }
     else if (ip[9] == 6) { if (len >= 20 && cfold(csum(p, len, pseudo(src, dst, 6, len))) == 0) tcp_in(src, p, len); }
     else if (ip[9] == 1 && len >= 8) {
         if (p[0] == 0 && *(u16 *)(p + 4) == H(0x5344) && *(u16 *)(p + 6) == H(ping_seq)) ping_rtt = (int)(ticks_ms() - ping_at);
@@ -309,7 +309,7 @@ int tcp_room(Tcp *t) { int r = (int)(t->wnd < TXB ? t->wnd : TXB) - t->txn; if (
 int tcp_push(Tcp *t, const void *d, int n) { const u8 *p = d; int left = n; while (left) { int l = left < MSS ? left : MSS; if (!t->txn) t->rt_at = ticks_ms() + t->rto; memcpy(t->tx + t->txn, p, l); t->txn += l; tcp_seg(t, 24, t->nxt, p, l, 0); t->nxt += l; p += l; left -= l; } return n; }
 int tcp_pull(Tcp *t, void *d, int n) { return t->rt == t->rh ? 0 : tcp_recv(t, d, n, 0); }
 void tcp_fin(Tcp *t) { if (t->st == 2) tcp_seg(t, 17, t->nxt, 0, 0, 0), t->nxt++; }
-int udp_ask(int sp, const void *d, int n) { return udp_send(net.dns, sp, 53, d, n, 0); }
+int udp_ask(int sp, const void *d, int n) { return udp_send(net.dns, sp, 53, d, n, 0); } int udp_to(u32 ip, int sp, int dp, const void *d, int n) { return udp_send(ip, sp, dp, d, n, 0); }
 static int ping_done(void *a) { return ping_rtt >= 0; }
 int net_ping(u32 ip, int ms) { u8 f[128]; int i; memset(f + 34, 0, 40); f[34] = 8; *(u16 *)(f + 38) = H(0x5344); *(u16 *)(f + 40) = H(++ping_seq); for (i = 8; i < 40; i++) f[34 + i] = 'a' + i % 26; *(u16 *)(f + 36) = H(cfold(csum(f + 34, 40, 0))); ping_rtt = -1; ping_at = ticks_ms(); if (!ip_send(ip, 1, f, 40, 1)) return -1; net_wait(ping_done, 0, ms); return ping_rtt; }
 
