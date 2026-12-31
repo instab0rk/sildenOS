@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The NVIDIA card for Steam's Linux (src/kernel/gpu.c, linux/gpu), all without one: the guard in that Linux and the one in sildenOS with a card that is only pretended, "gpu check" with an IOMMU and a second graphics card,
 NVIDIA's real modules in exactly this kernel, and Steam with it. Needs KVM with virtualization inside, linux/kernel-nvidia, linux/gpu.img (linux/build.sh ... nvidia ...) and linux/steam.img.
-SIZE=60G tests/vm/gpu.py [again] [<part> ...]       parts: check guard guard2 guard3 guard4 module steam, and only when asked for: install=<NVIDIA's .run file>, after which module tries NVIDIA's driver too"""
+SIZE=60G tests/vm/gpu.py [again] [<part> ...]       parts: check guard guard2 guard3 guard4 module steam, and only when asked for: install=<NVIDIA's .run file>, after which module tries NVIDIA's driver too;
+files, with FW=<folder with NVIDIA's gsp_ga10x.bin and ucodes_ga10x.bin>: the two go from Steam's disk to sildenOS, for its own driver (gpu native look)"""
 import http.server, threading
 from ffdisk import *
 SLOW = not os.access('/dev/kvm', os.W_OK); T = lambda t: t * 8 if SLOW else t; OPT = ['--cpu', 'max'] if SLOW else []      # without KVM: possible, but slow
@@ -81,6 +82,25 @@ if part('module'):
     m = len(v.text()); v.run('gpu look'); v.wait('is switched off in 30', T(90)); v.wait('$ ', T(30)); v.run('gpu stay', 'The PC stays on', T(20)); t = clean(v.text()[m:]); show(t, 'gpu: |pass: '); assert 'stay cut off until' in t, t
     t = out(v, 'gpu look'); assert 'not given back properly' in t and 'gpu: the guard' not in t, t; t = out(v, 'linux test pci'); show(t, 'cannot run'); assert 'was not given back properly' in t, t; assert out(v, 'echo still here').count('still here') >= 2; v.run('reboot now'); v.p.wait(T(120)); assert 'switched off instead of restarted' in clean(v.text())[-3000:]; ok('not given back: it stays behind its empty table, nothing uses it again, and a restart switches the PC off')
     put('/system/linux/linux.cfg', b''); put('/system/linux/nvidia.ok', b'620.73.04\n'); v = start(IOMMU + ['-device', 'pcie-root-port,id=rp,chassis=5,slot=5,addr=0x10', '-device', 'edu,bus=rp,addr=0.0']); v.run('gpu look', '(y/n)', T(30)); v.run('n', 'Do that first', T(30)); v.run('gpu look', '(y/n)', T(30)); m = len(v.text()); v.run('y'); one(v, 'was not used', T(90)); time.sleep(1); m = len(v.text()); v.run('gpu look'); one(v, "NVIDIA's files are not there|was not used", T(90)); assert '(y/n)' not in clean(v.text()[m:]); ok('after the next start it asks whether the PC was really off, and only once'); gone('/system/linux/pass.cfg'); v.quit()
+def steamdisk(tree):                                                              # Steam's disk as sildenOS keeps it (vmdev.c): a table of 131072 pieces of 1 MB, then those that are in use
+    f = B/'ext4.img'; f.unlink(missing_ok=True); open(f, 'wb').truncate(131072 << 20); subprocess.run(['mkfs.ext4', '-q', '-m', '0', '-E', 'lazy_itable_init=1,lazy_journal_init=1,nodiscard', '-J', 'size=64', '-d', str(tree), str(f)], check=True)
+    h = os.open(f, os.O_RDONLY); at = 0; got = []
+    while True:
+        try: a = os.lseek(h, at, os.SEEK_DATA)
+        except OSError: break
+        e = os.lseek(h, a, os.SEEK_HOLE); got += range(a >> 20, (e - 1 >> 20) + 1); at = e
+    got = [k for k in dict.fromkeys(got) if any(os.pread(h, 1 << 20, k << 20))]; t = bytearray(131072 * 4)
+    for i, k in enumerate(got): t[k * 4:k * 4 + 4] = (i + 1).to_bytes(4, 'little')
+    with open(B/'steamdisk.img', 'wb') as o:
+        o.write(t); [o.write(os.pread(h, 1 << 20, k << 20)) for k in got]
+    os.close(h); f.unlink(); return B/'steamdisk.img'
+if part('files') and 'FW' in os.environ:
+    import shutil, tempfile; V = '620.73.04'; d = pathlib.Path(tempfile.mkdtemp(dir=B)); w = d/f'.nvidia/{V}/tree/usr/lib/firmware/nvidia/{V}'; w.mkdir(parents=True); (d/f'.nvidia/{V}/complete').touch(); [shutil.copy(os.environ['FW'] + '/' + n, w) for n in ('gsp_ga10x.bin', 'ucodes_ga10x.bin')]
+    i = steamdisk(d); shutil.rmtree(d); subprocess.run(['mmd', '-i', disk(), '::/home/.steam'], capture_output=True); subprocess.run(['mcopy', '-o', '-i', disk(), str(i), '::/home/.steam/disk.img'], check=True); i.unlink(); [gone('/system/nvidia/' + n) for n in ('gsp_ga10x.bin', 'ucodes_ga10x.bin')]; put('/system/linux/nvidia.ok', b'620.73.04\n')
+    v = start(); m = len(v.text()); v.run('steam install nvidia'); a = time.time(); one(v, r'LINUX itself|vm: Linux has', T(120)); v.wait('$ ', T(100)); t = clean(v.text()[m:]); show(t, 'LINUX|nvidia: |came over|checksum'); assert 'did not come over' not in t and t.count('went to sildenOS') == 2, t[-4000:]
+    t = out(v, 'dir /system/nvidia'); show(t, 'ga10x'); assert t.count('ga10x') >= 2; assert 'files are there, version' in out(v, 'steam install nvidia'); ok(f"NVIDIA's two programs for the card went from Steam's disk to sildenOS, after {time.time() - a:.0f} s"); v.quit()
+    for n in ('gsp_ga10x.bin', 'ucodes_ga10x.bin'): assert subprocess.run(['mtype', '-i', disk(), '::/system/nvidia/' + n], capture_output=True).stdout == open(os.environ['FW'] + '/' + n, 'rb').read(), n
+    ok('and they are the same, byte by byte')
 if part('steam'):
     gone('/home/.steam/disk.img'); put('/system/linux/linux.cfg', b''); gone('/system/linux/pass.cfg'); v = start(); m = len(v.text()); v.run('steam test'); v.wait('containers work', T(150)); v.wait('vm: Linux has', T(60)); t = clean(v.text()[m:]); assert re.search(CUBE, t) and '@gpu' not in t and '\ngpu:' not in t, t[-5000:]; ok('Steam without the card: nothing of all this'); time.sleep(2)
     v.key('f1'); v.run('gpu pretend ok'); m = len(v.text()); v.run('steam test'); v.wait('containers work', T(150)); v.wait('the guard ends', T(60)); t = clean(v.text()[m:]); show(t, 'gpu|test: '); assert re.search(CUBE, t) and '250 W at most' in t and '@gpu bye' in t; assert 'has let go of the card' in t; ok('Steam with a pretended card: the guard first, then Steam, and a proper end'); time.sleep(2)
