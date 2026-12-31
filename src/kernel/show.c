@@ -33,8 +33,9 @@ static int index_of(Card_ *c, int w, int h) { int k; for (k = 0; k < c->n; k++) 
 /* hz 0: the fastest that the card takes. 1: it is so, and the old picture is no more. 0: everything is as it was, and cards_why() says why */
 int card_use(GOP *g, int w, int h, int hz, int fit) {
     int i = card_at(g), k, n = 1, r = 0, o[32], x, y, ow, oh, way = -1, f = fit; Card_ *c = &cards[i]; Screen *s = &S.s[i]; u64 at = c->m.FbBase, z = c->m.FbSize; if (i < 0 || index_of(c, w, h) < 0) return 0; o[0] = hz; if (!hz) n = rates_of(i, w, h, o, 32);
-    for (k = 0; k < n && !r && nv_goes(); k++) { if ((way = way_of(i, w, h, o[k])) < 0) continue; f = fit; if (c->rigid && f != 2) f = 2; card_place_(w, h, s->way[way].w, s->way[way].h, f, &x, &y, &ow, &oh); r = wish(S_SET, i, way, w, h, x, y, ow, oh);
+    for (k = 0; k < n && !r && nv_goes() && c->lit <= s->lit; k++) { if ((way = way_of(i, w, h, o[k])) < 0) continue; f = fit; if (c->rigid && f != 2) f = 2; card_place_(w, h, s->way[way].w, s->way[way].h, f, &x, &y, &ow, &oh); r = wish(S_SET, i, way, w, h, x, y, ow, oh);
         if (r < 0) { klog("cards: %s\n", S.why); c->rigid = 1; card_place_(w, h, s->way[way].w, s->way[way].h, 2, &x, &y, &ow, &oh); r = wish(S_SET, i, way, w, h, x, y, ow, oh) > 0; } if (!r) klog("cards: %s: not %dx%d at %d.%d a second: %s\n", s->plug, w, h, o[k] / 10, o[k] % 10, S.why); }
+    if (c->lit && !s->lit) { c->m.FbBase = c->m.FbSize = 0; c->lit = 0; if (nv_real() && z) wc_range(at, z, 0); nv_stop("a screen went dark while its mode was changed"); return 0; }      /* its picture is no more, and nobody may be left without one */
     if (r <= 0) return 0; if (nv_real()) { if (z) wc_range(at, z, 0); if (!wc_range(s->at, s->bytes, 1)) klog("cards: the picture's memory is not fast\n"); }
     c->lit = 1; c->fit = fit; c->hz = tenth(s->way[way].mhz); memset(&c->i, 0, sizeof c->i); c->i.HRes = w; c->i.VRes = h; c->i.PixelFormat = 1; c->i.PixelsPerScanLine = s->pitch / 4; c->m.Mode = index_of(c, w, h); c->m.FbBase = s->at; c->m.FbSize = s->bytes; return 1;
 }
@@ -49,11 +50,11 @@ static int learn(int i) {
     size_in(c, c->nw, c->nh); if (!c->n) c->size[0].w = c->nw, c->size[0].h = c->nh, c->n = 1; for (k = 0; k < s->nway; k++) size_in(c, s->way[k].w, s->way[k].h); for (k = 0; k < (int)(sizeof usual / sizeof *usual); k++) size_in(c, usual[k][0], usual[k][1]);
     memcpy(c->ed, s->ed, sizeof c->ed); c->e.Size = s->size; c->e.Edid = c->ed; c->i.HRes = c->nw; c->i.VRes = c->nh; c->i.PixelFormat = 1; c->m.Mode = ~0u; c->m.MaxMode = c->n; c->m.Info = &c->i; c->m.InfoSize = sizeof c->i; c->g.QueryMode = c_query; c->g.SetMode = c_set; c->g.Blt = c_blt; *(void **)&c->g.Mode = &c->m; return 1;
 }
-static void lose(int i) { Card_ *c = &cards[i]; u64 at = c->m.FbBase, z = c->m.FbSize; c->m.FbBase = c->m.FbSize = 0; if (!c->lit) return; c->lit = 0; if (nv_real() && z) wc_range(at, z, 0); wish(S_DARK, i, 0, 0, 0, 0, 0, 0, 0); }      /* first: from then on to_screen() leaves it alone */
+static void lose(int i) { Card_ *c = &cards[i]; u64 at = c->m.FbBase, z = c->m.FbSize; c->m.FbBase = c->m.FbSize = 0; c->n = 0; if (!c->lit) return; c->lit = 0; if (nv_real() && z) wc_range(at, z, 0); wish(S_DARK, i, 0, 0, 0, 0, 0, 0, 0); }      /* first: from then on to_screen() leaves it alone. What it was stays readable, for screen.c lets go of it only in screens_take() */
 /* all that are plugged in now, the largest first, become sildenOS's screens. How many */
 static int gather(void) {
     GOP *g[MOST]; EFI_EDID *e[MOST]; int i, k, n = 0, id[SCREENS], new_[SCREENS]; do { for (; S.news & 1; nv_beat()) if (!nv_goes()) return 0; seen = S.news; for (i = 0; i < S.n; i++) new_[i] = S.s[i].there && (!cards[i].n || S.s[i].times != cards[i].times); } while (S.news != seen);
-    for (i = 0; i < S.n; i++) { if (cards[i].n && (new_[i] || !S.s[i].there)) klog("cards: %s was unplugged\n", S.s[i].plug), lose(i), memset(&cards[i], 0, sizeof cards[i]); if (!S.s[i].there || (new_[i] && !learn(i))) continue; for (k = n++; k && (i64)cards[id[k - 1]].nw * cards[id[k - 1]].nh < (i64)cards[i].nw * cards[i].nh; k--) id[k] = id[k - 1]; id[k] = i; }
+    for (i = 0; i < S.n; i++) { if (cards[i].n && (new_[i] || !S.s[i].there)) klog("cards: %s was unplugged\n", S.s[i].plug), lose(i); if (!S.s[i].there || (new_[i] && !learn(i))) continue; for (k = n++; k && (i64)cards[id[k - 1]].nw * cards[id[k - 1]].nh < (i64)cards[i].nw * cards[i].nh; k--) id[k] = id[k - 1]; id[k] = i; }
     if (n > MOST) n = MOST; for (k = 0; k < n; k++) g[k] = &cards[id[k]].g, e[k] = &cards[id[k]].e; return n ? screens_take(g, e, n) : 0;
 }
 /* from nv.c, when the driver runs and has said what is there. 0: nothing could be lit */
