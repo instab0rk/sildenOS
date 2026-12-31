@@ -331,7 +331,7 @@ Tests: `tests/vm/power.py` (a laptop made of numbers, then a pretend Ryzen), `te
 - **a phone with USB tethering** (Android: Settings > Hotspot & tethering > USB tethering), also when the phone is on Wi-Fi
 - **a USB network adapter** that supports the CDC-ECM or CDC-NCM standard, directly or as its second mode
 - **a built-in network port** that the PC's firmware has a driver for
-- **Wi-Fi** with a MediaTek MT7921 card (PCI 14c3:7961, also sold as AMD RZ608; in the Lenovo Yoga 6 13ABR8) or an MT7902 (14c3:7902; on the Gigabyte B650E EAGLE WIFI6E, not tried on a real one yet)
+- **Wi-Fi** with a MediaTek MT7921 card (PCI 14c3:7961, also sold as AMD RZ608; in the Lenovo Yoga 6 13ABR8) or an MT7902 (14c3:7902; on the Gigabyte B650E EAGLE WIFI6E: works; since 2.01 it is reset before a `reboot`, after which it did not answer, and that is not yet tried there)
 
 A cable comes before Wi-Fi. When it gives no address within 6 seconds, or is pulled, Wi-Fi takes over; `net` then says what was left out. Tests: `tests/vm/twonets.py`, and `tests/vm/netpull.py` for a dock that is unplugged.
 
@@ -585,7 +585,7 @@ Games whose cheat protection refuses Linux, such as Valorant, do not run.
 
 How it works: `src/kernel/vm.c` starts a small virtual PC with a Linux of its own (`/system/linux/kernel-steam`, `linux/steam.config`) and the image that `linux/steam.sh` makes (`/system/linux/steam.img`,
 packages from Ubuntu, listed in `linux/steam-packages.txt`). Steam and the games are in `/home/.steam/disk.img`, which looks like 128 GB to Steam and grows with what is in it. Steam sees nothing of `/home`.
-`linux/steam/games` notices when Steam starts a game, `linux/steam/library` enters the libraries on other drives, and `linux/steam/init` puts the layer for changes over them (overlayfs). `update` brings a newer image when there is one; after an upgrade from a USB stick, type `steam install` once more. Test: `tests/vm/steam.py`.
+`linux/steam/games` notices when Steam starts a game, `linux/steam/library` enters the libraries on other drives, and `linux/steam/init` puts the layer for changes over them (overlayfs). `update` brings a newer image when there is one; after an upgrade from a USB stick, type `steam install` once more. When the firmware refuses to write the 310 MB to its own partition, the image goes to `/home/.steam/linux.img` instead (`tests/vm/steamput.py`). Test: `tests/vm/steam.py`.
 
 ### An NVIDIA card for Steam (a first trial, not finished)
 
