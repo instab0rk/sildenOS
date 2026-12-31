@@ -33,16 +33,18 @@ u64 now_ns(void) { return lx_ns(); }
 
 /* ---- threads ---- */
 static Th *th_new(void) { int i; for (i = 0; i < NTH; i++) if (!th[i]) { Th *t = calloc(1, sizeof *t); if (!t) return 0; th[i] = t; if (i >= nth) nth = i + 1; t->used = 1; t->tid = ++ntid; t->state = 1; t->job = cur ? cur->job : 0; t->start = now_ns(); return t; } return 0; }
+static Th *th_of(int tid); static int ended_(int pid) { Th *t = th_of(pid); return !t || (t->state == 3 && t->exiting == 2); } Th *th_nr(int i) { return th[i]; }
 static Th *th_of(int tid) { int i; for (i = 0; i < nth; i++) if (th[i] && th[i]->tid == tid) return th[i]; return 0; }
 static void fds_put(Fds *f) { int i; if (!f || --f->refs) return; for (i = 0; i < f->n; i++) lx_close(f->f[i]); free(f); }
 static int futex_wake(Mm *m, u64 a, int n, u32 bits); static volatile u32 *word_at(Mm *m, u64 a, int write);
-static int sig_process(int pid, int s);
+static int sig_process(int pid, int s); static void pt_gone(int pid);
 static void th_gone(Th *t, int code) {                                       /* this thread ends; with the last one the process */
     int i, more = 0; if (t->state == 3) return; if (t->on && t->on != thread_id()) { t->die = 1; t->diecode = code; smp_ipi(t->on, 0x40F1); return; }      /* it runs on another helper just now, which does this as soon as it has the lock. Not cur decides that: who ends a whole job sets it to each of them */
-    if (t == cur) gone = 1; unqueue(t); lx_poke(0); if (t->clear && t->m) { volatile u32 *w = word_at(t->m, t->clear, 1); if (w) *w = 0; futex_wake(t->m, t->clear, 1, ~0u); }
+    if (t == cur) gone = 1; unqueue(t); free(t->keys); t->keys = 0; t->nkey = 0; lx_poke(0); if (t->clear && t->m) { volatile u32 *w = word_at(t->m, t->clear, 1); if (w) *w = 0; futex_wake(t->m, t->clear, 1, ~0u); }
     for (i = 0; i < nth; i++) if (th[i] && th[i] != t && th[i]->pid == t->pid && th[i]->state != 3) more = 1;
     fds_put(t->fd); t->fd = 0; mm_free(t->m); t->m = 0; if (!--t->sg->refs) free(t->sg); t->sg = 0; if (!--t->f->refs) free(t->f); t->f = 0; t->state = 3; t->code = code;
     if (t->tid != t->pid) { Th *l = th_of(t->pid); for (i = 0; i < nth; i++) if (th[i] == t) th[i] = 0; free(t->exe); free(t->args); free(t); if (!more && l && l->state == 3) { l->code = code; l->exiting = 2; t = l; } else return; } else if (more) return; else t->exiting = 2;
+    ipc_end(t->pid); pt_gone(t->pid);
     for (i = 0; i < nth; i++) if (th[i] && th[i]->ppid == t->pid && th[i]->pid != t->pid) th[i]->ppid = 1;      /* children without a parent */
     if (t->ppid > 1) sig_process(t->ppid, 17);
 }
@@ -94,6 +96,20 @@ void sig_to(Th *t, int s) { if (t->state == 3 || !t->sg) return; if (sig_ignored
 static int sig_process(int pid, int s) { int i, n = 0; Th *a = 0; for (i = 0; i < nth; i++) if (th[i] && th[i]->pid == pid && th[i]->state != 3) { n++; if (!a || (a->mask >> (s - 1) & 1 && !(th[i]->mask >> (s - 1) & 1))) a = th[i]; } if (!n) { Th *z = th_of(pid); return z != 0; } if (s) sig_to(a, s); return 1; }
 static int sig_group(int pg, int s) { int i, n = 0; for (i = 0; i < nth; i++) if (th[i] && th[i]->tid == th[i]->pid && th[i]->pgid == pg) n += sig_process(th[i]->pid, s); return n; }
 typedef struct { u64 ret, flags, link, ssp; u32 ssf, pad; u64 ssn, r8, r9, r10, r11, r12, r13, r14, r15, rdi, rsi, rbp, rbx, rdx, rax, rcx, rsp, rip, efl; u16 cs, gs, fs, ss; u64 err, trap, oldmask, cr2, fpst, res[8], mask; int si[32]; } Sframe;
+/* timers of a process (timer_create): they send a signal with a word of its own, to it or to one of its threads. fired: the signal has been sent, but nobody has taken it yet; over: how often it was due meanwhile */
+typedef struct { int used, pid, how, sig, tid, over, fired; u64 val, at, every; } Ptimer; enum { NPT = 256 }; static Ptimer pt_[NPT];
+static void pt_info(Th *t, int s, int *si) { int i; for (i = 0; i < NPT; i++) if (pt_[i].used && pt_[i].fired && pt_[i].pid == t->pid && pt_[i].sig == s && (pt_[i].how != 4 || pt_[i].tid == t->tid)) { memset(si, 0, 40); si[0] = s; si[2] = -2; si[4] = i; si[5] = pt_[i].over; *(u64 *)&si[6] = pt_[i].val; pt_[i].fired = 0; return; } }
+static u64 pt_chores(u64 now) { int i; u64 next = 0; for (i = 0; i < NPT; i++) { Ptimer *p = &pt_[i]; Th *t; if (!p->used || !p->at) continue; if (now >= p->at) { u64 k = p->every ? (now - p->at) / p->every : 0; p->at = p->every ? p->at + (k + 1) * p->every : 0; if (p->fired) p->over += (int)k + 1; else { p->over = (int)k; if (p->how != 1) { p->fired = 1; if (p->how == 4) { if ((t = th_of(p->tid))) sig_to(t, p->sig); } else sig_process(p->pid, p->sig); } } } if (p->at && (!next || p->at < next)) next = p->at; } return next; }
+static void pt_gone(int pid) { int i; for (i = 0; i < NPT; i++) if (pt_[i].pid == pid || !pid) memset(&pt_[i], 0, sizeof pt_[i]); }
+static u64 from_clock(u64 n, int clock) { u64 w = (u64)lx_wall0 * 1000000; return clock == 0 ? n > w ? n - w : 1 : n > 1000000000 ? n - 1000000000 : 1; }
+static i64 pt_call(int nr, u64 a, u64 b, u64 c, u64 d) {
+    Ptimer *p; int i, z = (int)a; u64 t[4], n = now_ns(); if (nr == 222) { struct { u64 val; int sig, how, tid, pad; } e = { 0, 14, 0, 0 }; if ((int)a < 0 || a > 11) return -EINVAL; if (b && !GET(e, b)) return -EFAULT; for (i = 0; i < NPT && pt_[i].used; i++); if (i == NPT) return -EAGAIN; if ((e.how != 0 && e.how != 1 && e.how != 4) || (e.how != 1 && (e.sig < 1 || e.sig > 64))) return -EINVAL; if (e.how == 4) { Th *q = th_of(e.tid); if (!q || q->pid != cur->pid) return -EINVAL; }
+        p = &pt_[i]; memset(p, 0, sizeof *p); if (!b) e.val = i; if (!PUT(c, i)) return -EFAULT; p->used = z == 0 || z == 5 || z == 8 || z == 11 ? 1 : 2; p->pid = cur->pid; p->how = e.how; p->sig = e.sig; p->tid = e.tid; p->val = e.val; return 0; }
+    if (z < 0 || z >= NPT || !pt_[z].used || pt_[z].pid != cur->pid) return -EINVAL; p = &pt_[z]; if (nr == 226) { memset(p, 0, sizeof *p); return 0; } if (nr == 225) return p->over;
+    if (nr == 224) c = b, d = 0; else if (!GET(t, c)) return -EFAULT; else if (t[1] > 999999999 || t[3] > 999999999) return -EINVAL; else c = d, d = 1;
+    if (c) { u64 o[4], l = p->at > n ? p->at - n : p->at ? 1 : 0; o[0] = p->every / 1000000000; o[1] = p->every % 1000000000; o[2] = l / 1000000000; o[3] = l % 1000000000; if (!PUT(c, o)) return -EFAULT; } if (!d) return 0;
+    p->every = t[0] * 1000000000 + t[1]; p->fired = p->over = 0; p->at = t[2] * 1000000000 + t[3]; if (p->at) p->at = b & 1 ? from_clock(p->at, p->used - 1) : p->at + n; evgen++; return 0;
+}
 static void fpu_ok(u8 *f) { u64 *h = (u64 *)(f + 512); int i; *(u32 *)(f + 24) &= 0xFFFF; h[0] &= 7; for (i = 1; i < 8; i++) h[i] = 0; }
 /* before a thread goes on: a signal that waits for it. 1: the thread is gone */
 static int sig_deliver(Th *t, u64 fault_addr) {
@@ -105,7 +121,7 @@ static int sig_deliver(Th *t, u64 fault_addr) {
 #define C(r) f.r = t->c.r
     C(r8); C(r9); C(r10); C(r11); C(r12); C(r13); C(r14); C(r15); C(rdi); C(rsi); C(rbp); C(rbx); C(rdx); C(rax); C(rcx); C(rsp); C(rip);
 #undef C
-    f.efl = t->c.rflags; f.cs = (u16)t->c.cs; f.ss = 0x2B; f.err = t->c.err; f.trap = t->c.why; f.cr2 = fault_addr; f.fpst = fp; f.mask = t->haswas ? t->was : t->mask; t->haswas = 0; f.si[0] = s; f.si[2] = s == 11 ? 1 : s == 17 ? 1 : 0; if (s == 11 || s == 7 || s == 4 || s == 8 || s == 5) *(u64 *)&f.si[4] = s == 11 || s == 7 ? fault_addr : t->c.rip; else f.si[4] = t->pid, f.si[5] = 1000, f.si[2] = t->direct >> (s - 1) & 1 ? -6 : f.si[2]; t->direct &= ~(1ULL << (s - 1));      /* -6: from tgkill. The C library ends a thread that is cancelled only when it says so, and otherwise waits for ever */
+    f.efl = t->c.rflags; f.cs = (u16)t->c.cs; f.ss = 0x2B; f.err = t->c.err; f.trap = t->c.why; f.cr2 = fault_addr; f.fpst = fp; f.mask = t->haswas ? t->was : t->mask; t->haswas = 0; f.si[0] = s; f.si[2] = s == 11 ? 1 : s == 17 ? 1 : 0; if (s == 11 || s == 7 || s == 4 || s == 8 || s == 5) *(u64 *)&f.si[4] = s == 11 || s == 7 ? fault_addr : t->c.rip; else f.si[4] = t->pid, f.si[5] = 1000, f.si[2] = t->direct >> (s - 1) & 1 ? -6 : f.si[2], pt_info(t, s, f.si); t->direct &= ~(1ULL << (s - 1));      /* -6: from tgkill. The C library ends a thread that is cancelled only when it says so, and otherwise waits for ever */
     if (!uput(t->m, fp, t->fpu, 832) || !uput(t->m, sp, &f, sizeof f)) { group_end(t->pid, 11); return 1; } t->c.rsp = sp; t->c.cs = 0x33; t->c.rip = t->sg->h[s]; t->c.rdi = s; t->c.rsi = sp + 312; t->c.rdx = sp + 8; t->c.rax = 0; t->c.rflags = 0x202; t->mask |= t->sg->mask[s]; if (!(t->sg->flags[s] & 0x40000000)) t->mask |= 1ULL << (s - 1); if (t->sg->flags[s] & 0x80000000u) t->sg->h[s] = 0; t->mask &= ~(1ULL << 8 | 1ULL << 18); return 0;
 }
 static void sig_return(Th *t) { Sframe f; u64 sp = t->c.rsp - 8; if (!uget(t->m, &f, sp, sizeof f) || !uget(t->m, t->fpu, f.fpst, 832)) { sig_to(t, 9); return; }
@@ -142,7 +158,7 @@ static int ready(File *f) {
     case F_PIPE: if (f->sub & 1) return (f->p->n ? 1 : 0) | (f->p->writers ? 0 : 16); return (f->p->cap - f->p->n >= 4096 ? 4 : 0) | (f->p->readers ? 0 : 8);
     case F_SOCK: return sk_ready(f);
     case F_SOUND: return snd_room() >= 4096 ? 4 : 0;
-    case F_WATCH: return wt_has(f) ? 1 : 0; case F_EVENT: return (f->a ? 1 : 0) | 4; case F_TIMER: return f->a && now_ns() >= f->a ? 1 : 0;
+    case F_WATCH: return wt_has(f) ? 1 : 0; case F_PROCESS: return ended_((int)f->a) ? 1 : 0; case F_EVENT: return (f->a ? 1 : 0) | 4; case F_TIMER: return f->a && now_ns() >= f->a ? 1 : 0;
     case F_EPOLL: { int ep_any(File *f), r; static int deep; if (deep > 4) return 0; deep++; r = ep_any(f); deep--; return r ? 1 : 0; }      /* one can be in another, or in itself */
     } return 5;
 }
@@ -191,7 +207,7 @@ static i64 dents(File *f, u64 a, u64 n) { u64 o = 0; int r; if (f->kind != F_DIR
 
 /* ---- /proc ---- */
 static Th *proc_th(const char *p, const char **rest) { int n = 0; const char *q; Th *t; p += 5; if (*p != '/') return 0; p++; if (!strncmp(p, "self", 4) && (!p[4] || p[4] == '/')) t = th_of(cur->pid), q = p + 4; else if (!strncmp(p, "thread-self", 11)) t = cur, q = p + 11; else { for (q = p; *q >= '0' && *q <= '9'; q++) n = n * 10 + *q - '0'; if (q == p || (*q && *q != '/')) return 0; t = th_of(n); } if (*q == '/') q++; *rest = q; return t; }
-static const char *const pfiles[] = { "cpuinfo", "filesystems", "loadavg", "meminfo", "mounts", "stat", "uptime", "version", "sys/kernel/osrelease", "sys/kernel/pid_max", "sys/vm/overcommit_memory", "sys/kernel/random/boot_id", "sys/fs/pipe-max-size", "sys/fs/inotify/max_user_watches", 0 };
+static const char *const pfiles[] = { "cpuinfo", "filesystems", "loadavg", "meminfo", "mounts", "stat", "uptime", "version", "sys/kernel/osrelease", "sys/kernel/pid_max", "sys/vm/overcommit_memory", "sys/kernel/random/boot_id", "sys/fs/pipe-max-size", "sys/kernel/overflowuid", "sys/kernel/overflowgid", "sys/vm/max_map_count", "sys/fs/inotify/max_user_watches", 0 };
 /* sildenOS' own log, only for reading, and not for Firefox (view): so Claude Code on this PC can see what went wrong */
 static const char *const sfiles[] = { "log", "last", "crash", "wifi", 0 }; static int may_log(void) { return cur && !job[cur->job].view; } char *log_copy(const char *w), *wifi_logged(void);
  static const char *const tfiles[] = { "cmdline", "comm", "environ", "maps", "smaps", "mounts", "mountinfo", "stat", "statm", "status", "cgroup", "oom_score_adj", 0 };
@@ -214,17 +230,19 @@ char *procfs_text(const char *p, int *len) {
     else if (!strcmp(p, "/proc/cpuinfo")) for (i = 0; i < CORES; i++) P("processor\t: %d\nvendor_id\t: AuthenticAMD\nmodel name\t: %s\ncpu MHz\t\t: %llu.000\ncpu cores\t: 8\nflags\t\t: fpu sse sse2 ssse3 sse4_1 sse4_2 cx16 popcnt\n\n", i, sys.cpu, tsc_ms() / 1000);
     else if (!strcmp(p, "/proc/stat")) P("cpu  0 0 0 %llu 0 0 0 0 0 0\ncpu0 0 0 0 %llu 0 0 0 0 0 0\nbtime %lld\n", up / 10000000, up / 10000000, lx_wall0 / 1000); else if (!strcmp(p, "/proc/uptime")) P("%llu.%02llu 0.00\n", up / 1000000000, up / 10000000 % 100); else if (!strcmp(p, "/proc/loadavg")) P("0.00 0.00 0.00 1/1 %d\n", ntid);
     else if (!strcmp(p, "/proc/version")) P("Linux version 6.1.0 (sildenOS %s)\n", OS_VERSION); else if (!strcmp(p, "/proc/filesystems")) P("nodev\tproc\nnodev\ttmpfs\n"); else if (!strcmp(p, "/proc/mounts")) { mounts: P("system / squashfs ro 0 0\nhome /home stdfs rw 0 0\ntmpfs /tmp tmpfs rw 0 0\nproc /proc proc rw 0 0\n"); }
-    else if (strstr(p, "osrelease")) P("6.1.0\n"); else if (strstr(p, "pid_max")) P("4194304\n"); else if (strstr(p, "pipe-max")) P("1048576\n"); else if (strstr(p, "user_watches")) P("65536\n"); else if (strstr(p, "boot_id")) P("00000000-0000-4000-8000-%012llx\n", (u64)lx_wall0); else P("0\n");
+    else if (strstr(p, "osrelease")) P("6.1.0\n"); else if (strstr(p, "pid_max")) P("4194304\n"); else if (strstr(p, "pipe-max")) P("1048576\n"); else if (strstr(p, "overflow")) P("65534\n"); else if (strstr(p, "max_map")) P("1048576\n"); else if (strstr(p, "max_user")) P("65536\n"); else if (strstr(p, "boot_id")) P("00000000-0000-4000-8000-%012llx\n", (u64)lx_wall0); else P("0\n");
 #undef P
     *len = n < cap ? n : cap; return b;
 }
 
 /* ---- waiting for each other ---- */
+static void unkey(Th *t) { t->key = 0; t->woken = 0; t->nkey = 0; free(t->keys); t->keys = 0; }
 /* a number that others may change at the same moment: read in one go, and changed only if nobody was faster */
 u32 cas32_(volatile u32 *p, u32 old, u32 nw); asm(".text\n.globl cas32_\ncas32_:\n mov %edx,%eax\n .byte 0xf0,0x44,0x0f,0xb1,0x01\n ret\n");
 static volatile u32 *word_at(Mm *m, u64 a, int write) { u64 *t; if (a & 3 || a >= UTOP) return 0; t = mm_pte(m, a, 0); if (!t || (*t & 5) != 5 || (write && !(*t & 2))) { if (!mm_fault(m, a, write, 0)) return 0; t = mm_pte(m, a, 0); if (!t || (*t & 5) != 5) return 0; } *t |= write ? 0x60 : 0x20; return (volatile u32 *)((*t & 0x000FFFFFFFFFF000ULL) + (a & 4095)); }
 static u64 futex_key(Mm *m, u64 a) { u64 *t; if (!word_at(m, a, 0)) return 0; { Vma *v = mm_at(m, a); if (v && v->flags & 1 && (t = mm_pte(m, a, 0))) return (*t & 0x000FFFFFFFFFF000ULL) | (a & 4095) | 1; } return (u64)m ^ a << 1; }
-static int futex_wake(Mm *m, u64 a, int n, u32 bits) { u64 k = futex_key(m, a); int i, c = 0; if (!k) return 0; for (i = 0; i < nth && c < n; i++) if (th[i] && th[i]->state == 2 && th[i]->key == k && !th[i]->woken && th[i]->bits & bits) th[i]->woken = 1, th[i]->state = 1, ready_(th[i]), c++; return c; }
+static int futex_wake(Mm *m, u64 a, int n, u32 bits) { u64 k = futex_key(m, a); int i, c = 0; if (!k) return 0; for (i = 0; i < nth && c < n; i++) if (th[i] && th[i]->state == 2 && !th[i]->woken) { Th *t = th[i]; int w = t->key == k && t->bits & bits, j; for (j = 0; !w && j < t->nkey; j++) if (t->keys[j] == k) w = j + 1; if (w) t->woken = w, t->state = 1, ready_(t), c++; } return c; }
+enum { MANY = 1 };      /* key: it waits for several futexes (keys) */
 /* a time to wait until: rel: from now on; real: by the clock on the wall; otherwise by CLOCK_MONOTONIC, which programs see one second ahead of now_ns (clock_of) */
 static int deadline(u64 a, int rel, int real) { i64 t[2]; if (cur->first) { if (!a) { cur->until = 0; return 0; } if (!GET(t, a)) return -EFAULT; if (t[0] < 0 || (u64)t[1] > 999999999) return -EINVAL; { u64 n = t[0] > 4000000000LL ? 1ULL << 62 : (u64)t[0] * 1000000000 + t[1]; if (rel) n += now_ns(); else if (real) { u64 w = (u64)lx_wall0 * 1000000; n = n > w ? n - w : 1; } else n = n > 1000000000 ? n - 1000000000 : 1; cur->until = n ? n : 1; } } return 0; }
 static int late(void) { return cur->until && now_ns() >= cur->until; }
@@ -236,6 +254,14 @@ static i64 futex(u64 a, int op, u32 val, u64 tm, u64 b, u32 v3) {
     case 3: case 4: { u64 kb; int i, c, mv = 0; if (o == 4) { if (!GET(x, a)) return -EFAULT; if (x != v3) return -EAGAIN; } k = futex_key(cur->m, a); kb = futex_key(cur->m, b); if (!k || !kb) return -EFAULT; c = futex_wake(cur->m, a, (int)val, ~0u); for (i = 0; i < nth && mv < (int)tm; i++) if (th[i] && th[i]->state == 2 && th[i]->key == k && !th[i]->woken) th[i]->key = kb, mv++; return c + mv; }
     case 5: { u32 old, arg = v3 >> 12 & 0xFFF, cmp = v3 & 0xFFF; int c, f = v3 >> 28 & 15, q = v3 >> 24 & 15, y; if (f & 8) arg = 1u << (arg & 31), f &= 7; volatile u32 *w = word_at(cur->m, b, 1); if (!w) return -EFAULT; do { old = *w; x = f == 0 ? arg : f == 1 ? old + arg : f == 2 ? old | arg : f == 3 ? old & ~arg : old ^ arg; } while (cas32_(w, old, x) != old); c = futex_wake(cur->m, a, (int)val, ~0u); y = q == 0 ? old == cmp : q == 1 ? old != cmp : q == 2 ? (int)old < (int)cmp : q == 3 ? (int)old <= (int)cmp : q == 4 ? (int)old > (int)cmp : (int)old >= (int)cmp; if (y) c += futex_wake(cur->m, b, (int)tm, ~0u); return c; }
     } return -ENOSYS;
+}
+/* futex_waitv: until one of up to 128 changes. Which one is the answer. Wine waits that way for several things at once */
+static i64 waitv(u64 a, u32 n, u32 fl, u64 tm, int clock) {
+    struct { u64 val, at; u32 fl, rest; } w; u32 i; int r;
+    if (cur->first) { if (!n || n > 128 || fl || !a || (tm && clock > 1)) return -EINVAL; if ((r = deadline(tm, 0, !clock))) return r; if (!(cur->keys = malloc(n * 8))) return -ENOMEM; cur->nkey = 0;
+        for (i = 0; i < n; i++) { volatile u32 *p; r = 0; if (!uget(cur->m, &w, a + i * 24, 24)) r = -EFAULT; else if ((w.fl & ~128u) != 2 || w.rest) r = -EINVAL; else if (!(p = word_at(cur->m, w.at, 0))) r = -EFAULT; else if (*p != (u32)w.val) r = -EAGAIN; else if (!(cur->keys[i] = futex_key(cur->m, w.at))) r = -EFAULT; if (r) { free(cur->keys); cur->keys = 0; return r; } }
+        cur->nkey = (int)n; cur->key = MANY; cur->woken = 0; if (!late()) return BLOCK; }
+    if (!cur->woken && !late()) return BLOCK; r = cur->woken ? cur->woken - 1 : -ETIMEDOUT; unkey(cur); return r;
 }
 static i64 do_poll(u64 a, u32 n) { u32 i; int c = 0; if (n > NFD) return -EINVAL; for (i = 0; i < n; i++) { struct { int fd; i16 ev, rev; } p; File *f; if (!uget(cur->m, &p, a + i * 8, 8)) return -EFAULT; p.rev = 0; if (p.fd >= 0) { f = fd_of(p.fd); if (!f) p.rev = 32; else { int r = ready(f); if (r & 1) r |= 64; if (r & 4) r |= 256; p.rev = (i16)(r & (p.ev | 24)); } } if (p.rev) c++; if (!uput(cur->m, a + i * 8 + 6, &p.rev, 2)) return -EFAULT; } if (c) return c; return late() ? 0 : BLOCK; }
 static i64 do_select(int n, u64 r, u64 w, u64 e) { static u64 in[3][NFD / 64], out[3][NFD / 64]; u64 a[3]; int i, k, c = 0, by; if (n < 0) return -EINVAL; if (n > NFD) n = NFD; by = (n + 63) / 64 * 8; a[0] = r; a[1] = w; a[2] = e; for (k = 0; k < 3; k++) memset(in[k], 0, by), memset(out[k], 0, by); for (k = 0; k < 3; k++) if (a[k] && !uget(cur->m, in[k], a[k], by)) return -EFAULT; for (i = 0; i < n; i++) { int q = 0; File *f; for (k = 0; k < 3; k++) q |= (int)(in[k][i / 64] >> i % 64 & 1) << k; if (!q) continue; if (!(f = fd_of(i))) return -EBADF; { int y = ready(f); if (q & 1 && y & 17) out[0][i / 64] |= 1ULL << i % 64, c++; if (q & 2 && y & 12) out[1][i / 64] |= 1ULL << i % 64, c++; } } if (!c && !late()) return BLOCK; for (k = 0; k < 3; k++) if (a[k] && !uput(cur->m, a[k], out[k], by)) return -EFAULT; return c; }
@@ -316,7 +342,7 @@ static i64 sys_(int nr, u64 a, u64 b, u64 c, u64 d, u64 e, u64 g) {
     case 12: { Mm *m = cur->m; if (a < m->brk0 || a > m->brk0 + (64ULL << 30)) return (i64)m->brk; if (UP(a) > UP(m->brk)) { int i; for (i = 0; i < m->nv; i++) if (m->v[i].s < UP(a) && m->v[i].e > UP(m->brk)) return (i64)m->brk; if (!mm_map(m, UP(m->brk), UP(a) - UP(m->brk), 3, 0, 0, 0)) return (i64)m->brk; } else if (UP(a) < UP(m->brk)) mm_unmap(m, UP(a), UP(m->brk)); m->brk = a; return (i64)a; }
     case 13: { u64 s[4]; Sigs *k = cur->sg; if (a < 1 || a > 64 || ((a == 9 || a == 19) && b)) return -EINVAL; if (c) { s[0] = k->h[a]; s[1] = k->flags[a]; s[2] = k->rest[a]; s[3] = k->mask[a]; if (b) { u64 q[4]; if (!GET(q, b)) return -EFAULT; if (!PUT(c, s)) return -EFAULT; memcpy(s, q, 32); } else return PUT(c, s) ? 0 : -EFAULT; } else if (b && !GET(s, b)) return -EFAULT; if (b) k->h[a] = s[0], k->flags[a] = s[1], k->rest[a] = s[2], k->mask[a] = s[3]; return 0; }
     case 14: { u64 o = cur->mask, m; if (b) { if (!GET(m, b)) return -EFAULT; cur->mask = a == 0 ? o | m : a == 1 ? o & ~m : m; cur->mask &= ~(1ULL << 8 | 1ULL << 18); } if (c && !PUT(c, o)) return -EFAULT; return 0; } case 15: sig_return(cur); return (i64)cur->c.rax;
-    case 127: return PUT(a, cur->pend) ? 0 : -EFAULT; case 34: return BLOCK; case 130: set_mask(a); return BLOCK; case 128: { u64 m; int i; if (cur->first && (r = deadline(c, 1, 0))) return r; if (!GET(m, a)) return -EFAULT; for (i = 1; i < 65; i++) if (cur->pend & m & 1ULL << (i - 1)) { cur->pend &= ~(1ULL << (i - 1)); if (b) { int s[32]; memset(s, 0, sizeof s); s[0] = i; PUT(b, s); } return i; } return late() ? -EAGAIN : BLOCK; }
+    case 127: return PUT(a, cur->pend) ? 0 : -EFAULT; case 34: return BLOCK; case 130: set_mask(a); return BLOCK; case 128: { u64 m; int i; if (cur->first && (r = deadline(c, 1, 0))) return r; if (!GET(m, a)) return -EFAULT; for (i = 1; i < 65; i++) if (cur->pend & m & 1ULL << (i - 1)) { cur->pend &= ~(1ULL << (i - 1)); if (b) { int s[32]; memset(s, 0, sizeof s); s[0] = i; pt_info(cur, i, s); PUT(b, s); } return i; } return late() ? -EAGAIN : BLOCK; }
     case 131: { u64 s[3]; if (b) { s[0] = cur->alt; s[1] = cur->altn ? 0 : 2; s[2] = cur->altn; if (!PUT(b, s)) return -EFAULT; } if (a) { if (!GET(s, a)) return -EFAULT; if (s[1] & 2) cur->alt = cur->altn = 0; else { if (s[2] < 2048) return -ENOMEM; cur->alt = s[0]; cur->altn = s[2]; } } return 0; }
     case 16: return lx_ioctl((int)a, (u32)b, c); case 21: c = b; b = a; a = (u64)-100; case 269: case 439: PATH((int)a, b, 0); if ((r = lx_find(&l, p, 1))) return r; if (c & 2 && strcmp(l.path, "/system/linux/data.img") && (l.where == L_IMG || (l.where == L_HOME && strncmp(l.path, "/home", 5)))) return -EROFS; if (c & 1 && l.type == 2 && !(l.mode & 0111)) return -EACCES; return 0;
     case 22: return lx_pair(a, 0); case 293: return lx_pair(a, (int)b);
@@ -329,7 +355,7 @@ static i64 sys_(int nr, u64 a, u64 b, u64 c, u64 d, u64 e, u64 g) {
     case 105: case 106: case 113: case 114: case 116: case 117: case 119: return 0; case 115: { u32 v = 1000; if (!a) return 1; return PUT(b, v) ? 1 : -EFAULT; } case 118: case 120: { u32 v = 1000; return PUT(a, v) && PUT(b, v) && PUT(c, v) ? 0 : -EFAULT; }
     case 40: { File *o = fd_of((int)a), *i = fd_of((int)b); u64 off, done = 0; if (!o || !i) return -EBADF; if (i->kind != F_NODE || o->kind == F_NODE) return -EINVAL; if (c && !GET(off, c)) return -EFAULT; (void)done; return -EINVAL; }      /* programs then use read and write */
     case 56: if (cur->first) { r = lx_clone(a, b, c, d, e); if (r > 0 && a & 0x4000) { cur->bits = (u64)r; return BLOCK; } return r; } return cur->woken ? (cur->woken = 0, (i64)cur->bits) : BLOCK; case 57: return lx_clone(17, 0, 0, 0, 0); case 58: if (cur->first) { r = lx_clone(0x4111, 0, 0, 0, 0); if (r < 0) return r; cur->bits = (u64)r; return BLOCK; } return cur->woken ? (cur->woken = 0, (i64)cur->bits) : BLOCK;
-    case 59: return lx_exec(-100, a, b, c, 0); case 322: return lx_exec((int)a, b, c, d, (int)e); case 61: return lx_wait((int)a, b, (int)c, d, 0); case 247: return lx_wait(a == 0 ? -1 : a == 1 ? (int)b : -(int)b, 0, (d & 1) | (d & 0x1000000), e, c);
+    case 59: return lx_exec(-100, a, b, c, 0); case 322: return lx_exec((int)a, b, c, d, (int)e); case 61: return lx_wait((int)a, b, (int)c, d, 0); case 247: if (a == 3) { FD(b); if (f->kind != F_PROCESS) return -EBADF; a = 1; b = f->a; } return lx_wait(a == 0 ? -1 : a == 1 ? (int)b : -(int)b, 0, (d & 1) | (d & 0x1000000), e, c);
     case 62: if ((int)a > 0) return sig_process((int)a, (int)b) ? 0 : -ESRCH; if (!a) return sig_group(cur->pgid, (int)b) ? 0 : -ESRCH; if ((int)a == -1) { int i; for (i = 0; i < nth; i++) if (th[i] && th[i]->tid == th[i]->pid && th[i]->pid != cur->pid) sig_process(th[i]->pid, (int)b); return 0; } return sig_group(-(int)a, (int)b) ? 0 : -ESRCH; case 200: c = b; b = a; case 234: { Th *t = th_of((int)b); if (!t || t->state == 3) return -ESRCH; if (c > 64) return -EINVAL; if (c) t->direct |= 1ULL << (c - 1), sig_to(t, (int)c); return 0; }
     case 63: { char u[6][65]; memset(u, 0, sizeof u); strcpy(u[0], "Linux"); strcpy(u[1], "sildenOS"); strcpy(u[2], "6.1.0"); snprintf(u[3], 65, "sildenOS %s", OS_VERSION); strcpy(u[4], "x86_64"); return PUT(a, u) ? 0 : -EFAULT; }
     case 133: case 259: { char p[1024]; Loc l; if ((r = ustr(cur->m, p, nr == 133 ? a : b, sizeof p)) < 0) return r; return lx_find(&l, p, 0) ? -EPERM : -EEXIST; }
@@ -354,6 +380,9 @@ static i64 sys_(int nr, u64 a, u64 b, u64 c, u64 d, u64 e, u64 g) {
     case 319: if (b & ~31ULL || b & 4) return -EINVAL; /* no huge pages. Chromium asks with every bit set, to see whether nonsense is refused */ if ((r = ustr(cur->m, p, a, 250)) < 0) return r; { Node *n = mem_node(); if (!n || !(f = file_new(F_NODE))) return -ENOMEM; f->node = n; n->seals = b & 2 ? 0 : 1; f->flags = 2; snprintf(p2, sizeof p2, "/memfd:%s (deleted)", p); f->path = strdup(p2); return fd_put(f, 0, b & 1); }
     case 188: case 189: case 190: case 191: case 192: case 193: case 194: case 195: case 196: case 197: case 198: case 199: return -95;                              /* no extended attributes */
     case 41: case 42: case 43: case 44: case 45: case 46: case 47: case 48: case 49: case 50: case 51: case 52: case 53: case 54: case 55: case 288: case 299: case 307: return sk_call(nr, a, b, c, d, e, g);
+    case 29: case 30: case 31: case 64: case 65: case 66: case 67: case 68: case 69: case 70: case 71: case 220: if (nr == 65) d = 0; if (nr == 220 || nr == 65) { if (cur->first && (r = deadline(d, 1, 0))) return r; } return ipc_call(nr, a, b, c, d, e);
+    case 222: case 223: case 224: case 225: case 226: return pt_call(nr, a, b, c, d); case 449: return waitv(a, (u32)b, (u32)c, d, (int)e);
+    case 434: { Th *t = th_of((int)a); if (b & ~0x800ULL || (int)a <= 0) return -EINVAL; if (!t || t->pid != t->tid) return t ? -EINVAL : -ESRCH; if (!(f = file_new(F_PROCESS))) return -ENOMEM; f->a = a; f->flags = 2 | ((int)b & 0x800); return fd_put(f, 0, 1); } case 424: FD(a); if (f->kind != F_PROCESS) return -EBADF; return ended_((int)f->a) ? -ESRCH : sig_process((int)f->a, (int)b) ? 0 : -ESRCH;
     case 253: b = 0; a = 0; case 294: return wt_new((int)a); case 254: if ((r = ustr(cur->m, p2, b, sizeof p2)) < 0) return r; FD(a); if ((r = path_at(-100, b, p, sizeof p, 0)) < 0) return r; return wt_add(f, p, (u32)c); case 255: FD(a); return wt_rm(f, (int)b);
     case 435: { u64 v[11]; if (b < 64 || b > 4096) return -EINVAL; memset(v, 0, sizeof v); if (!uget(cur->m, v, a, b > 88 ? 88 : b)) return -EFAULT; if (cur->first) { r = v[5] ? lx_clone(v[0] | v[4], v[5] + v[6], v[3], v[2], v[7]) : lx_clone(v[0] | v[4], 0, v[3], v[2], v[7]); if (r > 0 && v[0] & 0x4000) { cur->bits = (u64)r; return BLOCK; } return r; } return cur->woken ? (cur->woken = 0, (i64)cur->bits) : BLOCK; }
     case 140: return 20; case 251: return 0; case 252: return 4 << 13; case 324: return 0;
@@ -371,7 +400,7 @@ static i64 call32(Th *t) {
 /* 1: goes on; 0: waits, or is gone */
 static int stirred(Th *t, u64 now, int all);
 static int call(Th *t) {
-    int nr; i64 r; t->first = t->sys < 0; nr = t->first ? (int)t->c.rax : t->sys; if (t->first) t->until = 0, t->key = 0;
+    int nr; i64 r; t->first = t->sys < 0; nr = t->first ? (int)t->c.rax : t->sys; if (t->first) { t->until = 0, t->key = 0; if (t->keys) unkey(t); }
     if (nr == 60 || nr == 231) { int c = ((int)t->c.rdi & 255) << 8; vfork_done(t); if (nr == 231) group_end(t->pid, c); else th_gone(t, c); return 0; }
     r = sys_(nr, t->c.rdi, t->c.rsi, t->c.rdx, t->c.r10, t->c.r8, t->c.r9); if (trace_ == 1 && (r != BLOCK || t->first)) klog("lx %d: %d(%llx, %llx, %llx, %llx) = %lld\n", t->tid, nr, t->c.rdi, t->c.rsi, t->c.rdx, t->c.r10, r);
     if (r == BLOCK) { t->sys = nr; t->state = 2; t->since = evgen; if (t->until && (!next_dead || t->until < next_dead)) next_dead = t->until; if (nr == 0 || nr == 7 || nr == 271 || nr == 232 || nr == 281 || nr == 441) stirred(t, now_ns() - 5000000, 1); return 0; }      /* stirred: a timer among what it waits for has to be in next_dead from now on. chores() may have looked before anybody waited for it, and would not look again */ t->sys = -1; t->state = 1; t->key = 0; t->until = 0; t->c.rax = (u64)r; return 1;
@@ -403,7 +432,7 @@ static int stirred(Th *t, u64 now, int all) {
     File *f; int i, r = 0; (void)all; if (newer(any_at, t->since)) return 1; switch (t->sys) {
     case 0: case 1: case 19: case 20: case 43: case 44: case 45: case 46: case 47: case 288: case 42: case 232: case 281: case 441: i = (int)t->c.rdi; f = i >= 0 && i < t->fd->n ? t->fd->f[i] : 0; return moved_(t->fd, f, t->since, now);
     case 7: case 271: { struct { int fd; short ev, got; } p[64]; u64 n = t->c.rsi; if (n > 64 || !uget(t->m, p, t->c.rdi, n * 8)) return 1; for (i = 0; i < (int)n; i++) if (p[i].fd >= 0 && moved_(t->fd, p[i].fd < t->fd->n ? t->fd->f[p[i].fd] : 0, t->since, now)) r = 1; return r; }
-    case 35: case 230: case 34: case 130: return 0; } return 1;
+    case 65: case 220: return newer(ipc_at((int)t->c.rdi), t->since) || !ipc_at((int)t->c.rdi); case 35: case 230: case 34: case 130: return 0; } return 1;
 }
 static int job_threads(int j) { int i, n = 0; for (i = 0; i < nth; i++) if (th[i] && th[i]->job == j && th[i]->state != 3) n++; return n; }
 static void job_kill(int j) { int i; for (i = 0; i < nth; i++) if (th[i] && th[i]->job == j && th[i]->state != 3) { cur = th[i]; group_end(th[i]->pid, 9); } }
@@ -416,8 +445,9 @@ static void chores(void) {
         if (evgen == seen_gen && lx_ext == seen_ext) continue; if (q->first) { t = th_of(q->first); if (!t || (t->state == 3 && t->exiting == 2)) { if (t) q->code = t->code & 127 ? 128 + (t->code & 127) : t->code >> 8; q->first = 0; job_kill(j); } }      /* its first program has ended: what it has left behind ends too */
         if (!q->first && !job_threads(j)) { for (i = 0; i < nth; i++) if (th[i] && th[i]->job == j) th_free(th[i]); q->state = J_DONE; lx_work++; lx_poke(0); } }
     if (lx_ext != seen_ext) evgen++, net_at = evgen; { u64 a = rdtsc_(); sk_chores(n, &nx); k_sk += rdtsc_() - a; } snd_chores(n, &nx); if (nx && (!next_dead || nx < next_dead)) next_dead = nx;
-    if (evgen != seen_gen || lx_ext != seen_ext || (next_dead && n >= next_dead)) { int all = evgen != seen_gen || lx_ext != seen_ext; seen_gen = evgen; seen_ext = lx_ext; next_dead = nx;
+    if (evgen != seen_gen || lx_ext != seen_ext || (next_dead && n >= next_dead)) { int all = evgen != seen_gen || lx_ext != seen_ext; seen_gen = evgen; seen_ext = lx_ext; next_dead = nx; nx = pt_chores(n);
 #define DUE(x) if (!next_dead || (x) < next_dead) next_dead = (x)
+        if (nx) DUE(nx);
         for (i = 0; i < nth; i++) { if (!(t = th[i])) continue; if (t->waketime) { if (n >= t->waketime) t->waketime = 0, sig_process(t->pid, 14); else DUE(t->waketime); } if (t->state == 3) { if (t->tid == t->pid && t->exiting == 2 && t->pid != job[t->job].first) { Th *p = th_of(t->ppid); if (!p || p->state == 3 || (p->sg && p->sg->h[17] == 1)) th_free(t); } continue; }
             if (t->state == 2 && !t->inq && !t->on) { if ((t->until && n >= t->until) || (!t->key && stirred(t, n, all))) ready_(t); else if (t->until) DUE(t->until); } }
 #undef DUE
@@ -449,7 +479,7 @@ static int helper(void *x) {
         { u64 n = now_ns(); int k; if (!idle) idle = n; if (first) { int left = 0; for (i = 0; i < NJOB; i++) left |= job[i].state == J_ASKED || job[i].state == J_RUNS; if (!left) { if (nhelp > 1) { closing = 2; } else { xchg_(&closing, 1); for (i = 0; i < NJOB; i++) left |= job[i].state == J_ASKED; if (!left) break; xchg_(&closing, 0); } } else if (closing == 2) closing = 0; } else if (closing || n - idle > 3000000000ULL) break;
             if (nap < 4000 && n - idle > 300000) nap = nap * 2 > 4000 ? 4000 : nap * 2; k = nap; if (next_dead) k = next_dead <= n ? 1 : (next_dead - n) / 1000 < (u64)k ? (int)((next_dead - n) / 1000) + 1 : k; if (!first && k == nap && k == 4000) k = 50000; if (next_dead && next_dead > n && (next_dead - n) / 1000 < (u64)k) k = (int)((next_dead - n) / 1000) + 1; xchg_(&napping[me], 1); nnap++; if (pager_here) k = 1; lx_unlock(); { u64 a = now_ns(); box_nap(k); nap_ns += now_ns() - a; } lx_lock(); if (napping[me] == 1) nnap--; napping[me] = 0; }
     }
-    if (first) { for (i = 0; i < NTH; i++) if (th[i]) th_free(th[i]); nth = 0; sk_end(); lxfs_end(); if (pg_used()) klog("programs: %llu pages were not given back\n", pg_used()); pg_drop(); } nhelp--; lx_unlock(); box_nap(20); box_nap(20); return 0;      /* what somebody still sent to this thread arrives now, not later when it does something else */
+    if (first) { for (i = 0; i < NTH; i++) if (th[i]) th_free(th[i]); nth = 0; ipc_end(0); pt_gone(0); sk_end(); lxfs_end(); if (pg_used()) klog("programs: %llu pages were not given back\n", pg_used()); pg_drop(); } nhelp--; lx_unlock(); box_nap(20); box_nap(20); return 0;      /* what somebody still sent to this thread arrives now, not later when it does something else */
 }
 /* main: a job's fields are filled in, now it runs. 0: it cannot */
 static int world = -1;

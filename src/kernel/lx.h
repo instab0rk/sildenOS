@@ -11,7 +11,7 @@ enum { NFD = 8192, NTH = 1024, NSIG_ = 65, NJOB = 15, TJ = 6 };
 typedef struct { int refs, n; File *f[NFD]; u8 cloexec[NFD]; } Fds;
 typedef struct { int refs; u64 h[NSIG_], flags[NSIG_], rest[NSIG_], mask[NSIG_]; } Sigs;
 typedef struct { int refs; char cwd[1024]; int umask; } Fs;
-typedef struct Th { int used, tid, pid, ppid, pgid, sid, state, code, killed, sys, first, exiting, vfork_of, job, on, die, diecode, inq, fast; u64 run, rdy, ns0; struct Th *qn; Cx c; u64 fs, gs; Seg seg; Mm *m; Fds *fd; Sigs *sg; Fs *f; u64 pend, direct, mask, was, haswas, clear, until, key; int woken; u32 since; u64 alt, altn; int altf; char name[16]; char *exe, *args; int nargs; u64 start, ns, robust, waketime, bits; u8 fpu[1024]; } Th;      /* state: 1 can run, 2 waits, 3 has ended and somebody will ask how. pid: of the process, tid: of the thread; on: the helper it runs on; die: it shall end when it comes back from there; inq: it is in the queue; direct: signals in pend that were sent to this thread, not to its process */
+typedef struct Th { int used, tid, pid, ppid, pgid, sid, state, code, killed, sys, first, exiting, vfork_of, job, on, die, diecode, inq, fast; u64 run, rdy, ns0; struct Th *qn; Cx c; u64 fs, gs; Seg seg; Mm *m; Fds *fd; Sigs *sg; Fs *f; u64 pend, direct, mask, was, haswas, clear, until, key; int woken; u32 since; u64 alt, altn; int altf; char name[16]; char *exe, *args; int nargs; u64 start, ns, robust, waketime, bits, *keys; int nkey; u8 fpu[1024]; } Th;      /* state: 1 can run, 2 waits, 3 has ended and somebody will ask how. pid: of the process, tid: of the thread; on: the helper it runs on; die: it shall end when it comes back from there; inq: it is in the queue; direct: signals in pend that were sent to this thread, not to its process. keys: of the futexes, when it waits for several */
 extern Th *cur;                                                              /* whose call this is. Everybody who takes the lock sets it */
 /* What is run: 0 for a command that others wait for, 1 Firefox, 2 what installs it, 3 and 4 the same for Discord, 5 the sound of both, from TJ on the programs that have a terminal to themselves. The rings of its terminal are between the main core and the helpers */
 enum { OUT = 1 << 16, IN = 4096 }; enum { J_FOX = 1, J_DISCORD = 3, J_SOUND = 5 }; enum { J_FREE, J_ASKED, J_RUNS, J_DONE };
@@ -34,5 +34,7 @@ typedef struct { u64 a, n; } Iov;
 i64 sk_call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e, u64 g); int sk_ready(File *f); u32 sk_stamp(File *f), sk_at(File *f); void snd_main(int up); void sk_close(File *f); i64 sk_io(File *f, u64 a, u64 n, int write); int sk_has(File *f); void sk_start(void), sk_end(void), sk_chores(u64 now, u64 *next);
 /* lxwatch.c */
 i64 wt_new(int fl), wt_add(File *f, const char *path, u32 mask), wt_rm(File *f, int wd), wt_read(File *f, u64 a, u64 n); int wt_has(File *f); void wt_close(File *f), wt_tell(const char *p, u32 mask, u32 cookie, int dir), wt_moved(const char *a, const char *b);
+/* lxipc.c */
+i64 ipc_call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e); void ipc_end(int pid); u32 ipc_at(int id);
 void lxnet_pump(void); int lxnet_open(void);                                 /* main */
 #endif
