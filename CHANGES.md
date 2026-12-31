@@ -1,5 +1,13 @@
 # What is new
 
+## 2.14
+- **Steam without the virtual PC, to try out:** `steam direct` runs Valve's own client directly on sildenOS, as Firefox and Discord run, also on Intel processors. Tried so far: it installs itself, and its window for signing in with the QR code comes up. **Not tried yet: signing in, and any game.** The processor does all the drawing. `steam` still starts the one in the virtual PC, and the two share nothing.
+- What Steam needs for that (an X server and graphics, 77 MB) is fetched from the release the first time, and `update` keeps it up to date.
+- Firefox, Discord and Steam cannot reach each other's shared memory, semaphores, messages or processes.
+- **A program for Linux that had ended could still be asked what it may see**, while the next one was starting. That was memory no longer in use, and in tests of this version it could stop everything that runs for Linux.
+- When something crashes on another processor core, `log` now says in which part of sildenOS, and who called it.
+- In programs written in JavaScript, `Date.now()` and `new Date()` were far in the past: a thousandth of a second counted as a millionth of one.
+
 ## 2.13
 - **Discord.** `discord` opens a tab for Discord's own program for Linux. It runs directly on sildenOS, beside Firefox and as Firefox does: no Linux underneath and no virtual PC. The first time a button fetches it from Discord. Tried so far: installing, the page for signing in with its QR code, typing, the clipboard, and both programs side by side. **Not tried yet: signing in, calls and its sound.** Chromium's own inner sandbox is switched off in it; please read "Safety" under "Discord" in the manual.
 - **The microphone of Bluetooth headphones.** It is off until you switch it on in DEVICES, and the headphones only go over to a call while a program really records. Tested with a pretended headset so far.

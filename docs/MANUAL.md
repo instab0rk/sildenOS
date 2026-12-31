@@ -624,14 +624,17 @@ packages from Ubuntu, listed in `linux/steam-packages.txt`). Steam and the games
 
 | | |
 |---|---|
-| `steam direct` | runs Valve's client as Firefox and Discord run: as a program of sildenOS, in the STEAM tab. The first time it fetches the client's two first parts from Valve (7 MB, checksums compared), and these fetch the rest, about 500 MB. Needs `/system/linux/games.img`, which `linux/games.sh` makes and which is not in a release yet |
+| `steam direct` | runs Valve's client as Firefox and Discord run: as a program of sildenOS, in the STEAM tab. The first time it fetches the client's two first parts from Valve (7 MB, checksums compared), and these fetch the rest, about 500 MB. Before that it fetches the graphics that Steam needs (`/system/linux/games.img`, 77 MB, made by `linux/games.sh`) from the release; `update` keeps them up to date |
+| `steam direct install` | the same, and looks first whether there are newer graphics |
 | `steam direct remove` | deletes it, its games and its sign-in (`/home/.games/steam`). `steam close` and `steam report` work as above |
+
+The first start takes a few minutes, and Steam's window closes and opens again on the way. It needs no virtualization, so it also runs on Intel processors.
 
 It shares nothing with the Steam in the virtual PC, which stays what `steam` starts; only one of them runs at a time. Everything is drawn by the processor. What was tried is the client up to its window for signing in, and small
 Windows programs with Wine (32 and 64 bits, Direct3D 11 and 12), not a game out of Steam's library. Programs of Linux with 32 bits do not run, and neither do games whose copy protection or cheat protection needs more of Linux than there is; nothing is done to get around these.
 
 How it works: `lx.c` and `lxipc.c` answer the client's calls to Linux, `wl.c` has a desk of its own for it (number 2), and between `wl.c` and the client, which knows only X11, are labwc and Xwayland from `games.img`. The client asks for a container, which needs
-namespaces; it is told that it is in one already, and gets Valve's own libraries straight from its folder. It sees `/home/.games` and nothing else of `/home`. Tests: `tests/vm/steamdirect.py`, `tests/linux/ipc.c`, `fifo.c`, `seg32.c`, and all of it at once with `tests/host/lx_host`.
+namespaces; it is told that it is in one already, and gets Valve's own libraries straight from its folder. It sees `/home/.games` and nothing else of `/home`, and neither the processes of Firefox and Discord nor their shared memory. Tests: `tests/host/apart_test.sh` for that, `tests/vm/steamdirect.py`, `tests/linux/ipc.c`, `fifo.c`, `seg32.c`, and all of it at once with `tests/host/lx_host`.
 
 ### An NVIDIA card for Steam (new, still being tried)
 

@@ -43,13 +43,14 @@ static void th_gone(Th *t, int code) {                                       /* 
     if (t == cur) gone = 1; unqueue(t); free(t->keys); t->keys = 0; t->nkey = 0; lx_poke(0); if (t->clear && t->m) { volatile u32 *w = word_at(t->m, t->clear, 1); if (w) *w = 0; futex_wake(t->m, t->clear, 1, ~0u); }
     for (i = 0; i < nth; i++) if (th[i] && th[i] != t && th[i]->pid == t->pid && th[i]->state != 3) more = 1;
     fds_put(t->fd); t->fd = 0; mm_free(t->m); t->m = 0; if (!--t->sg->refs) free(t->sg); t->sg = 0; if (!--t->f->refs) free(t->f); t->f = 0; t->state = 3; t->code = code;
-    if (t->tid != t->pid) { Th *l = th_of(t->pid); for (i = 0; i < nth; i++) if (th[i] == t) th[i] = 0; free(t->exe); free(t->args); free(t); if (!more && l && l->state == 3) { l->code = code; l->exiting = 2; t = l; } else return; } else if (more) return; else t->exiting = 2;
+    if (t->tid != t->pid) { Th *l = th_of(t->pid); for (i = 0; i < nth; i++) if (th[i] == t) th[i] = 0; if (cur == t) cur = l; free(t->exe); free(t->args); free(t); if (!more && l && l->state == 3) { l->code = code; l->exiting = 2; t = l; } else return; } else if (more) return; else t->exiting = 2;
     ipc_end(t->pid); pt_gone(t->pid);
     for (i = 0; i < nth; i++) if (th[i] && th[i]->ppid == t->pid && th[i]->pid != t->pid) th[i]->ppid = 1;      /* children without a parent */
     if (t->ppid > 1) sig_process(t->ppid, 17);
 }
 static void group_end(int pid, int code) { int i; Th *l; if (code && (l = th_of(pid)) && job[l->job].desk) klog("programs: %d %s ended with %x\n", pid, l->name, code); for (i = 0; i < nth; i++) if (th[i] && th[i]->pid == pid && th[i]->tid != pid) th_gone(th[i], code); if ((l = th_of(pid))) th_gone(l, code); }
-static void th_free(Th *t) { int i; for (i = 0; i < nth; i++) if (th[i] == t) th[i] = 0; free(t->exe); free(t->args); free(t); }
+static void th_free(Th *t) { int i; if (cur == t) cur = 0;      /* others ask whose turn it is: hidden() in lxfs.c did, when a new program began, and read what was no longer there */
+    for (i = 0; i < nth; i++) if (th[i] == t) th[i] = 0; free(t->exe); free(t->args); free(t); }
 
 /* ---- starting a program ---- */
 typedef struct { u8 id[16]; u16 type, mach; u32 ver; u64 entry, phoff, shoff; u32 flags; u16 ehsize, phsize, phn, shsize, shn, shstr; } Ehdr;
@@ -497,7 +498,7 @@ static int helper(void *x) {
         { u64 n = now_ns(); int k; if (!idle) idle = n; if (first) { int left = 0; for (i = 0; i < NJOB; i++) left |= job[i].state == J_ASKED || job[i].state == J_RUNS; if (!left) { if (nhelp > 1) { closing = 2; } else { xchg_(&closing, 1); for (i = 0; i < NJOB; i++) left |= job[i].state == J_ASKED; if (!left) break; xchg_(&closing, 0); } } else if (closing == 2) closing = 0; } else if (closing || n - idle > 3000000000ULL) break;
             if (nap < 4000 && n - idle > 300000) nap = nap * 2 > 4000 ? 4000 : nap * 2; k = nap; if (next_dead) k = next_dead <= n ? 1 : (next_dead - n) / 1000 < (u64)k ? (int)((next_dead - n) / 1000) + 1 : k; if (!first && k == nap && k == 4000) k = 50000; if (next_dead && next_dead > n && (next_dead - n) / 1000 < (u64)k) k = (int)((next_dead - n) / 1000) + 1; xchg_(&napping[me], 1); nnap++; if (pager_here) k = 1; lx_unlock(); { u64 a = now_ns(); box_nap(k); nap_ns += now_ns() - a; } lx_lock(); if (napping[me] == 1) nnap--; napping[me] = 0; }
     }
-    if (first) { for (i = 0; i < NTH; i++) if (th[i]) th_free(th[i]); nth = 0; ipc_end(0); pt_gone(0); sk_end(); lxfs_end(); if (pg_used()) klog("programs: %llu pages were not given back\n", pg_used()); pg_drop(); } nhelp--; lx_unlock(); box_nap(20); box_nap(20); return 0;      /* what somebody still sent to this thread arrives now, not later when it does something else */
+    if (first) { for (i = 0; i < NTH; i++) if (th[i]) th_free(th[i]); nth = 0; cur = 0; ipc_end(0); pt_gone(0); sk_end(); lxfs_end(); if (pg_used()) klog("programs: %llu pages were not given back\n", pg_used()); pg_drop(); } nhelp--; lx_unlock(); box_nap(20); box_nap(20); return 0;      /* what somebody still sent to this thread arrives now, not later when it does something else */
 }
 /* main: a job's fields are filled in, now it runs. 0: it cannot */
 static int world = -1;
