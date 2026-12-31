@@ -48,6 +48,11 @@ static void to_screen(GOP *g, u32 *buf, int op, int x, int y, int w, int h) {
 }
 void fb_range(int i, u64 *base, u64 *size) { GOP *g = i < ndisp ? disp[i].g : i ? 0 : gop; *base = g && g->Mode->Info->PixelFormat <= 1 ? g->Mode->FbBase : 0; *size = g ? g->Mode->FbSize : 0; }
 #ifndef BOOTMGR
+/* which PCI device the firmware's driver of that screen belongs to: it is in the screen's name. -1: it does not say */
+int fb_pci(int i) {
+    EFI_GUID gp = {0x4cf5b200,0x68b8,0x4ca5,{0x9e,0xec,0xb2,0x3e,0x3f,0x50,0x02,0x9a}}; EFI_HANDLE h = i < ndisp ? disp[i].h ? disp[i].h : disp[0].h : 0, c = 0; EFI_DP *p = h ? proto(h, (EFI_GUID)G_DP) : 0; struct { void *a[14]; EFI_STATUS (*Where)(void *, u64 *, u64 *, u64 *, u64 *); } *io; u64 s, b, d, f;
+    if (!p || EFI_ERR(BS->LocateDevicePath(&gp, &p, &c)) || !c || !(io = proto(c, gp)) || EFI_ERR(io->Where(io, &s, &b, &d, &f)) || s) return -1; return (int)(b << 8 | d << 3 | f);
+}
 int fb_lead(void) { return lead; }                                /* which of them has the terminal */
 void fb_say(u64 a, char *o, int n) { int i, k = 0; k = snprintf(o, n, "screen %d of %d, %dx%d%s", lead, ndisp, sys.xres, sys.yres, in_other ? ", the other one" : ""); for (i = 0; i < ndisp && k < n; i++) { u64 b, z; fb_range(i, &b, &z); k += snprintf(o + k, n - k, ", %d at %llx + %llx, row %u", i, b, z, disp[i].g->Mode->Info->PixelsPerScanLine); } }
 /* time for drawing the whole screen, in microseconds */

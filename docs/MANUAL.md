@@ -594,7 +594,7 @@ from the rest of the memory. **It has only been tried with pretended cards so fa
 
 | | |
 |---|---|
-| `gpu check` | is this PC ready? Only looks: the IOMMU, which card draws which screen, the parts of the card and their numbers, what is beside it, the files |
+| `gpu check` | is this PC ready? Only looks: the IOMMU, which card draws which screen (by the firmware's name for it and by where the picture lies; one of them is enough to refuse the card), the parts of the card and their numbers, what is beside it, the files |
 | `steam install nvidia` | fetches NVIDIA's own files from NVIDIA (525 MB, checksum compared), after you have accepted their licence |
 | `gpu allow` | the card may be used, but only for `gpu look`. `gpu allow steam`: for Steam too, possible after `gpu look` has ended properly twice. `gpu forbid` takes both back |
 | `gpu look [seconds]` | starts NVIDIA's driver on the card, sets the least power limit, and shows temperature, fan and power each second. No picture, no load. Esc ends it |
