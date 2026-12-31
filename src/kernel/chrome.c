@@ -50,6 +50,7 @@ static void chrome(void) {
     text(part(notify_new ? 22 : 20, K_BARCLOCK), 0, C_TEXT, C_NODE, "%s%04d-%02d-%02d  %02d:%02d:%02d", notify_new ? T_GW "\xe2\x80\xa2 " T_TEXT : "", c.year, c.month, c.day, c.hour, c.min, c.sec);
     { int f, m, p = battery(&f, &m); if (p >= 0) text(part(f & 5 ? 10 : 8, K_BARBAT), 0, f & 8 ? C_BAD : f & 1 ? C_OK : p <= 25 ? C_GW : C_TEXT, C_NODE, "BAT %3d%%%s", p, f & 1 ? " \xe2\x86\x91" : f & 4 ? " \xe2\x86\x93" : ""); }
     { int t = temperature(0); if (t >= 0) text(part(5, K_BARHEAT), 0, t >= 90 ? C_BAD : t >= 70 ? C_GW : C_TEXT, C_NODE, "%3d\xc2\xb0""C", t); }
+    { char g[40]; int gpu_bar(char *o, int n), k = gpu_bar(g, sizeof g); if (k) text(part(18, K_BARHEAT), 0, k, C_NODE, "%s", g); }
     { char l[80]; int pc, st = net_link(l, sizeof l, &pc), n;
       if (W >= 110) { int m = s->mem_total ? (int)(mem_used() * 100 / s->mem_total) : 0, u = cpu_usage(); text(part(8, K_BARLOAD), 0, C_SUB, C_NODE, "MEM %s%3d%%", m > 85 ? T_BAD : T_TEXT, m); text(part(8, K_BARLOAD), 0, C_SUB, C_NODE, "CPU %s%3d%%", u > 85 ? T_BAD : T_TEXT, u); }
       if (!s->safemode && !s->installer) { int b = bt_state(); text(part(1, K_BARBT), 0, b == 2 ? C_HI : b ? C_TEXT : C_LINE, C_NODE, "\xe1\x9b\x92"); }

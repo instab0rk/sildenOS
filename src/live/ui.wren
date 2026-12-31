@@ -31,6 +31,8 @@ class UI {
     }
     var heat = Sys.temperature                           // null without a sensor
     if (heat != null) part(5, heat >= 90 ? Color.bad : (heat >= 70 ? Color.gw : Color.text), Text.right("%(heat)", 3) + "°C", "heat")
+    var card = Sys.card                                  // null, or an NVIDIA card is in use for Steam (gpu.c): how hot, 0 to 2, and temperature, fan and power
+    if (card != null) part(card[1].count, [Color.text, Color.gw, Color.bad][card[0]], card[1], "heat")
     if (cols >= 110) {
       var mem = Sys.memTotal > 0 ? (Sys.memUsed * 100 / Sys.memTotal).floor : 0
       var cpu = Sys.cpuUsage

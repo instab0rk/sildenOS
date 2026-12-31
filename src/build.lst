@@ -17,6 +17,7 @@ kernel/proc.c
 kernel/vault.c
 kernel/vm.c
 kernel/pass.c
+kernel/gpu.c
 kernel/fatmap.c
 kernel/vmdev.c
 kernel/share.c

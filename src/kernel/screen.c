@@ -48,6 +48,7 @@ static void to_screen(GOP *g, u32 *buf, int op, int x, int y, int w, int h) {
 }
 void fb_range(int i, u64 *base, u64 *size) { GOP *g = i < ndisp ? disp[i].g : i ? 0 : gop; *base = g && g->Mode->Info->PixelFormat <= 1 ? g->Mode->FbBase : 0; *size = g ? g->Mode->FbSize : 0; }
 #ifndef BOOTMGR
+int fb_lead(void) { return lead; }                                /* which of them has the terminal */
 void fb_say(u64 a, char *o, int n) { int i, k = 0; k = snprintf(o, n, "screen %d of %d, %dx%d%s", lead, ndisp, sys.xres, sys.yres, in_other ? ", the other one" : ""); for (i = 0; i < ndisp && k < n; i++) { u64 b, z; fb_range(i, &b, &z); k += snprintf(o + k, n - k, ", %d at %llx + %llx, row %u", i, b, z, disp[i].g->Mode->Info->PixelsPerScanLine); } }
 /* time for drawing the whole screen, in microseconds */
 u64 video_bench(void) { u64 t; invalidate(); t = rdtsc_(); flush(); return (rdtsc_() - t) * 1000 / tsc_ms(); }

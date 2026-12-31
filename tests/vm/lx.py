@@ -68,4 +68,8 @@ check('lx ls -la /home', 'made.txt')
 check("lx bash -c 'for i in 1 2 3; do echo n$i; done | sort -r | tr n N; ls /usr/bin | wc -l'", 'N3', 'N2', 'N1')
 v.run('lx', '$ ', 90); v.shot('lx_shell'); v.run('echo $((6*7)) > /home/x.txt; cat /home/x.txt', '\n42', 30); v.run('sleep 100', None); time.sleep(2); v.key('ctrl', 'c'); v.run('echo still $?', 'still 130', 30); v.run('exit', '$ ', 30); print('  ok   its shell', flush=True)
 check('cores', 'thread'); check('lx sha256sum /usr/bin/bash', 'bash')
+# sildenOS' own log, for Claude Code on this PC: this start, and after it was cut off the one before
+v.run('echo word-one', '$ '); check('lx ls /proc/sildenos', 'crash', 'last', 'log', 'wifi'); check("lx sh -c 'grep -c box: /proc/sildenos/log; tail -n 1 /proc/sildenos/log | cut -c1-4; wc -c < /proc/sildenos/log; echo end-$?'", 'end-0'); check("lx sh -c 'echo x > /proc/sildenos/log; echo wrote-$?'", 'wrote-'); assert not re.search(r'\nwrote-0', v.text())
+no = re.search(r'READY[^\n]*', v.text())[0]; time.sleep(17); m = len(v.text()); v.cmd('system_reset'); time.sleep(3); v.mark = m; v.wait('did not end properly', 300); v.wait('$ ', 60); time.sleep(2)
+for w in ('last', 'crash'): check(f"lx sh -c 'grep -c . /proc/sildenos/{w}; grep -q {no.split()[0]} /proc/sildenos/{w}; echo found-$?'", 'found-0')
 v.shot('lx'); v.quit(); print('ALL PASSED')

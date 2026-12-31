@@ -212,7 +212,9 @@ Claude Code is a program by Anthropic; you need an account there. It is not part
 | `claude auth logout` | signs out |
 
 - **Signing in**: highlight the address, Ctrl+C, open it in Firefox. Copy the code from there, click on the terminal, Ctrl+V, Enter.
-- **What it can do**: read and change everything in `/home`, and run the image's Linux tools. It cannot reach `/system`, sildenOS' own commands or the screen. With `tools install` it has git, a compiler and Python too (below).
+- **What it can do**: read and change everything in `/home`, and run the image's Linux tools. It cannot reach `/system`, sildenOS' own commands or the screen.
+- **The log**: it can read what sildenOS says, but not change it: `/proc/sildenos/log` (this start), `last` (the one before), `crash` (the last that did not end properly) and `wifi`. So from claude.ai/code it can find out what went wrong on this PC, also after a restart. The first `claude connect` writes that into `/home/projects/CLAUDE.md`. Every program for Linux you start in a terminal can read them; Firefox and web pages cannot.
+- With `tools install` it has git, a compiler and Python too (below).
 - The PC must stay awake while it is used from afar. The program is in `/home/.claude-code`, the sign-in in `/home/.claude`. Code: `src/kernel/claude.c`; test: `tests/vm/claude.py`.
 
 ## Programs made for Linux
@@ -484,7 +486,7 @@ draws a page into a picture, to compare with another browser.
 
 - `lag` shows how busy the PC was in the first two minutes after the start, and with what (`tests/vm/bootlag.py` measures the same). It ends with how far apart the clocks of the processor's cores were; `cores` and `browser report` say so too.
 - `log` shows what has happened since the start, with seconds, also what Linux said; `log last` the start before this one. It is saved every two
-  seconds while the PC starts and every fifteen later, so after a freeze it tells how far it came. When a start did not end with a proper restart or switching off, the next one says so, and `log crash` shows its last lines (test: `tests/vm/crash.py`). `log last LINUX` shows only lines with that word.
+  seconds while the PC starts, every second while the NVIDIA card is in use and every fifteen otherwise, so after a freeze it tells how far it came. When a start did not end with a proper restart or switching off, the next one says so, and `log crash` shows its last lines (test: `tests/vm/crash.py`). `log last LINUX` shows only lines with that word.
 - With `browser boot on`: when the PC stops while Firefox starts with it, the next start leaves Firefox out. F5 opens it; `browser boot off` leaves it out always.
 - `browser report` shows what Firefox and its Linux are doing at the moment, for when the WEB tab hangs, how long its start took and with what, how evenly the pictures came when you last looked at it, what kept sildenOS waiting in the last minute, gaps in the sound, and heat and speed; it is also written to the log 40 seconds
   after Firefox has appeared.
@@ -584,6 +586,62 @@ Games whose cheat protection refuses Linux, such as Valorant, do not run.
 How it works: `src/kernel/vm.c` starts a small virtual PC with a Linux of its own (`/system/linux/kernel-steam`, `linux/steam.config`) and the image that `linux/steam.sh` makes (`/system/linux/steam.img`,
 packages from Ubuntu, listed in `linux/steam-packages.txt`). Steam and the games are in `/home/.steam/disk.img`, which looks like 128 GB to Steam and grows with what is in it. Steam sees nothing of `/home`.
 `linux/steam/games` notices when Steam starts a game, `linux/steam/library` enters the libraries on other drives, and `linux/steam/init` puts the layer for changes over them (overlayfs). `update` brings a newer image when there is one; after an upgrade from a USB stick, type `steam install` once more. Test: `tests/vm/steam.py`.
+
+### An NVIDIA card for Steam (a first trial, not finished)
+
+For a desktop with an AMD processor whose own graphics shows sildenOS, and an NVIDIA card (RTX 20 or newer) beside it. sildenOS cannot use the card itself; it gives it to Steam's Linux, behind the processor's IOMMU, which keeps the card away
+from the rest of the memory. **It has only been tried with pretended cards so far.** Nothing of this runs until you allow it.
+
+| | |
+|---|---|
+| `gpu check` | is this PC ready? Only looks: the IOMMU, which card draws which screen, the parts of the card and their numbers, what is beside it, the files |
+| `steam install nvidia` | fetches NVIDIA's own files from NVIDIA (525 MB, checksum compared), after you have accepted their licence |
+| `gpu allow` | the card may be used, but only for `gpu look`. `gpu allow steam`: for Steam too, possible after `gpu look` has ended properly twice. `gpu forbid` takes both back |
+| `gpu look [seconds]` | starts NVIDIA's driver on the card, sets the least power limit, and shows temperature, fan and power each second. No picture, no load. Esc ends it |
+| `gpu stop` | ends every program that uses the card, at once |
+| `gpu test ok` | tries the guard with a pretended card. `gpu test` alone lists the faults it can play. The real card is not touched |
+
+Without `gpu allow` sildenOS only reads the card's temperature, as on any PC with an NVIDIA card.
+
+**The guard.** Before any program may use the card, its power limit is set to the least that the card allows, and without that nothing starts. The fans are never touched: the card's own rule for them stays. Temperature, fan and power are read every second
+and stand in the top bar, also during a game. At 75 degrees (`temp=` in `/system/linux/pass.cfg`, 40 to 80), or when a value is missing for 3 seconds, everything that uses the card is ended, and it stays so until the next start of Steam. sildenOS
+watches too: when that Linux does not end the load within 3 seconds, says nothing for 6 seconds, or the card gets 10 degrees above the limit, that Linux is switched off, and after 30 seconds the PC (`gpu stay` stops that). When the card's own sensor
+can be read past that Linux and agrees with it at the beginning, sildenOS looks at it as well. While sildenOS itself is busy, another core of the processor does the watching. If sildenOS hangs for good, the load is ended after a minute, and the firmware restarts the PC after 3 minutes, if its own clock still runs.
+
+**A proper end.** The card is only given back when NVIDIA's driver has let go of it. That can take a minute: close Steam and wait. If it does not happen, the card stays cut off, sildenOS does not use it again, and `reboot` switches the PC off instead of restarting it. Only
+without power for 30 seconds does the card begin anew. At the next `gpu look` sildenOS asks whether that was done. While the card is in use, `update`, `tools install`, `stdfs setup`, `stdfs check` and `cores` wait until Steam is closed.
+
+#### The first trial, step by step
+
+Take an hour, stay beside the PC, and do not skip a step. **The stop rule stands above all others:**
+
+> If anything smells, smokes, crackles or gets loud: switch the PC off at the switch on its back, and pull the power cord. Do not wait for sildenOS.
+>
+> If sildenOS says that the card was refused, that the load was ended, that nobody looks after the card, or that it was not given back, or if the log has the word `WPR2`: type `poweroff`, wait until the PC is off, switch it off at its back too, and wait 30 seconds.
+> Do not try again on the same day. After the next start `log last` shows what happened: find out why first.
+
+1. **The plug.** Switch the PC off and pull the power cord. Look at the card's own power plug, at the card and at the power supply: pushed in all the way, no gap, not bent close to the plug, nothing brown or melted. No guard can see this plug, and none can see the temperature of the memory chips.
+2. **The cable of the monitor.** No monitor may be connected to the NVIDIA card. The monitor belongs to the connector of the processor's own graphics, on the board.
+3. **Quiet.** Switch on. Save your work, close Steam and Firefox, and let no update and no copying run. Whoever wants help from Claude Code: `claude connect` in a second terminal, then it can read the log during all steps, and after a restart what came before it.
+4. **Try the guard without the card.** Steam's Linux has to be there (`steam install`). Type these one after the other: `gpu test ok`, `gpu test hot`, `gpu test hang`, `gpu test silent`, `gpu test crash`, `gpu test core`, `gpu test blind`. Each has to end by itself or with Esc after "The load was ended". When a countdown of 30 seconds comes, let it run out: for a pretended card the PC stays on.
+5. **The two that end the PC.** `gpu test silent really` has to switch the PC off after about a minute. Switch it on again. `gpu test freeze` makes sildenOS hang on purpose, and the PC has to restart by itself within a minute. **If one of the two does not happen, stop here:** then sildenOS could not switch this PC off in an emergency.
+6. **Is the PC ready?** `gpu check` has to say "This PC is ready". What it misses, it names. `steam install nvidia` fetches NVIDIA's files.
+7. **Allow it.** `gpu allow`, without `steam`. Read the lines it shows: `device=` must be the NVIDIA card. Then `y`.
+8. **The first look.** `gpu look 60`. Watch the fans and the numbers. Fans that stand still are normal for a cool card. Expect 30 to 50 degrees and about 10 to 40 W. More than 60 degrees without load is wrong: press Esc, and follow the stop rule. Note the first and the last temperature, and whether
+   the line above the numbers says that sildenOS looks at the card's own sensor too. The end is only good when `log` has "the driver has let go of the card" and "the guard ends".
+9. **The second look.** Once more `gpu look 60`, without a restart. It shows whether the card can be started again after a proper end. If it is refused now, the stop rule holds.
+10. **The limits.** `log` has lines that begin with `card:`: the temperature at which the card slows down and switches itself off, and its least and greatest power. Keep them.
+11. **Another day: Steam.** Switch the PC on, `gpu allow steam`, `steam`. First a small, old game for five minutes, with the values in the top bar in sight. Below 70 degrees all is well. Close Steam with `steam close` and wait for "Steam is closed". Only then longer, and only then something heavier.
+
+After each step that went wrong, the first question is not how to get past it, but why it happened. `gpu forbid` ends the trial at any time.
+
+The monitor on the card stays dark. If the firmware shows a picture there, the card is not free: pull that cable before the PC is switched on. Files: `src/kernel/gpu.c`, `src/kernel/pass.c`, `linux/gpu/`, `linux/README`. Test: `tests/vm/gpu.py`.
+
+**Pictures of an NVIDIA card (not tried with a real card yet):** no screen is plugged into a card that Steam's Linux gets for itself, so its pictures have to be copied to ours. `linux/steam/pictures.c`, a layer between the game and the driver, does that for everything
+that draws with Vulkan, which is also what Direct3D becomes in Proton: the card copies each finished picture into memory that it shares with the X server. Where the driver refuses that memory, the processor copies too. It is on by itself when NVIDIA's driver is loaded; without a card nothing changes.
+At most 60 pictures a second. OpenGL is still drawn by the processor, and NVIDIA's frame generation, Reflex and HDR are not there. A line in `/system/linux/linux.cfg` chooses: `append=pictures=copy` and `append=pictures=plain` are slower and ask less of the driver, `append=pictures=off` is NVIDIA's own way,
+and `append=pictures=1` takes the layer without a card too. Tests: `tests/host/pictures_test.sh` (also with `32`), `tests/vm/steam.py pictures`, and
+`tests/vm/steam.py torment` (two programs whose windows change, disappear and which are killed; needs an image with test programs: `D3D=<folder> linux/steam.sh`). Steam's own overlay lies above the layer, so it is in the pictures.
 
 ## Wi-Fi
 

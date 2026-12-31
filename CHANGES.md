@@ -1,5 +1,14 @@
 # What is new
 
+## 2.00
+- **An NVIDIA card can be lent to Steam: a first trial, and nobody has tried it with a real card yet.** For desktops with an AMD processor whose own graphics shows sildenOS. Steam's Linux gets the card and NVIDIA's own driver, sildenOS stays shut off from it by the processor. All of it is off until you type `gpu allow`; without that, nothing on your PC changes.
+- **A guard for its temperature.** Least power, temperature, fan and power in the top bar, and everything that uses the card is ended at 75 degrees or when the values stop coming. sildenOS watches the guard, and switches the PC off when nobody looks after the card. `gpu test` plays faults with a pretended card.
+- **Follow the steps.** The manual has them under "The first trial, step by step": the plug, the monitor's cable, the guard, then only a look at the numbers. Games come on another day.
+- **Direct3D 9 to 12 from the card to the screen** go through a small Vulkan layer of sildenOS. Tried with Proton, drawn by the processor.
+- **`claude connect` can read the log of sildenOS**, only for reading: this start, the one before, the last one that did not end properly, and Wi-Fi (`/proc/sildenos`). Firefox cannot.
+- **The log is longer**: 256 KB of this start instead of 32. While the card is in use it is saved every second.
+- **Steam's Linux ends within 14 seconds**, also when a program in it does not listen.
+
 ## 1.99
 - **Swap space.** When memory gets short, what has not been used for a while goes to the disk: `swap 8` gives it 8 GB, `swap off` takes it away again, and it is in SETTINGS under Power and cooling. It is off until you switch it on, and needs `/home` on STDfs.
 - **It is for Firefox, other Linux programs and Steam.** Nothing is written as long as there is enough memory. In a virtual PC with 3.5 GB, 7 large tabs stayed open instead of 4. A program that constantly needs more than there is gets very slow.

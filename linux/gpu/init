@@ -1,0 +1,48 @@
+#!/bin/bash
+# The Linux with the NVIDIA card, after first.c. gpu=look: only values, nothing is ever drawn; gpu=steam: Steam as always, once the guard has said yes; gpu=install: NVIDIA's files are fetched; gpu=test: the guard with a
+# pretended card. pretend=<how>: there is no card, /silden/gpu/pretend answers in place of nvidia-smi
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin; G=/silden/gpu
+mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t tmpfs tmpfs /run -o mode=755
+exec > /dev/ttyS0 2>&1 < /dev/null; stty -echo < /dev/ttyS0
+opt() { sed -n "s/.*\\b$1=\\([^ ]*\\).*/\\1/p" /proc/cmdline; }
+off() { sync; umount /home 2>/dev/null; printf "\\$(printf %o "$1")" | dd of=/dev/port bs=1 seek=1488 2>/dev/null; sleep 5; }
+# The key says to sildenOS that a line is from here, not from a program of Steam. It is asked for once, before any other program is there, and is nowhere else to be seen
+mkdir -p /silden/gpurun; printf "\n@gpukey\n"; while read -r -t 20 w K; do [ "$w" = key ] && break; done < /dev/ttyS0; ( umask 77; echo "$K" > /silden/gpurun/key )
+no() { printf "\n%s\n" "@gpu $K refused $*"; bash $G/end; off 1; }
+mode=$(opt gpu); pretend=$(opt pretend); V=$(cat $G/version)
+if [ "$mode" = install ]; then echo "@up"; bash $G/install "$V"; off $?; fi
+printf "\n@gpu $K loading\n"
+if [ "$pretend" ]; then : > /dev/nvidia0; chmod 666 /dev/nvidia0; export SMI=$G/pretend PRETEND=$pretend
+else
+  export SMI=/usr/bin/nvidia-smi; [ -x $SMI ] || no "NVIDIA's files are not there: steam install nvidia"
+  ldconfig 2>/dev/null
+  # nvidia-drm without modeset: sildenOS draws the screen, and the monitor on the card stays dark
+  mods="nvidia"; [ "$mode" = steam ] && mods="nvidia nvidia-uvm nvidia-modeset nvidia-drm"
+  for m in $mods; do python3 -IS - $G/$m.ko $([ $m = nvidia-drm ] && echo modeset=0 fbdev=0) <<'P' || { dmesg | grep -i "nvrm\|nvidia" | tail -8; no "NVIDIA's driver does not start ($m)"; }
+import ctypes, os, sys
+C = ctypes.CDLL(None, use_errno=True); r = C.syscall(313, os.open(sys.argv[1], os.O_RDONLY), ' '.join(sys.argv[2:]).encode(), 0)
+if r: print(f'{sys.argv[1]}: {os.strerror(ctypes.get_errno())}'); sys.exit(1)
+P
+  done
+  mknod -m 666 /dev/nvidia0 c 195 0; mknod -m 666 /dev/nvidiactl c 195 255; [ "$mode" = steam ] && { mknod -m 666 /dev/nvidia-modeset c 195 254; u=$(awk '$2 == "nvidia-uvm" { print $1 }' /proc/devices); mknod -m 666 /dev/nvidia-uvm c $u 0; mknod -m 666 /dev/nvidia-uvm-tools c $u 1; }
+  dmesg | grep -i "nvrm\|nvidia" | tail -5
+fi
+export LIMIT=$(opt gputemp)
+if [ "$mode" != steam ]; then
+  ( while read -r word rest; do case $word in off) : > /silden/gpurun/off ;; gpustop) : > /silden/gpurun/stop ;; esac; done < /dev/ttyS0 ) &
+  [ "$mode" = test ] && chmod 666 /dev/ttyS0 && mount -t cgroup2 cgroup2 /sys/fs/cgroup && mkdir /sys/fs/cgroup/silden && ( ( until [ -e /silden/gpurun/ok ]; do sleep .2; done; echo $BASHPID > /sys/fs/cgroup/silden/cgroup.procs; [ $pretend = stall ] && echo 3 > /proc/sys/vm/drop_caches; exec setpriv --reuid=1000 --regid=1000 --clear-groups bash $G/load ) 2>/dev/null; while pgrep -f ^gpuload >/dev/null; do sleep .1; done; echo "test: the load has ended" ) 2>/dev/null &
+  # the card's own limits, once, for the log
+  [ "$mode" = look ] && ( until [ -e /silden/gpurun/ok ]; do sleep .5; done; timeout -s KILL 8 $SMI -q -d TEMPERATURE,POWER 2>&1 | grep -i "temp\|limit" | sed 's/^ */card: /; s/  */ /g' ) &
+  python3 -IS $G/guard & export GUARD=$!; wait $GUARD; r=$?; echo "the guard has ended ($r)"; bash $G/end; off $((r ? 1 : 42)); fi
+python3 -IS $G/guard & export GUARD=$!
+for i in $(seq 300); do [ -e /silden/gpurun/ok ] && break; kill -0 $GUARD 2>/dev/null || { bash $G/end; off 1; }; sleep .1; done; [ -e /silden/gpurun/ok ] || no "the card did not answer for 30 s"
+# Steam's own start program, which also gets to know the word from sildenOS that stops the load.
+sed -i 's#^    endgame|killgame) .*#&\n    gpustop) : > /silden/gpurun/stop ;;#' /silden/init
+# at the end: the disk is also below our layers, so it cannot be taken out, only be set to reading
+# everything of Steam in one group, so that the kernel can end it in one go
+sed -i 's#^user() { setpriv \(.*\); }$#user() { ( C=/sys/fs/cgroup/silden; mkdir -p $C; echo $BASHPID > $C/cgroup.procs || exit 1; exec setpriv \1 ); }#' /silden/init
+sed -i 's#^off() { sync; umount /home 2>/dev/null || #off() { bash /silden/gpu/end; sync; #' /silden/init
+# udev gives /dev/ttyS0 its ordinary rights when it comes to it, so it has to be done before Steam's init opens it to all
+sed -i 's#udevadm trigger --action=add &#udevadm trigger --action=add#' /silden/init
+grep -q gpustop /silden/init && grep -q gpu/end /silden/init && grep -q cgroup.procs /silden/init || no "Steam's Linux is not the one this was made for"
+exec /silden/init

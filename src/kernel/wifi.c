@@ -23,6 +23,7 @@ static void wlog(const char *f, ...) {
     if (wln + n + 12 >= (int)sizeof wl) { memmove(wl, wl + sizeof wl / 2, wln - sizeof wl / 2); wln -= sizeof wl / 2; }
     wln += snprintf(wl + wln, sizeof wl - wln, "%6d ", (int)ticks_ms()); memcpy(wl + wln, b, n); wln += n;
 }
+char *wifi_logged(void) { char *t = malloc(wln + 1); if (t) memcpy(t, wl, wln), t[wln] = 0; return t; }      /* /proc/sildenos/wifi (lx.c) */
 static u64 log_due; static void log_save(void) { if (fib_on()) { log_due = ticks_ms() + 4000; return; } log_due = 0; if (!sys.readonly) write_file("/system/wifi.log", wl, wln); }      /* in the background: a little later, once */
 
 /* ================================================================ PCI */

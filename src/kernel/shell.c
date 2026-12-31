@@ -166,7 +166,7 @@ static const char *like(const char *s) {
     int i, best = strlen(s) < 5 ? 2 : 3, d; const char *r = 0; for (i = 0; i < (int)(sizeof other_ / sizeof *other_); i++) if (!stricmp(s, other_[i][0]) && find_cmd(other_[i][1])) return other_[i][1]; if (strlen(s) < 3) return 0;
     for (i = 0; i < ncmds; i++) if (find_cmd(cmds[i].name) && (d = apart(s, cmds[i].name)) < best && d * 2 < (int)strlen(cmds[i].name)) best = d, r = cmds[i].name; return r;
 }
-int tool_name(const char *s), tool_run(int c, char **v), c_tools(int c, char **v), c_steam(int c, char **v);
+int tool_name(const char *s), tool_run(int c, char **v), c_tools(int c, char **v), c_steam(int c, char **v), c_gpu(int c, char **v);
 extern int cmd_tail; static int tail_;                         /* a program for Linux may keep the terminal: this was typed there, and nothing comes after it (lx.c) */
 static int run_one(char *b, int depth, const char *skip) {
     char *av[64], *redir = 0, *t, word[200]; int add = 0, n, r = 0, i; struct Cmd *c; struct job j; const char *p = b;
@@ -385,6 +385,7 @@ void shell_init(void) {
         { "windows", "the windows on every workspace, and where they are", tiles_command },
         { "monitor", "a second screen: monitor window, or both | beside | only | laptop, and monitor find for one plugged in just now (Start+M). monitor turn: the laptop's screen upside down (Start+T)", c_monitor },
         { "claude", "Claude Code on this PC: claude connect makes it one you can choose on claude.ai/code", c_claude },
+        { "gpu", "the NVIDIA card for Steam: gpu check only looks whether this PC is ready", c_gpu },
         { "steam", "Steam and its games: steam install, then steam", c_steam },
         { "tools", "git, gcc, Python and more, to build programs with: tools install", c_tools },
         { "lx", "a program for Linux, without Linux: lx <command>, or only lx for its shell", c_lx },
