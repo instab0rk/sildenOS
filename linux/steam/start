@@ -20,7 +20,20 @@ if [ "$1" = proton ]; then
 if [ "$1" = torment ]; then
   unset WAYLAND_DISPLAY; { chmod +x /silden/pictures_test 2>/dev/null; timeout 520 python3 /silden/pictures_stress.py 420 /silden/pictures_test vkcube; echo "torment done: $?"; } 2>&1 | sed 's/^/test: /' > /dev/ttyS0
   sleep 2; pkill -x labwc; exit; fi
-if [ ! -x $S/usr/lib/steam/bin_steam.sh ]; then
-  say "@progress 0 Fetching Steam from Valve"; mkdir -p $S; curl -fsSL --retry 3 -o /tmp/steam.deb https://repo.steampowered.com/steam/archive/stable/steam_latest.deb && dpkg-deb -x /tmp/steam.deb $S || { say "@failed Steam could not be fetched"; pkill -x labwc; exit 1; }; rm -f /tmp/steam.deb; fi
+L=~/.local/share/Steam; rm -f $XDG_RUNTIME_DIR/steam-window
+[ "$1" = trace ] && { rm -rf /tmp/trace; mkdir -p /tmp/trace; export PROTON_LOG=1 PROTON_LOG_DIR=/tmp/trace DXVK_LOG_LEVEL=info SILDEN_PICTURES_SAY=1; }      # Proton writes down what it does: for a game that does not start
+# "slow": a first start as Steam does it, only pretended, for tests: nothing to see for a while, but a log; then a window
+if [ "$1" = slow ]; then
+  L=/tmp/slow; mkdir -p $L/logs; say "@progress 0 Fetching Steam from Valve"; python3 /silden/progress $L/logs/bootstrap_log.txt & sleep 6
+  for i in 100000 252000 504000; do echo "[2026-01-01 00:00:00] Downloading update ($i of 504000 KB)..."; sleep 5; done >> $L/logs/bootstrap_log.txt; echo "[2026-01-01 00:00:00] Error: something pretended" >> $L/logs/bootstrap_log.txt; echo "[2026-01-01 00:00:00] Extracting package..." >> $L/logs/bootstrap_log.txt; sleep 8
+  xterm -e sleep 12; sleep 6; xterm -class steamwebhelper -e sleep 12
+  mkdir -p ~/.local/share/Steam/logs /tmp/trace; echo "[2026-01-01 00:00:00] Steam: 76561190000000001 error of before" >> ~/.local/share/Steam/logs/console-linux.txt; printf '1.2:0020:0024:err:module:pretended.dll not found\n1.3:0020:0024:trace:nothing\n' > /tmp/trace/steam-79.log
+  bash -c 'sleep 3; echo "[2026-01-01 00:00:00] game error for 76561190000000001" >> ~/.local/share/Steam/logs/console-linux.txt; sleep 1; true' reaper SteamLaunch AppId=79 --; sleep 12; pkill -x labwc; exit; fi
+if [ ! -e $S/whole ] && [ ! -x $L/ubuntu12_32/steam ]; then            # "whole": it was not cut off in the middle
+  say "@progress 0 Fetching Steam from Valve"; mkdir -p $S; rm -f /tmp/steam.deb
+  curl -fsSL --connect-timeout 20 --speed-limit 1000 --speed-time 30 --retry 3 --retry-all-errors -o /tmp/steam.deb https://repo.steampowered.com/steam/archive/stable/steam_latest.deb 2> /tmp/curl.txt & p=$!
+  while kill -0 $p 2>/dev/null; do sleep 1; n=$(stat -c %s /tmp/steam.deb 2>/dev/null || echo 0); [ $n = "$o" ] || say "@progress 0 Fetching Steam's start program from Valve: $((n / 1000000)) MB"; o=$n; done
+  wait $p && dpkg-deb -x /tmp/steam.deb $S && : > $S/whole || { say "@failed Steam could not be fetched. $(grep "^curl: (" /tmp/curl.txt | tail -1 | cut -c1-120)"; pkill -x labwc; exit 1; }; rm -f /tmp/steam.deb; fi
+say "@progress 0 Steam is starting"; python3 /silden/progress $L/logs/bootstrap_log.txt &
 python3 /silden/library > /dev/ttyS0 2>&1; export STEAM_FRAME_FORCE_CLOSE=0 LIBGL_ALWAYS_SOFTWARE=1; [ "$SILDEN_PICTURES" ] && unset WAYLAND_DISPLAY      # pictures.c is for windows of X11
-$S/usr/lib/steam/bin_steam.sh > ~/steam.log 2>&1; r=$?; say "steam ended with $r"; tail -5 ~/steam.log | sed 's/^/steam: /' > /dev/ttyS0; pkill -x labwc; exit $r
+$S/usr/lib/steam/bin_steam.sh > ~/steam.log 2>&1; r=$?; [ "$1" = trace ] && python3 /silden/why 0 0; say "steam ended with $r"; tail -5 ~/steam.log | sed 's/^/steam: /' > /dev/ttyS0; pkill -x labwc; exit $r

@@ -565,9 +565,10 @@ no Linux underneath and no virtual machine. sildenOS answers what it asks an ope
 | | |
 |---|---|
 | `steam install` | fetches the Linux that Steam runs in, from the release on GitHub (about 310 MB, checksum compared). Needs an AMD processor with virtualization switched on in the firmware |
-| `steam` | opens Steam in the STEAM tab, or comes back to it. The first time it fetches Steam from Valve (about 500 MB). Firefox can stay open beside it, except after `browser how vm`: then both need the virtual machine, and it asks |
+| `steam` | opens Steam in the STEAM tab, or comes back to it. The first time it fetches Steam from Valve (about 500 MB) and unpacks it, which can take several minutes; the tab shows how far it is. Firefox can stay open beside it, except after `browser how vm`: then both need the virtual machine, and it asks |
 | `steam close` | ends Steam. Start+Q only puts it out of sight, and downloads go on |
 | `steam report` | how it runs |
+| `steam trace` | as `steam`, for a game that does not start: Proton writes down what it does. After the game has ended, `log why:` shows what went wrong. Games run slower this way |
 | `steam remove` | deletes it from this PC, and asks separately whether the games go too |
 
 In a game:
@@ -585,9 +586,9 @@ Games whose cheat protection refuses Linux, such as Valorant, do not run.
 
 How it works: `src/kernel/vm.c` starts a small virtual PC with a Linux of its own (`/system/linux/kernel-steam`, `linux/steam.config`) and the image that `linux/steam.sh` makes (`/system/linux/steam.img`,
 packages from Ubuntu, listed in `linux/steam-packages.txt`). Steam and the games are in `/home/.steam/disk.img`, which looks like 128 GB to Steam and grows with what is in it. Steam sees nothing of `/home`.
-`linux/steam/games` notices when Steam starts a game, `linux/steam/library` enters the libraries on other drives, and `linux/steam/init` puts the layer for changes over them (overlayfs). `update` brings a newer image when there is one; after an upgrade from a USB stick, type `steam install` once more. When the firmware refuses to write the 310 MB to its own partition, the image goes to `/home/.steam/linux.img` instead (`tests/vm/steamput.py`). Test: `tests/vm/steam.py`.
+`linux/steam/games` notices when Steam starts a game and when it has a window, `linux/steam/progress` reads in its log how far its first start is (test: `tests/vm/steamslow.py`), `linux/steam/library` enters the libraries on other drives, and `linux/steam/init` puts the layer for changes over them (overlayfs). `update` brings a newer image when there is one; after an upgrade from a USB stick, type `steam install` once more. When the firmware refuses to write the 310 MB to its own partition, the image goes to `/home/.steam/linux.img` instead (`tests/vm/steamput.py`). Test: `tests/vm/steam.py`.
 
-### An NVIDIA card for Steam (a first trial, not finished)
+### An NVIDIA card for Steam (new, still being tried)
 
 For a desktop with an AMD processor whose own graphics shows sildenOS, and an NVIDIA card (RTX 20 or newer) beside it. sildenOS cannot use the card itself; it gives it to Steam's Linux, behind the processor's IOMMU, which keeps the card away
 from the rest of the memory. **It has only been tried with pretended cards so far.** Nothing of this runs until you allow it.
@@ -639,10 +640,10 @@ Steam's Linux takes its memory at once when it gets the card: half of the PC's a
 
 The monitor on the card stays dark. If the firmware shows a picture there, the card is not free: pull that cable before the PC is switched on. Files: `src/kernel/gpu.c`, `src/kernel/pass.c`, `linux/gpu/`, `linux/README`. Tests: `tests/vm/gpu.py`, and `tests/linux/gpu_end.py`, where a stand-in for the driver has to let go of the card.
 
-**Pictures of an NVIDIA card (not tried with a real card yet):** no screen is plugged into a card that Steam's Linux gets for itself, so its pictures have to be copied to ours. `linux/steam/pictures.c`, a layer between the game and the driver, does that for everything
+**Pictures of an NVIDIA card (tried with an RTX 5080: `steam test`, 60 pictures a second):** no screen is plugged into a card that Steam's Linux gets for itself, so its pictures have to be copied to ours. `linux/steam/pictures.c`, a layer between the game and the driver, does that for everything
 that draws with Vulkan, which is also what Direct3D becomes in Proton: the card copies each finished picture into memory that it shares with the X server. Where the driver refuses that memory, the processor copies too. It is on by itself when NVIDIA's driver is loaded; without a card nothing changes.
 At most 60 pictures a second. OpenGL is still drawn by the processor, and NVIDIA's frame generation, Reflex and HDR are not there. A line in `/system/linux/linux.cfg` chooses: `append=pictures=copy` and `append=pictures=plain` are slower and ask less of the driver, `append=pictures=off` is NVIDIA's own way,
-and `append=pictures=1` takes the layer without a card too. Tests: `tests/host/pictures_test.sh` (also with `32`), `tests/vm/steam.py pictures`, and
+and `append=pictures=1` takes the layer without a card too. OpenGL is still drawn by the processor with the card, Vulkan (and with it DirectX through Proton) by the card. Tests: `tests/host/pictures_test.sh` (also with `32`), `tests/vm/steam.py pictures`, and
 `tests/vm/steam.py torment` (two programs whose windows change, disappear and which are killed; needs an image with test programs: `D3D=<folder> linux/steam.sh`). Steam's own overlay lies above the layer, so it is in the pictures.
 
 ## Wi-Fi

@@ -2,7 +2,7 @@
 """Tells sildenOS when Steam starts a game and when the last one has ended (@game <number>, @game 0): it gets the whole screen then, before its window opens.
 From there comes the wish to end one: endgame (politely, as with the cross of a window) or killgame.
 And a game that opens an ordinary window is asked to fill the screen, unless its window has one size only."""
-import ctypes as C, glob, os, re, signal, time
+import ctypes as C, glob, os, re, signal, subprocess, time
 X = C.CDLL('libX11.so.6'); L = C.c_ulong; P = C.c_void_p
 for f, r, a in (('XOpenDisplay', P, [C.c_char_p]), ('XDefaultRootWindow', L, [P]), ('XInternAtom', L, [P, C.c_char_p, C.c_int]), ('XFree', C.c_int, [P]), ('XSendEvent', C.c_int, [P, L, C.c_int, C.c_long, P]), ('XSync', C.c_int, [P, C.c_int]),
                 ('XGetWindowProperty', C.c_int, [P, L, L, C.c_long, C.c_long, C.c_int, L, C.POINTER(L), C.POINTER(C.c_int), C.POINTER(L), C.POINTER(L), C.POINTER(P)])): getattr(X, f).restype = r; getattr(X, f).argtypes = a
@@ -59,12 +59,17 @@ def end(root):
     for w in prop(root, '_NET_CLIENT_LIST'):
         if w in own and atom('WM_DELETE_WINDOW') in prop(w, 'WM_PROTOCOLS'): m = Message(type=33, window=w, message_type=atom('WM_PROTOCOLS'), format=32); m.l[0] = atom('WM_DELETE_WINDOW'); X.XSendEvent(D, w, 0, 0, C.byref(m)); X.XSync(D, 0); n += 1
     say(f'the game is asked to end, {n} windows'); n or kill(signal.SIGTERM)
-own = []; was = gone = 0; done = set(); late = {}; D = X.XOpenDisplay(None); root = X.XDefaultRootWindow(D)
+LOG = os.path.expanduser('~/.local/share/Steam/logs/console-linux.txt'); size = lambda: os.path.getsize(LOG) if os.path.exists(LOG) else 0; began = at = shown = 0
+own = []; was = gone = 0; seen = main = False; done = set(); late = {}; D = X.XOpenDisplay(None); root = X.XDefaultRootWindow(D)
 while True:
+    if not main:                                                    # is there a window of Steam's yet? Until its real one is there, sildenOS says how far it is (progress)
+        ws = prop(root, '_NET_CLIENT_LIST'); main = any(b'steam' in bytes(prop(w, 'WM_CLASS') or b'').lower() for w in ws)
+        if bool(ws) != seen: seen = bool(ws); say(f'@window {int(seen)}')
+        if main: open('/run/user/1000/steam-window', 'w').close()
     g = game()
     gone = 0 if g else gone + 1                                     # Steam prepares some games first, in the same way: the end of something without a window counts after 6 s
-    if g != was and (g or own or gone > 15): say(f'@game {g}'); was = g; done = set(); own = []; late.clear()
-    if g: fill(root, done)
+    if g != was and (g or own or gone > 15): say(f'@game {g}'); began and not g and not shown and (say(f'game {was} has ended after {int(time.time() - began)} s and never had a window'), subprocess.Popen(['python3', '/silden/why', str(was), str(at)])); began, at, shown = (time.time(), size(), 0) if g else (0, 0, 0); was = g; done = set(); own = []; late.clear()
+    if g: fill(root, done); shown = shown or len(own)
     s = wish()
     if g and s == 'endgame': end(root)
     if g and s == 'killgame': say('the game is ended by force'); kill(signal.SIGTERM); time.sleep(1.5); kill(signal.SIGKILL)
