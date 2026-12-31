@@ -191,14 +191,17 @@ static int visible(void) { int w, h, i, x; if (!web_screen(&w, &h)) return 0; fo
 /* from the main loop: new pictures, and what has changed */
 static void drop_tab(DrawFn d);
 /* Discord puts the number of messages for you into its title: "(3) Discord | ...". When that grows and nobody looks, sildenOS says so. Who wrote what stays in the window */
-int web_title(char *o, int n); static void title_look(void) { static int was; char t[80]; int n; if (!web_title(t, sizeof t)) return; n = t[0] == '(' ? atoi(t + 1) : 0; if (n > was && !(there_() && seen_it)) notify(C_HI, "", "Discord", n == 1 ? "A new message for you" : "%d new messages for you", n); was = n; }
+int web_title(char *o, int n), web_windows(void); void tiles_away(const char *name);
+/* Discord hides its window when its own cross is clicked, and goes on. So its tab goes out of sight as with Start+Q, and coming back to it asks for the window again. Not while it brings itself up to date: then it ends and starts */
+static int d_main; static void hidden_look(void) { static u64 since, asked; static int away; u64 t = ticks_ms(); if (web_windows()) { since = asked = 0; away = 0; return; } if (!d_main || !seen_it || bye) return; if (!since) since = t; if (t - since < 2000) return; if (!away) { away = 1; tiles_away(name_()); set_status(C_TEXT, "Discord goes on out of sight. discord brings it back, discord close ends it"); redraw(); } else if (there_() && t - asked > 8000) asked = t, web_say("show\n"); }
+static void title_look(void) { static int was; char t[80]; int n; if (!web_title(t, sizeof t)) return; if (t[0]) d_main = !strstr(t, "Updater"); n = t[0] == '(' ? atoi(t + 1) : 0; if (n > was && !(there_() && seen_it)) notify(C_HI, "", "Discord", n == 1 ? "A new message for you" : "%d new messages for you", n); was = n; }
 static void tick_(void) {
     int y0, y1, run = web_on(), here = front() == seat_, shown = there_(); web_size_tick(); if (seat_ == STEAM_ ? !steam_on : seat_ ? !discord_on : !firefox_ && !run) return; if (seat_ == STEAM_) quit_tick(); else if (!seat_) note_tick(); if (shown) wake(); else if (!seat_) rest_tick();      /* Steam goes on out of sight: it may be fetching a game. Discord as well: somebody may call */
     if (bye && (!run || ticks_ms() - bye > (seat_ == STEAM_ ? gpu_on() ? 80000 : 25000 : 14000))) { if (run) seat_halt(), run = 0; bye = 0; set_status(C_TEXT, "%s is closed", NAME); if (again) { again = 0; begin(0); run = web_on(); t_was = 0; } redraw(); }
     if (web_still()) { if (t_there) all_up(), buttons = 0; t_there = 0; return; }
     if (t_there && !here && run && !bye) { all_up(); if (buttons) press(0), web_input(1, 0, 0, 0); } if (here && !t_there && run) none_held(); t_there = here; if (here && run) held_check();
     if (seat_ == DISCORD_ && !run && t_was && version[0] && !web_ended()[0] && !note[0]) { bye = 0; discord_on = seen_it = t_was = t_there = buttons = percent = 0; memset(downs[seat_], 0, 256); drop_tab(ddraw); redraw(); return; }      /* it was closed: its tab goes. When something went wrong it stays, and says what */
-    if (seat_ == DISCORD_ && run) title_look();
+    if (seat_ == DISCORD_ && run) title_look(), hidden_look(); else if (seat_ == DISCORD_) d_main = 0;
     if (seat_ == STEAM_ && !run && t_was) { if (steam_game) steam_game = 0, tiles_game(0); steam_on = 0; bye = 0; seen_it = t_was = t_there = buttons = percent = 0; memset(downs[1], 0, 256); if (web_ended()[0]) klog("steam: %s\n", web_ended()); drop_tab(sdraw); redraw(); return; }
     if (run != t_was) { t_was = run; memset(downs[seat_], 0, 256); buttons = 0; t_linked = -1; if (!run) seen_it = 0; if (shown) redraw(); }
     if (run) { int on = net_online(); if (on != t_linked) { if (t_linked >= 0) web_say(on ? "online\n" : "offline\n"); t_linked = on; web_link(on); } }

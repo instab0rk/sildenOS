@@ -46,7 +46,7 @@ static void th_gone(Th *t, int code) {                                       /* 
     for (i = 0; i < nth; i++) if (th[i] && th[i]->ppid == t->pid && th[i]->pid != t->pid) th[i]->ppid = 1;      /* children without a parent */
     if (t->ppid > 1) sig_process(t->ppid, 17);
 }
-static void group_end(int pid, int code) { int i; Th *l; for (i = 0; i < nth; i++) if (th[i] && th[i]->pid == pid && th[i]->tid != pid) th_gone(th[i], code); if ((l = th_of(pid))) th_gone(l, code); }
+static void group_end(int pid, int code) { int i; Th *l; if (code && (l = th_of(pid)) && job[l->job].desk) klog("programs: %d %s ended with %x\n", pid, l->name, code); for (i = 0; i < nth; i++) if (th[i] && th[i]->pid == pid && th[i]->tid != pid) th_gone(th[i], code); if ((l = th_of(pid))) th_gone(l, code); }
 static void th_free(Th *t) { int i; for (i = 0; i < nth; i++) if (th[i] == t) th[i] = 0; free(t->exe); free(t->args); free(t); }
 
 /* ---- starting a program ---- */
@@ -98,7 +98,7 @@ static void fpu_ok(u8 *f) { u64 *h = (u64 *)(f + 512); int i; *(u32 *)(f + 24) &
 /* before a thread goes on: a signal that waits for it. 1: the thread is gone */
 static int sig_deliver(Th *t, u64 fault_addr) {
     u64 can = t->pend & ~t->mask; int s; Sframe f; u64 sp, fp; if (!can) { if (t->haswas && t->state == 1) t->haswas = 0, t->mask = t->was; return 0; } for (s = 1; !(can >> (s - 1) & 1); s++); t->pend &= ~(1ULL << (s - 1)); if (sig_ignored(t, s)) return 0;
-    if (!t->sg->h[s]) { if (trace_) klog("lx %d: ends with signal %d at %llx, address %llx\n", t->tid, s, t->c.rip, fault_addr); group_end(t->pid, s); return 1; }
+    if (!t->sg->h[s]) { if (trace_ || (s >= 4 && s <= 11 && s != 9)) klog("programs: %d %s ends with signal %d at %llx, address %llx\n", t->tid, t->name, s, t->c.rip, fault_addr); group_end(t->pid, s); return 1; }
     if (t->sys >= 0 && t->state == 2) { if (t->sg->flags[s] & 0x10000000 && !(t->sys == 35 || t->sys == 230 || t->sys == 7 || t->sys == 271 || t->sys == 23 || t->sys == 270 || t->sys == 232 || t->sys == 281 || t->sys == 130 || t->sys == 34)) t->c.rip -= 2, t->c.rax = t->sys; else t->c.rax = -EINTR; t->state = 1; t->sys = -1; }      /* it waited in a call: make that again afterwards, or say that it was interrupted */
     memset(&f, 0, sizeof f); sp = t->c.rsp - 128; if (t->sg->flags[s] & 0x08000000 && t->altn && !(sp >= t->alt && sp < t->alt + t->altn)) sp = t->alt + t->altn; fp = (sp - 832) & ~63ULL; sp = ((fp - sizeof f) & ~15ULL) - 8;
     f.ret = t->sg->rest[s]; f.ssp = t->alt; f.ssn = t->altn; f.ssf = t->altn ? 0 : 2; f.flags = 6;
