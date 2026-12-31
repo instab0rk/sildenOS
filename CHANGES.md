@@ -1,5 +1,9 @@
 # What is new
 
+## 2.04
+- **`gpu check` finds out better which card draws the screen.** It asked only whose memory begins nearest below the picture, and could so blame the NVIDIA card when the processor's own graphics keeps its picture in the PC's memory. Now it asks the firmware, and an address only counts when it lies in the window of a card. It shows where the picture is. If one of the two points at the NVIDIA card, the card stays refused.
+- **`gpu test` soon after another one** says how many seconds the last one still counts down, instead of asking to close Steam.
+
 ## 2.03
 - **Files that suddenly could not be read or written, on a PC with 32 GB of memory or more.** The disk was most likely well: on a desktop with 32 GB the firmware refused, at once, to move data to and from certain parts of the memory, and what lay there was chance. `/home` then stopped taking files, and Steam's Linux could not start its programs. What the firmware refuses is now done once more through memory that every firmware can use. Tried with a pretended firmware that refuses it, not yet on that PC.
 - `log disk` shows when that happened, where in the memory, and whether the second way worked.

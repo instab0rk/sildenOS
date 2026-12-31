@@ -27,7 +27,9 @@ int gpu_dirty(void) { return spoiled || ((G.real || really) && gpu_on() && gpu_l
 int gpu_bar(char *o, int n) {                                     /* for the top bar; what colour, or 0: nothing to show */
     if (G.state == OFF) return 0; if (G.state == ALONE) snprintf(o, n, "GPU  no values"); else if (G.state == REFUSED || !G.n) snprintf(o, n, "GPU  ..."); else snprintf(o, n, "GPU %d\xc2\xb0""C %d%% %dW", G.t, G.f, G.p);
     return G.state >= ENDING || G.t >= G.limit ? C_BAD : G.t >= G.limit - 8 ? C_GW : C_TEXT; }
-int gpu_busy(void) { if (!gpu_on()) return 0; printf("The graphics card is in use just now. Close Steam first: " T_HI "steam close" T_TEXT "\n"); return 1; }      /* before something that keeps the main core busy for minutes */
+int gpu_busy(void) {
+    if (!gpu_on()) return 0; if (G.state == ALONE) { int left = 30 - (int)((ticks_ms() - G.at) / 1000); if (left < 1) left = 1; if (G.real || really) printf(T_BAD "The PC is switched off in %d seconds." T_TEXT " " T_HI "gpu stay" T_TEXT " stops that.\n", left); else printf("The last test still counts down: %d seconds. Try again then.\n", left); return 1; }
+    printf("The graphics card is in use just now. Close Steam first: " T_HI "steam close" T_TEXT "\n"); return 1; }      /* before something that keeps the main core busy for minutes */
 static int limit(void) { char *t = read_file(CFG, 0), v[12] = ""; int n = 75; if (t) { if (cfg_get(t, "temp", v, sizeof v)) n = atoi(v); free(t); } return n < 40 ? 40 : n > 80 ? 80 : n; }
 static int looks(void) { char *t = read_file(LOOKS, 0); int n = t ? atoi(t) : 0; free(t); return n; }
 int gpu_there(void) { return exists("/system/linux/kernel-nvidia") == 1 && exists("/system/linux/gpu.img") == 1; }

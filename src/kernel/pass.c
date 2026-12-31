@@ -10,7 +10,7 @@
 #include "vm.h"
 #include "pass.h"
 #include <lai/host.h>
-int xchg_(volatile int *p, int v), xadd_(volatile int *p, int v); void pause_(void); u64 rdtsc_(void); u64 tsc_ms(void); int pci_by_memory(void); void acpi_wait(void); void fb_range(int i, u64 *base, u64 *size); int fb_lead(void);
+int xchg_(volatile int *p, int v), xadd_(volatile int *p, int v); void pause_(void); u64 rdtsc_(void); u64 tsc_ms(void); int pci_by_memory(void); void acpi_wait(void); void fb_range(int i, u64 *base, u64 *size); int fb_lead(void), fb_pci(int i);
 enum { NDEV = 4, NIRQ = 64, VEC = 0x80 };
 enum { MEM = 1, WIDE = 2, PREF = 4 };
 typedef struct { u64 host, size, guest; int flags; } Bar;
@@ -230,9 +230,18 @@ void pass_end(void) {                                                         /*
 }
 
 /* ---- "gpu check" (gpu.c): is this PC ready for it? Only reads; nothing is written to any device, not even to find out how large its windows are. The number of obstacles, and the lines for pass.cfg ---- */
-static int owner(u64 a, u64 *from) {                                           /* whose window begins nearest below this address */
+/* Does the bridge above that bus hand this address down (PCI-to-PCI Bridge 1.2, 3.2.5)? */
+static int handed(int bus, u64 a) {
+    int b, s, f; for (b = 0; b < bus; b++) for (s = 0; s < 32; s++) for (f = 0; f < 8; f++) { int x = b << 8 | s << 3 | f; u32 m, p; u64 lo, hi; if ((cr(x, 0) & 0xffff) == 0xffff) { if (!f) break; continue; }
+        if ((cr(x, 0xC) >> 16 & 127) == 1 && (int)(cr(x, 0x18) >> 8 & 255) == bus) { m = cr(x, 0x20); p = cr(x, 0x24); if (a >= (u64)(m & 0xfff0) << 16 && a <= (m & 0xfff00000 | 0xfffff)) return 1; lo = (u64)(p & 0xfff0) << 16; hi = p & 0xfff00000 | 0xfffff; if ((p & 15) == 1) lo |= (u64)cr(x, 0x28) << 32, hi |= (u64)cr(x, 0x2C) << 32; return a >= lo && a <= hi; }
+        if (!f && !(cr(x, 0xC) >> 23 & 1)) break; }
+    return 0;
+}
+/* In whose window is this address? How large a window is cannot be read without writing, so: the one that begins nearest below it, and only when the bridge above hands the address down. On a processor with
+ * graphics of its own the picture can lie in the PC's memory, in no window at all; the nearest one is that of anybody then */
+static int owner(u64 a, u64 *from) {
     int b, s, f, k, r = -1; u64 best = 0; for (b = 0; b < 256; b++) for (s = 0; s < 32; s++) for (f = 0; f < 8; f++) { int x = b << 8 | s << 3 | f; if ((cr(x, 0) & 0xffff) == 0xffff) { if (!f) break; continue; }
-        if (!(cr(x, 0xC) >> 16 & 127)) for (k = 0; k < 6; k++) { u32 lo = cr(x, 0x10 + k * 4); u64 w; if (!lo || lo & 1) continue; w = lo & ~15u; if ((lo >> 1 & 3) == 2) w |= (u64)cr(x, 0x14 + ++k * 4) << 32; if (w && w <= a && w > best) best = w, r = x; } if (!f && !(cr(x, 0xC) >> 23 & 1)) break; }
+        if (!(cr(x, 0xC) >> 16 & 127)) for (k = 0; k < 6; k++) { u32 lo = cr(x, 0x10 + k * 4); u64 w; if (!lo || lo & 1) continue; w = lo & ~15u; if ((lo >> 1 & 3) == 2) w |= (u64)cr(x, 0x14 + ++k * 4) << 32; if (w && w <= a && w > best && (b ? handed(b, a) : a - w < 1 << 30)) best = w, r = x; } if (!f && !(cr(x, 0xC) >> 23 & 1)) break; }
     *from = best; return r; }
 static int say_(int ok, const char *f, ...) { char t[300]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); printf("%s %s\n", ok > 0 ? T_OK "  yes " T_TEXT : ok < 0 ? T_SUB "      " T_TEXT : T_BAD "  no  " T_TEXT, t); return !ok; }
 int pass_check(const char *want, char *cfg, int cn) {
@@ -241,7 +250,9 @@ int pass_check(const char *want, char *cfg, int cn) {
     if (want) { u32 v[3]; char *e; const char *q = want; for (i = 0; i < 3; i++) { v[i] = (u32)strtol(q, &e, 16); if (e == q) break; q = e + 1; } if (i < 3 || v[0] > 255 || v[1] > 31) { printf("usage: gpu check [bus:slot.0]\n"); return 1; } card = v[0] << 8 | v[1] << 3; }
     for (b = 0; b < 256; b++) for (s = 0; s < 32; s++) { int x = b << 8 | s << 3; if ((cr(x, 0) & 0xffff) == 0xffff) continue; for (f = 0; f < 8; f++) { u32 id = cr(x | f, 0); if ((id & 0xffff) == 0xffff) continue; if (cr(x | f, 8) >> 24 == 3) { say_(-1, "graphics %s  %04x:%04x%s", name_(x | f), id & 0xffff, id >> 16, (id & 0xffff) == 0x10de ? "  NVIDIA" : (id & 0xffff) == 0x1002 ? "  AMD" : ""); if (card < 0 && (id & 0xffff) == 0x10de) card = x; } if (!f && !(cr(x, 0xC) >> 23 & 1)) break; } }
     if (card < 0 || (cr(card, 0) & 0xffff) == 0xffff) return bad + say_(0, "there is an NVIDIA card");
-    for (i = 0; i < 4; i++) { fb_range(i, &fb, &fs); if (!fb) continue; b = owner(fb, &at); if (b < 0) { say_(-1, "screen %d of sildenOS is at %llx, of no PCI device", i + 1, (unsigned long long)fb); continue; } say_(-1, "screen %d of sildenOS%s is drawn by %s (%04x:%04x)", i + 1, i == fb_lead() ? ", the one with this text," : "", name_(b), cr(b, 0) & 0xffff, cr(b, 0) >> 16); if (!((b ^ card) >> 3)) draws = i; }
+    for (i = 0; i < 4; i++) { int by = fb_pci(i), in; fb_range(i, &fb, &fs); if (!fb && by < 0) continue; in = fb ? owner(fb, &at) : -1; b = by >= 0 ? by : in;      /* two witnesses: the firmware's name for the screen, and where the picture lies. One of them is enough to refuse the card */
+        if (b < 0) say_(-1, "screen %d of sildenOS is at %llx, of no PCI device", i + 1, (unsigned long long)fb); else say_(-1, "screen %d of sildenOS%s is drawn by %s (%04x:%04x), at %llx%s", i + 1, i == fb_lead() ? ", the one with this text," : "", name_(b), cr(b, 0) & 0xffff, cr(b, 0) >> 16, (unsigned long long)fb, in < 0 ? ", in no card's window" : "");
+        if (in >= 0 && (in ^ b) >> 3) say_(-1, "  but that place is a window of %s (%04x:%04x)", name_(in), cr(in, 0) & 0xffff, cr(in, 0) >> 16); if ((by >= 0 && !((by ^ card) >> 3)) || (in >= 0 && !((in ^ card) >> 3))) draws = i; }
     if (draws < 0) say_(1, "sildenOS does not draw on the card %s", name_(card)); else bad += say_(0, draws == fb_lead() ? "sildenOS draws on the card %s, so it cannot be given away: in the firmware's setup the processor's own graphics has to be the first" : "the firmware has made a screen on the card %s, so it is not free: pull the cable of its monitor before the PC is switched on", name_(card));
     for (f = 0; f < 8; f++) { int x = card | f; u32 id = cr(x, 0), cl = cr(x, 8) >> 16; int pc, rb, k; char more[120] = ""; if ((id & 0xffff) == 0xffff) continue; if (f && !(cr(card, 0xC) >> 23 & 1)) break; n++; pc = cap(x, 0x10); k = cap(x, 1);
         if ((rb = ext(x, 0x15))) for (i = 0; i < (int)(cr(x, rb + 8) >> 5 & 7) && i < 6; i++) { u32 c = cr(x, rb + 8 + i * 8); snprintf(more + strlen(more), sizeof more - strlen(more), ", window %d %d MB", c & 7, 1 << (c >> 8 & 31)); }
