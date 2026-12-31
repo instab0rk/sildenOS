@@ -5,7 +5,12 @@ no() { echo "@gpu $K refused $*"; sleep .5; rm -rf /home/.nvidia/new /home/.nvid
 [ "$(cat /sys/block/vdb/serial 2>/dev/null)" = silden-data ] || no "there is no disk for it. Is /home full?"
 blkid /dev/vdb >/dev/null 2>&1 || mkfs.ext4 -q -m 0 -E lazy_itable_init=1,lazy_journal_init=1,nodiscard -J size=64 /dev/vdb
 mount /dev/vdb /home -o noatime || no "the disk for Steam cannot be used"; mount -t tmpfs tmpfs /var; mkdir -p /home/.nvidia; cd /home/.nvidia
-[ -e $V/complete ] && { echo "@gpu $K installed $V"; exit 42; }
+# the programs that the card itself runs: sildenOS's own driver (src/kernel/nv.c) needs them too, and cannot read this disk. It shares one empty folder for them, and compares their sums.
+# This comes after "installed" was said: Steam needs none of it, so whatever happens here, NVIDIA's files are installed. And it leaves room: a full disk would hurt Steam's own
+over() { S=/run/silden; F=$V/tree/usr/lib/firmware/nvidia/$V; mkdir -p $S; mount -t 9p -o trans=virtio,version=9p2000.L,msize=262144,cache=none,nosuid,nodev,noexec silden $S 2>/dev/null || { echo "gpu: no folder of sildenOS"; return; }
+  [ $(($(stat -f -c '%a * %S' $S/home 2>/dev/null || echo 0) >> 20)) -gt 600 ] || { umount $S; echo "gpu: sildenOS has no folder for the card's own programs, or less than 600 MB of room in /home"; return; }
+  for f in gsp_ga10x.bin ucodes_ga10x.bin; do echo "@gpu $K doing copying $f"; cp $F/$f $S/home/$f && echo "gpu: $f went to sildenOS, $(stat -c %s $F/$f) bytes" || { rm -f $S/home/$f; echo "gpu: $f did not go to sildenOS"; }; done; sync; umount $S; }
+[ -e $V/complete ] && { echo "@gpu $K installed $V"; over; cd /; exit 42; }
 [ $(($(stat -f -c '%a * %S' /home) >> 20)) -gt 3500 ] || no "3.5 GB of room are needed on Steam's disk"
 ( while read -r word rest; do case $word in online) : > /run/online ;; off) : > /run/ending; pkill curl; pkill xz ;; esac; done < /dev/ttyS0 ) &
 ip link set lo up; ip addr add 10.77.0.2/24 dev eth0; ip link set eth0 up; ip route add default via 10.77.0.1; for i in $(seq 100); do [ -e /run/online ] && break; sleep .2; done
@@ -21,4 +26,4 @@ mv nvidia-smi nvidia-persistenced $T/usr/bin/; mv firmware/*.bin $T/usr/lib/firm
 mv LICENSE $T/usr/share/doc/nvidia/; mv nvidia-application-profiles-* $T/usr/share/nvidia/ 2>/dev/null
 for f in $T/usr/bin/nvidia-smi $U/libnvidia-ml.so.1 $U/libGLX_nvidia.so.0 $W/libGLX_nvidia.so.0 $U/libnvidia-glcore.so.$V $T/usr/lib/firmware/nvidia/$V/gsp_ga10x.bin $T/usr/share/vulkan/icd.d/nvidia_icd.json $T/usr/share/doc/nvidia/LICENSE; do [ -e $f ] || no "${f#$T} is missing in it"; done
 chown -R 0:0 $T; chmod -R a+rX $T; cd /home/.nvidia; rm -rf "$V"; mkdir "$V"; mv $T "$V/tree"; rm -rf new run tmp; sync; : > "$V/complete"; sync; for d in */; do [ "$d" = "$V/" ] || rm -rf "$d"; done
-echo "$(du -sm $V | cut -f1) MB, $(find $V -type f | wc -l) files"; cd /; echo "@gpu $K installed $V"; sleep .5; exit 42
+echo "$(du -sm $V | cut -f1) MB, $(find $V -type f | wc -l) files"; echo "@gpu $K installed $V"; over; cd /; sleep .5; exit 42

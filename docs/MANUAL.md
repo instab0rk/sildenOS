@@ -646,6 +646,33 @@ At most 60 pictures a second. OpenGL is still drawn by the processor, and NVIDIA
 and `append=pictures=1` takes the layer without a card too. OpenGL is still drawn by the processor with the card, Vulkan (and with it DirectX through Proton) by the card. Tests: `tests/host/pictures_test.sh` (also with `32`), `tests/vm/steam.py pictures`, and
 `tests/vm/steam.py torment` (two programs whose windows change, disappear and which are killed; needs an image with test programs: `D3D=<folder> linux/steam.sh`). Steam's own overlay lies above the layer, so it is in the pictures.
 
+### NVIDIA's driver inside sildenOS, without a Linux (being made)
+
+The aim: a monitor on the NVIDIA card's own connectors shows sildenOS. **This is not there yet.** So far NVIDIA's core driver (their open kernel modules, version 620.73.04) runs in sildenOS itself, can take the card, read its name, temperature and power, and give it back.
+**That has only been tried with pretended cards.** Nothing of it starts by itself.
+
+| | |
+|---|---|
+| `gpu native` | the driver starts and ends, without a card |
+| `gpu native test ok` | the way with a card that is only pretended, without NVIDIA's driver. `gpu native test` alone lists what can go wrong on purpose. The real card is not touched. `gpu native test still really` ends with switching off the PC, as for a real card |
+| `gpu native look [seconds]` | the real card: start, values, end. 10 seconds without a number, 60 at most. Esc ends it |
+
+It needs `/system/nvidia/driver.snv` (`nvidia/build.sh`) and two programs that the card itself runs, `gsp_ga10x.bin` and `ucodes_ga10x.bin`. They belong to NVIDIA and are not part of sildenOS: `steam install nvidia` takes them from Steam's disk to `/system/nvidia`, also when NVIDIA's files were installed before.
+sildenOS compares their checksums before each use. The card must be allowed (`gpu allow`), and all that `gpu check` asks for has to be right. So far only cards with the chip GB203 are let through (RTX 5080, RTX 5070 Ti).
+
+**What the card may reach.** The IOMMU's table for it is empty at first. Page after page is entered when the driver asks for memory for the card, and taken out again. Its interrupts are switched off: the driver looks for itself. The driver may write to the settings of its own card only, and not move its windows there.
+
+**The guard** is on a processor core of its own, begins before the driver, and never asks the driver for anything. It ends the look at the limit of `temp=` (75 degrees), at 150 W, when no temperature came for 3 seconds, or when sildenOS itself does not go on for 10 seconds. When the driver does not end within 8 seconds,
+crashes, or the card gets 10 degrees above the limit, the guard cuts the card off: it may ask for no memory any more, and its table is empty. The PC is switched off after 30 seconds then (`gpu stay` stops that), because nobody looks after the card. Before the card's own processor runs, no temperature can be read from these cards.
+So the start may only take 10 seconds, then the end is asked for, and after 15 the card is cut off.
+
+**What it cannot do:** lower the power limit. The open driver only reads it; NVIDIA's own program for that needs a Linux. The card is without any load during the look, and the 150 W are watched.
+
+**For a first look with the real card** all that stands under "The first trial, step by step" above holds here too, with the same stop rule. `gpu look 60` has to have ended properly on this PC before. Then: switch the PC off, pull the monitor's cable from the NVIDIA card, switch it on, `steam install nvidia` (it copies the two programs),
+`gpu native`, `gpu native test ok`, `gpu native test hot`, `gpu native test still`, restart, `gpu native test still really` (the PC has to switch itself off), switch it on, answer the question, and `gpu native look 5`. It is good when it says "The card was given back". `log nvidia` and `log pass` have the rest.
+
+Files: `nvidia/` (`card.c` is the card, `glue.c` the rest that the driver asks for), `src/kernel/nv.c`, `src/kernel/pass.c`. Tests: `tests/vm/native.py`, `tests/vm/native_card.py`, `tests/host/nvidia/card.sh` (NVIDIA's real driver with a pretended RTX 5080), `tests/vm/gpu.py files`.
+
 ## Wi-Fi
 
 `wifi connect` scans, lists the networks and asks for the password (hidden). The network is saved (as its key, not
@@ -1120,8 +1147,8 @@ Right-click, click or tap on a part of the top bar for its menu: the network (Wi
 processor and memory, heat, battery, the clock, and the rest of the bar (new terminal, search, settings). A dot marks what is in force now. The arrow keys
 and Enter work in a menu too; Esc or a click beside it closes it.
 
-The power symbol at the right end, or **Start+P**, opens a window in the middle: LOCK, SLEEP, RESTART and POWER OFF, with the arrow keys and Enter, their
-first letters (L, S, R, P) or a click. With unsaved changes in the editor, restarting and switching off ask once more; sleep keeps them.
+The power symbol at the right end, or **Start+P**, opens a window in the middle: LOCK, SLEEP, RESTART and POWER OFF, and LOOK FOR KEYBOARDS, with the arrow keys and Enter, their
+first letters (L, S, R, P, K) or a click. With unsaved changes in the editor, restarting and switching off ask once more; sleep keeps them.
 
 The menus are in `src/live/menus.wren`. `ui.wren` says where the parts of the bar are, with `Screen.hotspot(x, y, w, h, "network")`. Test: `tests/vm/topbar.py`.
 
@@ -1176,8 +1203,22 @@ sildenOS has its own driver for HD Audio, the kind of sound controller that near
 | `sound blips off` | notifications make no tone |
 
 **Where it comes out** is also in quick settings (Start+A, "Comes out of"), in SETTINGS under Sound, and in the window DEVICES. With a way out that you chose, nothing changes when something is plugged in. Headphones over Bluetooth get the
-sound when they connect, whatever was chosen; choosing another one sends it there, and they stay connected. HDMI and DisplayPort are listed, but sildenOS cannot play over them yet, and it does not listen to microphones yet. The choice is
+sound when they connect, whatever was chosen; choosing another one sends it there, and they stay connected. HDMI and DisplayPort are listed, but sildenOS cannot play over them yet. The choice is
 `output=` in `/system/sound.cfg`. Tests: `tests/vm/output.py`, with two sound chips; with `-DAUDIO_PAIR` in `src/build.lst` and the argument `pair` one chip pretends to have speakers and a socket.
+
+**Microphones.** A microphone runs only while something listens, and then **MIC** stands in the top bar: red while it hears you, yellow when something wants to listen but there is no microphone (then it gets silence). Firefox still
+asks for each page whether it may listen.
+
+| | |
+|---|---|
+| `sound input` | which microphones there are, and which one is used when something listens |
+| `sound input 2`, `sound input auto` | that one from now on; `auto` takes what is plugged in, otherwise the one in the PC |
+| `sound input level 70` | how loud, 0 to 100; 50 leaves it as it comes, 100 is four times as loud |
+| `record /home/test.wav 5` | records five seconds and says how loud it was; `play /home/test.wav` plays them. Escape ends it earlier |
+
+Each has a switch in the window DEVICES: one that is off is never opened. It works with microphones on the sound chip: a socket, or one in the PC that hangs on that chip. It does not yet work with USB microphones, with the ones in many newer AMD
+laptops, which have a way of their own, and with a microphone on another sound chip than the one that plays. Programs read `/dev/mic` through PulseAudio (`src/kernel/lx.c`), Steam does not hear anything yet. `log mic` says what happened. The files are
+`src/kernel/mic.c` and `rec_open` in `src/kernel/audio.c`; tests: `tests/vm/mic.py`, which gives the emulator's sound chip a tone to hear, and `tests/vm/micpulse.py`, in which a program for Linux records it.
 
 Firefox is heard too, with the same volume: PulseAudio mixes what it plays and writes it to `/dev/sound` (`src/kernel/lx.c`). In the virtual machine Linux sees a sound card that is
 made up by `src/kernel/vmdev.c`; without a sound chip that sildenOS knows there is no such card. Some laptops have an amplifier for the speakers that needs a driver of its own; then the headphones work and the speakers stay
@@ -1202,8 +1243,8 @@ the search, and SETTINGS under Sound).
 
 - **What has a switch**: ways out for sound, the Bluetooth chip and everything that is paired, Wi-Fi, the network cable, keyboards, mice, the touchpad, touch on the screen, each of two screens, and the other drives (off: no longer in `/drives`; a USB
   drive is ejected). Nothing on a drive is changed. Paired headphones that are switched off are let go, turned away and not called.
-- **What has none**: the disk of sildenOS, the only screen, and what nothing uses anyway: cameras, microphones, HDMI sound. The microphone of Bluetooth headphones has a switch, which is off at first, see Bluetooth.
-- It asks first when it is the only keyboard, or when the test link runs over that network. When the other keyboard goes away, one that was switched off works again until there is another, unless you had said yes to that question.
+- **What has none**: the disk of sildenOS, the only screen, and what nothing uses anyway: cameras, HDMI sound. The microphone of Bluetooth headphones has a switch, which is off at first, see Bluetooth.
+- It asks first when it is the only keyboard, or when the test link runs over that network. When the other keyboard goes away, one that was switched off works again until there is another, unless you had said yes to that question. The receiver of a mouse, which often says that it is a keyboard too, only counts as another one when somebody has typed on it.
 - Two USB keyboards of the same model count as one, also two mice.
 - **Safe mode and the installer take no notice** of what was switched off: press S at the splash screen, then everything is on. The list is `/system/devices.cfg`; deleting it switches all of that on again.
 - Files: `src/kernel/devices.c`, `src/live/devices.wren`. Test: `tests/vm/devices.py`, and for headphones `tests/vm/bluetooth.py wheel`.
@@ -1232,6 +1273,20 @@ second to notice them. `keyboard` lists them. `keyboard usb firmware` leaves the
 mice), `keyboard usb own` takes them back. A PC
 that starts fast may leave its USB ports asleep; they are woken behind the splash screen, and left alone after a start that stopped there. The installer and safe mode always use the firmware's: there the key next to Z types `'` and `*`, so use
 AltGr+, and AltGr+. for `<` and `>`. Keys for the volume on a USB keyboard, and tablets, do not work yet. Test: `tests/vm/usb.py`.
+
+**A keyboard that is plugged in and stays dead.** The firmware looks at a port once when something changes there. A keyboard that is not ready with its first answers by then, or a plug that makes bad contact for a moment, is forgotten, and only pulling it
+out helps. So sildenOS watches the ports itself (`src/kernel/usbport.c`): when nothing new has shown up four seconds after something was plugged in, the port is reset, up to eight times in three and a half minutes, by the
+firmware first and then without it. At the third time the whole controller is started anew instead, but only when no keyboard types and nothing but keyboards, unused receivers and hubs hang there. A port of a hub is reset too while there is no
+keyboard. A drive, a network adapter, Bluetooth and whatever works is never touched, nor anything at super speed (USB 3). Something at high speed that the firmware shows nothing of could be a slow drive or a keyboard: it is given 15 seconds, and reset only while no
+keyboard works. What the firmware does show, but what does not start in sildenOS, is tried again after 2, 4, 8 and more seconds, and reset in between.
+
+- **With the mouse alone:** click on ⏻ at the right end of the top bar, then on LOOK FOR KEYBOARDS (the same as `keyboard usb again`). It takes up everything anew on which nobody has typed; mice may stand still for a second or two. RESTART and POWER OFF are there too. On the
+  lock screen the same is offered to click on when no keyboard answers. The search, SETTINGS and the tabs can be clicked as well, but there is no keyboard on the screen yet.
+- **What happened:** `log usb` has a line for everything that is plugged in or out, what the firmware showed of it, with its parts, and each step that was tried. After a restart: `log last usb`. `keyboard` shows what is being tried just now.
+- Lines worth looking for: `the firmware has shown nothing new` (it does not see the keyboard, and the port is reset), `the firmware keeps it`, `cannot be listened to` or `description cannot be read` (it sees it, sildenOS gets no keys from it),
+  and no line at all after plugging it in (the controller itself saw nothing: the plug, the cable or the port).
+- Keyboards that have no simple report, only one of their own, work too, also with keys and a mouse in one part.
+- Test: `tests/vm/kbdswap.py` (needs a QEMU with usb-redir).
 
 Receivers of mice and game controllers are often a keyboard too, and some send their reports in a way of their own although the simple one was asked for: the device's description says how to read them. A Shift, Ctrl, Alt or
 Start key that one device holds for 20 seconds no longer counts once you type on another; `log usb` says which device it was, and `keyboard` which one holds such a key now. If typing goes wrong, press and let go Shift, Ctrl, Alt,

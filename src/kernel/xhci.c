@@ -201,8 +201,10 @@ static void drop_(Dev *v);
 static void crowd(void) { int p; if (!hand || shared || dead || !cap || !had) return; for (p = 0; p < nports && p < 64; p++) if (op[0x100 + p * 4] & 1 && !(had >> p & 1) && !(dv[0].slot && dv[0].port == p) && !(dv[1].slot && dv[1].port == p)) { klog("usb: something new at port %d of %02x:%02x.%d\n", p + 1, bus_, dev_, fn_); dead = 1; return; } }
 int xhci_there(int who) { crowd(); if (hand && shared && dv[who].guest && !same()) dead = 1; return hand && !dead && dv[who].slot != 0; }
 void xhci_poll(void) { drain(); }
+/* for usbport.c: 0 we have nothing to do with this controller; 1 something of ours hangs there (port -1), or at this port; 2 it is ours alone just now, or we look around there */
+static u64 finding; static int finder, closing;                                 /* one looks around, which takes a while: until when at most, and who. closing: the firmware gets the controller back just now */
+int xhci_uses(EFI_HANDLE h, int port) { if (h != hand) return 0; if (!shared || closing || ticks_ms() < finding) return 2; return port < 0 ? dv[0].slot || dv[1].slot : (dv[0].slot && dv[0].port == port) || (dv[1].slot && dv[1].port == port); }
 /* does not need its device any more. Without another one the controller goes back: the firmware starts it anew */
-static u64 finding; static int finder, closing;                                 /* one looks around, which takes a while: until when at most, and who */
 static void close_(int who) {
     u64 t; if (!hand || closing) return; drop_(&dv[who]); if (dv[!who].slot && !dead) return; if (tick) { BS->SetTimer(tick, 0, 0); BS->CloseEvent(tick); tick = 0; }
     if (shared) { int ok = same(); if (ok) run_[8 + irq * 8 + 2] = 0; if (dead && ok) mine->never = 1; mem = 0; if (lost) { klog("usb: %02x:%02x.%d is started anew by the firmware\n", bus_, dev_, fn_); BS->DisconnectController(hand, 0, 0); BS->ConnectController(hand, 0, 0, 1); } memset(dv, 0, sizeof dv); shared = irq = lost = 0; hand = 0; cap = 0; return; }

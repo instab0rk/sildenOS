@@ -98,6 +98,7 @@ kernel/power.c
 kernel/synaptics.c
 kernel/kbd.c
 kernel/usbhid.c
+kernel/usbport.c
 kernel/btcrypt.c
 kernel/xhci.c
 kernel/fpmatch.c
@@ -105,7 +106,6 @@ kernel/fingerprint.c
 kernel/btusb.c
 kernel/bluetooth.c
 kernel/micstub.c
-kernel/micnone.c
 kernel/sbc.c
 kernel/fold.c
 kernel/hub.c
@@ -126,6 +126,7 @@ kernel/notify.c
 kernel/shot.c
 kernel/sound.c
 kernel/audio.c
+kernel/mic.c
 kernel/devices.c
 kernel/jingle.c
 kernel/wpa.c

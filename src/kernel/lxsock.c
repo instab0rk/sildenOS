@@ -9,7 +9,7 @@
 #undef ENOENT
 #undef ERANGE
 typedef struct Msg { struct Msg *next; int n, at, nf; File *f[1]; } Msg;     /* the files, then the bytes */
-typedef struct { Msg *first, *last; int n, readers, writers, msgs; u32 moved, at; } Chan; enum { CAP = 208 << 10, MAXF = 253 };
+typedef struct { Msg *first, *last; int n, readers, writers, msgs, ends; u32 moved, at; } Chan; enum { CAP = 208 << 10, MAXF = 253 };
 enum { S_NEW, S_BOUND, S_LISTEN, S_ON, S_GOES, S_FAILED };
 /* the rings of an internet socket. w: written so far, r: read; each is changed by one side only */
 enum { NRX = 1 << 18, NTX = 1 << 17, NNET = 256 }; enum { W_NOTHING, W_OPEN, W_CLOSE }; enum { N_NEW, N_GOES, N_ON, N_ERR, N_GONE };
@@ -21,8 +21,9 @@ static Sock *named; static Net_ *volatile nets[NNET]; static int nport;
 static u8 *bytes(Msg *m) { return (u8 *)&m->f[m->nf ? m->nf : 1]; } static Msg *msg_new(int n, int nf) { Msg *m = malloc(sizeof *m + (nf > 1 ? nf - 1 : 0) * 8 + n); if (m) m->next = 0, m->n = n, m->at = 0, m->nf = nf; return m; }
 static void put_msg(Chan *c, Msg *m) { if (c->last) c->last->next = m; else c->first = m; c->last = m; c->n += m->n; c->msgs++; c->moved++; lx_poke(&c->at); }
 static void drop_msg(Chan *c) { Msg *m = c->first; int i; c->n -= m->n - m->at; c->msgs--; c->first = m->next; if (!c->first) c->last = 0; for (i = 0; i < m->nf; i++) if (m->f[i]) lx_close(m->f[i]); free(m); }
-static Chan *chan_new(void) { Chan *c = calloc(1, sizeof *c); if (c) c->readers = c->writers = 1; return c; }
-static void chan_put(Chan *c, int reader) { if (!c) return; if (reader) { c->readers = 0; while (c->first) drop_msg(c); } else c->writers = 0; c->moved++; lx_poke(&c->at); if (!c->readers && !c->writers) { while (c->first) drop_msg(c); free(c); } }
+static Chan *chan_new(void) { Chan *c = calloc(1, sizeof *c); if (c) c->readers = c->writers = 1, c->ends = 2; return c; }
+/* one end is closed. ends: how many still have it, which is not the same as writers: shutdown() ends the writing, and the socket is still there. Dropping what was never read can close the other end, when that was in it */
+static void chan_put(Chan *c, int reader) { if (!c) return; if (reader) { c->readers = 0; while (c->first) drop_msg(c); } else c->writers = 0; c->moved++; lx_poke(&c->at); if (!--c->ends) { while (c->first) drop_msg(c); free(c); } }
 static int full(Chan *c, int n) { return c->n && (c->n + n > CAP || c->msgs > 4096); }
 static File *sk_file(int dom, int type, int fl) { File *f = file_new(F_SOCK); Sock *s; if (!f) return 0; if (!(s = calloc(1, sizeof *s))) { free(f); return 0; } s->dom = dom; s->type = type; f->x = s; f->flags = 2 | (fl & 0x800); return f; }
 

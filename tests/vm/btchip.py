@@ -39,7 +39,7 @@ class Chip:
         ty = [255] * 32; mx = [0] * 32; ty[0] = ty[16] = 0; ty[17] = 3; ty[2] = ty[18] = 2; mx[0] = mx[16] = 64; mx[17] = 16; mx[2] = mx[18] = 64; ty[3] = ty[19] = 1 if s.alt else 255; mx[3] = mx[19] = s.MAX[s.alt]; return 1, ty, mx, (0xE0, 1, 1)
     MAX = [0, 9, 17, 25, 33, 49, 63]                                  # the settings of interface 1: how much of a voice each takes per millisecond
     def ends(s):
-        fast, ty, mx, cl = s.usb(); iv = [0] * 32; inf = [0] * 32; iv[17] = iv[3] = iv[19] = 1; inf[3] = inf[19] = 1; two = 2 if len(s.MAX) > 1 else 1
+        fast, ty, mx, cl = s.usb(); iv = [1] * 32; inf = [0] * 32; inf[3] = inf[19] = 1; two = 2 if len(s.MAX) > 1 else 1
         s.out(4, 0, struct.pack('<I32B32B32B32B', two, *(list(range(two)) + [0] * (32 - two)), *([cl[0]] * two + [0] * (32 - two)), *([cl[1]] * two + [0] * (32 - two)), *([cl[2]] * two + [0] * (32 - two)))); s.out(5, 0, bytes(ty) + bytes(iv) + bytes(inf) + struct.pack('<32H', *mx)); return fast, cl
     def talk(s):
         caps = 1 << 1 | 1 << 4 | 1 << 5 | 1 << 6                               # device version, packet sizes, 64 bits ids, 32 bits lengths
