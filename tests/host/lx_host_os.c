@@ -51,7 +51,8 @@ Space *h_space(void) {
     if (s->pid < 0) DIE("fork"); while (waitpid(s->pid, &st, __WALL) < 0 && errno == EINTR); if (!WIFSTOPPED(st)) { fprintf(stderr, "lx_host: no space (%x)\n", st); exit(97); } ptrace(PTRACE_SETOPTIONS, s->pid, 0, PTRACE_O_EXITKILL | PTRACE_O_TRACESYSGOOD); if (inject(s, SYS_munmap, 0, STUB, 0, 0, 0, 0)) DIE("munmap"); inject(s, SYS_munmap, STUB + 4096, 0, 0, 0, 0, 0); return s;
 }
 void h_space_end(Space *s) { int st; kill(s->pid, SIGKILL); while (waitpid(s->pid, &st, __WALL) == s->pid && !WIFSIGNALED(st) && !WIFEXITED(st)); free(s); }
-void h_map(Space *s, U64 a, U64 pa, U64 n, int prot) { long r = inject(s, SYS_mmap, a, n, prot, MAP_SHARED | MAP_FIXED, MEMFD, pa - base); if (r != (long)a) { errno = -r; fprintf(stderr, "map %llx %llx %llx\n", a, pa, n); DIE("map"); } }
+/* 0: Linux allows a process no more than 65530 pieces of memory, and ours lie scattered, so that nearly every page is one. sildenOS knows no such limit */
+int h_map(Space *s, U64 a, U64 pa, U64 n, int prot) { long r = inject(s, SYS_mmap, a, n, prot, MAP_SHARED | MAP_FIXED, MEMFD, pa - base); if (r == -ENOMEM) return 0; if (r != (long)a) { errno = -r; fprintf(stderr, "map %llx %llx %llx\n", a, pa, n); DIE("map"); } return 1; }
 void h_unmap(Space *s, U64 a, U64 n) { long r = inject(s, SYS_munmap, a, n, 0, 0, 0, 0); if (r) { errno = -r; DIE("unmap"); } }
 /* the registers that sildenOS does not know (AVX-512) stay here, for every thread, found by where it keeps the others */
 static struct Xs { void *k; unsigned char *b; } xs[8192]; static struct Xs *xs_of(void *k) { unsigned i = (unsigned)((U64)k >> 4) * 2654435761u >> 19; while (xs[i].k && xs[i].k != k) i = (i + 1) & 8191; if (!xs[i].k) { xs[i].k = k; if (posix_memalign((void **)&xs[i].b, 64, xsize)) DIE("xs"); memset(xs[i].b, 0, xsize); } return &xs[i]; }

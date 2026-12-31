@@ -40,8 +40,10 @@ static u64 off_a, off_n; static void off(Sp *s, u64 a) { if (off_n && off_a + of
 static void sweep(Sp *s, u64 *h, u64 *g, int l, u64 a) { int i, k = 12 + 9 * (l - 1); for (i = 0; i < 512; i++) { if (!h[i]) continue; if (l > 1) sweep(s, (u64 *)h[i], g && g[i] ? (u64 *)(g[i] & ADDR) : 0, l - 1, a | (u64)i << k); else if (!g || eff(g[i]) != h[i]) h[i] = 0, off(s, a | (u64)i << 12); } }
 /* the page at a is there now: into the space with it, and its neighbours, as far as they are there too */
 static void bring(Sp *s, u64 a) {
-    u64 b = a & ~0x1FFFFULL, e = b + 0x20000; for (a = b; a < e; ) { u64 *g = mm_pte(s->m, a, 0), *h, w, n; if (!g) return; h = sh_at(s, a, 1); w = eff(*g); if (!w || w == *h) { a += 4096; continue; }
-        for (n = 0; a + n < e; n += 4096) { u64 x = eff(g[n >> 12]); if (!x || x == h[n >> 12] || (x & ~ADDR) != (w & ~ADDR) || (x & ADDR) != (w & ADDR) + n) break; h[n >> 12] = x; } h_map(s->s, a, w & ADDR, n, 1 | (w & 2) | (w & NX ? 0 : 4)); a += n; } }
+    u64 b = a & ~0x1FFFFULL, e = b + 0x20000; int again = 0;
+    for (a = b; a < e; ) { u64 *g = mm_pte(s->m, a, 0), *h, w, n; if (!g) return; h = sh_at(s, a, 1); w = eff(*g); if (!w || w == *h) { a += 4096; continue; }
+        for (n = 0; a + n < e; n += 4096) { u64 x = eff(g[n >> 12]); if (!x || x == h[n >> 12] || (x & ~ADDR) != (w & ~ADDR) || (x & ADDR) != (w & ADDR) + n) break; h[n >> 12] = x; } if (!h_map(s->s, a, w & ADDR, n, 1 | (w & 2) | (w & NX ? 0 : 4))) { if (again++) { klog("lx_host: no room for a page\n"); abort(); } off_n = 0; sweep(s, s->top, 0, 4, 0); off(s, ~0ULL); a = b; continue; }      /* full: everything out, and what is needed comes in again */
+        a += n; } }
 void box_go(Cx *c, void *fpu, u64 *fs, u64 *gs, Seg *g, Mm *m, int us) {
     Sp *s = sp_of(m); if (c->rip >= UTOP) { c->why = 13; c->err = 0; return; } if (s->stale) { s->stale = 0; off_n = 0; sweep(s, s->top, m->top, 4, 0); off(s, ~0ULL); }
     c->cs = c->cs == 0x23 ? 0x23 : 0x33; c->ss = 0x2B; c->rflags = (c->rflags & 0xCD5) | 0x202 | (c->rflags & 0x240100);

@@ -4,7 +4,7 @@ typedef struct { U64 rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r
 typedef struct { unsigned short ds, es, fs, gs; U64 tls[3]; int on; } HSeg;   /* as Seg in box.h */
 U64 h_arena(U64 bytes);                                                      /* the memory that programs get their pages from. Its address */
 void *h_pages(U64 n);
-typedef struct Space Space; Space *h_space(void); void h_space_end(Space *s); void h_map(Space *s, U64 a, U64 pa, U64 n, int prot); void h_unmap(Space *s, U64 a, U64 n);
+typedef struct Space Space; Space *h_space(void); void h_space_end(Space *s); int h_map(Space *s, U64 a, U64 pa, U64 n, int prot); void h_unmap(Space *s, U64 a, U64 n);
 void h_run(Space *s, HCx *c, void *fpu, U64 *fs, U64 *gs, HSeg *g, U64 *addr);
 void h_tick(int us); int h_thread(int (*fn)(void *), void *x); int h_done(int t), h_join(int t); int h_id(void); void h_nap(int us), h_wake(void); void h_sleep(int us);
 U64 h_tsc(void), h_ns(void); long long h_wall_ms(void); void h_random(void *p, int n); void h_say(const char *s, int n), h_out(const char *s, int n);
