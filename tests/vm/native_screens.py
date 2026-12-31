@@ -16,7 +16,7 @@ def out(v, c, w=r'\$ ', t=60): m = len(v.text()); v.type(c + '\n'); until(v, m, 
 def until(v, m, r, t=60):
     e = time.time() + T(t)
     while time.time() < e:
-        if re.search(r, since(v, m)): return since(v, m)
+        if re.search(r, since(v, m)): time.sleep(.5); return since(v, m)      # the line may only be half there
         time.sleep(.2)
     raise AssertionError(f'{r} did not come:\n' + since(v, m)[-3000:])
 def shot(v, n): v.cmd('screendump', filename=str(B/f'{n}.png'), format='png'); time.sleep(.5); return Image.open(B/f'{n}.png').convert('RGB')
