@@ -783,7 +783,7 @@ static void dirty_(int k, int y0, int y1) {
     for (y = r.y + y0 / sys.fh; y <= r.y + (y1 - 1) / sys.fh && y < r.y + r.h && y < sys.rows; y++) if (y >= 0) for (x = r.x; x < r.x + r.w && x < sys.cols; x++) if (scr[y * sys.cols + x].ch == sign) *(u32 *)(shown + y * sys.cols + x) = 0xffffffff; }
 void canvas_dirty(int y0, int y1) { dirty_(0, y0, y1); } void canvas_seat_dirty(int k, int y0, int y1) { dirty_(k, y0, y1); }
 /* ---- the wallpaper (wall.c), as large as the screen: behind the terminals, where a cell has the ordinary background ---- */
-u32 *wall_px; int wall_w, wall_h; extern int locked; int wall_n; static int walled(void) { return wall_px && !locked && wall_w == sys.xres && wall_h == sys.yres; }
+u32 *wall_px; int wall_w, wall_h; extern int locked; int wall_n; static int wall_was; static int walled(void) { return wall_px && !locked && wall_w == sys.xres && wall_h == sys.yres; }
 /* how: 1 a terminal; otherwise 2, a window: the darker picture lies behind the first one, and only that is seen inside the frame. + 4 the cell is at its left edge, 8 right, 16 top, 32 bottom */
 static void glyph_wall(u32 *d, int w, const Cell *a, int x, int y, int y0, int how) {
     int ch = a->ch, r, i, fw = sys.fw, fh = sys.fh, per = fh >= 36 ? 6 : fh >= 24 ? 4 : 3; const u8 *g0 = font + (ch < 0x2800 ? gmap[ch] : 0) * (fh / mag) * bpr, *g; const u32 *s = wall_px + (size_t)y * fh * wall_w + x * fw; u32 ink = themes[cur].c[a->fg], mix_[64]; u8 *cov = letter(ch); size_t deep = (size_t)wall_w * wall_h; int t = letters_line(fh), cx = (fw - t) / 2, cy = (fh - t) / 2;
@@ -863,7 +863,7 @@ static void pane_show(void) {
 #ifdef BOOTMGR
 static void side_make(void) {} void side_end(void) {} static void keep_known(void) {}
 #else
-typedef struct { int lead, xres, yres, cols, rows, fw, fh, tab, fc; Rect view; Cell *scr, *shown; u32 *line; int ox, oy, bpr, mag; const u8 *font; char sa[sizeof sa], pr[sizeof pr]; Cell *pc; u32 *pmem; int pane; Rect cvrs[SEATS]; int cv_ons[SEATS], cv_pic, ax, ay, ak, aon; u32 *wall_px; int wall_w, wall_h, wall_n; } Rest; static Rest rests[NDISP - 1]; static int nrest;
+typedef struct { int lead, xres, yres, cols, rows, fw, fh, tab, fc; Rect view; Cell *scr, *shown; u32 *line; int ox, oy, bpr, mag; const u8 *font; char sa[sizeof sa], pr[sizeof pr]; Cell *pc; u32 *pmem; int pane; Rect cvrs[SEATS]; int cv_ons[SEATS], cv_pic, ax, ay, ak, aon; u32 *wall_px; int wall_w, wall_h, wall_n, wall_was; } Rest; static Rest rests[NDISP - 1]; static int nrest;
 void hotspot_swap(int k), select_clear(void), tiles_swap(int k), tiles_apply(void), tiles_more(void), tiles_one(int keep), tiles_exchange(int k); int tiles_now(void); static int fc_now;
 static void sw(void *a, void *b, int n) { u8 *p = a, *q = b, t; if (!((n | (int)(u64)a | (int)(u64)b) & 3)) { u32 *x = a, *y = b, u; for (n >>= 2; n--; x++, y++) u = *x, *x = *y, *y = u; return; } while (n--) t = *p, *p++ = *q, *q++ = t; }
 static int slot_of(int k) { int i; for (i = 0; i < nrest; i++) if (rests[i].lead == k) return i; return -1; }
@@ -871,7 +871,7 @@ static void side_swap(int k) {
     Rest *r = &rests[k]; r->tab = side_tab(k); fc_now = font_choice;
 #define S1(a) sw(&a, &r->a, sizeof a);
 #define S2(a) sw(&sys.a, &r->a, sizeof sys.a);
-    S1(lead) S2(xres) S2(yres) S2(cols) S2(rows) S2(fw) S2(fh) S2(tab) S2(view) S1(scr) S1(shown) S1(line) S1(ox) S1(oy) S1(bpr) S1(mag) S1(font) S1(pc) S1(pmem) S1(pane) S1(cvrs) S1(cv_ons) S1(cv_pic) S1(ax) S1(ay) S1(ak) S1(aon) S1(wall_px) S1(wall_w) S1(wall_h) S1(wall_n)
+    S1(lead) S2(xres) S2(yres) S2(cols) S2(rows) S2(fw) S2(fh) S2(tab) S2(view) S1(scr) S1(shown) S1(line) S1(ox) S1(oy) S1(bpr) S1(mag) S1(font) S1(pc) S1(pmem) S1(pane) S1(cvrs) S1(cv_ons) S1(cv_pic) S1(ax) S1(ay) S1(ak) S1(aon) S1(wall_px) S1(wall_w) S1(wall_h) S1(wall_n) S1(wall_was)
     sw(&sa, r->sa, sizeof sa); sw(pr, r->pr, sizeof pr); hotspot_swap(k); gop = disp[lead].g; tiles_swap(k);
 }
 static void side_make(void) {                                        /* the main one has its resolution already; now the others */
@@ -917,7 +917,7 @@ static void flush_one(void) {
     int y, x, cols = sys.cols, fw = sys.fw, fh = sys.fh;
     u32 *pal = themes[cur].c;
 #ifndef BOOTMGR
-    { static int was; int is = walled(); if (is != was) was = is, memset(shown, 0xff, (size_t)cols * sys.rows * sizeof *shown); }      /* the same letters look different now */
+    { int is = walled(); if (is != wall_was) wall_was = is, memset(shown, 0xff, (size_t)cols * sys.rows * sizeof *shown); }      /* the same letters look different now. Kept for each screen: one for all meant that everything was drawn anew each time as long as only one of two had its picture */
     arrow_place(); pane_check();
 #endif
     for (y = 0; y < sys.rows; y++) {

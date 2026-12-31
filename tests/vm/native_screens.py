@@ -12,7 +12,7 @@ def fresh():
 def start(res='1920x1080'): v = VM('usb', '--full', '--mem', '4000', '--kbd', 'ps2', '--res', res, *OPT); v.wait('READY', T(250)); v.wait('$ ', T(60)); v.run('keymap us', '$ '); return v
 clean = lambda s: re.sub('\x01.|\x1b\\[[0-9;]*m', '', s)
 def since(v, m): return clean(v.text()[m:])
-def out(v, c, w='$ ', t=60): m = len(v.text()); v.run(c, w, T(t)); time.sleep(2 if SLOW else 1); return since(v, m)
+def out(v, c, w=r'\$ ', t=60): m = len(v.text()); v.type(c + '\n'); until(v, m, re.escape(c) + r'\s[\s\S]*?' + w, t); time.sleep(1); return since(v, m)
 def until(v, m, r, t=60):
     e = time.time() + T(t)
     while time.time() < e:

@@ -193,7 +193,9 @@ void sleep_ms(int ms) {
     for (;;) { u64 t = ticks_ms(); check_break(); smp_serve(); if (t >= end) return; drowse((int)(end - t > (smp_active() ? 1 : 10) ? (smp_active() ? 1 : 10) : end - t) * 1000); }
 }
 void pause_(void);
-void udelay(u64 us) { u64 e = rdtsc_() + us * tsc_per_ms / 1000; while (rdtsc_() < e) pause_(); }   /* on any thread; BS->Stall is only for the main core */
+void cpuid_(u32 leaf, u32 *out);
+/* on any thread; BS->Stall is only for the main core. In an emulator each pause goes through a lock that the clock of the main core needs too: two cores that wait like this for long, as nv.c's do, would hold it up for seconds */
+void udelay(u64 us) { static volatile int guest; u64 e = rdtsc_() + us * tsc_per_ms / 1000; int i; if (!guest) { u32 c[4]; cpuid_(1, c); guest = c[2] >> 31 ? 2 : 1; } while (rdtsc_() < e) { pause_(); if (guest == 2) for (i = 0; i < 2000 && rdtsc_() < e; i++); } }
 Clock now(void) { EFI_TIME t; Clock c; memset(&t, 0, sizeof t); ST->RT->GetTime(&t, 0); c.year = t.Year; c.month = t.Month; c.day = t.Day; c.hour = t.Hour; c.min = t.Minute; c.sec = t.Second; return c; }
 
 /* ---- the firmware's clock tick ----
