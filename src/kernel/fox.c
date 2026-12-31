@@ -86,14 +86,15 @@ static const char DGET[] =
     "a=$(ls -d $H/app/app-* 2>/dev/null | sort -V | tail -1); [ \"$r\" = 0 ] && [ -n \"$a\" ] && [ -e \"$a/Discord\" ] || fail \"Discord's installer stopped: $(tail -1 /tmp/derr | cut -c1-160)\"\n"
     "rm -rf $H/get; echo \"${a##*app-}\" > $H/version; say 100 \"starting Discord ${a##*app-}\"\n";
 /* It keeps itself up to date: a new version is put beside the old one, which then starts it and ends. So the shell stays, until none of its programs is there any more. What opens an address gets
- * one here that hands it to sildenOS, for Firefox. --no-sandbox: what Chromium locks its pages up with are parts of Linux that lx.c does not have (docs/MANUAL.md says what that means) */
+ * one here that hands it to sildenOS, for Firefox. --no-sandbox: what Chromium locks its pages up with are parts of Linux that lx.c does not have (docs/MANUAL.md says what that means). --ipc-connection-timeout: a part of it that hears nothing from the first one for 15 s gives up, and then no window ever comes;
+ * on a slow PC with other work that is too short */
 static const char DISCORD[] =
     "H=/home/.discord; trap : TERM; mkdir -p $H/bin $H/.config /home/downloads; a=$(ls -d $H/app/app-* 2>/dev/null | sort -V | tail -1); [ -n \"$a\" ] && [ -e \"$a/Discord\" ] || { rm -f $H/version; echo @missing; exit 0; }\n"
     "printf 'XDG_DOWNLOAD_DIR=\"/home/downloads\"\\n' > $H/.config/user-dirs.dirs; printf '#!/bin/sh\\nprintf \"@open %%s\\\\n\" \"$1\" > /dev/tty\\n' > $H/bin/xdg-open; echo \"${a##*app-}\" > $H/version; echo \"@version ${a##*app-}\"\n"
     "s=$H/.config/discord/settings.json; if ! grep -q MIN_WIDTH $s 2>/dev/null; then mkdir -p ${s%/*}; j=$(cat $s 2>/dev/null | tr -d '\\n'); j=${j#*\\{}; case $j in *:*) j=\", $j\";; *) j=\"}\";; esac; printf '{\"MIN_WIDTH\": 0, \"MIN_HEIGHT\": 0%s\\n' \"$j\" > $s.new && mv $s.new $s; fi\n"      /* half a screen can be narrower than it wants to be, and what is beyond the edge cannot be clicked */
     "dbus-daemon --session --address=unix:path=/run/user/1000/bus-discord --nofork --nosyslog --nopidfile >/dev/null 2>&1 &\n"
     "for i in 1 2 3 4 5 6 7 8 9; do [ -S /run/user/1000/bus-discord ] && [ -S /run/user/1000/pulse/native ] && break; sleep .1; done\n"
-    "\"$a/Discord\" --no-sandbox --no-zygote --ozone-platform=wayland --disable-gpu $MORE & p=$!; wait $p; r=$?\n"
+    "\"$a/Discord\" --no-sandbox --no-zygote --ozone-platform=wayland --disable-gpu --ipc-connection-timeout=120 $MORE & p=$!; wait $p; r=$?\n"
     "there() { for i in /proc/[0-9]*/exe; do case $(readlink $i) in $H/app/*) return 0;; esac; done; return 1; }\n"
     "while kill -0 $p 2>/dev/null; do wait $p; r=$?; done; sleep .5; while there; do sleep .5; r=0; done; exit $r\n";
 /* its window was closed with its own cross: then it only hides, for the calls, and starting it once more brings it out again */
@@ -142,7 +143,7 @@ static void fx_say(const char *s) {
     else if (!strncmp(s, "clip", 4)) { int n; const u8 *d = clip_image(&n); FoxClip *c = &DESK->in; if (c->n) return; if (d) { snprintf(c->mime, 40, "image/png"); if (!(c->d = malloc(n))) return; memcpy(c->d, d, n); c->n = n; } else if (*clipboard()) { snprintf(c->mime, 40, "text/plain;charset=utf-8"); c->d = strdup(clipboard()); c->n = (u32)strlen(clipboard()); } else return; ev(FE_CLIP, 0, 0, 0, 0); }
     else if (!strncmp(s, "show", 4)) nmore = AT && !DESK->windows;
     else if (!strncmp(s, "off", 3)) { asked_off = 1; off_at = ticks_ms(); job[j].sig = 15; lx_wake(); }
-    else if (!strncmp(s, "report", 6)) { extern void lx_report(int show); extern int linux_asked(void); lx_report(linux_asked()); linux_said("report end"); }
+    else if (!strncmp(s, "report", 6)) { extern void lx_report(int show); extern int linux_asked(void); if (job[APP.extra].state == J_RUNS) job_say(APP.extra); klog("%s: %d addresses wait, %d windows\n", APP.log, nmore, DESK->windows); lx_report(linux_asked()); linux_said("report end"); }
 }
 /* as from a keyboard and a tablet: Linux's numbers */
 static void fx_input(int dev, int type, int code, int val) {

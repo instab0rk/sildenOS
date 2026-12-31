@@ -576,6 +576,7 @@ It is not a part of sildenOS: the PC fetches it from Discord when you ask for it
 - **Signing in**: with e-mail and password, or with the QR code and Discord on your phone. When nobody is signed in, Discord asks the browser at its start whether you are signed in there, so a page may open in Firefox. That is
   Discord's way on every system.
 - **Keys, pointer and clipboard** work as in Firefox: F1 to F12 and the Start key stay with sildenOS, everything else goes to Discord, and there is one clipboard for all.
+- **Its own cross only hides it**, so that messages and calls still arrive: the tab goes out of sight, `discord` brings it back, `discord close` ends it. A new message is told in the corner while you do not see Discord.
 - **Links** open in Firefox, if that is installed, and only while you see Discord's tab.
 - **Files**: Discord sees `/home/downloads` and its own folder `/home/.discord`, nothing else of `/home`. To send a file, put it into `/home/downloads` first.
 - **Sound** goes through the same mixer as Firefox' sound, so both can be heard at once. A microphone is there for it as "sildenOSmic", if sildenOS has one.
@@ -585,10 +586,10 @@ It is not a part of sildenOS: the PC fetches it from Discord when you ask for it
 - **Safety, please read this**: Discord is built on Chromium, which normally locks up the part that shows messages, pictures and pages in a "sandbox" of its own. That sandbox is made of parts of Linux that sildenOS does not have, so
   **it is switched off**. If somebody finds a hole in Discord and sends you something that uses it, there is no second wall inside Discord: he could do all that Discord can, which is to use your Discord sign-in, read and change
   `/home/downloads` and `/home/.discord`, listen to the microphone and use the internet. The wall around Discord is still there: it runs at the processor's lowest level with page tables of its own, and reaches no other files of yours,
-  not Firefox' passwords, not `/system`, no devices and no computers in your own network by datagrams. Whoever does not want that uses Discord in Firefox, which has the same gap, or on another PC.
+  not Firefox' passwords, not `/system`, no devices and no computers in your own network by datagrams. It does not see the other programs either, and cannot stop them; only `/tmp` is common to all of them. Whoever does not want that uses Discord in Firefox, which has the same gap, or on another PC.
 - **Not there**: video from a camera, sharing the screen, notifications outside its window, the overlay for games, acceleration by the graphics card.
 - How it is made: `src/kernel/fox.c` (installing and starting, together with Firefox and the sound), `linux.c` (the tab), `lx.c`, `lxfs.c`, `lxsock.c`, `lxwatch.c` (what it asks an operating system for), `wl.c` and `keymap.c`
-  (its window and keys). `linux.cfg` in `/system/linux` may hold `discord=` and more words for its command line, for tests. Tests: `tests/vm/discord.py` (needs the internet, signs in nowhere), and on a PC with Linux
+  (its window and keys). `linux.cfg` in `/system/linux` may hold `discord=` and more words for its command line, for tests. Tests: `tests/vm/discord.py` (needs the internet, signs in nowhere), `tests/vm/discfox.py` (beside Firefox), and on a PC with Linux
   `tests/host/lx_host.sh` (the same layer as a program there) with `tests/host/lx_calls.c`, which has to say the same on Linux and on sildenOS.
 
 ## Steam
