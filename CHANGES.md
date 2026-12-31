@@ -5,7 +5,8 @@
 - **Bluetooth starts with the PC** once a chip has worked there, behind the splash screen, and nothing waits for it. A start that never ended is not tried again by itself.
 - **Headphones that were found, but whose channel for sound did not open.** They are asked several times now, and stay paired if it still does not work. A firmware that never brings what they answer is noticed. `log bluetooth` says at last what went wrong; until now it said nothing at all.
 - The command `hardware` took the sound away from Bluetooth headphones for good.
-- **A keyboard that is plugged in while sildenOS runs** works more often without a restart: the USB ports are watched, and what fails is tried again.
+- **A keyboard that is plugged in while sildenOS runs no longer stays dead when it is slow to answer.** sildenOS watches the USB ports itself, and starts a port again when the PC's firmware takes no notice. If one still does not type, click on the power symbol and LOOK FOR KEYBOARDS, or on the line on the lock screen. `log usb` tells what happened.
+- Keyboards that only have a report of their own work now, also with keys and a mouse in one part.
 - **Microphones.** sildenOS listens, and so do programs for Linux such as Firefox. `sound input` lists and chooses them, `record` records. **MIC** stands in the top bar while something listens, red when it hears you. It works with microphones on the sound chip, not yet with USB microphones, those of Bluetooth headphones and in Steam.
 
 ## 2.11
