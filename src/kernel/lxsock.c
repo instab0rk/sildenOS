@@ -1,31 +1,32 @@
 /* Sockets for the programs of lx.c.
  *   Unix sockets lead from one program to another, with files as luggage (SCM_RIGHTS), or to the windows: who connects to /run/user/1000/wayland-0 talks with wl.c.
  *   Internet sockets lead to net.c, which belongs to the main core: between it and the helpers are rings, and lxnet_pump() there moves what is in them. The firewall is asked like for
- *   any other program. TCP to the outside, and questions to the name server; nobody can connect to a program from outside.
+ *   any other program. TCP to the outside, and questions to the name server; nobody can connect to a program from outside. What one program offers at 127.0.0.1 another of ours can reach
+ *   (Discord waits there for the browser): that never becomes a packet, and is a Unix socket with another kind of address.
  * unix(7), tcp(7), socket(2) and their neighbours of the Linux manual say how all this behaves. */
 #include "lx.h"
 #include "wl.h"
 #include "net.h"
 #undef ENOENT
 #undef ERANGE
-typedef struct Msg { struct Msg *next; int n, at, nf; File *f[1]; } Msg;     /* the files, then the bytes */
+typedef struct Msg { struct Msg *next; int n, at, nf, pid; File *f[1]; } Msg;     /* the files, then the bytes */
 typedef struct { Msg *first, *last; int n, readers, writers, msgs, ends; u32 moved, at; } Chan; enum { CAP = 208 << 10, MAXF = 253 };
 enum { S_NEW, S_BOUND, S_LISTEN, S_ON, S_GOES, S_FAILED };
 /* the rings of an internet socket. w: written so far, r: read; each is changed by one side only */
 enum { NRX = 1 << 18, NTX = 1 << 17, NNET = 256 }; enum { W_NOTHING, W_OPEN, W_CLOSE }; enum { N_NEW, N_GOES, N_ON, N_ERR, N_GONE };
 typedef struct Net_ { volatile int want, st, err, eof, shut; u32 ip; int port, lport, udp; u8 *rx, *tx; volatile u32 rw, rr, tw, tr; Tcp *t; u64 at; } Net_;
-typedef struct Sock { int dom, type, st, err, passcred, nowait_err; Chan *in, *out; u64 no; char name[108], peer[108]; struct Sock *next; File *wait[64]; int nwait; Net_ *net; u32 ip; int port; u64 rto; int shut_r; } Sock;
+typedef struct Sock { int dom, type, st, err, passcred, nowait_err; Chan *in, *out; u64 no; char name[108], peer[108]; struct Sock *next; File *wait[64]; int nwait; Net_ *net; u32 ip, lip; int port, lport, loc, pid, peerpid; u64 rto; int shut_r; } Sock;      /* loc: inside this PC. lip, lport: its own address. pid: whose it is */
 #define SK(f) ((Sock *)(f)->x)
 static Sock *named; static Net_ *volatile nets[NNET]; static int nport;
 /* ---- the messages on their way ---- */
-static u8 *bytes(Msg *m) { return (u8 *)&m->f[m->nf ? m->nf : 1]; } static Msg *msg_new(int n, int nf) { Msg *m = malloc(sizeof *m + (nf > 1 ? nf - 1 : 0) * 8 + n); if (m) m->next = 0, m->n = n, m->at = 0, m->nf = nf; return m; }
+static u8 *bytes(Msg *m) { return (u8 *)&m->f[m->nf ? m->nf : 1]; } static Msg *msg_new(int n, int nf) { Msg *m = malloc(sizeof *m + (nf > 1 ? nf - 1 : 0) * 8 + n); if (m) m->next = 0, m->n = n, m->at = 0, m->nf = nf, m->pid = cur ? cur->pid : 0; return m; }
 static void put_msg(Chan *c, Msg *m) { if (c->last) c->last->next = m; else c->first = m; c->last = m; c->n += m->n; c->msgs++; c->moved++; lx_poke(&c->at); }
 static void drop_msg(Chan *c) { Msg *m = c->first; int i; c->n -= m->n - m->at; c->msgs--; c->first = m->next; if (!c->first) c->last = 0; for (i = 0; i < m->nf; i++) if (m->f[i]) lx_close(m->f[i]); free(m); }
 static Chan *chan_new(void) { Chan *c = calloc(1, sizeof *c); if (c) c->readers = c->writers = 1, c->ends = 2; return c; }
 /* one end is closed. ends: how many still have it, which is not the same as writers: shutdown() ends the writing, and the socket is still there. Dropping what was never read can close the other end, when that was in it */
 static void chan_put(Chan *c, int reader) { if (!c) return; if (reader) { c->readers = 0; while (c->first) drop_msg(c); } else c->writers = 0; c->moved++; lx_poke(&c->at); if (!--c->ends) { while (c->first) drop_msg(c); free(c); } }
 static int full(Chan *c, int n) { return c->n && (c->n + n > CAP || c->msgs > 4096); }
-static File *sk_file(int dom, int type, int fl) { File *f = file_new(F_SOCK); Sock *s; if (!f) return 0; if (!(s = calloc(1, sizeof *s))) { free(f); return 0; } s->dom = dom; s->type = type; f->x = s; f->flags = 2 | (fl & 0x800); return f; }
+static File *sk_file(int dom, int type, int fl) { File *f = file_new(F_SOCK); Sock *s; if (!f) return 0; if (!(s = calloc(1, sizeof *s))) { free(f); return 0; } s->dom = dom; s->type = type; s->pid = cur->pid; f->x = s; f->flags = 2 | (fl & 0x800); return f; }
 
 /* ---- the internet, seen from the helpers ---- */
 static int net_slot(Net_ *n) { int i; for (i = 0; i < NNET; i++) if (!nets[i]) { nets[i] = n; return 1; } return 0; }
@@ -40,7 +41,7 @@ static int vec_get(u64 a, u64 n) { u64 i; vv.n = (int)n; vv.all = 0; if (n > 102
 static int vec_move(u64 at, u8 *own, u64 n, int out) { int i; for (i = 0; i < vv.n && n; i++) { u64 k = vv.v[i].n; if (at >= k) { at -= k; continue; } k -= at; if (k > n) k = n; if (!ucopy(cur->m, own, vv.v[i].a + at, k, out)) return 0; own += k; n -= k; at = 0; } return 1; }
 
 /* ---- the state ---- */
-static int un(File *f) { return SK(f)->dom == 1; }
+static int un(File *f) { return SK(f)->dom != 2 || SK(f)->loc; } static int from_pid;
 int sk_has(File *f) { Sock *s = SK(f); if (un(f)) return s->in ? s->type == 1 ? s->in->n : s->in->first ? s->in->first->n : 0 : 0; return s->net ? (int)(s->net->rw - s->net->rr) : 0; }
 u32 sk_stamp(File *f) { Sock *s = SK(f); if (s->st == S_LISTEN) return s->nwait; if (un(f)) return s->in ? s->in->moved + s->out->moved : 0; return s->net ? s->net->rw + s->net->tr + s->net->st : 0; }
 extern u32 lx_net_at(void); u32 sk_at(File *f) { Sock *s = SK(f); if (un(f)) return s->st == S_LISTEN || !s->in ? f->at : (i32)(s->in->at - s->out->at) > 0 ? s->in->at : s->out->at; return lx_net_at(); }
@@ -71,7 +72,7 @@ static i64 recv_(File *f, int fl, File **with, int *nf, int *got) {
         if (t->rw == t->rr) { if (t->st == N_ERR || t->err) { int e = t->err; t->err = 0; return e ? -e : 0; } if (t->eof || t->st == N_GONE || s->shut_r) return 0; return later(f, fl); }
         { static u8 b[16384]; volatile u32 r = t->rr; if (n > t->rw - r) n = t->rw - r; while (done < n) { u32 k = n - done > sizeof b ? sizeof b : (u32)(n - done); ring_out(t->rx, NRX, t->rw, &r, b, k); if (!vec_move(done, b, k, 1)) return done ? (i64)done : -EFAULT; done += k; if (!(fl & M_PEEK)) t->rr = r; } lx_work++; return (i64)done; } }
     if (!c) return -ENOTCONN; if (!c->first) { if (!c->writers || s->shut_r) return 0; return later(f, fl); }
-    if (s->type != 1) { Msg *m = c->first; if (n > (u64)m->n) n = m->n; else if (n < (u64)m->n) *got |= M_TRUNC; if (!vec_move(0, bytes(m), n, 1)) return -EFAULT; if (!(fl & M_PEEK)) { if (m->nf) memcpy(with, m->f, m->nf * 8), *nf = m->nf, memset(m->f, 0, m->nf * 8); n = fl & M_TRUNC ? m->n : n; drop_msg(c); c->moved++; lx_poke(&c->at); } return (i64)n; }
+    from_pid = c->first->pid; if (s->type != 1) { Msg *m = c->first; if (n > (u64)m->n) n = m->n; else if (n < (u64)m->n) *got |= M_TRUNC; if (!vec_move(0, bytes(m), n, 1)) return -EFAULT; if (!(fl & M_PEEK)) { if (m->nf) memcpy(with, m->f, m->nf * 8), *nf = m->nf, memset(m->f, 0, m->nf * 8); n = fl & M_TRUNC ? m->n : n; drop_msg(c); c->moved++; lx_poke(&c->at); } return (i64)n; }
     { Msg *m = c->first; while (m && done < n) { u64 k = m->n - m->at; int had = m->nf, end; if (had && !m->at && done) break; if (k > n - done) k = n - done; if (!vec_move(done, bytes(m) + m->at, k, 1)) return done ? (i64)done : -EFAULT; done += k; if (fl & M_PEEK) { m = m->next; continue; } if (had && m->f[0]) memcpy(with, m->f, had * 8), *nf = had, memset(m->f, 0, had * 8); m->at += (int)k; c->n -= (int)k; end = m->at == m->n; if (end) drop_msg(c), m = c->first; if (had) break; } if (!(fl & M_PEEK)) c->moved++, lx_poke(&c->at); return (i64)done; }
 }
 static void close_them(File **f, int n) { int i; for (i = 0; i < n; i++) if (f[i]) lx_close(f[i]); }
@@ -111,10 +112,15 @@ u32 wlx_ms(void) { return (u32)(now_ns() / 1000000) + 1000; }      /* the clock 
 void wlx_log(const char *f, ...) { char t[200]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); klog("%s", t); }
 
 /* ---- the calls ---- */
+/* a port of its own for a socket that asked for none */
+static int port_used(int port, int type) { Sock *l; for (l = named; l && !(l->dom == 2 && l->type == type && l->lport == port); l = l->next); return l != 0; }
+static int free_port(int type) { static int at; int p; do p = 40000 + at++ % 20000; while (port_used(p, type)); return p; }
 static i64 connect_(File *f, u64 a, u64 n) {
     char p[108], w[300]; u32 ip = 0; int port = 0, r; Sock *s = SK(f), *l; u64 no = 0; Loc at; if (!un(f) && s->net && s->type == 1) goto on; if ((r = addr_get(a, n, s->dom, p, &ip, &port))) return r;
+    if (s->dom == 2 && s->type == 1 && ((ip & 255) == 127 || !ip)) { if (s->in) return -EISCONN; for (l = named; l && !(l->dom == 2 && l->st == S_LISTEN && l->lport == port && (!l->lip || !ip || l->lip == ip)); l = l->next); if (!l) return -ECONNREFUSED; s->loc = 1; s->ip = 0x0100007F; s->port = port; if (!s->lport) s->lport = free_port(1); goto meet; }
     if (un(f)) { if (s->in) return -EISCONN; if (!whole(p, w)) { if ((r = lx_find(&at, w, 1))) return r; no = at.no; if (at.type != 7) return -ECONNREFUSED; } if (no && no == wl_no) { if (!wl_join(s)) return -ECONNREFUSED; s->st = S_ON; snprintf(s->peer, 108, "%s", p); lx_poke(0); return 0; }
-        for (l = named; l && !(no ? l->no == no : !strcmp(l->name, p)); l = l->next); if (!l || l->st != S_LISTEN || l->type != s->type) return -ECONNREFUSED; if (l->nwait == 64) return later(f, 0); { File *g = sk_file(1, s->type, 0); if (!g) return -ENOMEM; SK(g)->in = s->out = chan_new(); SK(g)->out = s->in = chan_new(); SK(g)->st = s->st = S_ON; snprintf(SK(g)->name, 108, "%s", l->name); snprintf(s->peer, 108, "%s", l->name); l->wait[l->nwait++] = g; lx_poke(0); return 0; } }
+        for (l = named; l && !(l->dom == 1 && (no ? l->no == no : !strcmp(l->name, p))); l = l->next); if (!l || l->st != S_LISTEN || l->type != s->type) return -ECONNREFUSED;
+meet:   if (l->nwait == 64) return later(f, 0); { File *g = sk_file(s->dom, s->type, 0); if (!g) return -ENOMEM; SK(g)->in = s->out = chan_new(); SK(g)->out = s->in = chan_new(); SK(g)->st = s->st = S_ON; snprintf(SK(g)->name, 108, "%s", l->name); snprintf(s->peer, 108, "%s", l->name); SK(g)->loc = s->loc; SK(g)->ip = SK(g)->lip = 0x0100007F; SK(g)->port = s->lport; SK(g)->lport = l->lport; SK(g)->pid = s->peerpid = l->pid; SK(g)->peerpid = cur->pid; l->wait[l->nwait++] = g; lx_poke(0); return 0; } }
     s->ip = ip; s->port = port; if (s->type == 2) { if (s->net) net_drop(s); return ip && net.state != 2 ? -ENETUNREACH : 0; } if (net.state != 2 || (ip & 255) == 127 || !ip) return (ip & 255) == 127 || !ip ? -ECONNREFUSED : -ENETUNREACH; if (!(s->net = net_new(ip, port, 0))) return -ENOMEM; s->st = S_GOES; if (f->flags & 0x800) return -EINPROGRESS; return BLOCK;
 on: if (s->net->st == N_ERR) { r = s->net->err; s->net->err = 0; return -(r ? r : ECONNREFUSED); } if (s->net->st < N_ON) return f->flags & 0x800 ? -EALREADY : BLOCK; if (s->st == S_GOES) { s->st = S_ON; return 0; } return -EISCONN;
 }
@@ -122,35 +128,35 @@ typedef struct { u64 name; u32 nname, p1; u64 iov, niov, ctl, nctl; u32 fl, p2; 
 static i64 sendmsg_(File *f, u64 a, int fl) {
     Mhdr h; File *w[MAXF]; int nf = 0, r, port = 0; u32 ip = 0; char p[108]; i64 q; if (!GET(h, a)) return -EFAULT; if ((r = vec_get(h.iov, h.niov))) return r; if (h.name && h.nname && !un(f) && (r = addr_get(h.name, h.nname, SK(f)->dom, p, &ip, &port))) return r;
     if (h.ctl && h.nctl >= 16) { u64 at = 0; if (h.nctl > 8192) return -EINVAL; while (at + 16 <= h.nctl) { struct { u64 len; int level, type; } c; int v[MAXF], i, n; if (!GET(c, h.ctl + at)) { close_them(w, nf); return -EFAULT; } if (c.len < 16 || c.len > h.nctl - at) { close_them(w, nf); return -EINVAL; } if (c.level == 1 && c.type == 1) { n = (int)((c.len - 16) / 4); if (n > MAXF - nf || !uget(cur->m, v, h.ctl + at + 16, n * 4)) { close_them(w, nf); return -EINVAL; } for (i = 0; i < n; i++) { File *g = fd_of(v[i]); if (!g) { close_them(w, nf); return -EBADF; } g->refs++; w[nf++] = g; } } at += (c.len + 7) & ~7ULL; } }
-    if (nf && !un(f)) { close_them(w, nf); return -EINVAL; } q = send_(f, fl, w, nf, ip, port); if (q < 0 || (nf && !q && SK(f)->type == 1)) close_them(w, nf); return q;
+    if (nf && SK(f)->dom != 1) { close_them(w, nf); return -EINVAL; } q = send_(f, fl, w, nf, ip, port); if (q < 0 || (nf && !q && SK(f)->type == 1)) close_them(w, nf); return q;
 }
 static i64 recvmsg_(File *f, u64 a, int fl) {
     Mhdr h; File *w[MAXF]; int nf = 0, got = 0, r, i; i64 q; u64 c = 0; if (!GET(h, a)) return -EFAULT; if ((r = vec_get(h.iov, h.niov))) return r; q = recv_(f, fl, w, &nf, &got); if (q < 0) return q;
-    if (SK(f)->passcred && un(f) && h.nctl >= 32) { struct { u64 len; int level, type, v[4]; } m; m.len = 28; m.level = 1; m.type = 2; m.v[0] = cur->pid; m.v[1] = m.v[2] = 1000; m.v[3] = 0; if (PUT(h.ctl, m)) c = 32; }
+    if (SK(f)->passcred && SK(f)->dom == 1 && h.nctl >= 32) { struct { u64 len; int level, type, v[4]; } m; m.len = 28; m.level = 1; m.type = 2; m.v[0] = from_pid; m.v[1] = m.v[2] = 1000; m.v[3] = 0; if (PUT(h.ctl, m)) c = 32; }
     if (nf) { int v[MAXF], n = h.ctl && h.nctl >= c + 20 ? (int)((h.nctl - c - 16) / 4) : 0; struct { u64 len; int level, type; } m; if (n > nf) n = nf; for (i = 0; i < n; i++) { v[i] = fd_put(w[i], 0, fl & M_CLOEXEC); if (v[i] < 0) { n = i; break; } } if (n < nf) got |= M_CTRUNC; for (i = v[n > 0 ? n - 1 : 0] < 0 && n < nf ? n + 1 : n; i < nf; i++) if (w[i]) lx_close(w[i]); if (n) { m.len = 16 + n * 4; m.level = m.type = 1; if (!PUT(h.ctl + c, m) || !uput(cur->m, h.ctl + c + 16, v, n * 4)) return -EFAULT; c += (m.len + 7) & ~7ULL; if (c > h.nctl) c = h.nctl; } }
-    if (h.name && h.nname) { u8 b[16]; memset(b, 0, 16); if (!un(f)) { b[0] = 2; *(u16 *)(b + 2) = sw((u16)SK(f)->port); memcpy(b + 4, &SK(f)->ip, 4); if (SK(f)->net) *(u16 *)(b + 2) = sw((u16)SK(f)->net->port), memcpy(b + 4, &SK(f)->net->ip, 4); if (!uput(cur->m, h.name, b, h.nname < 16 ? h.nname : 16)) return -EFAULT; h.nname = 16; } else h.nname = 0; } h.nctl = c; h.fl = got | (fl & M_CLOEXEC); return PUT(a, h) ? q : -EFAULT;
+    if (h.name && h.nname) { u8 b[16]; memset(b, 0, 16); if (SK(f)->dom == 2) { b[0] = 2; *(u16 *)(b + 2) = sw((u16)SK(f)->port); memcpy(b + 4, &SK(f)->ip, 4); if (SK(f)->net) *(u16 *)(b + 2) = sw((u16)SK(f)->net->port), memcpy(b + 4, &SK(f)->net->ip, 4); if (!uput(cur->m, h.name, b, h.nname < 16 ? h.nname : 16)) return -EFAULT; h.nname = 16; } else h.nname = 0; } h.nctl = c; h.fl = got | (fl & M_CLOEXEC); return PUT(a, h) ? q : -EFAULT;
 }
 static i64 getopt_(File *f, int lev, int o, u64 a, u64 an) {
-    Sock *s = SK(f); int v = 0, n; if (!GET(n, an)) return -EFAULT; if (lev == 1) switch (o) { case 3: v = s->type; break; case 4: if (s->net) v = s->net->err, s->net->err = 0; break; case 7: case 8: v = CAP; break; case 16: v = s->passcred; break; case 17: { int c[3]; if (!un(f)) return -ENOTCONN; c[0] = cur->pid; c[1] = c[2] = 1000; n = n < 12 ? n : 12; return uput(cur->m, a, c, n) && PUT(an, n) ? 0 : -EFAULT; } case 30: v = s->st == S_LISTEN; break; case 38: v = un(f) ? 0 : s->type == 1 ? 6 : 17; break; case 39: v = s->dom; break; case 31: return -92; }
+    Sock *s = SK(f); int v = 0, n; if (!GET(n, an)) return -EFAULT; if (lev == 1) switch (o) { case 3: v = s->type; break; case 4: if (s->net) v = s->net->err, s->net->err = 0; break; case 7: case 8: v = CAP; break; case 16: v = s->passcred; break; case 17: { int c[3]; if (s->dom != 1 || !s->in) return -ENOTCONN; c[0] = s->peerpid ? s->peerpid : 1; c[1] = c[2] = 1000; n = n < 12 ? n : 12; return uput(cur->m, a, c, n) && PUT(an, n) ? 0 : -EFAULT; } case 30: v = s->st == S_LISTEN; break; case 38: v = s->dom != 2 ? 0 : s->type == 1 ? 6 : 17; break; case 39: v = s->dom; break; case 31: return -92; }
     else if (lev == 6 && o == 11) { u8 z[104]; memset(z, 0, sizeof z); z[0] = 1; if (n > 104) n = 104; return uput(cur->m, a, z, n) && PUT(an, n) ? 0 : -EFAULT; } else if (lev == 6 && o == 2) v = 1448; if (n > 4) n = 4; if (n < 0) return -EINVAL; return uput(cur->m, a, &v, n) && PUT(an, n) ? 0 : -EFAULT;
 }
 i64 sk_call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e, u64 g) {
     File *f = 0; Sock *s = 0; int r; i64 q; char p[108], w[300]; u32 ip; int port;
     if (nr == 41 || nr == 53) { int type = (int)b & 15, fl = (int)b & 0x80800; if (a != 1 && a != 2) return -EAFNOSUPPORT; if (nr == 53 && a != 1) return -EOPNOTSUPP; if (type != 1 && type != 2 && !(type == 5 && a == 1)) return -94; if (a == 2 && c && c != 6 && c != 17) return -93;
         if (nr == 41) { if (!(f = sk_file((int)a, type, fl))) return -ENOMEM; return fd_put(f, 0, fl & 0x80000); }
-        { File *x = sk_file(1, type, fl), *y = sk_file(1, type, fl); int v[2]; if (!x || !y) return -ENOMEM; SK(x)->in = SK(y)->out = chan_new(); SK(x)->out = SK(y)->in = chan_new(); SK(x)->st = SK(y)->st = S_ON; if ((v[0] = fd_put(x, 0, fl & 0x80000)) < 0) { lx_close(y); return v[0]; } if ((v[1] = fd_put(y, 0, fl & 0x80000)) < 0) { fd_close(v[0]); return v[1]; } return PUT(d, v) ? 0 : -EFAULT; } }
+        { File *x = sk_file(1, type, fl), *y = sk_file(1, type, fl); int v[2]; if (!x || !y) return -ENOMEM; SK(x)->in = SK(y)->out = chan_new(); SK(x)->out = SK(y)->in = chan_new(); SK(x)->st = SK(y)->st = S_ON; SK(x)->peerpid = SK(y)->peerpid = cur->pid; if ((v[0] = fd_put(x, 0, fl & 0x80000)) < 0) { lx_close(y); return v[0]; } if ((v[1] = fd_put(y, 0, fl & 0x80000)) < 0) { fd_close(v[0]); return v[1]; } return PUT(d, v) ? 0 : -EFAULT; } }
     if (!(f = fd_of((int)a))) return -EBADF; if (f->kind != F_SOCK) return -88; s = SK(f);
     switch (nr) {
     case 42: return connect_(f, b, c);
-    case 43: d = 0; case 288: { File *n; if (s->st != S_LISTEN) return -EINVAL; if (!s->nwait) return later(f, 0); n = s->wait[0]; memmove(s->wait, s->wait + 1, --s->nwait * 8); n->flags |= (int)d & 0x800; if ((r = addr_put(b, c, 1, "", 0, 0))) return r; return fd_put(n, 0, d & 0x80000); }
+    case 43: d = 0; case 288: { File *n; if (s->st != S_LISTEN) return -EINVAL; if (!s->nwait) return later(f, 0); n = s->wait[0]; memmove(s->wait, s->wait + 1, --s->nwait * 8); n->flags |= (int)d & 0x800; if ((r = addr_put(b, c, s->dom, "", SK(n)->ip, SK(n)->port))) return r; return fd_put(n, 0, d & 0x80000); }
     case 44: vv.v[0].a = b; vv.v[0].n = vv.all = c; vv.n = 1; if (c > 1u << 30) return -EMSGSIZE; ip = 0; port = 0; if (e && g && !un(f) && (r = addr_get(e, g, s->dom, p, &ip, &port))) return r; return send_(f, (int)d, 0, 0, ip, port);
     case 45: { File *x[MAXF]; int nf, got; if (c > 1u << 30) c = 1u << 30; vv.v[0].a = b; vv.v[0].n = vv.all = c; vv.n = 1; q = recv_(f, (int)d, x, &nf, &got); close_them(x, nf); if (q >= 0 && e && (r = addr_put(e, g, s->dom, "", s->net ? s->net->ip : s->ip, s->net ? s->net->port : s->port))) return r; return q; }
     case 46: return sendmsg_(f, b, (int)c); case 47: return recvmsg_(f, b, (int)c);
     case 307: { int i; for (i = 0; i < (int)c && i < 64; i++) { u32 k; q = sendmsg_(f, b + i * 64, (int)d); if (q < 0) return i ? i : q; k = (u32)q; if (!PUT(b + i * 64 + 56, k)) return -EFAULT; } return i; } case 299: { int i; for (i = 0; i < (int)c && i < 64; i++) { u32 k; q = recvmsg_(f, b + i * 64, (int)d | (i ? M_DONTWAIT : 0)); if (q < 0) return i ? i : q; k = (u32)q; if (!PUT(b + i * 64 + 56, k)) return -EFAULT; } return i; }
     case 48: if (b > 2) return -EINVAL; if (un(f)) { if (!s->in) return -ENOTCONN; if (b != 0) s->out->writers = s->out->readers ? 0 : s->out->writers; if (b != 1) s->shut_r = 1; s->out->moved++; } else { if (!s->net) return -ENOTCONN; if (b != 0) s->net->shut = 1, lx_work++; if (b != 1) s->shut_r = 1; } lx_poke(0); return 0;
-    case 49: { u64 no = 0; if (!un(f)) { r = addr_get(b, c, s->dom, p, &ip, &port); return r; } if ((r = addr_get(b, c, 1, p, 0, 0))) return r; if (s->st != S_NEW || !p[0]) return -EINVAL; if (!whole(p, w)) { if ((r = (int)lx_sock(w, &no))) return r; } else { Sock *l; for (l = named; l; l = l->next) if (!l->no && !strcmp(l->name, p)) return -EADDRINUSE; } s->no = no; snprintf(s->name, 108, "%s", p); s->next = named; named = s; s->st = S_BOUND; return 0; }
-    case 50: if (!un(f)) return -EOPNOTSUPP; if (s->st != S_BOUND && s->st != S_LISTEN) return -EINVAL; s->st = S_LISTEN; return 0;
-    case 51: if (un(f)) return addr_put(b, c, 1, s->name, 0, 0); return addr_put(b, c, 2, 0, s->ip ? net.ip : 0, s->net ? s->net->lport : s->ip ? 60000 : 0); case 52: if (un(f) ? !s->in : !s->ip) return -ENOTCONN; return addr_put(b, c, s->dom, s->peer, s->ip, s->port);
+    case 49: { u64 no = 0; if (s->dom == 2) { if ((r = addr_get(b, c, 2, p, &ip, &port))) return r; if (s->lport) return -EINVAL; if (ip && (ip & 255) != 127 && ip != net.ip) return -99; if (port && port < 1024) return -EACCES; if (port && port_used(port, s->type)) return -EADDRINUSE; s->lip = ip; s->lport = port ? port : free_port(s->type); s->next = named; named = s; s->st = S_BOUND; return 0; } if ((r = addr_get(b, c, 1, p, 0, 0))) return r; if (s->st != S_NEW || !p[0]) return -EINVAL; if (!whole(p, w)) { if ((r = (int)lx_sock(w, &no))) return r; } else { Sock *l; for (l = named; l; l = l->next) if (!l->no && !strcmp(l->name, p)) return -EADDRINUSE; } s->no = no; snprintf(s->name, 108, "%s", p); s->next = named; named = s; s->st = S_BOUND; return 0; }
+    case 50: if (s->type == 2) return -EOPNOTSUPP; if (s->dom == 2) { if (s->st == S_NEW) s->lport = free_port(1), s->next = named, named = s, s->st = S_BOUND; if (s->st == S_BOUND) s->loc = 1; } /* only programs in here can come */ if (s->st != S_BOUND && s->st != S_LISTEN) return -EINVAL; s->st = S_LISTEN; return 0;
+    case 51: if (s->dom == 1) return addr_put(b, c, 1, s->name, 0, 0); if (s->lport && !s->net) return addr_put(b, c, 2, 0, s->loc && s->in ? 0x0100007F : s->lip, s->lport); return addr_put(b, c, 2, 0, s->ip ? net.ip : 0, s->net ? s->net->lport : s->ip ? 60000 : 0); case 52: if (un(f) ? !s->in : !s->ip) return -ENOTCONN; return addr_put(b, c, s->dom, s->peer, s->ip, s->port);
     case 54: if (b == 1 && c == 16) { int v; if (!GET(v, d)) return -EFAULT; s->passcred = v != 0; } return 0; case 55: return getopt_(f, (int)b, (int)c, d, e);
     } return -ENOSYS;
 }
