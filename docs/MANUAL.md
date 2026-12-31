@@ -608,7 +608,7 @@ and stand in the top bar, also during a game. At 75 degrees (`temp=` in `/system
 watches too: when that Linux does not end the load within 3 seconds, says nothing for 6 seconds, or the card gets 10 degrees above the limit, that Linux is switched off, and after 30 seconds the PC (`gpu stay` stops that). When the card's own sensor
 can be read past that Linux and agrees with it at the beginning, sildenOS looks at it as well. While sildenOS itself is busy, another core of the processor does the watching. If sildenOS hangs for good, the load is ended after a minute, and the firmware restarts the PC after 3 minutes, if its own clock still runs.
 
-**A proper end.** The card is only given back when NVIDIA's driver has let go of it. That can take a minute: close Steam and wait. If it does not happen, the card stays cut off, sildenOS does not use it again, and `reboot` switches the PC off instead of restarting it. Only
+**A proper end.** The card is only given back when NVIDIA's driver has let go of it. That can take a minute: close Steam and wait. `log gpu` has "nvidia is out" then. If it does not happen, the card stays cut off, sildenOS does not use it again, and `reboot` switches the PC off instead of restarting it. Only
 without power for 30 seconds does the card begin anew. At the next `gpu look` sildenOS asks whether that was done. While the card is in use, `update`, `tools install`, `stdfs setup`, `stdfs check` and `cores` wait until Steam is closed.
 
 #### The first trial, step by step
@@ -635,7 +635,7 @@ Take an hour, stay beside the PC, and do not skip a step. **The stop rule stands
 
 After each step that went wrong, the first question is not how to get past it, but why it happened. `gpu forbid` ends the trial at any time.
 
-The monitor on the card stays dark. If the firmware shows a picture there, the card is not free: pull that cable before the PC is switched on. Files: `src/kernel/gpu.c`, `src/kernel/pass.c`, `linux/gpu/`, `linux/README`. Test: `tests/vm/gpu.py`.
+The monitor on the card stays dark. If the firmware shows a picture there, the card is not free: pull that cable before the PC is switched on. Files: `src/kernel/gpu.c`, `src/kernel/pass.c`, `linux/gpu/`, `linux/README`. Tests: `tests/vm/gpu.py`, and `tests/linux/gpu_end.py`, where a stand-in for the driver has to let go of the card.
 
 **Pictures of an NVIDIA card (not tried with a real card yet):** no screen is plugged into a card that Steam's Linux gets for itself, so its pictures have to be copied to ours. `linux/steam/pictures.c`, a layer between the game and the driver, does that for everything
 that draws with Vulkan, which is also what Direct3D becomes in Proton: the card copies each finished picture into memory that it shares with the X server. Where the driver refuses that memory, the processor copies too. It is on by itself when NVIDIA's driver is loaded; without a card nothing changes.
