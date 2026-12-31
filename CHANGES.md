@@ -1,5 +1,10 @@
 # What is new
 
+## 2.05
+- **The first look at a real GeForce RTX 5080 worked**: NVIDIA's driver started on it, and its values came each second (35 degrees, 17 W, the fans standing still). Only its end was not proper: the driver was never taken out, because Steam's Linux has no `rmmod`, and the PC was switched off, as it should be then. Now the kernel is asked directly, and it is tried for 25 seconds when something still has the card.
+- The same for `awk`, which would have been missed when Steam gets the card: `/dev/nvidia-uvm` was not made.
+- `log gpu` says how long the driver took to let go, or how many still had it.
+
 ## 2.04
 - **`gpu check` finds out better which card draws the screen.** It asked only whose memory begins nearest below the picture, and could so blame the NVIDIA card when the processor's own graphics keeps its picture in the PC's memory. Now it asks the firmware, and an address only counts when it lies in the window of a card. It shows where the picture is. If one of the two points at the NVIDIA card, the card stays refused.
 - **`gpu test` soon after another one** says how many seconds the last one still counts down, instead of asking to close Steam.

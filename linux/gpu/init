@@ -24,7 +24,7 @@ C = ctypes.CDLL(None, use_errno=True); r = C.syscall(313, os.open(sys.argv[1], o
 if r: print(f'{sys.argv[1]}: {os.strerror(ctypes.get_errno())}'); sys.exit(1)
 P
   done
-  mknod -m 666 /dev/nvidia0 c 195 0; mknod -m 666 /dev/nvidiactl c 195 255; [ "$mode" = steam ] && { mknod -m 666 /dev/nvidia-modeset c 195 254; u=$(awk '$2 == "nvidia-uvm" { print $1 }' /proc/devices); mknod -m 666 /dev/nvidia-uvm c $u 0; mknod -m 666 /dev/nvidia-uvm-tools c $u 1; }
+  mknod -m 666 /dev/nvidia0 c 195 0; mknod -m 666 /dev/nvidiactl c 195 255; [ "$mode" = steam ] && { mknod -m 666 /dev/nvidia-modeset c 195 254; u=$(sed -n 's/^ *\([0-9]*\) nvidia-uvm$/\1/p' /proc/devices); mknod -m 666 /dev/nvidia-uvm c $u 0; mknod -m 666 /dev/nvidia-uvm-tools c $u 1; }
   dmesg | grep -i "nvrm\|nvidia" | tail -5
 fi
 export LIMIT=$(opt gputemp)

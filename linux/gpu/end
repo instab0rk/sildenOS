@@ -1,5 +1,24 @@
-# the proper end: the guard ends whatever uses the card, and the driver lets go of it, so that it can be started again. sildenOS believes only "released"
+# the proper end: the guard ends whatever uses the card, and the driver lets go of it, so that it can be started again. sildenOS believes only "released", and waits a minute for it
 : > /silden/gpurun/off; for i in $(seq 40); do kill -0 "$GUARD" 2>/dev/null || break; sleep .1; done; kill -0 "$GUARD" 2>/dev/null && kill -KILL "$GUARD"
-if [ -z "$PRETEND" ]; then timeout -s KILL 5 "$SMI" -pm 0 >/dev/null 2>&1; for m in nvidia_drm nvidia_modeset nvidia_uvm nvidia; do [ -d /sys/module/$m ] && { timeout -s KILL 6 rmmod $m 2>&1 | head -2; }; done; fi
+if [ -z "$PRETEND" ]; then
+  timeout -s KILL 8 "$SMI" -pm 0 >/dev/null 2>&1
+  # Steam's Linux has no rmmod: the kernel is asked directly (delete_module, 176; 2048: do not wait when somebody still has it, that is tried again here). Taking nvidia out shuts the card down
+  timeout -s KILL 40 python3 -IS - <<'P'
+import ctypes, errno, os, time
+C = ctypes.CDLL(None, use_errno=True); t0 = time.monotonic()
+for m in ('nvidia_drm', 'nvidia_modeset', 'nvidia_uvm', 'nvidia'):
+    if not os.path.isdir('/sys/module/' + m): continue
+    a = time.monotonic(); e = 0
+    while C.syscall(176, m.encode(), 2048):
+        e = ctypes.get_errno()
+        if e not in (errno.EAGAIN, errno.EBUSY) or time.monotonic() - t0 > 25: break
+        time.sleep(.2)
+    else: print(f'gpu: {m} is out, after {time.monotonic() - a:.1f} s', flush=True); continue
+    try: n = open(f'/sys/module/{m}/refcnt').read().strip()
+    except OSError: n = '?'
+    print(f'gpu: {m} stays: {os.strerror(e)}, used {n} times', flush=True)
+P
+  dmesg | grep -i "nvrm\|nvidia" | tail -3 | sed 's/^/gpu: /'
+fi
 [ "$PRETEND" = slow ] && sleep 25
-if [ -d /sys/module/nvidia ] || [ "$PRETEND" = keep ] || grep -q gpukeep /proc/cmdline; then echo "NVIDIA's driver did not let go of the card"; else printf "\n@gpu %s released\n" "$(cat /silden/gpurun/key)"; fi; sleep .3
+if [ -d /sys/module/nvidia ] || [ "$PRETEND" = keep ] || grep -q gpukeep /proc/cmdline; then echo "gpu: NVIDIA's driver did not let go of the card"; else printf "\n@gpu %s released\n" "$(cat /silden/gpurun/key)"; fi; sleep .3
