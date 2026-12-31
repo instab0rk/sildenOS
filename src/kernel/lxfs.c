@@ -228,7 +228,7 @@ again:
 }
 
 /* ---- files that are open ---- */
-File *file_new(int kind) { File *f = calloc(1, sizeof *f); if (f) f->refs = 1, f->kind = kind; return f; }
+File *file_new(int kind) { static u32 count = 1000; File *f = calloc(1, sizeof *f); if (f) f->refs = 1, f->no = ++count, f->kind = kind; return f; }
 /* lx_find does not look whether the folders on the way exist (in /home). Who cannot make something there asks here: is the folder missing, or is it something else? */
 static int no_folder(const char *p) { char d[1024], *e; Talk t; snprintf(d, sizeof d, "%s", p); e = strrchr(d, '/'); if (!e || e == d) return 0; *e = 0; if (!strcmp(d, "/home")) return 0; return !stat_(d, &t) ? -2 : t.type != 1 ? -20 : 0; }
 i64 lx_open(const char *path, int flags, int mode, File **out) {

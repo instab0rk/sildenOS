@@ -7,7 +7,7 @@ cd "$(dirname "$0")"; say() { printf '\e[33m==>\e[0m %s\n' "$*"; }
 [[ $EUID == 0 ]] || { echo "needs root"; exit 1; }; [[ -s system.img ]] || { echo "needs linux/system.img: tools/linux-image.sh"; exit 1; }
 W=$(mktemp -d "${TMPDIR:-/var/tmp}/silden-base.XXXXXX"); R=$W/root; trap '[[ $W == */silden-base.* ]] && rm -rf --one-file-system "$W"' EXIT
 export DEBIAN_FRONTEND=noninteractive; M=http://archive.ubuntu.com/ubuntu; eval "$(grep -E '^P\+?=' base.sh)"      # the same packages as in there, and:
-P+=,xwayland,xkb-data,x11-xkb-utils,libgl1,libglx-mesa0,libegl1,libegl-mesa0,libgles2,libgl1-mesa-dri,libgbm1,mesa-vulkan-drivers,libvulkan1,python3,libsdl2-2.0-0,libopenal1,libudev1,xz-utils,unzip,file,libcups2t64,libnss3,libgnutls30t64,libpulse0,libfreetype6,libfontconfig1
+P+=,xwayland,xkb-data,x11-xkb-utils,libgl1,libglx-mesa0,libegl1,libegl-mesa0,libgles2,libgl1-mesa-dri,libgbm1,mesa-vulkan-drivers,libvulkan1,python3,libsdl2-2.0-0,libopenal1,libudev1,xz-utils,unzip,file,libcups2t64,libnss3,libgnutls30t64,libpulse0,libfreetype6,libfontconfig1,lsof
 say "unpacking the packages"
 mmdebstrap --mode=root --variant=extract --extract-hook='ls "$1"/var/cache/apt/archives/*.deb | sed "s,.*/,,; s,%3a,:," > '"$PWD"'/games-packages.txt' --include=$P noble "$R" "deb $M noble main universe" "deb $M noble-updates main universe" "deb $M noble-security main universe" >"$W/log" 2>&1 || { tail -20 "$W/log"; exit 1; }
 # Wine 11 asks for a newer libwayland than Ubuntu 24.04 has (1.23). It needs nothing but the C library
@@ -34,7 +34,7 @@ P
 say "packing"
 L=$R/usr/lib/x86_64-linux-gnu; rm -rf "$R"/{boot,var,proc,sys,dev,run,tmp,home,media,mnt,opt,srv,root}
 rm -rf "$R"/usr/share/{doc,doc-base,man,info,locale,lintian,bug,bash-completion,zsh,perl*,icons,iso-codes,xml,json,mime,fonts,gdb,applications,glib-2.0,alsa,pulseaudio,polkit-1,systemd,gtk-3.0,gtk-4.0,misc/pci.ids,gcc,apport,python3/runtime.d} \
-  "$L"/{perl*,libperl*,libgst*,gstreamer*,libfftw3*} "$R"/usr/lib/{systemd,udev,firmware,modules,python3.12/test,python3.12/idlelib,python3.12/ensurepip,python3.12/pydoc_data,python3.12/sitecustomize.py} "$R"/usr/bin/perl* "$R"/etc/{alsa,systemd,init.d,cron.d,cron.daily,apt,python3*} \
+  "$L"/{perl*,libperl*,libgst*,gstreamer*,libfftw3*} "$R"/usr/lib/{systemd,udev,firmware,modules,python3.12/test,python3.12/idlelib,python3.12/ensurepip,python3.12/pydoc_data,python3.12/sitecustomize.py} "$R"/usr/bin/perl* "$R"/etc/{fonts,pulse,hostname,resolv.conf,rmt,alsa,systemd,init.d,cron.d,cron.daily,apt,python3*} \
   "$L"/libvulkan_{gfxstream,asahi,panfrost,freedreno,broadcom,powervr*}.so "$R"/usr/share/vulkan/icd.d/{gfxstream,asahi,panfrost,freedreno,broadcom,powervr*}*.json
 G=$L/gconv; [[ ! -d $G ]] || find "$G" -name "*.so" ! -name "CP1252.so" ! -name "ISO8859-1*.so" ! -name "UTF-*.so" ! -name "UNICODE.so" ! -name "SJIS.so" ! -name "BIG5.so" ! -name "GBK.so" ! -name "EUC-KR.so" -delete
 find "$R" -name __pycache__ -prune -exec rm -rf {} +; find "$R" -type d -empty -delete

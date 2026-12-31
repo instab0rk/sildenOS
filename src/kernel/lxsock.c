@@ -28,6 +28,10 @@ static void chan_put(Chan *c, int reader) { if (!c) return; if (reader) { c->rea
 static int full(Chan *c, int n) { return c->n && (c->n + n > CAP || c->msgs > 4096); }
 static File *sk_file(int dom, int type, int fl) { File *f = file_new(F_SOCK); Sock *s; if (!f) return 0; if (!(s = calloc(1, sizeof *s))) { free(f); return 0; } s->dom = dom; s->type = type; s->pid = cur->pid; f->x = s; f->flags = 2 | (fl & 0x800); return f; }
 
+/* one line of /proc/net/tcp or udp: with the number there and what is open in /proc/N/fd, lsof finds out whose a connection is. Steam's client asks that way who has come to its port at 127.0.0.1 */
+int sk_line(File *f, int udp, char *b, int cap, int k) { Sock *s = SK(f); int on; if (s->dom != 2 || (s->type == 2) != udp) return 0; on = s->st == S_ON || (s->net && s->net->st == N_ON); if (s->st == S_NEW && !s->net) return 0;
+    return snprintf(b, cap, "%4d: %08X:%04X %08X:%04X %02X 00000000:00000000 00:00000000 00000000  1000        0 %u 1 0000000000000000 100 0 0 10 0\n", k, s->loc || s->lip ? s->loc && s->in ? 0x0100007F : s->lip : s->ip ? net.ip : 0, s->net && s->net->lport ? s->net->lport : s->lport, s->st == S_LISTEN ? 0 : s->ip, s->st == S_LISTEN ? 0 : s->port, s->st == S_LISTEN ? 10 : on ? 1 : 7, f->no); }
+
 /* ---- the internet, seen from the helpers ---- */
 static int net_slot(Net_ *n) { int i; for (i = 0; i < NNET; i++) if (!nets[i]) { nets[i] = n; return 1; } return 0; }
 static Net_ *net_new(u32 ip, int port, int udp) { Net_ *n = calloc(1, sizeof *n); if (!n) return 0; n->rx = malloc(NRX); n->tx = malloc(NTX); n->ip = ip; n->port = port; n->udp = udp; n->lport = 61000 + nport++ % 4000; n->want = W_OPEN; if (!n->rx || !n->tx || !net_slot(n)) { free(n->rx); free(n->tx); free(n); return 0; } lx_work++; return n; }

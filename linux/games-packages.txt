@@ -53,6 +53,7 @@ libasound2t64_1.2.11-1ubuntu0.6_amd64.deb
 libasyncns0_0.8-6build4_amd64.deb
 libatk-bridge2.0-0t64_2.52.0-1build1_amd64.deb
 libatk1.0-0t64_2.52.0-1build1_amd64.deb
+libatomic1_14.2.0-4ubuntu2~24.04.2_amd64.deb
 libatspi2.0-0t64_2.52.0-1build1_amd64.deb
 libattr1_1:2.5.2-1ubuntu0.1_amd64.deb
 libaudit-common_1:3.1.2-2.1ubuntu0.1_all.deb
@@ -330,6 +331,7 @@ libzvbi-common_0.2.42-2_all.deb
 libzvbi0t64_0.2.42-2_amd64.deb
 logsave_1.47.0-2.4~exp1ubuntu4.1_amd64.deb
 lsb-base_11.6_all.deb
+lsof_4.95.0-1build3_amd64.deb
 mawk_1.3.4.20240123-1build1_amd64.deb
 media-types_10.1.0_all.deb
 mesa-libgallium_25.2.8-0ubuntu0.24.04.5_amd64.deb

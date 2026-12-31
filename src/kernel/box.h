@@ -31,7 +31,7 @@ int ucopy(Mm *m, void *own, u64 a, u64 n, int out); int uget(Mm *m, void *own, u
 /* lxfs.c: the files that programs see. / is the image, /home is that of sildenOS, /tmp and some others are in memory */
 typedef struct { u8 *b; int cap, r, n, readers, writers, named; u32 moved, at, came; } Pipe;             /* a ring. named: it has a name in a folder (mkfifo) and stays when nobody has it open; came: how many writers there have been */
 typedef struct { char name[256]; u64 no; int type; } Ent;
-typedef struct File { int refs, kind, flags, sub; u64 pos; Node *node; Pipe *p, *q; char *path, *text; int ntext; Ent *ent; int nent; void *x; u64 a, b_; u32 at; } File;      /* at (also of a pipe): lx_poke */
+typedef struct File { int refs, kind, flags, sub; u64 pos; Node *node; Pipe *p, *q; char *path, *text; int ntext; Ent *ent; int nent; void *x; u64 a, b_; u32 at, no; } File;      /* at (also of a pipe): lx_poke. no: what stat and /proc/N/fd call a pipe or socket by */
 enum { F_NODE = 1, F_DIR, F_TTY, F_PIPE, F_NULL, F_ZERO, F_RANDOM, F_FULL, F_TEXT, F_EVENT, F_EPOLL, F_TIMER, F_SOCK, F_SOUND, F_WATCH, F_PROCESS };
 enum { L_NONE, L_IMG, L_HOME, L_MEM, L_DEV, L_PROC };
 typedef struct { int where, type, up; char path[1024]; SqNode sq; Node *node; u64 size, no; i64 mtime; u32 mode; } Loc;      /* type as in SqNode, 0: not there. up: the folder it would be in is there */
