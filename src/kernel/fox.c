@@ -5,19 +5,24 @@
  * Firefox lives in /home/.firefox: app (as Mozilla packs it, and as it updates itself), profile, and what else it puts in its home folder. Of the rest of /home it sees only the
  * downloads (lxfs.c), of the PC nothing. A small dbus-daemon runs beside it: through that a second "firefox <address>" finds the first one.
  *
- * Discord is a second program of that kind, in a tab of its own: their own one for Linux, with a folder of its own, /home/.discord. AT says whose turn it is: 0 Firefox, 1 Discord; it follows
- * from the seat (web_seat() in linux.c). PulseAudio mixes the sound of both. It is a job of its own, so that it stays when one of them goes. */
+ * Discord is a second program of that kind, in a tab of its own: their own one for Linux, with a folder of its own, /home/.discord. AT says whose turn it is: 0 Firefox, 1 Discord, 2 Steam; it follows
+ * from the seat (web_seat() in linux.c). And Steam is a third, when it is started with "steam direct": it
+ * lives in /home/.games, and its windows are X11's, so labwc and Xwayland (linux/games.sh) stand between them and wl.c. PulseAudio mixes the sound of all. It is a job of its own, so that it stays when one of them goes. */
 #include "lx.h"
 #undef ENOENT
 #undef ERANGE
 #include "vm.h"
 #include "fox.h"
 extern u32 clip_count, clip_linux; static int direct = 1; static char from_[400], sums_[300], more__[400], tz_[60];
-/* seat_: for whom the web_... functions work just now (web_seat() in linux.c): 0 the WEB tab, 1 the STEAM tab, which always has the virtual machine, 2 the DISCORD tab */
-extern int steam_on; int seat_, web_seat(int k); static int still_;
-enum { APPS = 2 }; typedef struct { const char *name, *log, *home, *there; int seat, job, extra; } App; extern const App app_[APPS];      /* there: a file that is there when it is installed. extra: the job for what installs it, or opens an address */
-const App app_[APPS] = { { "Firefox", "firefox", "/home/.firefox", "/home/.firefox/app/firefox", 0, J_FOX, J_FOX + 1 }, { "Discord", "discord", "/home/.discord", "/home/.discord/version", 2, J_DISCORD, J_DISCORD + 1 } };
-#define AT (seat_ == 2)
+/* seat_: for whom the web_... functions work just now (web_seat() in linux.c): 0 the WEB tab, 1 the STEAM tab, which has the virtual machine, or with steam_direct a program here, 2 the DISCORD tab */
+extern int steam_on; int steam_direct, seat_, web_seat(int k); static int still_;
+enum { APPS = 3 }; typedef struct { const char *name, *log, *home, *there; int seat, job, extra; } App; extern const App app_[APPS];      /* there: a file that is there when it is installed. extra: the job for what installs it, or opens an address */
+const App app_[APPS] = { { "Firefox", "firefox", "/home/.firefox", "/home/.firefox/app/firefox", 0, J_FOX, J_FOX + 1 }, { "Discord", "discord", "/home/.discord", "/home/.discord/version", 2, J_DISCORD, J_DISCORD + 1 }, { "Steam", "steam", "/home/.games", "/home/.games/steam/.local/share/Steam/steamrt64/steam", 1, J_STEAM, J_STEAM + 1 } };
+#define AT (seat_ == 2 ? 1 : seat_ == 1 && steam_direct ? 2 : 0)
+#define PC (seat_ == 1 && !steam_direct)      /* it is Steam in the virtual machine, and nothing of what is here */
+#define VM_FOR (steam_on && !steam_direct)      /* the seat that the virtual machine belongs to */
+#define NR(k) ((k) == 2 ? 1 : (k) == 1 ? 2 : 0)
+#define HAS(k) ((k) != 1 || steam_direct)
 #define APP (app_[AT])
 static struct Now { int runs, installing, rests, asked; u64 off, kill; char ended[200], first[400], more[6][400]; u32 drawn; int nmore, x, y, moved, zooms; u64 since, sized; } now__[APPS];      /* more: addresses that wait until Firefox has a window and the one before is through */
 #define NOW (now__[AT])
@@ -99,14 +104,43 @@ static const char DISCORD[] =
     "while kill -0 $p 2>/dev/null; do wait $p; r=$?; done; sleep .5; while there; do sleep .5; r=0; done; exit $r\n";
 /* its window was closed with its own cross: then it only hides, for the calls, and starting it once more brings it out again */
 static const char DSHOW[] = "a=$(ls -d /home/.discord/app/app-* 2>/dev/null | sort -V | tail -1); exec \"$a/Discord\" --no-sandbox --no-zygote --ozone-platform=wayland --disable-gpu\n";
+/* Steam. Valve's list says which parts there are, with their size and SHA-256. Two small ones are enough to begin with: they are the program that fetches the rest, and keeps it up to date */
+static const char SGET[] =
+    "fail() { echo \"@failed $*\"; exit 1; }; say() { echo \"@progress $*\"; }; H=/home/.games/steam; S=$H/.local/share/Steam\n"
+    "get() { curl -fsSL --proto \"=${FROM:+http,}https\" --connect-timeout 15 --retry 4 --retry-delay 2 --retry-all-errors \"$@\"; }\n"
+    "mkdir -p $S $H/.steam || fail \"/home cannot be written to\"; from=${FROM:-https://client-update.steamstatic.com}; say 1 \"asking Valve for the newest version\"\n"
+    "m=$(get $from/steam_client_steamrt64 2>/tmp/serr) || fail \"Valve's server does not answer: $(tail -1 /tmp/serr | cut -c1-120)\"\n"
+    "for p in steam_steamrt_steamrt64 sdl3_steamrt_steamrt64; do\n"
+    "  read -r f n h <<<\"$(tr -d '\\r' <<<\"$m\" | sed -n \"/^\\t\\\"$p\\\"\\$/,/^\\t}/s/^\\t\\t\\\"\\(file\\|size\\|sha2\\)\\\"\\t\\t\\\"\\([A-Za-z0-9._-]*\\)\\\"\\$/\\2/p\" | tr '\\n' ' ')\"\n"
+    "  [[ $f == $p.zip.* && $n == +([0-9]) && ${#h} == 64 ]] || fail \"an unexpected answer from Valve\"\n"
+    "  say $([ $p = steam_steamrt_steamrt64 ] && echo 5 || echo 30) \"downloading what fetches Steam ($((n / 1000000)) MB)\"; get -o $H/get.zip $from/$f 2>/tmp/serr || fail \"the download stopped: $(tail -1 /tmp/serr | cut -c1-120)\"\n"
+    "  [ \"$(sha256sum $H/get.zip | cut -d' ' -f1)\" = $h ] || { rm -f $H/get.zip; fail \"the download is damaged (its checksum is wrong). Try again\"; }\n"
+    "  unzip -qo $H/get.zip -d $S 2>/tmp/serr || fail \"it cannot be unpacked: $(tail -1 /tmp/serr | cut -c1-120)\"; rm -f $H/get.zip; done\n"
+    "[ -e $S/steamrt64/steam ] || fail \"there is no Steam in it\"; say 100 \"starting Steam\"\n";
+/* It asks for a container (bubblewrap with namespaces), which lx.c does not have, and starts without one when it is told that it is in one already. What it would have found in there are Valve's own
+ * libraries, which are on the disk: of these it gets the ones that games.img and system.img do not have. 42: it has changed itself and wants to be started again. labwc is there for X11 */
+static const char STEAM_RUN[] =
+    "H=/home/.games/steam; S=$H/.local/share/Steam; [ -e $S/steamrt64/steam ] || { echo @missing; exit 0; }; v=$(tr -dc 'a-z0-9\\n' 2>/dev/null < $S/package/steam_client_steamrt64.manifest | sed -n 's/^version//p' | head -1); echo \"@version ${v:-new}\"\n"
+    "export HOME=$H XDG_CONFIG_HOME=/run/steam WLR_BACKENDS=wayland WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 LIBGL_ALWAYS_SOFTWARE=1 STEAM_STEAMRT_RECURSION_GUARD=1 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus-steam; unset GDK_BACKEND MOZ_ENABLE_WAYLAND\n"
+    "mkdir -p /run/steam/labwc /run/steam/lib /run/steam/bin; printf '<?xml version=\"1.0\"?>\\n<labwc_config><core><decoration>server</decoration></core><windowRules><windowRule identifier=\"*\"><action name=\"Maximize\"/></windowRule></windowRules></labwc_config>\\n' > /run/steam/labwc/rc.xml\n"
+    "printf '#!/bin/sh\\nprintf \"@open %%s\\\\n\" \"$1\" > /dev/tty\\n' > /run/steam/bin/xdg-open; chmod +x /run/steam/bin/xdg-open; export PATH=/run/steam/bin:$PATH\n"
+    "cat > /run/steam/in <<'X'\n"
+    "unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11; cd $S; while :; do\n"
+    "rm -f /run/steam/lib/*; P=$(ls -d steamrt64/pv-runtime/steam-runtime-steamrt/steamrt3c_platform_*/files 2>/dev/null | tail -1); if [ -n \"$P\" ]; then P=$PWD/$P/lib/x86_64-linux-gnu; a=()\n"
+    "for f in $P/*.so*; do case ${f##*/} in ld-*|libc.so*|libc-*|libm.so*|libm-*|libpthread*|libdl*|librt*|libresolv*|libnss_*|libutil*|libanl*|libBrokenLocale*|libmvec*|libthread_db*|libnsl*) ;; *) a+=(\"$f\");; esac; done\n"
+    "ln -s \"${a[@]}\" /run/steam/lib; ldconfig -n /run/steam/lib; a=(); for f in /run/steam/lib/*; do [ -e /usr/lib/x86_64-linux-gnu/${f##*/} ] && a+=(\"$f\"); done; rm -f \"${a[@]}\"; fi; echo \"$(ls /run/steam/lib | wc -l) of Valve's libraries\"\n"
+    "LD_LIBRARY_PATH=$S/steamrt64:/run/steam/lib ./steamrt64/steam $MORE; r=$?; echo \"Steam: $r\"; [ $r = 42 ] || break; done; kill $LABWC_PID\n"
+    "X\n"
+    "export S; dbus-daemon --session --address=$DBUS_SESSION_BUS_ADDRESS --nofork --nosyslog --nopidfile >/dev/null 2>&1 &\n"
+    "trap 'echo \"closing Steam\"; DISPLAY=:0 LD_LIBRARY_PATH=$S/steamrt64:/run/steam/lib $S/steamrt64/steam -shutdown >/dev/null 2>&1' TERM; setsid labwc -s \"/bin/bash /run/steam/in\" & p=$!; while kill -0 $p 2>/dev/null; do wait $p; r=$?; done; exit $r\n";
 static const char *envs_[TJ][28]; static char e_from[420], e_sums[330], e_more[420];
 static const char *const base[] = { "TMPDIR=/tmp", "GDK_BACKEND=wayland", "MOZ_ENABLE_WAYLAND=1", "NO_AT_BRIDGE=1", "GTK_USE_PORTAL=0", "MOZ_CRASHREPORTER_DISABLE=1", "MOZ_DISABLE_AUTO_SAFE_MODE=1", "LIBGL_ALWAYS_SOFTWARE=1", "PULSE_SERVER=unix:/run/user/1000/pulse/native", "GSETTINGS_BACKEND=memory", "GVFS_DISABLE_FUSE=1", "GIO_USE_VFS=local", "XDG_RUNTIME_DIR=/run/user/1000", "XDG_SESSION_TYPE=wayland", 0 };
-static const char *const homes[] = { "HOME=/home/.firefox", "HOME=/home/.discord", "HOME=/tmp/sound" }, *const buses[] = { "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus-discord", "DBUS_SESSION_BUS_ADDRESS=none:" };
+static const char *const homes[] = { "HOME=/home/.firefox", "HOME=/home/.discord", "HOME=/home/.games/steam", "HOME=/tmp/sound" }, *const buses[] = { "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus-discord", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus-steam", "DBUS_SESSION_BUS_ADDRESS=none:" };
 static int start_(int j, const char *script, const char *arg, int view) {
-    int k = j == J_SOUND ? 2 : j >= J_DISCORD; const char **env_ = envs_[j]; Job *q = &job[j]; char **a; int i, n = 0; free(q->path); if (q->argv) { for (i = 0; i < q->argc; i++) free(q->argv[i]); free(q->argv); } memset(q, 0, sizeof *q);
-    a = calloc(6, 8); a[n++] = strdup("bash"); a[n++] = strdup("-c"); a[n++] = strdup(script); a[n++] = strdup(k == 1 ? "discord" : "firefox"); if (arg && *arg) a[n++] = strdup(arg); q->argv = a; q->argc = n; q->path = strdup("/bin/bash"); q->env = env_; q->view = k == 1 ? 5 : view; q->desk = k == 1; q->cols = 200; q->rows = 25; q->oflag = 5; q->cc[0] = 3; strcpy(q->cwd, k == 2 ? "/tmp" : app_[k].home); q->eof = 1;
-    for (i = 0; base[i]; i++) env_[i] = base[i]; env_[i++] = homes[k]; env_[i++] = buses[k]; if (k == 1) env_[i++] = "PATH=/home/.discord/bin:/usr/local/bin:/usr/bin:/bin", env_[i++] = more__[0] ? e_more : "MORE="; snprintf(tz_, sizeof tz_, "TZ=%s", kbd_layout_no() ? "Europe/Oslo" : "UTC"); env_[i++] = tz_; if (from_[0]) env_[i++] = e_from; if (sums_[0]) env_[i++] = e_sums; env_[i] = 0;
-    if (job_start(j)) return 1; if (k < 2) snprintf(ended, sizeof ended, "%s", q->why[0] ? q->why : "no processor thread is free"); return 0;
+    int k = j == J_SOUND ? 3 : j >= J_STEAM ? 2 : j >= J_DISCORD; const char **env_ = envs_[j]; Job *q = &job[j]; char **a; int i, n = 0; free(q->path); if (q->argv) { for (i = 0; i < q->argc; i++) free(q->argv[i]); free(q->argv); } memset(q, 0, sizeof *q);
+    a = calloc(6, 8); a[n++] = strdup("bash"); a[n++] = strdup("-c"); a[n++] = strdup(script); a[n++] = strdup(k == 2 ? "steam" : k == 1 ? "discord" : "firefox"); if (arg && *arg) a[n++] = strdup(arg); q->argv = a; q->argc = n; q->path = strdup("/bin/bash"); q->env = env_; q->view = k == 1 ? 5 : k == 2 ? 8 : view; q->desk = k < 3 ? k : 0; q->cols = 200; q->rows = 25; q->oflag = 5; q->cc[0] = 3; strcpy(q->cwd, k == 3 ? "/tmp" : app_[k].home); q->eof = 1;
+    for (i = 0; base[i]; i++) env_[i] = base[i]; env_[i++] = homes[k]; env_[i++] = buses[k]; if (k == 1) env_[i++] = "PATH=/home/.discord/bin:/usr/local/bin:/usr/bin:/bin", env_[i++] = more__[0] ? e_more : "MORE="; if (k == 2) env_[i++] = more__[0] ? e_more : "MORE="; snprintf(tz_, sizeof tz_, "TZ=%s", kbd_layout_no() ? "Europe/Oslo" : "UTC"); env_[i++] = tz_; if (from_[0]) env_[i++] = e_from; if (sums_[0]) env_[i++] = e_sums; env_[i] = 0;
+    if (job_start(j)) return 1; if (k < 3) snprintf(ended, sizeof ended, "%s", q->why[0] ? q->why : "no processor thread is free"); return 0;
 }
 void linux_said(const char *s); int linux_view(void);
 static void lines(int j) { char l[500]; int n; for (n = 0; n < 60 && lx_line(j, l, sizeof l); n++) if (l[0] == '@' && j != J_SOUND) linux_said(l + 1); else if (l[0]) klog("%s: %s\n", j == J_SOUND ? "sound" : APP.log, l); }
@@ -120,9 +154,10 @@ static void ev(int what, int a, int b, int c, int d) { FoxDesk *f = DESK; u32 w 
 /* ---- called by the tab ---- */
 /* what linux.cfg says, for tests: other servers, and more words for Discord's command line */
 static void test_cfg(const char *t, const char *what, char *o, int n) { const char *a; o[0] = 0; for (a = t; a && (a = strstr(a, what)); a++) if (a == t || strchr("\n =", a[-1])) { a += strlen(what); snprintf(o, n, "%.*s", (int)strcspn_(a, o == more__ ? "\r\n" : " \r\n"), a); return; } }
-static int run_(void) { return start_(installing_ ? APP.extra : APP.job, installing_ ? AT ? DGET : INSTALL : AT ? DISCORD : START, installing_ || AT ? 0 : first_, linux_view()); }
+static int run_(void) { return start_(installing_ ? APP.extra : APP.job, installing_ ? AT == 2 ? SGET : AT ? DGET : INSTALL : AT == 2 ? STEAM_RUN : AT ? DISCORD : START, installing_ || AT ? 0 : first_, linux_view()); }
 static int fx_begin(int w, int h, const char *extra, char *why, int n) {
-    char *t = read_file("/system/linux/linux.cfg", 0); int inst = strstr(extra, "install=1") != 0; ended[0] = 0; if (up) return 1; test_cfg(t, AT ? "discord_from=" : "from=", from_, sizeof from_); test_cfg(t, "sums=", sums_, sizeof sums_); test_cfg(t, "discord=", more__, sizeof more__); free(t); snprintf(e_from, sizeof e_from, "FROM=%s", from_); snprintf(e_sums, sizeof e_sums, "SUMS=%s", sums_); snprintf(e_more, sizeof e_more, "MORE=%s", more__);
+    char *t = read_file("/system/linux/linux.cfg", 0); int inst = strstr(extra, "install=1") != 0; ended[0] = 0; if (up) return 1; test_cfg(t, AT == 2 ? "steam_from=" : AT ? "discord_from=" : "from=", from_, sizeof from_); test_cfg(t, "sums=", sums_, sizeof sums_); test_cfg(t, AT == 2 ? "steam=" : "discord=", more__, sizeof more__); free(t); snprintf(e_from, sizeof e_from, "FROM=%s", from_); snprintf(e_sums, sizeof e_sums, "SUMS=%s", sums_); snprintf(e_more, sizeof e_more, "MORE=%s", more__);
+    if (AT == 2 && exists("/system/linux/games.img") != 1) { snprintf(why, n, "/system/linux/games.img is not on this disk"); return 0; }
     if (exists("/system/linux/system.img") != 1) { snprintf(why, n, "/system/linux/system.img is not on this disk: start from the USB stick and type upgrade"); return 0; } if (!box_able(why, n)) return 0; if (sys.readonly) { snprintf(why, n, "This disk is read-only, so there is no place for %s", APP.name); return 0; }
     make_dir(APP.home); DESK->w = w; DESK->h = h; frozen = 0; asked_off = 0; off_at = off_kill = 0; drawn0 = DESK->drawn; installing_ = inst && exists(APP.there) != 1; up = 1; ev(FE_SIZE, w, h, 0, 0); linux_said("up");
     if (!run_()) { snprintf(why, n, "%s", ended); up = 0; return 0; } sound_job(); if (!installing_) first_[0] = 0; return 1;
@@ -132,8 +167,8 @@ static void fx_tick(void) {
     if (o->n) { if (is_png(o->d, (int)o->n)) { set_clip_image(o->d, (int)o->n); } else { if (strcmp(o->d, clipboard())) set_clipboard(o->d); free(o->d); } clip_linux = clip_count; o->d = 0; o->n = 0; lx_wake(); }
     { u64 *since = &NOW.since; if (!nmore || job[x].state != J_RUNS) *since = 0; else if (!*since) *since = ticks_ms(); else if ((i64)(ticks_ms() - *since) > 5000) klog("firefox: an address waits for the one before\n"), job_say(x), *since = ticks_ms() + 60000; }
     if (nmore && !AT && !asked_off && !installing_ && DESK->windows && job[j].state == J_RUNS && (job[x].state == J_FREE || job[x].state == J_DONE)) { start_(x, "exec /home/.firefox/app/firefox --profile /home/.firefox/profile --new-tab \"$1\"", more_[0], linux_view()); memmove(more_, more_ + 1, sizeof more_ - sizeof *more_); nmore--; }
-    if (nmore && AT && !asked_off && !installing_ && !DESK->windows && job[j].state == J_RUNS && (job[x].state == J_FREE || job[x].state == J_DONE)) start_(x, DSHOW, 0, 0), nmore = 0;
-    if (off_at && ticks_ms() - off_at > 8000 && !off_kill) off_kill = ticks_ms(), job[j].sig = 99, lx_wake();
+    if (nmore && AT == 1 && !asked_off && !installing_ && !DESK->windows && job[j].state == J_RUNS && (job[x].state == J_FREE || job[x].state == J_DONE)) start_(x, DSHOW, 0, 0), nmore = 0;
+    if (off_at && ticks_ms() - off_at > (AT == 2 ? 20000 : 8000) && !off_kill) off_kill = ticks_ms(), job[j].sig = 99, lx_wake();
     if (!job_over(j)) return; lines(j);
     if (installing_ && job[j].code == 0 && !off_at) { installing_ = 0; job[j].state = J_FREE; if (run_()) { first_[0] = 0; return; } j = APP.job; }
     if (job[j].why[0]) snprintf(ended, sizeof ended, "%s", job[j].why); else if (job[j].code == -1000) snprintf(ended, sizeof ended, "What runs %s has crashed (log shows more)", APP.name); else if (job[j].code && !asked_off && !installing_) snprintf(ended, sizeof ended, "%s ended unexpectedly (%d)", APP.name, job[j].code); klog("%s: ended (%d)%s%s\n", APP.log, job[j].code, ended[0] ? ", " : "", ended); job[j].state = J_FREE; up = 0; installing_ = 0; nmore = 0;
@@ -141,7 +176,7 @@ static void fx_tick(void) {
 static void fx_say(const char *s) {
     int j = installing_ ? APP.extra : APP.job; if (!up) return; if (!strncmp(s, "open ", 5)) { char *to = job[J_FOX].state != J_RUNS && !first_[0] ? first_ : nmore < 6 ? more_[nmore++] : 0; if (to) snprintf(to, 400, "%.*s", (int)strcspn_(s + 5, "\n"), s + 5); else klog("firefox: too many addresses at once\n"); }
     else if (!strncmp(s, "clip", 4)) { int n; const u8 *d = clip_image(&n); FoxClip *c = &DESK->in; if (c->n) return; if (d) { snprintf(c->mime, 40, "image/png"); if (!(c->d = malloc(n))) return; memcpy(c->d, d, n); c->n = n; } else if (*clipboard()) { snprintf(c->mime, 40, "text/plain;charset=utf-8"); c->d = strdup(clipboard()); c->n = (u32)strlen(clipboard()); } else return; ev(FE_CLIP, 0, 0, 0, 0); }
-    else if (!strncmp(s, "show", 4)) nmore = AT && !DESK->windows;
+    else if (!strncmp(s, "show", 4)) nmore = AT == 1 && !DESK->windows;
     else if (!strncmp(s, "off", 3)) { asked_off = 1; off_at = ticks_ms(); job[j].sig = 15; lx_wake(); }
     else if (!strncmp(s, "report", 6)) { extern void lx_report(int show); extern int linux_asked(void); if (job[APP.extra].state == J_RUNS) job_say(APP.extra); klog("%s: %d addresses wait, %d windows\n", APP.log, nmore, DESK->windows); lx_report(linux_asked()); linux_said("report end"); }
 }
@@ -159,39 +194,39 @@ static int fx_screen(int *w, int *h) { FoxPic *p = DESK->pic; if (!up || !p || (
 static u32 *row_(int i, int y) { FoxPic *p = fox_[i].pic; return now__[i].runs && p && p->px && y >= 0 && y < p->h ? p->px + (u64)y * p->w : 0; }
 static int fx_news(int *y0, int *y1) { int r = 0; FoxDesk *f = DESK; if (!up || f->y0 >= f->y1) return 0; while (xchg_(&fox_lock, 1)) pause_(); if (f->y0 < f->y1) *y0 = f->y0, *y1 = f->y1, r = 1; f->y0 = f->y1 = 0; xchg_(&fox_lock, 0); return r; }
 int web_windows(void) { return DESK->windows; }
-int web_title(char *o, int n) { static u32 seen[DESKS]; if (seat_ == 1 || DESK->titles == seen[AT]) return 0; while (xchg_(&fox_lock, 1)) pause_(); seen[AT] = DESK->titles; snprintf(o, n, "%s", DESK->title); xchg_(&fox_lock, 0); return 1; }      /* 1: the window in front has another title now */
+int web_title(char *o, int n) { static u32 seen[DESKS]; if (PC || DESK->titles == seen[AT]) return 0; while (xchg_(&fox_lock, 1)) pause_(); seen[AT] = DESK->titles; snprintf(o, n, "%s", DESK->title); xchg_(&fox_lock, 0); return 1; }      /* 1: the window in front has another title now */
 /* ---- one or the other ---- */
 int vm_row_(int); u32 *vm_row(int y); int vm_screen(int *w, int *h), vm_news(int *a, int *b), linux_begin(int w, int h, const char *extra, char *why, int n), vm_able(char *why, int n), vm_running(void), vm_frozen(void), linux_memory(void), vm_load(u64 *ms); const char *linux_ended(void); void vm_painted(int seen), vm_resize(int w, int h), vm_size_tick(void), vm_say(const char *s), vm_halt(void), vm_goodbye(void), vm_freeze(int on), vm_link(int on), vm_rest(int ms), linux_quit(void), vm_input(int dev, int type, int code, int val); extern int vm_every; extern u32 vm_frames; extern u64 vm_rx, lxnet_in;
-static int fx(void) { return seat_ != 1 && up; } static int vm_(void) { return steam_on == seat_; }      /* whom it goes to; neither: nothing runs there */
-int web_direct(void) { return seat_ == 2 || (!seat_ && direct); } int web_how(int d) { if (now__[0].runs || (vm_running() && !steam_on)) return 0; direct = d; return 1; }
-int web_on_(int k) { return k == 1 ? steam_on && vm_running() : k == 2 ? now__[1].runs : now__[0].runs || (!steam_on && vm_running()); } int web_on(void) { return web_on_(seat_); } int web_running(void) { return any_up() || vm_running(); }
+static int fx(void) { return !PC && up; } static int vm_(void) { return !(steam_on && steam_direct) && steam_on == seat_; }      /* whom it goes to; neither: nothing runs there */
+int web_direct(void) { return seat_ == 2 || (seat_ == 1 ? steam_direct : direct); } int web_how(int d) { if (now__[0].runs || (vm_running() && !VM_FOR)) return 0; direct = d; return 1; }
+int web_on_(int k) { return k == 1 ? steam_direct ? now__[2].runs : steam_on && vm_running() : k == 2 ? now__[1].runs : now__[0].runs || (!VM_FOR && vm_running()); } int web_on(void) { return web_on_(seat_); } int web_running(void) { return any_up() || vm_running(); }
 static int any_awake(void) { int i; for (i = 0; i < APPS; i++) if (now__[i].runs && !now__[i].rests) return 1; return 0; }
 int web_still(void) { return fx() ? frozen : vm_() && vm_frozen(); } int web_awake(void) { return any_awake() || (vm_running() && !vm_frozen()); }
-static const char taken[] = "Steam has the virtual machine just now, and Firefox is set to run in one too (browser how direct changes that)";
+static const char taken[] = "Steam runs just now, and Firefox is set to run in a virtual machine, which only one can have (browser how direct changes that)";
 int web_able(char *why, int n) { if (web_direct()) return box_able(why, n); if (!vm_()) { snprintf(why, n, "%s", taken); return 0; } return vm_able(why, n); }
 int web_begin(int w, int h, const char *x, char *why, int n) { if (web_direct()) return fx_begin(w, h, x, why, n); if (!vm_()) { snprintf(why, n, "%s", taken); return 0; } return linux_begin(w, h, x, why, n); }
 const char *web_ended(void) { return web_direct() ? ended : linux_ended(); } void web_say(const char *s) { if (fx()) fx_say(s); else if (vm_()) vm_say(s); }
 void web_input(int dev, int t, int c, int v) { if (fx()) fx_input(dev, t, c, v); else if (vm_()) vm_input(dev, t, c, v); } void web_input_to(int k, int dev, int t, int c, int v) { int w = seat_; seat_ = k; web_input(dev, t, c, v); seat_ = w; }
 int web_screen(int *w, int *h) { return fx() ? fx_screen(w, h) : vm_() && vm_screen(w, h); } u32 *web_row(int y) { return fx() ? row_(AT, y) : vm_() ? vm_row(y) : 0; } int web_news(int *a, int *b) { return fx() ? fx_news(a, b) : vm_() && vm_news(a, b); }
-u32 *fox_row(int y) { return now__[0].runs ? row_(0, y) : steam_on ? 0 : vm_row(y); } u32 *seat_row(int k, int y) { return k == 2 ? row_(1, y) : steam_on ? vm_row(y) : 0; }      /* for screen.c, on any thread */
+u32 *fox_row(int y) { return now__[0].runs ? row_(0, y) : VM_FOR ? 0 : vm_row(y); } u32 *seat_row(int k, int y) { return k == 2 ? row_(1, y) : steam_direct ? row_(2, y) : steam_on ? vm_row(y) : 0; }      /* for screen.c, on any thread */
 void fm_shown(void); void web_painted(int seen) { if (fx()) { if (!AT) fm_shown(); } else if (vm_()) vm_painted(seen); } void web_link(int on) { if (fx()) lx_wake(); else if (vm_()) vm_link(on); }
 void web_size_tick(void) { if (!seat_) { snd_main(1); sound_job(); lx_idle(); } if (fx()) fx_tick(); else if (vm_()) vm_size_tick(); }
 void web_resize(int w, int h) { if (!fx()) { if (vm_()) vm_resize(w, h); return; } if (ticks_ms() - NOW.sized < 200) return; NOW.sized = ticks_ms(); DESK->w = w; DESK->h = h; ev(FE_SIZE, w, h, 0, 0); }
 static void fx_freeze(int on) { frozen = on; DESK->every = on ? 1000000 : 16667; lx_wake(); }
 void web_freeze(int on) { if (fx()) fx_freeze(on); else if (vm_()) vm_freeze(on); }
 /* each of them, whatever seat it is */
-static void apps_(void (*f)(void)) { int i, w; for (i = 0; i < APPS; i++) { w = web_seat(app_[i].seat); f(); web_seat(w); } }
+static void apps_(void (*f)(void)) { int i, w; for (i = 0; i < APPS; i++) { if (!HAS(app_[i].seat)) continue; w = web_seat(app_[i].seat); f(); web_seat(w); } }
 /* all of them for a moment, for screen.c */
 static void hold_(void) { if (up && !frozen) still_ |= 1 << AT, fx_freeze(1); } static void unhold_(void) { if (still_ >> AT & 1 && up) fx_freeze(0); }
 void web_pause(int on) { if (on) { still_ = (vm_running() && !vm_frozen()) << 7; apps_(hold_); if (still_ & 128) vm_freeze(1); return; } apps_(unhold_); if (still_ & 128) vm_freeze(0); still_ = 0; }
-void web_every(int us) { if (vm_()) vm_every = us; if (seat_ != 1 && !frozen) DESK->every = us; } u32 web_frames(void) { return fx() ? DESK->drawn - drawn0 : vm_() ? vm_frames : 0; } u32 web_pictures(void) { return fox_[0].drawn + fox_[1].drawn + vm_frames; } u64 web_rx(void) { return fx() ? lxnet_in : vm_() ? vm_rx : 0; }
+void web_every(int us) { if (vm_()) vm_every = us; if (!PC && !frozen) DESK->every = us; } u32 web_frames(void) { return fx() ? DESK->drawn - drawn0 : vm_() ? vm_frames : 0; } u32 web_pictures(void) { return fox_[0].drawn + fox_[1].drawn + fox_[2].drawn + vm_frames; } u64 web_rx(void) { return fx() ? lxnet_in : vm_() ? vm_rx : 0; }
 static void fx_halt(void) { u64 t = ticks_ms(); if (!up) return; asked_off = 1; while (up && ticks_ms() - t < 5000) { job[APP.job].sig = job[APP.extra].sig = 99; lx_wake(); smp_serve(); fx_tick(); lxnet_pump(); BS->Stall(500); } lx_disk(1); }
 static void fx_goodbye(void) { u64 t = ticks_ms(); int said = 0; if (!up) return; if (installing_ || !DESK->windows) { fx_halt(); return; } fx_freeze(0); set_status(C_TEXT, "%s is being closed ...", APP.name); redraw(); asked_off = 1; linux_quit(); while (up && ticks_ms() - t < 14000) { smp_serve(); fx_tick(); lxnet_pump(); if (!said && ticks_ms() - t > 5000) said = 1, fx_say("off"); BS->Stall(500); } if (up) fx_halt(); lx_disk(1); set_status(C_TEXT, "Ready"); }
 static void quiet(void) { u64 t = ticks_ms(); while (!any_up() && job[J_SOUND].state != J_FREE && ticks_ms() - t < 3000) { job[J_SOUND].sig = 99; lx_wake(); smp_serve(); if (job_over(J_SOUND)) job[J_SOUND].state = J_FREE; BS->Stall(500); } }      /* and what makes the sound, so that nothing is at work any more */
-static void vm_bye(void) { int w = web_seat(steam_on); vm_goodbye(); web_seat(w); }
-void seat_halt(void) { if (seat_ != 1) fx_halt(); if (vm_()) vm_halt(); } void seat_goodbye(void) { if (seat_ != 1) fx_goodbye(); if (vm_()) vm_bye(); }      /* only the one whose turn it is */
+static void vm_bye(void) { int w = web_seat(VM_FOR); vm_goodbye(); web_seat(w); }
+void seat_halt(void) { if (!PC) fx_halt(); if (vm_()) vm_halt(); } void seat_goodbye(void) { if (!PC) fx_goodbye(); if (vm_()) vm_bye(); }      /* only the one whose turn it is */
 void web_halt(void) { apps_(fx_halt); quiet(); vm_halt(); } void web_goodbye(void) { apps_(fx_goodbye); quiet(); vm_bye(); }                  /* everything */
-int lx_memory(int desk), lx_load(int desk, u64 *ms); int web_memory(int k) { return k != 1 && now__[k == 2].runs ? lx_memory(k == 2) : steam_on == k ? linux_memory() : 0; } int web_load(int k, u64 *ms) { return k != 1 && now__[k == 2].runs ? lx_load(k == 2, ms) : vm_load(ms); } int web_stands(int k) { return k != 1 && now__[k == 2].runs ? now__[k == 2].rests : vm_frozen(); }
+int lx_memory(int desk), lx_load(int desk, u64 *ms); int web_memory(int k) { return HAS(k) && now__[NR(k)].runs ? lx_memory(NR(k)) : VM_FOR == k ? linux_memory() : 0; } int web_load(int k, u64 *ms) { return HAS(k) && now__[NR(k)].runs ? lx_load(NR(k), ms) : vm_load(ms); } int web_stands(int k) { return HAS(k) && now__[NR(k)].runs ? now__[NR(k)].rests : vm_frozen(); }
 /* the main core has nothing to do for so long: until a helper wants something. vm_rest() wakes up for programs as well */
 void vm_doze(volatile u32 *p, u32 seen); void cpuid2(u32 leaf, u32 sub, u32 *out);
 void web_rest(int ms) { static int can = -1; static u32 seen; u32 c[4]; u64 end; if (vm_running() && !vm_frozen()) { if (lx_work == seen) vm_rest(ms); seen = lx_work; return; } end = rdtsc_() + tsc_ms() * ms; if (can < 0) { cpuid2(1, 0, c); can = (c[2] >> 3 & 1) && !(c[2] >> 31); } while (lx_work == seen && rdtsc_() < end) { if (can && rdtsc_() + tsc_ms() < end) vm_doze(&lx_work, seen); else BS->Stall(50); } seen = lx_work; }
