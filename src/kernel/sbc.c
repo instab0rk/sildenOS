@@ -39,3 +39,34 @@ int sbc_frame(const i16 *pcm, int hz, int bitpool, u8 *out) {
     for (b = 0; b < 16; b++) for (c = 0; c < 2; c++) for (i = 0; i < 8; i++) if (bits[c][i]) { int lv = (1 << bits[c][i]) - 1, q = (int)((s[c][b][i] / (2 << sf[c][i]) + 1) * lv / 2); bits_(q < 0 ? 0 : q > lv ? lv : q, bits[c][i]); }
     if (nacc) bits_(0, 8 - nacc); return (int)(o_ - p);
 }
+
+
+/* ---- for calls: mSBC (Hands-Free Profile 1.8, appendix A). One channel at 16 kHz, 15 blocks, bitpool 26, always 57 bytes for 120 samples (7.5 ms); the sums are the same as above. State of its own, for a call
+ * and music may change places at any time. Around each frame stand two bytes with a number that counts (H2) and one of nothing, 60 together; bluetooth.c's part for calls (btcall.h) does that ---- */
+enum { MBLOCKS = 15, MPOOL = 26 }; static float mpast[160], mback[2 * 160]; static int mat, mbat; static float turned[16][8];
+void msbc_reset(void) { int i, k; if (!made) sbc_reset(); memset(mpast, 0, sizeof mpast); memset(mback, 0, sizeof mback); mat = mbat = 0; for (i = 0; i < 16; i++) for (k = 0; k < 8; k++) turned[i][k] = (float)cos((k + .5) * (i + 4) * 3.14159265358979323846 / 8); }
+/* how many bits each subband gets: both sides work it out from the loudness of each (12.6.3) */
+static void share_(const int *sf, int *bits) {
+    static const signed char ld[8] = { -2, 0, 0, 0, 0, 0, 0, 1 }; int need[8], i, k, most = -99, count = 0, slice, n = 0;
+    for (i = 0; i < 8; i++) { if (!sf[i]) need[i] = -5; else { k = sf[i] - ld[i]; need[i] = k > 0 ? k / 2 : k; } if (need[i] > most) most = need[i]; }
+    slice = most + 1; do { slice--; count += n; n = 0; for (i = 0; i < 8; i++) { k = need[i]; if (k > slice + 1 && k < slice + 16) n++; else if (k == slice + 1) n += 2; } } while (count + n < MPOOL); if (count + n == MPOOL) count += n, slice--;
+    for (i = 0; i < 8; i++) { k = need[i]; bits[i] = k < slice + 2 ? 0 : k - slice > 16 ? 16 : k - slice; }
+    for (i = 0; i < 8 && count < MPOOL; i++) { if (bits[i] >= 2 && bits[i] < 16) bits[i]++, count++; else if (need[i] == slice + 1 && MPOOL > count + 1) bits[i] = 2, count += 2; } for (i = 0; i < 8 && count < MPOOL; i++) if (bits[i] < 16) bits[i]++, count++;
+}
+void msbc_pack(const i16 *pcm, u8 *out) {
+    float s[MBLOCKS][8]; int sf[8], bits[8], b, i, k, crc = crc_(0x0F, 0, 16);
+    for (b = 0; b < MBLOCKS; b++) { float y[16], *x; mat = mat ? mat - 8 : 72; x = mpast + mat; for (i = 0; i < 8; i++) x[i] = x[i + 80] = pcm[b * 8 + 7 - i]; for (i = 0; i < 16; i++) y[i] = window[i] * x[i] + window[i + 16] * x[i + 16] + window[i + 32] * x[i + 32] + window[i + 48] * x[i + 48] + window[i + 64] * x[i + 64]; for (i = 0; i < 8; i++) { float v = 0; for (k = 0; k < 16; k++) v += turn_[i][k] * y[k]; s[b][i] = v; } }
+    out[0] = 0xAD; out[1] = out[2] = 0; o_ = out + 4; acc = 0; nacc = 0;
+    for (i = 0; i < 8; i++) { float m = 0; for (b = 0; b < MBLOCKS; b++) { float v = s[b][i] < 0 ? -s[b][i] : s[b][i]; if (v > m) m = v; } for (k = 0; k < 15 && (float)(2 << k) <= m; k++); sf[i] = k; bits_(k, 4); crc = crc_(crc, k, 4); } out[3] = (u8)crc; share_(sf, bits);
+    for (b = 0; b < MBLOCKS; b++) for (i = 0; i < 8; i++) if (bits[i]) { int lv = (1 << bits[i]) - 1, q = (int)((s[b][i] / (2 << sf[i]) + 1) * lv / 2); bits_(q < 0 ? 0 : q > lv ? lv : q, bits[i]); } if (nacc) bits_(0, 8 - nacc); while (o_ < out + 57) *o_++ = 0;
+}
+/* p: 57 bytes, or 0 for one that was lost: then only what still rings in the filter comes out. 0: it is damaged, and nothing has changed */
+int msbc_good(const u8 *p) { int crc = crc_(0x0F, 0, 16), i; if (p[0] != 0xAD || p[1] || p[2]) return 0; for (i = 0; i < 4; i++) crc = crc_(crc, p[4 + i], 8); return p[3] == crc; }
+int msbc_open(const u8 *p, i16 *pcm) {
+    int sf[8], bits[8], b, i, k, at = 64; if (p) { if (!msbc_good(p)) return 0; for (i = 0; i < 8; i++) sf[i] = p[4 + i / 2] >> (i & 1 ? 0 : 4) & 15; share_(sf, bits); }
+    for (b = 0; b < MBLOCKS; b++) {
+        float s[8], *v; for (i = 0; i < 8; i++) { int q = 0; s[i] = 0; if (!p || !bits[i]) continue; for (k = 0; k < bits[i]; k++, at++) q = q << 1 | (p[at >> 3] >> (7 - (at & 7)) & 1); s[i] = ((2 * q + 1) / (float)((1 << bits[i]) - 1) - 1) * (2 << sf[i]); }
+        mbat = mbat ? mbat - 16 : 144; v = mback + mbat; for (i = 0; i < 16; i++) { float x = 0; for (k = 0; k < 8; k++) x += turned[i][k] * s[k]; v[i] = v[i + 160] = x; }
+        for (i = 0; i < 8; i++) { float x = 0; for (k = 0; k < 5; k++) x += v[k * 32 + i] * window[k * 16 + i] + v[k * 32 + 24 + i] * window[k * 16 + 8 + i]; x *= -8; pcm[b * 8 + i] = (i16)(x > 32767 ? 32767 : x < -32768 ? -32768 : x < 0 ? x - .5f : x + .5f); }
+    } return 1;
+}

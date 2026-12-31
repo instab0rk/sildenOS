@@ -709,7 +709,12 @@ Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the
 - Volume and buttons of headphones (AVRCP 1.6 in `bluetooth.c`): if they set their volume themselves, sildenOS tells them how loud, and turning the wheel on them moves the volume here. The sound goes to them at full level
   only after they have said yes to a volume from here, so nothing is suddenly loud; all others get it made quieter here, as before. Play, pause, stop, louder and quieter on them work for what `play` plays. Tested with headphones written
   in Python, and sound and wheel with real AirPods Max; other real ones may do some of it differently.
-- Their microphone is always off: sildenOS does not have the way for calls (HFP). That is also why the sound stays in the good quality; other systems switch to a worse one as soon as a program listens.
+- Their microphone is off until you switch it on, for each pair, in the window DEVICES (or `devices on <number>`). Even then nothing listens and the sound stays in the good quality, until a program really records. Then the headphones go over to
+  a call: sound and microphone share one link of 16 kHz (mSBC), or 8 kHz with old ones, in mono. When the last program stops listening they go back by themselves, and music goes on. That is so on every system, as the good way (A2DP) goes in one direction only.
+  How it works (HFP 1.7, sildenOS is the phone): `bthands.h` finds the headset's line for calls (SDP, RFCOMM), answers its orders and agrees on the codec; the link itself (eSCO, or SCO) is tried in the ways the standard names, the best first. `btvoice.h` cuts
+  the voice into packets and fills lost ones from the sound before; `sbc.c` has mSBC. The voice goes over the chip's second USB interface at a fixed pace (isochronous, `xhci_voice()`), which firmware cannot do at all, so sildenOS' own driver takes the
+  chip over for it. If nothing comes in after three seconds the next way is tried, and in the end it says so. `log bluetooth` shows every order of the headset and the numbers of each call, `bluetooth report` those of the one that runs.
+  Tests: `tests/vm/bluetooth.py talks`, `talks2` (both with `-DMIC_TEST` in `src/build.lst`) and `talkown` (`-DMIC_TEST -DBT_OWN=16`), `tests/host/msbc_test.sh`, `tests/host/voice_test.sh`. Tested only with a headset written in Python so far.
 - Only what is paired gets in, and nothing counts as a key before the line is encrypted. Keys for that stand in `/system/bluetooth.cfg`; like Wi-Fi's they are readable for whoever has the disk.
 - Keyboards: a few media keys work: louder, quieter, mute.
 - Test: `tests/vm/bluetooth.py`, with a chip, keyboards, mice and headphones written in Python (what these hear is decoded by `sbcdec`, from sbc-tools) (needs python-cryptography and a QEMU with usb-redir), `tests/host/btcrypt_test.c` with the examples of the standard, and
@@ -1197,7 +1202,7 @@ the search, and SETTINGS under Sound).
 
 - **What has a switch**: ways out for sound, the Bluetooth chip and everything that is paired, Wi-Fi, the network cable, keyboards, mice, the touchpad, touch on the screen, each of two screens, and the other drives (off: no longer in `/drives`; a USB
   drive is ejected). Nothing on a drive is changed. Paired headphones that are switched off are let go, turned away and not called.
-- **What has none**: the disk of sildenOS, the only screen, and what nothing uses anyway: cameras, microphones, HDMI sound. The microphone of Bluetooth headphones is listed as off and stays off, see Bluetooth.
+- **What has none**: the disk of sildenOS, the only screen, and what nothing uses anyway: cameras, microphones, HDMI sound. The microphone of Bluetooth headphones has a switch, which is off at first, see Bluetooth.
 - It asks first when it is the only keyboard, or when the test link runs over that network. When the other keyboard goes away, one that was switched off works again until there is another, unless you had said yes to that question.
 - Two USB keyboards of the same model count as one, also two mice.
 - **Safe mode and the installer take no notice** of what was switched off: press S at the splash screen, then everything is on. The list is `/system/devices.cfg`; deleting it switches all of that on again.

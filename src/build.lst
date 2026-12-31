@@ -104,6 +104,7 @@ kernel/fpmatch.c
 kernel/fingerprint.c
 kernel/btusb.c
 kernel/bluetooth.c
+kernel/micstub.c
 kernel/sbc.c
 kernel/fold.c
 kernel/hub.c
