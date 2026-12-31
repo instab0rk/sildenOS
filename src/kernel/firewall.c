@@ -1,6 +1,7 @@
 /* The firewall. Everything is closed except what is opened here, in both directions:
  *   out  web (tcp 80 and 443), ping, name lookups to the network's own name server, and asking for an address (DHCP)
  *   in   answers to what we asked for ourselves, and ping. Nobody can open a connection to this machine.
+ *   A call in Discord goes over UDP, to whatever server and port Discord's servers name: fw_talk() lets those through that Discord itself has written to, in the last minute, and nobody else.
  * A Wren program may also ask devices on the own network, at any port (fw_probe, fw_home). Web pages may not.
  * net.c shows it every packet: fw_out() before one is sent, fw_in() before one is read. The list of open ports is kept in
  * /system/firewall.cfg; without that file the list below counts. Tested by tests/host/firewall_test.c and tests/vm/firewall.py. */
@@ -33,6 +34,13 @@ static int P16(const u8 *p) { return p[0] << 8 | p[1]; }
 static struct { u32 ip; u16 port, ours; u64 until; } home[32]; static int nhome;       /* connections of programs to devices at home; until 0: still open */
 static int is_home(u32 ip, int port, int ours) { int i; for (i = 0; i < 32; i++) if (home[i].ip == ip && ip && home[i].port == port && home[i].ours == ours && (!home[i].until || ticks_ms() < home[i].until)) return 1; return 0; }
 
+/* what Discord talks with (lxsock.c), each with the port that it did it from. Never devices on the own network, nor the ports below 1024 */
+static struct { u32 ip; u16 port, ours; u64 until; } talk[64];
+static int is_talk(u32 ip, int port, int ours) { int i; for (i = 0; i < 64; i++) if (talk[i].until > ticks_ms() && talk[i].ip == ip && talk[i].port == port && talk[i].ours == ours) return 1; return 0; }
+int fw_talk(u32 ip, int port, int ours) {
+    int i, k = 0, a = ip & 255, b = ip >> 8 & 255; if (off || is_open(UDP, ip, port)) return 1; if (net.state != 2 || !(((ip ^ net.ip) & net.mask)) || port < 1024 || !a || a == 127 || a >= 224 || a == 10 || (a == 192 && b == 168) || (a == 172 && b >> 4 == 1) || (a == 169 && b == 254)) return shut(0, UDP, ip, port, "the port is closed");
+    for (i = 0; i < 64; i++) { if (talk[i].ip == ip && talk[i].port == port && talk[i].ours == ours) { k = i; break; } if (talk[i].until < talk[k].until) k = i; } talk[k].ip = ip; talk[k].port = port; talk[k].ours = ours; talk[k].until = ticks_ms() + 60000; return 1;
+}
 /* "testlink" (testlink.c): its port, and only for the own network */
 extern int listening; static int linked(u32 ip, int ours) { return listening && ours == listening && net.state == 2 && ip != net.ip && !((ip ^ net.ip) & net.mask); }
 /* may this be sent? p: the TCP, UDP or ICMP part */
@@ -43,7 +51,7 @@ int fw_out(int proto, u32 dst, const u8 *p, int len) {
     if (proto == ICMP) return is_open(ICMP, dst, 0) ? 1 : shut(0, ICMP, dst, 0, "ping is closed");
     if ((proto != TCP && proto != UDP) || len < 8) return shut(0, proto, dst, 0, "unknown kind of packet");
     port = P16(p + 2);
-    if (proto == UDP && port == 53 && dst == net.dns) return 1;
+    if (proto == UDP && ((port == 53 && dst == net.dns) || is_talk(dst, port, P16(p)))) return 1;
     return is_open(proto, dst, port) || (proto == TCP && (is_home(dst, port, P16(p)) || linked(dst, P16(p)))) ? 1 : shut(0, proto, dst, port, "the port is closed");
 }
 /* the same question before anything is sent, with the answer in words */
@@ -74,7 +82,7 @@ int fw_in(int proto, u32 src, const u8 *p, int len) {
     }
     if ((proto != TCP && proto != UDP) || len < (proto == TCP ? 20 : 8)) return shut(1, proto, src, 0, "unknown kind of packet");
     sp = P16(p); dp = P16(p + 2);
-    if (proto == UDP) return src == net.dns && sp == 53 ? 1 : shut(1, UDP, src, dp, "nobody asked for it");
+    if (proto == UDP) return (src == net.dns && sp == 53) || is_talk(src, sp, dp) ? 1 : shut(1, UDP, src, dp, "nobody asked for it");
     { int f = p[13] & 63;
       if (!f || (f & 3) == 3 || (f & 6) == 6) return shut(1, TCP, src, dp, "impossible packet (a scan?)");
       if (linked(src, dp)) return 1;
@@ -170,7 +178,7 @@ int c_firewall(int c, char **v) {
     printf(T_SUB "%-10s" "%s" T_TEXT "\n\n", "firewall", off ? T_BAD "OFF until the next start" : T_OK "on");
     printf(T_HI "Out, and the answers back in" T_TEXT "\n");
     for (i = 0; i < nrule; i++) { show(rule + i, s, 48); printf("  %-26s" T_SUB "%s" T_TEXT "\n", s, use(rule + i)); }
-    printf("  %-26s" T_SUB "names, only to this network's name server" T_TEXT "\n  %-26s" T_SUB "getting an address, only when we ask" T_TEXT "\n", "udp 53", "udp 67");
+    printf("  %-26s" T_SUB "names, only to this network's name server" T_TEXT "\n  %-26s" T_SUB "getting an address, only when we ask" T_TEXT "\n  %-26s" T_SUB "calls in Discord, only with who it has written to" T_TEXT "\n", "udp 53", "udp 67", "udp 1024-65535");
     printf(T_HI "In" T_TEXT "\n  %s\n\n", "nothing else: nobody can connect to this machine");
     printf("Blocked: %u in, %u out" T_SUB "   (%u packets between others passed by)" T_TEXT "\n", shut_in, shut_out, other);
     for (i = 0; i < nhit && i < 12; i++) {
