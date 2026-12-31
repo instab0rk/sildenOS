@@ -1,7 +1,11 @@
 # What is new
 
+## 2.07
+- **"not enough memory" when Steam started with the NVIDIA card, on a PC with 32 GB.** With the card, Steam's Linux takes all its memory at once, and sildenOS asked for everything but 2 GB. Now it is half of the PC's memory at most, and an eighth of it always stays free for sildenOS and Firefox. The card was never started in that case.
+- When memory is short, the message says how much there was and what helps.
+
 ## 2.06
-- **Typing stopped on every keyboard, until a restart.** Receivers of mice and game controllers often say that they are a keyboard too. sildenOS asks each of them for the simplest kind of report, and took for granted that it gets that. One that sends another kind could be read as Shift, Ctrl, Alt or the Start key, held down for good, also on the real keyboard. Now the device's own description decides. Shown with a pretended receiver; which device it was on a real PC, if it was this, is not known yet.
+- **Typing stopped on every keyboard, until a restart.** Receivers of mice and game controllers often say that they are a keyboard too. sildenOS asks each of them for the simplest kind of report, and took for granted that it gets that. One that sends another kind could be read as Shift, Ctrl, Alt or the Start key, held down for good, also on the real keyboard. Now the device's own description decides. Seen on a PC with a wireless gaming mouse, whose keyboard part held Ctrl.
 - **A key such as Shift that another device holds for 20 seconds** no longer counts once you type on your keyboard. `log usb` names the device.
 - `keyboard` shows which device holds such a key, and `log usb` how many reports a device had sent when it was pulled out.
 

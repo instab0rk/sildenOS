@@ -635,6 +635,8 @@ Take an hour, stay beside the PC, and do not skip a step. **The stop rule stands
 
 After each step that went wrong, the first question is not how to get past it, but why it happened. `gpu forbid` ends the trial at any time.
 
+Steam's Linux takes its memory at once when it gets the card: half of the PC's at most, and an eighth of all memory stays free. `mb=` in `/system/linux/linux.cfg` sets another size.
+
 The monitor on the card stays dark. If the firmware shows a picture there, the card is not free: pull that cable before the PC is switched on. Files: `src/kernel/gpu.c`, `src/kernel/pass.c`, `linux/gpu/`, `linux/README`. Tests: `tests/vm/gpu.py`, and `tests/linux/gpu_end.py`, where a stand-in for the driver has to let go of the card.
 
 **Pictures of an NVIDIA card (not tried with a real card yet):** no screen is plugged into a card that Steam's Linux gets for itself, so its pictures have to be copied to ours. `linux/steam/pictures.c`, a layer between the game and the driver, does that for everything
