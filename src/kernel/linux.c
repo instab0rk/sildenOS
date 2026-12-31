@@ -241,7 +241,7 @@ void boot_wait(void) {
         int w = wifi_settled(), f = !web_on() || seen_it || installing, i, n; Key k = getkey(30); if (k.ch || (k.key && k.key <= K_DCLICK)) { key = 1; break; }
         if (w && !wifi) wifi = t + 1; if (f && !fox) fox = t + 1;
         if (ticks_ms() - at >= (web_on() ? 500 : 150)) { u64 b = main_busy_ms(), d = ticks_ms() - at; busy = (int)((b - was) * 100 / d); was = b; at += d; cpu_usage(); for (i = 1, others = 0, n = smp_count(); i <= n; i++) others += smp_load(i); if (n) others /= n; calm = busy < 30 && others < 30 ? calm + 1 : 0; }
-        if (f && calm > 1 && wifi_begun()) break; splash_step(90 + (int)(t * 9 / MOST), !f ? "Firefox" : "almost ready");      /* Wi-Fi connects in the background, in small steps: nobody waits for it. While its start is work for the processor, that is not calm */
+        if (f && calm > 1 && wifi_begun() && (t > 4000 || !bt_finding())) break; splash_step(90 + (int)(t * 9 / MOST), !f ? "Firefox" : "almost ready");      /* Wi-Fi connects in the background, in small steps: nobody waits for it. While its start is work for the processor, that is not calm */
     }
     snprintf(started_, sizeof started_, "%s after %d ms (Wi-Fi %d, Firefox %d; main core %d%%, others %d%%)", key ? "a key" : t >= MOST ? "not calm" : "calm", (int)(ticks_ms() - t0), (int)wifi, (int)fox, busy, others); klog("start: %s\n", started_);
 }
