@@ -1,5 +1,13 @@
 # What is new
 
+## 2.12
+- **Everything stood still while the Bluetooth chip started, 21 seconds on one PC.** Its program now goes to the chip in small pieces in the background. Where the firmware's USB driver is slow, sildenOS' own driver takes the chip over, which should be much quicker.
+- **Bluetooth starts with the PC** once a chip has worked there, behind the splash screen, and nothing waits for it. A start that never ended is not tried again by itself.
+- **Headphones that were found, but whose channel for sound did not open.** They are asked several times now, and stay paired if it still does not work. A firmware that never brings what they answer is noticed. `log bluetooth` says at last what went wrong; until now it said nothing at all.
+- The command `hardware` took the sound away from Bluetooth headphones for good.
+- **A keyboard that is plugged in while sildenOS runs** works more often without a restart: the USB ports are watched, and what fails is tried again.
+- **Microphones.** sildenOS listens, and so do programs for Linux such as Firefox. `sound input` lists and chooses them, `record` records. **MIC** stands in the top bar while something listens, red when it hears you. It works with microphones on the sound chip, not yet with USB microphones, those of Bluetooth headphones and in Steam.
+
 ## 2.11
 - **Windows games did not start with the NVIDIA card**, they ended after a few seconds without a window. Some of NVIDIA's files come so that only the administrator may read them. Proton copies them for every game, was not allowed to, and broke off. They can be read now, also those that are installed already.
 - `log why:` looked into the wrong one of Steam's two logs, so the reason was not in it. It reads both now, and shows the last lines of Proton's own log.
