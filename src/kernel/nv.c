@@ -58,7 +58,8 @@ int nv_keep(void) {
 
 /* ---- the driver's core ---- */
 static int work(void *a) { N.step = 1; N.t0 = a_ns(); N.result = N.d->start(); N.t1 = a_ns(); N.step = 2; if (!N.result) N.d->stop(); N.t2 = a_ns(); N.step = 3; return 0; }
-static int card_work(void *a) { int r = N.d->look(&J.c, &J.s); J.done = 1; return r; }
+u64 cr3_(void); void cr3_set(u64);      /* show.c changes how the card's window is reached, and only the main core hears of that at once: whoever drives the card begins with a clean slate */
+static int card_work(void *a) { int r; cr3_set(cr3_()); r = N.d->look(&J.c, &J.s); J.done = 1; return r; }
 
 /* ---- the guard's core ---- */
 static void ask_end(const char *why) { if (!J.want) { J.why = why; J.want = 1; klog("nvidia: the end is asked for: %s\n", why); } }
