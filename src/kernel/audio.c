@@ -10,7 +10,7 @@
 #define MINIMP3_ONLY_MP3
 #include "../web/lib/minimp3.h"
 uint32_t laihost_pci_readd(uint16_t seg, uint8_t b, uint8_t s, uint8_t f, uint16_t o); void laihost_pci_writed(uint16_t seg, uint8_t b, uint8_t s, uint8_t f, uint16_t o, uint32_t v); int utf8_next(const char **s);
-enum { RATE = 48000, RING = 65536, PAGES = RING * 4 / 4096, SOON = 1200, AHEAD = RATE * 6 / 5 };      /* in frames of two times 16 bits */
+enum { RATE = 48000, RING = 65536, PAGES = RING * 4 / 4096, SOON = 1200, AHEAD = RATE * 6 / 5, REC = 16384, ROOM = PAGES + 2 + REC * 4 / 4096 };      /* in frames of two times 16 bits */
 enum { GCAP = 0, GCTL = 8, STATESTS = 0x0E, INTCTL = 0x20, ICOI = 0x60, ICII = 0x64, ICIS = 0x68, CORBBASE = 0x40, CORBWP = 0x48, CORBRP = 0x4A, CORBCTL = 0x4C, CORBSIZE = 0x4E, RIRBBASE = 0x50, RIRBWP = 0x58, RINTCNT = 0x5A, RIRBCTL = 0x5C, RIRBSIZE = 0x5E };
 static volatile u8 *io; static int sd, state; static char why[120] = "not started yet"; static u32 *corb; static volatile u64 *rirb; static int ring, wp, rp, csize, rsize, misses;      /* state: 1 works, 2 cannot */
 #define R8(o) (*(volatile u8 *)(io + (o)))
@@ -26,13 +26,13 @@ typedef struct { void *a[9]; EFI_STATUS (*Map)(void *, int op, void *host, u64 *
     EFI_STATUS (*Free)(void *, u64 pages, void *host); void *Flush; EFI_STATUS (*Where)(void *, u64 *seg, u64 *bus, u64 *dev, u64 *fn); EFI_STATUS (*Attributes)(void *, int op, u64 attr, u64 *result); } PciIo;
 static PciIo *gave; static u8 *mem; static u64 seen_at; static void *mapping; static i16 *buf; static u32 *bdl;
 static u64 dev(const void *p) { return seen_at + ((const u8 *)p - mem); }
-static void mem_back(void) { if (!mem) return; gave->Unmap(gave, mapping); gave->Free(gave, PAGES + 2, mem); mem = 0; buf = 0; bdl = corb = 0; }
+static void mem_back(void) { if (!mem) return; gave->Unmap(gave, mapping); gave->Free(gave, ROOM, mem); mem = 0; buf = 0; bdl = corb = 0; }
 static int mem_get(int b, int d, int f) {
-    EFI_GUID g = {0x4cf5b200,0x68b8,0x4ca5,{0x9e,0xec,0xb2,0x3e,0x3f,0x50,0x02,0x9a}}; EFI_HANDLE *h; u64 n = 0, i, w[4], bytes = (u64)(PAGES + 2) * 4096, ok = 0; void *p = 0; mem_back(); gave = 0; if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) return 0;
+    EFI_GUID g = {0x4cf5b200,0x68b8,0x4ca5,{0x9e,0xec,0xb2,0x3e,0x3f,0x50,0x02,0x9a}}; EFI_HANDLE *h; u64 n = 0, i, w[4], bytes = (u64)ROOM * 4096, ok = 0; void *p = 0; mem_back(); gave = 0; if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) return 0;
     for (i = 0; i < n && !gave; i++) { PciIo *q = proto(h[i], g); if (q && !EFI_ERR(q->Where(q, w, w + 1, w + 2, w + 3)) && !w[0] && w[1] == (u64)b && w[2] == (u64)d && w[3] == (u64)f) gave = q; } BS->FreePool(h); if (!gave) return 0;
     if (!EFI_ERR(gave->Attributes(gave, 4, 0, &ok))) gave->Attributes(gave, 2, ok & 0x600, 0);      /* memory and bus master */
-    if (EFI_ERR(gave->Allocate(gave, 0, 4, PAGES + 2, &p, 0)) || !p) return 0; if (EFI_ERR(gave->Map(gave, 2, p, &bytes, &seen_at, &mapping))) { gave->Free(gave, PAGES + 2, p); return 0; }
-    mem = p; if (bytes < (u64)(PAGES + 2) * 4096) { mem_back(); return 0; } memset(mem, 0, bytes); buf = (i16 *)mem; bdl = (u32 *)(mem + PAGES * 4096); corb = bdl + 1024;
+    if (EFI_ERR(gave->Allocate(gave, 0, 4, ROOM, &p, 0)) || !p) return 0; if (EFI_ERR(gave->Map(gave, 2, p, &bytes, &seen_at, &mapping))) { gave->Free(gave, ROOM, p); return 0; }
+    mem = p; if (bytes < (u64)ROOM * 4096) { mem_back(); return 0; } memset(mem, 0, bytes); buf = (i16 *)mem; bdl = (u32 *)(mem + PAGES * 4096); corb = bdl + 1024;
 #ifdef AUDIO_BADMEM                                                  /* tests/vm/soundoff.py: a guard that lets it at nothing */
     seen_at += 1ull << 31;
 #endif
@@ -130,7 +130,7 @@ static void jacks(int first) {                                      /* headphone
 }
 
 /* ---- the controller ---- */
-static int air; static i16 *wired, *airbuf; static int was_state, other = 30;      /* air: it goes to headphones over Bluetooth, and no chip is touched. The ring is only memory then, and the clock says what is heard. other: the volume of whichever of the two is not in use: what suits the room is too much for the ears */
+void rec_close(void); static int air; static i16 *wired, *airbuf; static int was_state, other = 30;      /* air: it goes to headphones over Bluetooth, and no chip is touched. The ring is only memory then, and the clock says what is heard. other: the volume of whichever of the two is not in use: what suits the room is too much for the ears */
 static void stream_stop(void) { if (air) return; R32(sd) = R32(sd) & ~2u; until(sd, 2, 0, 20); }
 static int stream_set(void) {                                       /* 3.3.35 and on */
     int i; stream_stop(); R8(sd) = 1; if (!until(sd, 1, 1, 20)) return 0; R8(sd) = 0; if (!until(sd, 1, 0, 20)) return 0;
@@ -170,7 +170,7 @@ static void list_codec(void) {                                      /* only ques
     for (n = r >> 16 & 255, ne = n + (r & 255); n < ne && nways < 24; n++) {
         static const char *const nm[] = { "line out", "speakers", "headphones", 0, "digital out", "HDMI or DisplayPort", 0, 0, "line in", 0, "microphone" }; u32 cap = param(n, 9), pin, d; Way *w = &ways[nways]; if ((cap >> 20 & 15) != 4) continue; pin = param(n, 0x0C); d = ask(n, 0xF1C00); if (d >> 30 == 1) continue; k = d >> 20 & 15;
         if (pin & (1 << 7 | 1 << 24) && pin >> 4 & 1) k = HDMI; else if (k > MIC || !nm[k] || k == HDMI) continue; if (k < LINEIN ? !(pin >> 4 & 1) : !(pin >> 5 & 1)) continue;
-        w->b = at_b; w->d = at_d; w->f = at_f; w->cad = cad; w->node = n; w->kind = k; w->can = k <= PHONES && !(cap >> 9 & 1); w->plug = d >> 30 != 2 && pin >> 2 & 1 ? (int)(ask(n, 0xF0900) >> 31) : -1; strcpy(w->name, k == MIC && d >> 30 == 2 ? "microphone in the PC" : nm[k]); nways++;
+        w->b = at_b; w->d = at_d; w->f = at_f; w->cad = cad; w->node = n; w->kind = k; w->can = (k <= PHONES || k >= LINEIN) && !(cap >> 9 & 1); w->plug = d >> 30 != 2 && pin >> 2 & 1 ? (int)(ask(n, 0xF0900) >> 31) : -1; strcpy(w->name, k == MIC && d >> 30 == 2 ? "microphone in the PC" : nm[k]); nways++;
 #ifdef AUDIO_PAIR
         if (k == LINE && nways < 24) { w->kind = SPEAKER; strcpy(w->name, "speakers"); ways[nways] = *w; ways[nways].node = 0x99; ways[nways].kind = PHONES; ways[nways].plug = plugged; strcpy(ways[nways++].name, "headphones"); }
 #endif
@@ -272,7 +272,7 @@ void audio_tick(void) { if (in_tick || state != 1 || thread_id()) return; jingle
 void audio_pump(void) { if (!running || state != 1 || !hold(0)) return; if (running) follow(), ahead(), live_now(); let(); }      /* on any thread: nothing in it needs the firmware */
 void audio_wait(void) { if (running && !in_tick && ticks_ms() - ticked > 150) audio_tick(); }      /* from check_break(): something else takes long */
 int audio_busy(void) { return running; } int audio_aired(void) { return air && running; }
-void audio_air(int on); void audio_off(void) { int i; if (air && !thread_id()) audio_air(0); if (state != 1 || thread_id()) return; hold(1); stream_stop(); running = 0; let(); for (i = 0; i < MOST; i++) if (src[i]) drop(src[i]); let_go(); state = 0; }      /* before a restart, and when sound.c wants to look */
+void audio_air(int on); void audio_off(void) { int i; if (!thread_id()) rec_close(); if (air && !thread_id()) audio_air(0); if (state != 1 || thread_id()) return; hold(1); stream_stop(); running = 0; let(); for (i = 0; i < MOST; i++) if (src[i]) drop(src[i]); let_go(); state = 0; }      /* before a restart, and when sound.c wants to look */
 /* stops, and goes on at the same place as soon as tick() finds something to play */
 static void part(void) { if (!running) return; stream_stop(); running = 0; if (song && !paused) song->from = song->from < now_ ? song->from - now_ : -1; }
 static int air_there, air_not;                                      /* headphones are connected; and somebody wants the sound elsewhere meanwhile */
@@ -376,14 +376,14 @@ void audio_draw(void) {                                              /* for a mo
 int bt_sound(char *name, int n);                                    /* bluetooth.c: headphones are connected, and what they are called */
 /* the sound chip starts again: another way out was chosen, or one was switched on or off. What plays goes on */
 void audio_reopen(void) {
-    int i, was; if (thread_id()) return; hold(1); was = state_wired(); if (!was && !(air ? was_state : state)) { let(); return; }
+    int i, was; if (thread_id()) return; rec_close(); hold(1); was = state_wired(); if (!was && !(air ? was_state : state)) { let(); return; }
     if (air) { i16 *b = buf; if (was) let_go(); buf = b; wired = 0; was_state = 0; let(); return; }
     part(); if (was) { for (i = 0; i < nout; i++) ask(out[i].node, 0x70700), ask(out[i].dac, 0x70600); let_go(); } state = 0; let(); ready(); if (state != 1) { for (i = 0; i < MOST; i++) if (src[i]) drop(src[i]); return; } audio_tick();
 }
-/* number i of the ways out and in. what: 1 out, 2 in, 4 it goes there now, 8 something is plugged in, 16 sildenOS cannot use it, 32 chosen. 0: no more */
+/* number i of the ways out and in. what: 1 out, 2 in, 4 it goes there now, 8 something is plugged in, 16 sildenOS cannot use it, 32 chosen, 64 nothing is plugged in. 0: no more */
 int audio_way(int i, char *id, char *name, int *what) {
     int k, on, one; Way *w; if (air_there && !i--) { strcpy(id, "air"); if (!bt_sound(name, 48)) strcpy(name, "headphones"); *what = 1 | 8 | (air ? 4 | 32 : 0); return 1; } if (!listed) survey(); if (i >= nways) return 0; w = &ways[i];
-    way_id(id, w->b, w->d, w->f, w->cad, w->node); strcpy(name, w->name); *what = w->kind >= LINEIN ? 2 | 16 : 1 | (w->can ? 0 : 16); if (w->plug > 0) *what |= 8; if (pin_.on && !air && pin_.b == w->b && pin_.d == w->d && pin_.f == w->f && pin_.cad == w->cad && pin_.node == w->node) *what |= 32;
+    way_id(id, w->b, w->d, w->f, w->cad, w->node); strcpy(name, w->name); *what = (w->kind >= LINEIN ? 2 : 1) | (w->can ? 0 : 16); if (w->plug > 0) *what |= 8; if (!w->plug) *what |= 64; if (w->kind >= LINEIN) return 1; if (pin_.on && !air && pin_.b == w->b && pin_.d == w->d && pin_.f == w->f && pin_.cad == w->cad && pin_.node == w->node) *what |= 32;
     if (!air && state == 1 && w->b == at_b && w->d == at_d && w->f == at_f && w->cad == cad) { one = pinned(); for (k = on = 0; k < nout; k++) if (out[k].node == w->node) { on = one ? w->node == pin_.node : !out[k].off && (out[k].kind != SPEAKER || !plugged) && (out[k].kind != PHONES || out[k].plugged || !(out[k].caps >> 2 & 1)); if (out[k].kind == PHONES && out[k].caps >> 2 & 1) *what = (*what & ~8) | out[k].plugged << 3; } if (on) *what |= 4; } return 1;
 }
 void audio_look(void) { if (listed && ticks_ms() - listed > 3000) survey(); }
@@ -401,6 +401,41 @@ static int c_output(int c, char **v) {                              /* sound out
         if (!strcmp(id, "?")) { printf("There is no such way out. " T_HI "sound output" T_TEXT " lists them.\n"); return 1; } if (!audio_choose(id, say)) { printf(T_BAD "That does not work: %s." T_TEXT "\n", say); return 1; } }
     for (i = k = 0; audio_way(i, id, n, &w); i++) if (w & 1) { any = 1; printf(T_HI "%d" T_TEXT "  %-32s %s\n", ++k, n, device_off(id) ? "switched off (devices)" : w & 16 ? T_SUB "sildenOS cannot play there yet" T_TEXT : w & 4 ? T_OK "the sound goes here" T_TEXT : w & 8 ? "something is plugged in" : ""); } if (!any) printf("There is no way out for sound.\n");
     printf(pin_.on && !air ? "Chosen by you. " T_HI "sound output auto" T_TEXT ": headphones when they are plugged in, otherwise the speakers\n" : T_SUB "sound output <number>" T_TEXT " chooses, " T_SUB "sound output auto" T_TEXT " leaves it to sildenOS\n"); return 0;
+}
+
+/* ---- a microphone, for mic.c ----
+ * The first stream that comes in (3.3.35, stream number 2) goes round in REC frames of the same memory. The microphone has to be on the controller that is in use: the memory and the rings for commands are there only once.
+ * From the converter for input (ADC) backwards to the connector, and what lies on the way is opened */
+static struct { volatile int on; int cad, pin, adc, r, last, holes, back; u64 at, from, n; } rec; static i16 *rec_mem(void) { return (i16 *)(mem + (PAGES + 2) * 4096); }
+static int in_way(int node, int pin, int depth) {
+    int l[32], n, i, j, t; u32 cap; if (node == pin) return depth > 0; cap = param(node, 9); t = cap >> 20 & 15; if (depth > 5 || (depth && t != 2 && t != 3)) return 0;
+    n = conns(node, l, 32); for (i = 0; i < n; i++) if (in_way(l[i], pin, depth + 1)) { if (cap >> 10 & 1) ask(node, 0x70500); if (t != 2 && n > 1) ask(node, 0x70100 | i); if (t == 2) for (j = 0; j < n; j++) if (j != i) ask(node, 0x37080 | j << 8); amp(node, cap, 1, i); if (t != 2 && i) amp(node, cap, 1, 0); amp(node, cap, 0, 0); return 1; } return 0;
+}
+int rec_on(void) { return rec.on; }
+void rec_close(void) { int c = cad; if (!rec.on || thread_id()) return; hold(1); rec.on = 0; R32(0x80) = R32(0x80) & ~2u; until(0x80, 2, 0, 20); cad = rec.cad; ask(rec.adc, 0x70600); ask(rec.pin, 0x70700); cad = c; let(); { u64 t = rdtsc_() / tsc_ms() - rec.from; klog("mic: %d samples in %d ms, %d gaps, %d times the chip went back\n", (int)rec.n, (int)t, rec.holes, rec.back); }
+#ifdef MIC_RAW                                                       /* tests/vm/mic.py: what the chip wrote, to compare with what was recorded */
+    write_file("/home/raw.pcm", rec_mem(), REC * 4);
+#endif
+}
+static int chip_up(void) { i16 *b = buf; if (!air) return ready(); if (was_state != 1) { was_state = guarded(start, 0, "sound") == 1 ? 1 : 2; wired = buf; buf = b; } return was_state == 1; }      /* also while the sound goes to headphones over Bluetooth */
+int rec_open(int i, char *say) {
+    Way w; u32 r, cap, pc, b; int c = cad, f, n, ne, k = 0, s; if (i < 0 || i >= nways || thread_id()) return 0; w = ways[i]; if (!chip_up()) { sprintf(say, "the sound chip does not work: %s", why); return 0; }
+    if (w.b != at_b || w.d != at_d || w.f != at_f) { strcpy(say, "the microphone is on another sound chip than the one in use"); return 0; } if (!(R16(GCAP) >> 8 & 15)) { strcpy(say, "the sound chip has no way in"); return 0; }
+    rec_close(); hold(1); cad = w.cad; r = param(0, 4); for (f = r >> 16 & 255, n = f + (r & 255), ne = 0; f < n && !ne; f++) if ((param(f, 5) & 127) == 1) ne = f; f = afg; afg = ne; r = param(afg, 4); wake(afg);
+    for (n = r >> 16 & 255, ne = n + (r & 255); n < ne && !k; n++) { cap = param(n, 9); if ((cap >> 20 & 15) == 1 && !(cap >> 9 & 1) && in_way(n, w.node, 0)) k = n; } if (!k) { afg = f; cad = c; let(); strcpy(say, "no way leads from the microphone into the sound chip"); return 0; }
+    cap = param(w.node, 9); pc = param(w.node, 0x0C); if (cap >> 10 & 1) ask(w.node, 0x70500); ask(w.node, 0x70720 | (w.kind != MIC ? 0 : pc >> 12 & 1 ? 4 : pc >> 9 & 1 ? 1 : 0));      /* in, with the voltage that small microphones need: 80 of 100, or 50 */
+    if (cap >> 1 & 1) { b = param(cap >> 3 & 1 ? w.node : afg, 0x0D); s = b & 127; if (w.kind == MIC) s += 80 / ((b >> 16 & 127) + 1); if (s > (int)(b >> 8 & 127)) s = b >> 8 & 127; ask(w.node, 0x37000 | s); }      /* 20 dB more: what a microphone gives is weak */
+    wake(k); ask(k, 0x20011); ask(k, 0x70620); afg = f; cad = c;
+    R32(0x80) = R32(0x80) & ~2u; until(0x80, 2, 0, 20); R8(0x80) = 1; until(0x80, 1, 1, 20); R8(0x80) = 0; until(0x80, 1, 0, 20); memset(rec_mem(), 0, REC * 4); flushed(rec_mem(), REC * 4);
+    for (s = 0; s < 4; s++) { u64 a = dev(rec_mem()) + s * REC; u32 *e = bdl + 256 + s * 4; e[0] = (u32)a; e[1] = (u32)(a >> 32); e[2] = REC; e[3] = 0; } flushed(bdl + 256, 64);
+    R32(0x98) = (u32)dev(bdl + 256); R32(0x9C) = (u32)(dev(bdl + 256) >> 32); R32(0x88) = REC * 4; R16(0x8C) = 3; R16(0x92) = 0x0011; R8(0x82) = 0x20; R8(0x83) = 0x1C; R8(0x80) = 2;
+    rec.cad = w.cad; rec.pin = w.node; rec.adc = k; rec.r = 0; rec.n = rec.last = rec.holes = rec.back = 0; rec.from = rec.at = rdtsc_() / tsc_ms(); rec.on = 1; klog("mic: connector %02x, converter %02x of codec %d\n", w.node, k, w.cad); let(); return 1;
+}
+/* one channel of what has come, at most so much. Nothing nearer than 5 ms to where the chip writes: it says that it is there before the memory has it. Any thread */
+int rec_read(i16 *o, int most) {
+    int n, i, p; u64 t; if (!rec.on || !hold(0)) return 0; if (!rec.on) { let(); return 0; } p = (int)(R32(0x84) / 4 % REC); t = rdtsc_() / tsc_ms(); if ((i64)(t - rec.at) > 250) rec.holes++, rec.r = (p + REC - 480) % REC; if ((i64)(t - rec.at) > 0) rec.at = t;      /* another core may be a moment behind */      /* nobody came for too long: what is there is old and new mixed */
+    { int m = (p - rec.last + REC) % REC; if (m > REC / 2) rec.back++; rec.last = p; } n = (p - rec.r + REC) % REC - 240; if (n > most) n = most; if (n < 0 || n > REC - 480) n = 0; for (i = 0; i < n; i++) { i16 *q = rec_mem() + (rec.r + i) % REC * 2; if (!i || !((u64)q & 63)) line_flush(q); } __asm__("mfence");
+    for (i = 0; i < n; i++) { i16 *q = rec_mem() + (rec.r + i) % REC * 2; int l = q[0], r = q[1]; o[i] = (i16)(!r ? l : !l ? r : (l + r) / 2); } rec.r = (rec.r + n) % REC; rec.n += n; let(); return n;
 }
 
 /* ---- commands ---- */
@@ -456,8 +491,9 @@ static int try_it(void) {
 no: allowed = 0; how = was; keep(); if (state == 1) audio_off(); state = 0; ready(); return 1;
 }
 static const char *kind(int i) { return out[i].kind == PHONES ? "headphones" : out[i].kind == SPEAKER ? "speakers" : "line out"; }
+int c_input(int c, char **v);
 int c_sound(int c, char **v) {
-    int i; if (c > 1 && !strcmp(v[1], "blips")) { look_up(); if (c > 2) blips = strcmp(v[2], "off") != 0, keep(); printf("Notifications %s a sound.\n", blips ? "make" : "do not make"); return 0; }
+    int i; if (c > 1 && !strcmp(v[1], "input")) return c_input(c, v); if (c > 1 && !strcmp(v[1], "blips")) { look_up(); if (c > 2) blips = strcmp(v[2], "off") != 0, keep(); printf("Notifications %s a sound.\n", blips ? "make" : "do not make"); return 0; }
     if (c > 2 && !strcmp(v[1], "jingle")) { look_up(); jingle = strcmp(v[2], "off") != 0; keep(); printf(jingle ? "sildenOS plays its jingle when it starts.\n" : "sildenOS starts without a jingle.\n"); if (jingle && ready()) audio_jingle(0); return 0; }
     look_up(); if (c > 1 && !strcmp(v[1], "output")) return c_output(c, v); if (c > 1 && !strcmp(v[1], "facts")) return facts_only(); if (c > 1 && !strcmp(v[1], "on") && !air && ready()) { printf("Sound is on. Volume %d%s\n", volume, muted ? ", muted" : ""); return 0; } if (c > 1 && !strcmp(v[1], "off")) { allowed = 0; keep(); if (state == 1 && codec_id >> 16 == 0x10EC) audio_off(); printf("Sound chips by Realtek stay off.\n"); return 0; }
     if (air) { if (c > 1 && !strcmp(v[1], "test")) { tone(440, 0, 600, -1, 14000); sleep_ms(0); { Key k; u64 t; for (t = ticks_ms(); ticks_ms() - t < 800; ) k = getkey(50); (void)k; } tone(660, 0, 600, 1, 14000); } if (c > 1 && !strcmp(v[1], "jingle")) audio_jingle(0); printf("The sound goes to the headphones, over Bluetooth. Volume %d%s\n", volume, muted ? ", muted" : ""); return 0; }

@@ -1166,8 +1166,22 @@ sildenOS has its own driver for HD Audio, the kind of sound controller that near
 | `sound blips off` | notifications make no tone |
 
 **Where it comes out** is also in quick settings (Start+A, "Comes out of"), in SETTINGS under Sound, and in the window DEVICES. With a way out that you chose, nothing changes when something is plugged in. Headphones over Bluetooth get the
-sound when they connect, whatever was chosen; choosing another one sends it there, and they stay connected. HDMI and DisplayPort are listed, but sildenOS cannot play over them yet, and it does not listen to microphones yet. The choice is
+sound when they connect, whatever was chosen; choosing another one sends it there, and they stay connected. HDMI and DisplayPort are listed, but sildenOS cannot play over them yet. The choice is
 `output=` in `/system/sound.cfg`. Tests: `tests/vm/output.py`, with two sound chips; with `-DAUDIO_PAIR` in `src/build.lst` and the argument `pair` one chip pretends to have speakers and a socket.
+
+**Microphones.** A microphone runs only while something listens, and then **MIC** stands in the top bar: red while it hears you, yellow when something wants to listen but there is no microphone (then it gets silence). Firefox still
+asks for each page whether it may listen.
+
+| | |
+|---|---|
+| `sound input` | which microphones there are, and which one is used when something listens |
+| `sound input 2`, `sound input auto` | that one from now on; `auto` takes what is plugged in, otherwise the one in the PC |
+| `sound input level 70` | how loud, 0 to 100; 50 leaves it as it comes, 100 is four times as loud |
+| `record /home/test.wav 5` | records five seconds and says how loud it was; `play /home/test.wav` plays them. Escape ends it earlier |
+
+Each has a switch in the window DEVICES: one that is off is never opened. It works with microphones on the sound chip: a socket, or one in the PC that hangs on that chip. It does not yet work with USB microphones, with the ones in many newer AMD
+laptops, which have a way of their own, and with a microphone on another sound chip than the one that plays. Programs read `/dev/mic` through PulseAudio (`src/kernel/lx.c`), Steam does not hear anything yet. `log mic` says what happened. The files are
+`src/kernel/mic.c` and `rec_open` in `src/kernel/audio.c`; tests: `tests/vm/mic.py`, which gives the emulator's sound chip a tone to hear, and `tests/vm/micpulse.py`, in which a program for Linux records it.
 
 Firefox is heard too, with the same volume: PulseAudio mixes what it plays and writes it to `/dev/sound` (`src/kernel/lx.c`). In the virtual machine Linux sees a sound card that is
 made up by `src/kernel/vmdev.c`; without a sound chip that sildenOS knows there is no such card. Some laptops have an amplifier for the speakers that needs a driver of its own; then the headphones work and the speakers stay
@@ -1192,7 +1206,7 @@ the search, and SETTINGS under Sound).
 
 - **What has a switch**: ways out for sound, the Bluetooth chip and everything that is paired, Wi-Fi, the network cable, keyboards, mice, the touchpad, touch on the screen, each of two screens, and the other drives (off: no longer in `/drives`; a USB
   drive is ejected). Nothing on a drive is changed. Paired headphones that are switched off are let go, turned away and not called.
-- **What has none**: the disk of sildenOS, the only screen, and what nothing uses anyway: cameras, microphones, HDMI sound. The microphone of Bluetooth headphones is listed as off and stays off, see Bluetooth.
+- **What has none**: the disk of sildenOS, the only screen, and what nothing uses anyway: cameras, HDMI sound. The microphone of Bluetooth headphones is listed as off and stays off, see Bluetooth.
 - It asks first when it is the only keyboard, or when the test link runs over that network. When the other keyboard goes away, one that was switched off works again until there is another, unless you had said yes to that question.
 - Two USB keyboards of the same model count as one, also two mice.
 - **Safe mode and the installer take no notice** of what was switched off: press S at the splash screen, then everything is on. The list is `/system/devices.cfg`; deleting it switches all of that on again.

@@ -171,7 +171,7 @@ u64 lx_free(u64 *all) { *all = 64ULL << 30; return 32ULL << 30; }
 static MemEnt *mem_at(const char *p) { MemEnt *m; for (m = mem; m; m = m->next) if (!strcmp(m->path, p)) return m; return 0; }
 static MemEnt *mem_add(const char *p, int type) { MemEnt *m = calloc(1, sizeof *m); if (!m || !(m->path = strdup(p))) { free(m); return 0; } m->type = type; m->no = ++numbers; m->mtime = lx_wall0 / 1000 + lx_ns() / 1000000000; m->next = mem; mem = m; return m; }
 static int in_mem(const char *p) { int i; for (i = 0; memroot[i]; i++) if (under(p, memroot[i])) return 1; return 0; }
-static const struct { const char *n; int kind; } devs[] = { { "null", F_NULL }, { "zero", F_ZERO }, { "full", F_FULL }, { "random", F_RANDOM }, { "urandom", F_RANDOM }, { "sound", F_SOUND }, { "tty", F_TTY }, { "console", F_TTY }, { "stdin", 0 }, { "stdout", 1 }, { "stderr", 2 }, { "fd", -1 }, { "shm", -2 } };
+static const struct { const char *n; int kind; } devs[] = { { "null", F_NULL }, { "zero", F_ZERO }, { "full", F_FULL }, { "random", F_RANDOM }, { "urandom", F_RANDOM }, { "sound", F_SOUND }, { "mic", F_MIC }, { "tty", F_TTY }, { "console", F_TTY }, { "stdin", 0 }, { "stdout", 1 }, { "stderr", 2 }, { "fd", -1 }, { "shm", -2 } };
 enum { NDEV = sizeof devs / sizeof *devs };
 static int dev_of(const char *p) { int i; if (strncmp(p, "/dev/", 5)) return -1; for (i = 0; i < NDEV; i++) if (!strcmp(p + 5, devs[i].n)) return i; return -1; }
 static Node *open_home(const char *p) { Node *n; for (n = nodes; n; n = n->next) if (n->kind == N_HOME && !n->gone && !stricmp(n->path, p)) return n; return 0; }
@@ -180,7 +180,7 @@ static void look_at(Loc *l, const SqNode *dir, const char *name, int len) {
     const char *p = l->path; MemEnt *m; Talk t; int i; l->type = 0; l->node = 0; l->mode = 0; l->size = 0; l->mtime = 1700000000;
     if (!strcmp(p, "/run/old-firefox.img")) { strcpy(l->path, OLD); l->where = L_HOME; if (talk(O_STAT, l->path, 0, 0, 0, 0, &t)) l->type = t.type, l->size = (u64)OPIECES * OPIECE, l->no = 77, l->mode = 0444; return; }      /* the disk of the virtual machine that Firefox had until 1.81, only for reading (fox.c takes the profile out of it) */
     if (in_mem(p)) { l->where = L_MEM; if ((m = mem_at(p))) { l->type = m->type; l->no = m->no; l->mtime = m->mtime; l->node = m->node; if (m->node) l->size = m->node->size, l->mtime = m->node->mtime, l->mode = m->node->mode; else if (m->link) l->size = strlen(m->link); if (!l->mode) l->mode = m->type == 1 ? 0777 : m->type == 3 ? 0777 : 0644; } }
-    else if (under(p, "/dev")) { l->where = L_DEV; if (!strcmp(p, "/dev")) l->type = 1, l->no = 3; else if ((i = dev_of(p)) >= 0) l->type = devs[i].kind == -2 ? 1 : devs[i].kind < 3 && devs[i].kind != F_TTY ? 3 : devs[i].kind == F_SOUND ? 6 : 5, l->no = 10 + i; l->mode = l->type >= 5 ? 0666 : 0755; }
+    else if (under(p, "/dev")) { l->where = L_DEV; if (!strcmp(p, "/dev")) l->type = 1, l->no = 3; else if ((i = dev_of(p)) >= 0) l->type = devs[i].kind == -2 ? 1 : devs[i].kind < 3 && devs[i].kind != F_TTY ? 3 : devs[i].kind == F_SOUND || devs[i].kind == F_MIC ? 6 : 5, l->no = 10 + i; l->mode = l->type >= 5 ? 0666 : 0755; }
     else if (under(p, "/proc")) { l->where = L_PROC; l->type = procfs_type(p); l->no = 5000 + crc32(0, p, strlen(p)); l->mode = l->type == 2 ? 0444 : 0555; }
     else if (hidden(p)) l->where = L_HOME;
     else if (!strcmp(p, "/home")) l->where = L_HOME, l->type = 1, l->no = 2, l->mode = 0755;      /* it is on the way to every file of Firefox: nobody has to ask the disk */
