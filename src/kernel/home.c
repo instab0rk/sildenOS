@@ -53,6 +53,7 @@ void home_close(void) { void swap_lost(void); if (home_root) swap_lost(), stdfs_
 void home_init(void) { EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED); u64 o[8]; int k; if (sys.installer || sys.safemode) return; k = home_open(li->Device); if (k == 1) { stdfs_facts(home_root, o); klog("home: on STDfs, %d GB, state %d\n", (int)(o[0] / 1000000000), (int)o[2]); } }
 void home_tick(void) { static int told; static u64 at; u64 o[8], t = ticks_ms(); const char *w; if (!told && why_[0] && t > 8000 && !home_root) { told = 1; notify(C_BAD, "", "Your files", "/home could not be opened: %s. Nothing on it was changed. The command stdfs says more", why_); } if (!home_root || t - at < 200) return; at = t; if (!stdfs_rest(home_root, 0) && !told) { told = 1; w = stdfs_facts(home_root, o); if (*w) notify(C_BAD, "", "Your files", "/home can only be read now: %s. stdfs check looks closer", w); } }
 void home_sync(void) { if (home_root) stdfs_rest(home_root, 1); }
+const char *home_bad(void) { u64 o[8]; return home_root ? stdfs_facts(home_root, o) : why_; }      /* why /home takes nothing, or "" */
 int home_space(u64 *total, u64 *free_) { u64 o[8]; if (!home_root || root != home_for) return 0; stdfs_facts(home_root, o); *total = o[0]; *free_ = o[1]; return 1; }
 /* for the installer: the rest of a new disk. root is its first partition already. 0: too small, or it did not work; then /home is an ordinary folder there */
 int home_new(EFI_HANDLE dev) {

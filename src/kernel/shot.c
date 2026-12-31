@@ -59,7 +59,7 @@ int png_save(const char *path, const u32 *p, int stride, int w, int h) { size_t 
 static int keep(u32 *p, int x, int y, int w, int h, const char *path) {
     char f[600]; u8 *d; size_t n; Clock c = now(); u64 t = ticks_ms(); int W = sys.cols * sys.fw; if (path) abs_path(f, path); else { make_dir("/home/pictures"); snprintf(f, sizeof f, "/home/pictures/screen-%04d-%02d-%02d-%02d%02d%02d.png", c.year, c.month, c.day, c.hour, c.min, c.sec); { int i, l = (int)strlen(f) - 4; for (i = 2; exists(f) && i < 100; i++) sprintf(f + l, "-%d.png", i); } }
     if (!(d = png_make(p + (size_t)y * W + x, W, w, h, &n))) { notify(C_BAD, "", "Screenshot", "Not enough memory"); return 0; }
-    if (sys.readonly || !write_file(f, d, n)) { set_clip_image(d, (int)n); notify(C_BAD, "", "Screenshot", sys.readonly ? "This disk is read-only, so it is on the clipboard only" : "It could not be saved (is the disk full?), but it is on the clipboard"); return 0; }
+    if (sys.readonly || !write_file(f, d, n)) { char m[200]; const char *home_bad(void), *w = home_bad(); snprintf(m, sizeof m, "It could not be saved%s%s, but it is on the clipboard", w[0] ? ": " : " to the disk", w); set_clip_image(d, (int)n); notify(C_BAD, "", "Screenshot", "%s", sys.readonly ? "This disk is read-only, so it is on the clipboard only" : m); return 0; }
     set_clip_image(d, (int)n);
     klog("screenshot: %s, %d x %d, %d ms\n", f, w, h, (int)(ticks_ms() - t)); { char o[610]; snprintf(o, sizeof o, "open:%s", f); notify(C_OK, strlen(o) < 420 ? o : "", "Screenshot", "%s, %d x %d. Also on the clipboard: Ctrl+V in Firefox", f, w, h); } return 1;
 }

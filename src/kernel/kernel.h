@@ -4,7 +4,7 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "sildenOS"
-#define OS_VERSION "2.02"
+#define OS_VERSION "2.03"
 
 extern Sys sys;
 void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_testlink(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);
@@ -16,7 +16,7 @@ void acpi_tick(void); int c_lid(int, char **);
 /* cpu.c */
 void cpu_init(void); void klog(const char *f, ...);
 void cpu_idle(u64 tsc_ticks); u64 tsc_ms(void); int video_wc(void); u64 video_bench(void); void fb_range(int i, u64 *b, u64 *s); extern int video_direct; void video_init(void); int c_video(int, char **); u64 rdtsc_(void);
-void *page_alloc(size_t n); void page_free(void *p, size_t n); void *code_alloc(size_t n);
+EFI_STATUS file_rw(EFI_FILE *f, u64 *n, void *p, int wr); void *page_alloc(size_t n); void page_free(void *p, size_t n); void *code_alloc(size_t n);
 int guarded(int (*fn)(void *), void *arg, const char *what);    /* run code that may crash; result or -1000 */
 void check_break(void);
 void kbd_init(void); int c_keyboard(int c, char **v);
