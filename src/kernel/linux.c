@@ -4,7 +4,7 @@
  * its terminals. Only the keys that are down, and whether there is a picture, lie side by side: the built-in keyboard (kbd.c) comes in between at any moment.
  * Where Linux cannot run, and after "browser silden", the tab belongs to sildenWEB (src/live/web.wren) instead. */
 #include "vm.h"
-extern u32 vm_frames; void vmdev_state(char *o, int n); void vm_cores(int show); int vm_screen(int *w, int *h); void vm_resize(int w, int h); void vm_size_tick(void); int vm_news(int *y0, int *y1); void vm_painted(int seen); void vm_pace(char *o, int n); u32 *vm_row(int y); extern int key_own;
+extern u32 vm_frames; void vmdev_state(char *o, int n); void vm_cores(int show); int vm_screen(int *w, int *h); void vm_resize(int w, int h); void vm_size_tick(void); int vm_news(int *y0, int *y1); void vm_painted(int seen); void vm_pace(char *o, int n); u32 *vm_row(int y);
 void canvas_seat(int k, Rect r), canvas_seat_place(int k, int *x, int *y), canvas_seat_dirty(int k, int y0, int y1); int canvas_seat_at(int k, int x, int y), canvas_over(int x, int y); int canvas_shown(void); int kbd_find(int ch, int *mod);
 int linux_begin(int w, int h, const char *extra, char *why, int n); const char *linux_ended(void); int vm_able(char *why, int n); void vm_say(const char *s); void vm_goodbye(void); void vm_link(int on); int net_online(void); int kbd_layout_no(void);
 u64 mem_used(void); extern int ev_x, ev_y, screen_hold; extern u32 clip_count, clip_linux; void share_folder(const char *path);
@@ -42,7 +42,7 @@ static void key(int code, int on) { key_to(seat_, code, on); }
 /* Ctrl, Shift, Alt and the pointer's Start key are up, whatever Linux thinks. It ignores what it knows already */
 static void none_held(void) { static const u8 m[] = { 29, 97, 42, 54, 56, 100, 125 }; int i; for (i = 0; i < 7; i++) if (!down[m[i]]) web_input(0, 1, m[i], 0); web_input(0, 0, 0, 0); web_input(1, 1, 125, 0); web_input(1, 0, 0, 0); }
 /* what is down for Linux but not on the keyboard any more */
-int kbd_held(int code);
+int kbd_held(int code), kbd_waits(void); extern int kbd_caps;
 static void held_check(void) { static const u8 m[] = { 29, 97, 42, 54, 56, 100 }; int i; for (i = 0; i < 6; i++) if (down[m[i]] && !kbd_held(m[i])) key(m[i], 0), klog("firefox: key %d was still down\n", m[i]); }
 static void all_up_to(int k) { int i; for (i = 1; i < 256; i++) if (downs[k][i]) key_to(k, i, 0); } static void all_up(void) { all_up_to(seat_); }
 void linux_quit(void) { if (!seen_it || seat_) { web_say("off\n"); return; } all_up(); key(29, 1); key(16, 1); key(16, 0); key(29, 0); }
@@ -60,15 +60,16 @@ int linux_scan(int sc, int e0, int up) {
     if (up) { int l = 0; if (!e0) l = sc <= 0x58 ? sc : 0; else for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) l = ext[i][1]; if (l) for (i = 0; i < SEATS; i++) if (downs[i][l]) key_to(i, l, 0); }      /* let go: Linux hears it also when a window of sildenOS is in front by now, or the key would stay down there */
     if (!linux_focus() || screen_hold) return 0; game = steam_game && s == STEAM_; if (sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45) ; else if (logo || (!e0 && ((sc >= 0x3B && sc <= 0x44) || sc == 0x57 || sc == 0x58) && !(game && tiles_big()))) return 0;      /* the Start key stays with sildenOS, and F1 to F12 when no game runs */
     if (e0) { if (sc == 0x2A || sc == 0x36) return 1; for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) c = ext[i][1]; } else if (sc <= 0x58) c = sc;
+    if (c && !up && !downs[s][c] && c != 42 && c != 54 && c != 29 && c != 97 && c != 56 && c != 100 && c != 58 && c != 69 && kbd_waits()) return 0;      /* a key for sildenOS still waits (the main core was busy): F1 and then a word are for the terminal. This one waits behind it, and comes back in typed() when Linux is still in front */
     if (c == 16 && !up && !game && (downs[s][29] || downs[s][97])) return no_quit();
     if (c && !up && c != 42 && c != 54 && c != 29 && c != 97 && c != 56 && c != 100 && c != 58 && c != 69 && !downs[s][29] && !downs[s][97] && !downs[s][56]) { void gesture_typed(u64 t); gesture_typed(ticks_ms()); }      /* hands on the touchpad while typing */
     if (c) key_to(s, c, !up); return !(sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45);                          /* sildenOS keeps an eye on Shift and Ctrl too */
 }
-/* from other keyboards sildenOS only hears characters: the key is pressed and let go for Linux */
+/* from other keyboards sildenOS only hears characters, and from the built-in one what came while another key waited: the key is pressed and let go for Linux */
 static void typed(Key k) {
     static const u8 sp[] = { [K_UP] = 103, [K_DOWN] = 108, [K_RIGHT] = 106, [K_LEFT] = 105, [K_HOME] = 102, [K_END] = 107, [K_INS] = 110, [K_DEL] = 111, [K_PGUP] = 104, [K_PGDN] = 109, [K_ESC] = 1 };
-    int m = 0, c = k.ch ? kbd_find(k.ch, &m) : k.key <= K_ESC ? sp[k.key] : 0, sh = k.shift || m == 1; if (!c) return; if (c == 16 && k.ctrl && !k.alt && !(steam_game && seat_ == STEAM_)) { no_quit(); return; }
-    if (k.ctrl) key(29, 1); if (k.alt) key(56, 1); if (sh) key(42, 1); if (m == 2) key(100, 1); key(c, 1); key(c, 0); if (m == 2) key(100, 0); if (sh) key(42, 0); if (k.alt) key(56, 0); if (k.ctrl) key(29, 0);
+    int m = 0, c = k.ch ? kbd_find(k.ch, &m) : k.key <= K_ESC ? sp[k.key] : 0, sh = k.shift || m == 1; if (!c) return; if (kbd_caps && !k.ctrl && ((k.ch | 32) - 'a' < 26u || (k.ch | 32) == 0xE5 || (k.ch | 32) == 0xE6 || (k.ch | 32) == 0xF8)) sh = m != 1;      /* Linux knows of Caps Lock too */ if (c == 16 && k.ctrl && !k.alt && !(steam_game && seat_ == STEAM_)) { no_quit(); return; }
+    { const u8 md[] = { 29, 97, 42, 54, 56, 100 }, was[] = { k.ctrl, 0, sh, 0, k.alt, m == 2 }; int i; for (i = 0; i < 6; i++) key(md[i], was[i] != 0); key(c, 1); key(c, 0); for (i = 0; i < 6; i++) key(md[i], kbd_held(md[i]) != 0); }      /* as it was when the key was pressed, then as it is now */
 }
 /* ---- pointer ---- */
 static void place(int x, int y) { int cx, cy, w, h; canvas_seat_place(seat_, &cx, &cy); web_screen(&w, &h); x -= cx; y -= cy; if (x < 0) x = 0; if (y < 0) y = 0; if (x >= w) x = w - 1; if (y >= h) y = h - 1; web_input(1, 3, 0, (int)((i64)x * 32767 / (w > 1 ? w - 1 : 1))); web_input(1, 3, 1, (int)((i64)y * 32767 / (h > 1 ? h - 1 : 1))); }
@@ -179,7 +180,7 @@ static void key_(Key k) {
     if (!web_on() && seat_ == STEAM_) return; if (!web_on()) { if (k.ch == '\n' && !k.ctrl) begin(!version[0]); else if (k.ch == 'b' && !k.ctrl && !seat_) set_mode(0), set_status(C_TEXT, "sildenWEB is the browser now. browser firefox changes back."); return; }
     if (!seen_it) return;
     if (k.key == K_CLICK || k.key == K_DCLICK || k.key == K_HOLD) { int b = k.key == K_HOLD ? 2 : 1; place(ev_x, ev_y); web_input(1, 0, 0, 0); press(b); web_input(1, 0, 0, 0); press(0); web_input(1, 0, 0, 0); return; }      /* a finger on the glass */
-    if (k.key > K_ESC || key_own) return; typed(k);
+    if (k.key > K_ESC || k.logo) return; typed(k);
 }
 static void lkey(Key k) { int w = web_seat(0); key_(k); web_seat(w); } static void skey(Key k) { int w = web_seat(STEAM_); key_(k); web_seat(w); } static void dkey(Key k) { int w = web_seat(DISCORD_); key_(k); web_seat(w); }
 /* A start that never got to an end: the note is on the disk while Linux starts with the PC, and goes away when Firefox shows itself or the main

@@ -170,6 +170,7 @@ int kbd_get(Key *k) {
     BS->RestoreTPL(t);
     return r;
 }
+int kbd_waits(void) { return qt != qh; }      /* keys that nobody has fetched yet */
 EFI_EVENT kbd_event(void) { return on || fed ? ready : 0; }
 /* keys from USB (usbhid.c), as the scan codes of the built-in keyboard. 1: they may come */
 int kbd_ready(void) { if (!ready && EFI_ERR(BS->CreateEvent(0, 0, 0, 0, &ready))) { ready = 0; return 0; } fed = 1; return 1; }
