@@ -11,7 +11,7 @@ class UI {
     var rows = Screen.rows
     var active = Sys.tab
     var desktop = active == "TERMINAL" || Sys.tiles != 1  // tiles have frames of their own
-    var side = (cols >= 120 && !desktop && active != "EDITOR" && active != "WEB" && active != "STEAM") ? (Tabs.panel > 0 ? Tabs.panel : 36) : 0
+    var side = (cols >= 120 && !desktop && active != "EDITOR" && active != "WEB" && active != "STEAM" && active != "DISCORD") ? (Tabs.panel > 0 ? Tabs.panel : 36) : 0
 
     // top bar: who, then from the right, with a line between them: power, quick settings, time, battery, heat, memory, processor, sound, Bluetooth, network.
     // A click on a part opens its menu (menus.wren)

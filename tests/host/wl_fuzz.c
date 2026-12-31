@@ -33,7 +33,7 @@ static void talk(int k) {                                                      /
         default: do id = 1 + rnd(nid + 3); while (rnd(200) && !(id < (u32)c[k]->n && c[k]->o[id])); op = rnd(14); if (id == 1 || id == 2) op = 9; if (c[k]->n > (int)id && c[k]->o[id] && (c[k]->o[id]->kind == O_SURFACE && op == 1 || c[k]->o[id]->kind == O_POOL || c[k]->o[id]->kind == O_SHM || c[k]->o[id]->kind == O_COMPOSITOR || c[k]->o[id]->kind == O_SURFACE && (op == 4 || op == 5 || op == 3) || c[k]->o[id]->kind == O_SEAT || c[k]->o[id]->kind == O_DDM || (c[k]->o[id]->kind == O_XSURFACE && op < 3) || c[k]->o[id]->kind == O_SUBCOMPOSITOR || c[k]->o[id]->kind == O_WMBASE)) op = 9; for (x = 0; x < 8; x++) u(odd()); } if (!id) { while (nf) wlx_put(f[--nf]); continue; }
         send(k, id, op); { int at = 0; while (at < nb) { int l = rnd(4) ? nb - at : 1 + rnd(nb - at); wl_in(c[k], b + at, l, f, at ? 0 : nf); at += l; } } }
 }
-static void hello(int k) { int i; if (!(c[k] = wl_new())) abort(); nb = 0; u(2); send(k, 1, 1); for (i = 0; i < 8; i++) { nw = 0; u(i + 1); s(names[i]); u(1); u(3 + i); send(k, 2, 0); } wl_in(c[k], b, nb, 0, 0); }
+static void hello(int k) { int i; if (!(c[k] = wl_new(0))) abort(); nb = 0; u(2); send(k, 1, 1); for (i = 0; i < 8; i++) { nw = 0; u(i + 1); s(names[i]); u(1); u(3 + i); send(k, 2, 0); } wl_in(c[k], b, nb, 0, 0); }
 int main(int n, char **v) {
     int k, i, y0, y1; time_t end = time(0) + (n > 1 ? atoi(v[1]) : 20); long rounds = 0, ends = 0, wins = 0; if (n > 2) rng ^= strtoull(v[2], 0, 10) * 0x9E3779B97F4A7C15ULL; for (i = 0; i < 9; i++) rnd(2); wl_start(640, 400, 60000, "keys"); for (k = 0; k < NC; k++) hello(k);
     for (; rounds % 256 || time(0) < end; rounds++) {
