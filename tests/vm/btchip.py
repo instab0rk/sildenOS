@@ -17,7 +17,7 @@ class Dev:
         if s.irk: r = os.urandom(2) + bytes([0x40 | os.urandom(1)[0] & 0x3F]); s.air = E(s.irk, r + bytes(13))[:3] + r
 class Chip:
     def __init__(s, path, devs, loaded=False, vid=0x0E8D, pid=0x7961, acl=1021, leacl=251):
-        s.devs = devs; s.vid = vid; s.pid = pid; s.me = bytes.fromhex('0c0b0a030201'); s.wmt = b''; s.fw = loaded; s.on = loaded or vid != 0x0E8D; s.sent = 0; s.sect = 0; s.errors = []; s.scan = 0; s.acl = acl; s.leacl = leacl; s.lk = threading.RLock(); s.q = {0x81: queue.Queue(), 0x82: queue.Queue()}; s.want = {}; s.conf = 0; s.parts = {}; s.ops = []; s.commands = 0; s.busy = {}; s.nak = 0; s.held = []; s.lazy = 0; s.ready = 0; s.deaf = False
+        s.devs = devs; s.vid = vid; s.pid = pid; s.me = bytes.fromhex('0c0b0a030201'); s.wmt = b''; s.fw = loaded; s.on = loaded or vid != 0x0E8D; s.sent = 0; s.sect = 0; s.errors = []; s.scan = 0; s.acl = acl; s.leacl = leacl; s.lk = threading.RLock(); s.q = {0x81: queue.Queue(), 0x82: queue.Queue()}; s.want = {}; s.conf = 0; s.parts = {}; s.ops = []; s.commands = 0; s.busy = {}; s.nak = 0; s.held = []; s.lazy = 0; s.ready = 0; s.deaf = False; s.tardy = s.bulks = 0; s.behind = {}; s.forget = False
         s.srv = socket.socket(socket.AF_UNIX); s.srv.bind(path); s.srv.listen(1); threading.Thread(target=s.serve, daemon=True).start()
     def err(s, t): s.errors.append(t); print('  chip:', t, flush=True)
     # ---- usbredir ----
@@ -46,7 +46,9 @@ class Chip:
         s.out(5, 0, bytes(ty) + bytes(iv) + bytes(inf) + struct.pack('<32H', *mx)); s.out(1, 0, struct.pack('<BBBBHHH', fast, *cl, s.vid, s.pid, 0x100))
         while True:
             t, l = struct.unpack('<II', s.rd(8)); i = struct.unpack('<Q' if s.w64 else '<I', s.rd(8 if s.w64 else 4))[0]; b = s.rd(l)
-            if t == 3: s.conf = 0; s.pend = {}
+            if t == 3:
+                s.conf = 0; s.pend = {}
+                if s.forget: s.fw = s.on = s.forget = False; s.sent = 0      # as after the power was off
             elif t == 6: s.conf = b[0]; s.out(8, i, bytes([0, b[0]]))
             elif t == 7: s.out(8, i, bytes([0, s.conf]))
             elif t == 9: s.out(11, i, bytes([0, b[0], b[1]]))
@@ -56,6 +58,7 @@ class Chip:
             elif t == 16: s.listen.discard(b[0]); s.out(17, i, bytes([0, b[0]]))
             elif t == 21:                                             # not wanted any more. That is answered too: QEMU takes the place in the ring for a number, and it comes again
                 with s.lk:
+                    s.behind.pop(i, 0) and s.out(101, i, struct.pack('<BBHIH', 2, 1, 0, 0, 0))
                     for e, l in s.pend.items(): [s.out(101, i, struct.pack('<BBHIH', e, 1, 0, 0, 0)) for x in l if x[0] == i]
                     [s.out(100, i, x[1][:3] + b'\1' + x[1][4:8] + b'\0\0') for x in s.held if x[0] == i]; s.pend = {e: [x for x in l if x[0] != i] for e, l in s.pend.items()}; s.held = [x for x in s.held if x[0] != i]
             elif t == 100: s.patient(i, b)
@@ -91,7 +94,7 @@ class Chip:
         if ep & 0x80:
             with s.lk: s.pend.setdefault(ep, []).append((i, ln))
             s.flush(); return
-        s.out(101, i, struct.pack('<BBHIH', ep, 0, ln, stream, hi)); s.data(b[10:])
+        s.bulks += 1; r = (101, i, struct.pack('<BBHIH', ep, 0, ln, stream, hi)); (s.behind.update({i: r}), s.later(.07, lambda: s.behind.pop(i, 0) and s.out(*r))) if s.tardy and s.bulks % s.tardy == 0 else s.out(*r); s.data(b[10:])      # tardy: every so many packets it takes one, but says so only after 70 ms
     # ---- the loader ----
     def loader(s, d):
         dirn, op, l, flag = struct.unpack('<BBHB', d[:5]); d = d[5:]; ans = 0

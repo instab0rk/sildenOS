@@ -62,12 +62,15 @@ int btusb_listen(int on) {
 #endif
         r = hc->Async(hc, (u8)addr, (u8)(i ? in : ev), (u8)speed, i ? inmax : evmax, 1, &tog[i], 1, i ? 1028 : 260, tt, heard, (void *)(u64)i); if (EFI_ERR(r)) { snprintf(btusb_why, sizeof btusb_why, "the USB controller does not listen to %s (%llx)", i ? "data" : "events", r & 0xff); return 0; } listening |= 1 << i; } stumbled = 0; return 1;
 }
-/* 1: it has it; 0: it does not take it; -1: not now, the same again in a while */
+/* 1: it has it; 0: it does not take it; -1: not now, the same again in a while.
+ * A command or a packet that the firmware could not deliver in time may have reached the chip all the same, and it does not say. Given again it might be there twice (a sound that cracks, a command that is refused), or in the middle of the
+ * first half. So there is one time only, and enough of it: the chip takes it at once unless something is wrong, as it says itself how much it has room for */
+enum { WAIT_ = 200 };
 static int later(int most) { if (late_ && ++lates < most) return -1; lates = 0; return 0; }
-int btusb_command(const u8 *p, int n) { int r = 1; if (ctl_(hc, addr, speed, max0, 0x20, 0, 0, 0, (void *)p, n, slow()) >= 0) lates = 0; else if (!(r = later(LATE))) stumbled += 3; return r; }
+int btusb_command(const u8 *p, int n) { int r = 1; if (ctl_(hc, addr, speed, max0, 0x20, 0, 0, 0, (void *)p, n, WAIT_) < 0) r = 0, stumbled += 3; return r; }
 int btusb_data(const u8 *p, int n) {
-    void *b[10]; u64 l = n; u32 res = 0; EFI_STATUS e; if (hc == &own) { int r = xhci_out(0, p, n, SLICE); return r < 0 ? late_ = 1, later(LATE) : r; }
-    memset(b, 0, sizeof b); b[0] = (void *)p; e = hc->Bulk(hc, (u8)addr, (u8)out, (u8)speed, outmax, 1, b, &l, &tog[2], SLICE, tt, &res); if (!EFI_ERR(e)) { lates = 0; return 1; } late_ = (e == 0x8000000000000012ULL || res & 0x40) && !l; return later(LATE);      /* half a packet cannot be sent again */
+    void *b[10]; u64 l = n; u32 res = 0; EFI_STATUS e; if (hc == &own) { int r = xhci_out(0, p, n, SLICE); return r < 0 ? late_ = 1, later(LATE) : (lates = 0, r); }      /* here it is known: -1 is before anything was sent */
+    memset(b, 0, sizeof b); b[0] = (void *)p; e = hc->Bulk(hc, (u8)addr, (u8)out, (u8)speed, outmax, 1, b, &l, &tog[2], WAIT_, tt, &res); return !EFI_ERR(e);
 }
 /* Data from the chip comes over a pipe of the kind "bulk", and the firmware is asked to listen to it as if it were one for events, which its own drivers never do. EDK2's does it. One that says yes and then brings nothing is asked for
  * data in the usual way, again and again: 1 ms each time, so not more often than needed. 1: that is what happens from now on */
