@@ -21,18 +21,17 @@ def until(f, t, what):
     v.shot('timeout'); print(clean(v.text())[-1500:]); print('in the page:', repr(typed())); v.quit(); raise SystemExit('FAILED: ' + what)
 [put('/system/snap/fresh/' + n, subprocess.run(['mtype', '-i', str(B/'esp.img'), '::/system/snap/fresh/' + n], capture_output=True, check=True).stdout) for n in ('kernel.efi', 'meta.txt')]
 v = VM('disk', '--mem', '4500', '--kbd', 'ps2'); v.wait('READY', 200); v.wait('NET online', 60); v.run('keymap us', '$ ')
-def fresh(n): v.key('f1'); time.sleep(1); v.run(f'web http://10.0.2.2/{n}'); until(lambda: '/' + n in got, 90, f'the page is there ({n})'); time.sleep(4); got.clear(); arrives()
-def arrives():
-    """Firefox' own welcome covers everything the first time: Continue, then the second page"""
-    for i in range(5):
-        v.type('q'); time.sleep(3)
-        if typed(): break
-        v.key('ret'); time.sleep(2); v.key('alt', '2'); time.sleep(3)
-    until(lambda: typed(), 5, 'typing arrives in it'); v.key('ctrl', 'a'); time.sleep(.3); v.key('backspace'); time.sleep(1); got.clear()
-fresh('a')
+def page(n): v.key('f1'); time.sleep(1); v.run(f'web http://10.0.2.2/{n}'); until(lambda: '/' + n in got, 90, f'the page is there ({n})'); time.sleep(6); got.clear()
+v.key('f5'); time.sleep(1); v.key('ret'); until(lambda: 'firefox: a picture' in v.text(), 120, 'Firefox is there'); time.sleep(15); page('a')
+for i in range(4):                                                      # Firefox' own welcome covers everything the first time: Continue, then the second page
+    v.type('q'); time.sleep(3)
+    if typed(): break
+    v.key('ret'); time.sleep(3); v.key('alt', '2'); time.sleep(3)
+until(typed, 5, 'typing arrives in it'); v.key('ctrl', 'a'); time.sleep(.3); v.key('backspace'); time.sleep(1); got.clear()
 for i in range(3):
     v.key('f5'); time.sleep(1); m = len(clean(v.text())); burst('f1 e c h o'); time.sleep(1); v.type(f' whole{i}\n'); until(lambda: f'whole{i}' in clean(v.text())[m:], 10, 'F1 and a word at once: the terminal gets the word'); t = clean(v.text())[m:]; assert 'unknown command' not in t and not typed(), (t[-300:], typed())
 v.key('f1'); time.sleep(1); burst('f5 h e i'); until(lambda: typed() == 'hei', 10, 'F5 and a word at once: Firefox gets the word')
 burst('f5 +shift a -shift b +shift c'); time.sleep(.5); v.type('d'); time.sleep(.3); burst('-shift'); v.type('e'); until(lambda: typed() == 'heiAbCDe', 10, 'Shift is as it was when each letter was pressed')
 v.key('caps_lock'); burst('f5 x +shift y -shift'); time.sleep(.5); v.type('z'); until(lambda: typed() == 'heiAbCDeXyZ', 10, 'and so is Caps Lock'); v.key('caps_lock')
+v.key('f1'); time.sleep(1); v.run('browser close'); until(lambda: 'firefox: ended' in clean(v.text()), 40, 'Firefox is closed'); time.sleep(2); page('again'); v.type('hello'); until(lambda: typed() == 'hello', 10, 'started with web <address>, the page has the keyboard at once')
 v.quit(); print('ALL PASSED')
