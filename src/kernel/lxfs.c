@@ -15,10 +15,10 @@ typedef struct MemEnt { struct MemEnt *next; char *path, *link; Node *node; Pipe
  static const char *const memroot[] = { "/tmp", "/run", "/var/tmp", "/var/cache", "/dev/shm", "/etc/firefox", 0 };
 static int under(const char *p, const char *d) { size_t n = strlen(d); return !strncmp(p, d, n) && (!p[n] || p[n] == '/'); }
 static int below(const char *p, const char *d) { size_t n = strlen(d); return !strnicmp(p, d, n) && (!p[n] || p[n] == '/'); }      /* the disk does not tell .Discord from .discord */
-/* Firefox and Discord: of /home each sees its own folder, and what the owner of the PC lets it see (browser share). To it everything else is not there: above all not the other one's folder,
+/* Firefox, Discord and Steam: of /home each sees its own folder, and what the owner of the PC lets it see (browser share). To it everything else is not there: above all not the other one's folder,
  * with its passwords and sign-ins */
 static int hidden(const char *p) {
-    int v = cur ? job[cur->job].view : 0; if (!v || !below(p, "/home") || !p[5]) return 0; if (below(p, "/home/.discord")) return !(v & 4); if (below(p, "/home/.firefox")) return v >> 2 & 1; return (v & 3) != 3 && !((v & 3) == 1 && below(p, "/home/downloads"));
+    int v = cur ? job[cur->job].view : 0; if (!v || !below(p, "/home") || !p[5]) return 0; if (below(p, "/home/.discord")) return !(v & 4); if (below(p, "/home/.games")) return !(v & 8); if (below(p, "/home/.firefox")) return (v & 12) != 0; return (v & 3) != 3 && !((v & 3) == 1 && below(p, "/home/downloads"));
 }
 static int in_host(const char *p) { return (under(p, "/home") && !hidden(p)) || under(p, "/programs"); } static int in_home(const char *p) { return under(p, "/home") && !hidden(p) && !(cur && job[cur->job].view && below(p, "/home/programs")); }      /* where it may write. Firefox changes no programs */
 
@@ -205,7 +205,7 @@ static void look_at(Loc *l, const SqNode *dir, const char *name, int len) {
     else if (nspecial && rich(p) && (m = mem_at(p))) l->where = L_MEM, l->type = m->type, l->no = m->no, l->mtime = m->mtime, l->mode = m->mode ? m->mode & 07777 : 0755;
     else if (!strcmp(p, "/home")) l->where = L_HOME, l->type = 1, l->no = 2, l->mode = 0755;      /* it is on the way to every file of Firefox: nobody has to ask the disk */
     else if (in_host(p)) { l->where = L_HOME; if (stat_(p, &t)) { Node *n = open_home(p); l->type = t.type; l->size = n ? n->size : t.size; l->mtime = n && n->dirty ? n->mtime : t.mtime ? t.mtime : 1; l->no = 1ULL << 32 | crc32(0, p, strlen(p)); l->mode = 0755; } }
-    else { l->where = L_IMG; if (!dir) { if (sq_root(&l->sq, !cur || !job[cur->job].view)) l->type = 1; } else if (sq_find(dir, name, len, &l->sq)) l->type = l->sq.type; if (l->type) l->mode = l->sq.mode & 07777, l->size = l->type == 1 ? 4096 : l->sq.size, l->mtime = l->sq.mtime, l->no = l->sq.no; else if (!strcmp(p, "/")) l->type = 1, l->no = 1, l->mode = 0755; }
+    else { l->where = L_IMG; if (!dir) { if (sq_root(&l->sq, !cur || !job[cur->job].view || job[cur->job].view & 8)) l->type = 1; } else if (sq_find(dir, name, len, &l->sq)) l->type = l->sq.type; if (l->type) l->mode = l->sq.mode & 07777, l->size = l->type == 1 ? 4096 : l->sq.size, l->mtime = l->sq.mtime, l->no = l->sq.no; else if (!strcmp(p, "/")) l->type = 1, l->no = 1, l->mode = 0755; }
 }
 int lx_link(const Loc *l, char *o, int cap) { MemEnt *m; int i; if (l->type != 3) return -22; if (l->where == L_HOME) { St *s = *st_at(l->path); char t[1200], *k; if (!s || s->type != 3) return -2; if (!s->link) { if (s->size > 1023 || !(k = calloc(1, s->size + 1)) || !talk(O_READ, disk_(l->path, 1, t, sizeof t), 0, k, 0, s->size, 0)) return -5; s->link = k; } return snprintf(o, cap, "%s", s->link); }
     if (l->where == L_IMG) { SqNode s = l->sq; return sq_link(&s, o, cap); } if (l->where == L_MEM) { if (!(m = mem_at(l->path)) || !m->link) return -22; return snprintf(o, cap, "%s", m->link); } if (l->where == L_PROC) return procfs_link(l->path, o, cap); i = dev_of(l->path); if (i < 0) return -22; return devs[i].kind < 0 ? snprintf(o, cap, "/proc/self/fd") : snprintf(o, cap, "/proc/self/fd/%d", devs[i].kind); }

@@ -17,7 +17,7 @@ static const char *const tabs_[SEATS] = { "WEB", "STEAM", "DISCORD" }, *const na
 #define down downs[seat_]
 #define seen_it seens[seat_]
 static char shares[20] = "home"; static int firefox_, at_boot, patience, buttons, wheel_rest, percent, installing; static char note[300], version[40], doing[120], address[400];
-int gpu_on(void); static void ldraw(Rect v), sdraw(Rect v), ddraw(Rect v); static void lkey(Key k); extern int steam_on; int steam_there(void);      /* steam_on: the tab shows Steam, in the Linux of vm.c, for as long as that runs */
+int gpu_on(void); static void ldraw(Rect v), sdraw(Rect v), ddraw(Rect v); static void lkey(Key k); extern int steam_on, steam_direct; int steam_there(void);      /* steam_on: the tab shows Steam, in the Linux of vm.c, for as long as that runs; or, with steam_direct, as a program of sildenOS (fox.c) */
 void gpu_said(const char *s);
 static u64 waits; static int windows_, visible(void); int steam_test, steam_game; void tiles_game(int on); int tiles_big(void);          /* steam_game: the number of the game that runs */
 extern int locked; static int front(void) { DrawFn d; if (locked) return -1; d = sys.tabs[tile_front()].draw; return d == ldraw && firefox_ ? WEB_ : d == sdraw ? STEAM_ : d == ddraw ? DISCORD_ : -1; }      /* which of them has the keys */
@@ -141,7 +141,7 @@ void linux_said(const char *s) {
     else if (!strncmp(s, "version ", 8)) installing = 0, snprintf(version, sizeof version, "%s", s + 8);
     else if (!strncmp(s, "open ", 5) && seat_ == DISCORD_) { if ((!strncmp(s + 5, "https://", 8) || !strncmp(s + 5, "http://", 7)) && there_()) { int w = web_seat(WEB_); if (firefox_ && !version[0]) set_status(C_GW, "Discord wants to open a page in Firefox, which is not installed yet (F5)"); else firefox_open(s + 5); web_seat(w); } else klog("discord: an address was not opened\n"); }      /* a click on a link. Only from a window that somebody sees, and only pages */
     else if (!strcmp(s, "missing")) { version[0] = 0; if (!seat_ && !sys.readonly) remove_path(HAVE); }
-    else if (!strncmp(s, "progress ", 9)) { char *e; installing = seat_ != STEAM_; percent = (int)strtoul(s + 9, &e, 10); while (*e == ' ') e++; snprintf(doing, sizeof doing, "%s", e); if (seat_ == STEAM_ && !windows_) waits = ticks_ms(), seen_it = 0; }
+    else if (!strncmp(s, "progress ", 9)) { char *e; installing = seat_ != STEAM_ || steam_direct; percent = (int)strtoul(s + 9, &e, 10); while (*e == ' ') e++; snprintf(doing, sizeof doing, "%s", e); if (seat_ == STEAM_ && !steam_direct && !windows_) waits = ticks_ms(), seen_it = 0; }
     else if (!strncmp(s, "window ", 7) && seat_ == STEAM_) { windows_ = atoi(s + 7); waits = !windows_ && doing[0] ? ticks_ms() : 0; if (waits) seen_it = 0; else if (web_on() && visible()) seen_it = 1, pic_at = ticks_ms(); redraw(); }
     else if (!strncmp(s, "report ", 7)) { if (!strcmp(s + 7, "end")) reporting = 0; else if (reporting) printf(T_TEXT "%s\n", s + 7); }
     else if (!strncmp(s, "game ", 5)) { steam_game = seat_ == STEAM_ ? atoi(s + 5) : 0; klog("steam: game %d\n", steam_game); if (!gpu_on()) tiles_game(steam_game); redraw(); }      /* with the NVIDIA card its values in the top bar stay in sight */
@@ -159,7 +159,7 @@ static void draw_(Rect v) {
     if (web_on() && web_screen(&w, &h) && seen_it) { canvas_seat(seat_, v); if (!tiles_grabbed() && ticks_ms() - pic_at > 4000) if (w != (v.w * sys.fw & ~7) || h != v.h * sys.fh) web_resize(v.w * sys.fw, v.h * sys.fh); return; }
     fill(v, ' ', C_TEXT, C_BACK);
     if (web_on()) {
-        if (installing) { int bw = v.w < 90 ? v.w - 10 : 72, x = v.x + (v.w - bw) / 2, i; center(v, y, C_HI, seat_ ? "INSTALLING DISCORD" : "INSTALLING FIREFOX"); for (i = 0; i < bw; i++) put(x + i, y + 3, i < bw * percent / 100 ? 0x2588 : 0x2591, i < bw * percent / 100 ? C_TEXT : C_LINE, C_BACK); snprintf(t, sizeof t, "%d%%  %s", percent, doing); center(v, y + 5, C_TEXT, t); snprintf(t, sizeof t, "It goes on while you use other tabs. %s opens here when it is done.", NAME); center(v, y + 7, C_SUB, t); }
+        if (installing) { int bw = v.w < 90 ? v.w - 10 : 72, x = v.x + (v.w - bw) / 2, i; center(v, y, C_HI, seat_ == STEAM_ ? "INSTALLING STEAM" : seat_ ? "INSTALLING DISCORD" : "INSTALLING FIREFOX"); for (i = 0; i < bw; i++) put(x + i, y + 3, i < bw * percent / 100 ? 0x2588 : 0x2591, i < bw * percent / 100 ? C_TEXT : C_LINE, C_BACK); snprintf(t, sizeof t, "%d%%  %s", percent, doing); center(v, y + 5, C_TEXT, t); snprintf(t, sizeof t, "It goes on while you use other tabs. %s opens here when it is done.", NAME); center(v, y + 7, C_SUB, t); }
         else if (seat_ == STEAM_ && doing[0]) { int bw = v.w < 90 ? v.w - 10 : 72, x = v.x + (v.w - bw) / 2, i; center(v, y, C_HI, "STEAM IS STARTING"); if (percent) for (i = 0; i < bw; i++) put(x + i, y + 3, i < bw * percent / 100 ? 0x2588 : 0x2591, i < bw * percent / 100 ? C_TEXT : C_LINE, C_BACK); center(v, y + 5, C_TEXT, doing); center(v, y + 7, C_SUB, "The first time it fetches about 500 MB, which can take several minutes."); center(v, y + 8, C_SUB, "It goes on while you use other tabs. Its window opens here."); }
         else { snprintf(t, sizeof t, "%s is starting ...", NAME); center(v, y, C_TEXT, seat_ == STEAM_ && doing[0] ? doing : t); } return; }
     if (seat_ == STEAM_) { center(v, y, C_HI, "STEAM IS CLOSED"); return; }
@@ -202,7 +202,7 @@ static void tick_(void) {
     if (t_there && !here && run && !bye) { all_up(); if (buttons) press(0), web_input(1, 0, 0, 0); } if (here && !t_there && run) none_held(); t_there = here; if (here && run) held_check();
     if (seat_ == DISCORD_ && !run && t_was && version[0] && !web_ended()[0] && !note[0]) { bye = 0; discord_on = seen_it = t_was = t_there = buttons = percent = 0; memset(downs[seat_], 0, 256); drop_tab(ddraw); redraw(); return; }      /* it was closed: its tab goes. When something went wrong it stays, and says what */
     if (seat_ == DISCORD_ && run) title_look(), hidden_look(); else if (seat_ == DISCORD_) d_main = 0;
-    if (seat_ == STEAM_ && !run && t_was) { if (steam_game) steam_game = 0, tiles_game(0); steam_on = 0; bye = 0; seen_it = t_was = t_there = buttons = percent = 0; memset(downs[1], 0, 256); if (web_ended()[0]) klog("steam: %s\n", web_ended()); drop_tab(sdraw); redraw(); return; }
+    if (seat_ == STEAM_ && !run && t_was) { if (steam_game) steam_game = 0, tiles_game(0); bye = 0; seen_it = t_was = t_there = buttons = percent = 0; memset(downs[1], 0, 256); if (web_ended()[0]) klog("steam: %s\n", web_ended()); steam_on = steam_direct = 0; drop_tab(sdraw); redraw(); return; }
     if (run != t_was) { t_was = run; memset(downs[seat_], 0, 256); buttons = 0; t_linked = -1; if (!run) seen_it = 0; if (shown) redraw(); }
     if (run) { int on = net_online(); if (on != t_linked) { if (t_linked >= 0) web_say(on ? "online\n" : "offline\n"); t_linked = on; web_link(on); } }
     if (run && seen_it && clip_linux != clip_count) { clip_linux = clip_count; { int n; if (*clipboard() || clip_image(&n)) web_say("clip\n"); } }                /* copied in sildenOS: Firefox may paste it */
@@ -224,7 +224,7 @@ int web_seat(int k) {
     seat_ = k; return was;
 }
 void linux_tick(void) { int k, w = seat_; for (k = 0; k < SEATS; k++) web_seat(k), tick_(); web_seat(w); }
-void linux_clipped(void) { int w = web_seat(steam_on); clip_linux = clip_count; web_seat(w); }      /* the virtual machine has copied something */
+void linux_clipped(void) { int w = web_seat(steam_on && !steam_direct); clip_linux = clip_count; web_seat(w); }      /* the virtual machine has copied something */
 static void drop_tab(DrawFn d) { int i; for (i = 0; i < sys.ntabs; i++) if (sys.tabs[i].draw == d) { if (sys.tab == i) sys.tab = 0; else if (sys.tab > i && sys.tab != DESK2) sys.tab--; memmove(&sys.tabs[i], &sys.tabs[i + 1], (sys.ntabs - i - 1) * sizeof(Tab)); sys.ntabs--; break; } }
 /* ---- which browser ---- */
 size_t strcspn_(const char *s, const char *of);
@@ -267,7 +267,7 @@ void boot_wait(void) {
 void linux_hint(void) { if (skipped) set_status(C_GW, "The last start stopped while Firefox was starting, so it was left out now. F5 opens it; log last shows what happened"); if (!sys.installer && !sys.safemode && !chosen && exists("/system/linux/system.img") != 1) set_status(C_GW, "Firefox is not on this disk: start from the USB stick and type upgrade"); }
 int c_web(int c, char **v) { char b[400] = ""; int i, n = 0; for (i = 1; i < c && n < 380; i++) n += snprintf(b + n, sizeof b - n, i > 1 ? " %s" : "%s", v[i]); firefox_open(b); return 0; }
 static int report(void) {
-    char t[400]; u32 f; u64 t0; int vm = !web_direct(); if (!web_on()) { printf("%s is not running. %s\n", NAME, web_ended()); return 0; } printf("%s %s, a picture so far: %s\n", NAME, seat_ == STEAM_ ? "in its virtual machine" : version, seen_it ? "yes" : "no"); f = web_frames(); if (vm) vm_cores(0); t0 = ticks_ms(); while (ticks_ms() - t0 < 1000) getkey(20);
+    char t[400]; u32 f; u64 t0; int vm = !web_direct(); if (!web_on()) { printf("%s is not running. %s\n", NAME, web_ended()); return 0; } printf("%s %s, a picture so far: %s\n", NAME, seat_ == STEAM_ && vm ? "in its virtual machine" : version, seen_it ? "yes" : "no"); f = web_frames(); if (vm) vm_cores(0); t0 = ticks_ms(); while (ticks_ms() - t0 < 1000) getkey(20);
     t[0] = 0; if (vm) vmdev_state(t, sizeof t); printf("pictures: %u, %u in the last second;%s\n", web_frames(), web_frames() - f, *t ? t : " nothing waits"); if (vm) { void vm_late(char *, int); char u[600]; vm_cores(1); vm_pace(t, sizeof t); printf("when you last looked: %s\n", t); vm_late(u, sizeof u); printf("sleeping cores: %s\n", u); } { char u[600]; linux_keys(u, 300); printf("last keys, ms down + until Linux took it + until the next picture: %s\n", u); } { void steps_line(char *o, int n), clocks_line(char *o, int n), audio_line(char *o, int n), power_show(void); char u[600]; steps_line(u, sizeof u); printf("longest steps of the main core: %s\n", u); audio_line(u, sizeof u); printf("sound: %s\n", u); clocks_line(u, sizeof u); printf("clocks of the cores: %s\n", u); printf("%d\xc2\xb0""C\n", temperature(0)); power_show(); } reporting = 1; web_say("report\n"); t0 = ticks_ms(); while (reporting && web_on() && ticks_ms() - t0 < 12000) getkey(20);
     if (reporting) { reporting = 0; printf(T_BAD "It does not answer: it stands still." T_TEXT "\n"); if (vm) vm_cores(1); } printf("A photo of this helps to find out why something hangs.\n"); return 0;
 }
@@ -293,14 +293,25 @@ int c_browser(int c, char **v) {
 static u64 games_size(void) { EFI_FILE *f = file_open(GAMES, 0); u64 s = 0; if (f) { if (EFI_ERR(f->SetPosition(f, ~(u64)0)) || EFI_ERR(f->GetPosition(f, &s))) s = 0; f->Close(f); } return s; }
 int gpu_install(void);
 static int yes(const char *q) { char *a = read_line(q); return *a == 'y' || *a == 'Y'; }
+/* Steam without the virtual machine, as Firefox and Discord run: for trying it out. It has a folder of its own, and shares nothing with the other one */
+static int steam_plain(const char *x) {
+    char why[300] = ""; int w, ok; static const char there[] = "/home/.games/steam/.local/share/Steam/steamrt64/steam";
+    if (*x && strcmp(x, "install") && strcmp(x, "remove")) { printf("usage: steam direct [install | remove]\n"); return 1; } if (steam_on && steam_direct && !*x) { go_tab("STEAM"); redraw(); return 0; }
+    if (steam_on) { printf("Close it first: " T_HI "steam close" T_TEXT "\n"); return 1; } if (sys.installer || sys.readonly) { printf("Steam needs an installed sildenOS.\n"); return 1; }
+    if (!strcmp(x, "remove")) { if (exists("/home/.games/steam") != 2) { printf("It is not installed.\n"); return 0; } if (!yes(T_HI "Remove Steam, its games and its sign-in from /home/.games? (y/n) ")) { printf("Nothing was changed.\n"); return 0; } printf("One moment ...\n"); redraw(); ok = remove_path("/home/.games/steam"); printf(ok ? "It is removed.\n" : T_BAD "That did not work." T_TEXT "\n"); fs_stat(); return !ok; }
+    if (exists("/system/linux/games.img") != 1) { printf("/system/linux/games.img is not on this disk. It has the X server and the graphics that Steam needs (linux/games.sh makes it).\n"); return 1; }
+    w = web_seat(0); ok = web_on() && !web_direct(); web_seat(w); if (ok) { printf("Firefox runs in the virtual machine. Close it first: " T_HI "browser close" T_TEXT "\n"); return 1; }
+    w = web_seat(STEAM_); steam_on = steam_direct = 1; ok = web_able(why, sizeof why); if (ok) { waits = 0; windows_ = 0; doing[0] = address[0] = 0; bye = 0; again = 0; t_was = 0; steam_test = 0; add_tab("STEAM", sdraw, skey); go_tab("STEAM"); begin(exists(there) != 1); if (!(ok = web_on())) snprintf(why, sizeof why, "%s", note), drop_tab(sdraw), go_tab("TERMINAL"); }
+    if (!ok) steam_on = steam_direct = 0, printf("Steam cannot run: %s\n", why); web_seat(w); redraw(); return !ok;
+}
 int c_steam(int c, char **v) {
-    int steam_get(void), i; static const char *const tests[] = { "test", "proton", "game", "slow", "trace" }; const char *x = c > 1 ? v[1] : ""; char why[300]; u64 g;
+    int steam_get(void), i; static const char *const tests[] = { "test", "proton", "game", "slow", "trace" }; const char *x = c > 1 ? v[1] : ""; char why[300]; u64 g; if (!strcmp(x, "direct")) return steam_plain(c > 2 ? v[2] : "");
     if (!strcmp(x, "close")) { if (!steam_on) { printf("Steam is not running.\n"); return 1; } { int w = web_seat(1); close_(); web_seat(w); } return 0; }
     if (!strcmp(x, "report")) { if (!steam_on) { printf("Steam is not running. %s\n", linux_ended()); return 0; } { int w = web_seat(1), r = report(); web_seat(w); return r; } }
     if (!strcmp(x, "remove")) { if (steam_on) { printf("Close it first: " T_HI "steam close" T_TEXT "\n"); return 1; } g = games_size(); if (!steam_there() && !g) { printf("Steam is not installed.\n"); return 0; }
         if (steam_there()) { if (!yes(T_HI "Remove Steam from this PC? (y/n) ")) { printf("Nothing was changed.\n"); return 0; } remove_path("/system/linux/steam.img"); remove_path("/system/linux/steam.id"); remove_path("/home/.steam/linux.img"); remove_path("/home/.steam/linux.id"); printf("Steam is removed.\n"); }
         if (g) { snprintf(why, sizeof why, T_HI "Delete the games, saved games and sign-in in /home/.steam too (%d.%d GB)? They cannot be brought back. (y/n) ", (int)(g >> 30), (int)((g >> 20 & 1023) * 10 >> 10)); if (yes(why)) remove_path("/system/linux/nvidia.ok"), printf(remove_path(GAMES) ? "They are deleted.\n" : T_BAD "That did not work." T_TEXT "\n"); else printf("They stay, for the next " T_HI "steam install" T_TEXT ".\n"); } fs_stat(); return 0; }
-    for (i = 5; i && strcmp(x, tests[i - 1]); i--); if (*x && !i && strcmp(x, "install")) { printf("usage: steam [install | install nvidia | close | remove | report | test | trace]\n"); return 1; } if (steam_on) { go_tab("STEAM"); redraw(); return 0; }
+    for (i = 5; i && strcmp(x, tests[i - 1]); i--); if (*x && !i && strcmp(x, "install")) { printf("usage: steam [install | install nvidia | close | remove | report | test | trace | direct]\n"); return 1; } if (steam_on) { go_tab("STEAM"); redraw(); return 0; }
     if (sys.installer || sys.readonly) { printf("Steam needs an installed sildenOS.\n"); return 1; } if (!vm_able(why, sizeof why)) { printf("Steam cannot run on this PC: %s.\n", why); return 1; }
     if (*x == 'i' && c > 2 && !strcmp(v[2], "nvidia")) return gpu_install();
     if (*x == 'i') { if (!steam_get()) return 1; if (steam_there()) printf(T_OK "Steam is ready to start." T_TEXT " Type " T_HI "steam" T_TEXT ". The first time it is fetched from Valve (about 500 MB), which takes a few minutes.\n"); return 0; }
