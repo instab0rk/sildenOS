@@ -241,6 +241,7 @@ void wl_gone(Wl *c) {
 }
 void wl_start(int w, int h, int mhz, const char *keymap) { hz_ = mhz; free(keymap_); keymap_ = strdup(keymap); wl_w = w; wl_h = h; wl_pic = calloc((size_t)w * h, 4); dy0 = dy1 = 0; ntop = 0; px_ = py_ = -1; nheld = 0; active = 1; mods = 0; locked_ = 16; memset(kdown, 0, sizeof kdown); }
 void wl_stop(void) { int i; for (i = 0; i < 32; i++) if (cl[i]) wl_gone(cl[i]); for (i = 0; i < 8; i++) if (giving[i].o) wlx_put(giving[i].o), free(giving[i].d), giving[i].o = 0; if (taking.o) wlx_put(taking.o), free(taking.d), memset(&taking, 0, sizeof taking); free(wl_pic); wl_pic = 0; wl_w = wl_h = 0; }
+void wl_rate(int mhz) { hz_ = mhz; }                                           /* another screen, before wl_resize() tells it */
 void wl_resize(int w, int h) {
     u32 *p = calloc((size_t)w * h, 4), *o = wl_pic; int i, k; Box b; if (!p) return; if ((w == wl_w && h == wl_h) || !wl_pic) { free(p); return; } wl_pic = p; wl_w = w; wl_h = h; free(o);
     for (k = 0; k < 32; k++) if (cl[k]) for (i = 0; i < cl[k]->n; i++) if (cl[k]->o[i] && cl[k]->o[i]->kind == O_OUTPUT) ev(cl[k], i, 1, "uuuu", 3, w, h, hz_), ev(cl[k], i, 2, ""); for (i = 0; i < ntop; i++) configure(top[i]), place_dialog(top[i]); b.x = b.y = 0; b.w = w; b.h = h; compose(b);

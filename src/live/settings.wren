@@ -616,15 +616,21 @@ class ScreensWindow is Window {
       if (now[6] > now[2] + 15) t = t + (t == "" ? "can do " : ", can do ") + ScreensWindow.hertz(now[6])
       Screen.text(e, y, Color.sub, node, Text.cut(t, x + w - 6 - e))
     }
+    if (Screens.fit(i) >= 0) {
+      var f = p == null ? Screens.fit(i) : p[3]
+      if ((p == null ? now[0] : p[0]) != now[4] || (p == null ? now[1] : p[1]) != now[5]) e = button("fit %(i)", row, e, y, "◄ %(["BARS", "FILL", "1:1"][f]) ►", p != null)
+    }
     if (p != null) button("use %(i)", row, e, y, "USE IT", false)
   }
   // the next size or rate, d: 1 or -1
   turnOver(what, d) {
     var i = Num.fromString(what[-1])
     var now = Screens.now(i)
-    var p = _pick[i] == null ? [now[0], now[1], now[3] == 2 ? now[2] : 0] : _pick[i]
+    var p = _pick[i] == null ? [now[0], now[1], now[3] == 2 ? now[2] : 0, Screens.fit(i)] : _pick[i]
     _note = ""
-    if (what.startsWith("size")) {
+    if (what.startsWith("fit")) {
+      _pick[i] = [p[0], p[1], p[2], (p[3] + d) % 3]
+    } else if (what.startsWith("size")) {
       var all = Screens.sizes(i)
       if (all.count < 2) {
         _note = "This screen has no other size here"
@@ -636,7 +642,7 @@ class ScreensWindow is Window {
       }
       var n = all[(at + d) % all.count]
       var rates = now[3] == 2 ? Screens.rates(i, n[0], n[1]) : []
-      _pick[i] = [n[0], n[1], rates.count > 0 ? rates[0] : 0]
+      _pick[i] = [n[0], n[1], rates.count > 0 ? rates[0] : 0, p[3]]
     } else {
       var rates = Screens.rates(i, p[0], p[1])
       if (rates.count < 2) {
@@ -647,14 +653,14 @@ class ScreensWindow is Window {
       for (k in 0...rates.count) {
         if ((rates[k] - p[2]).abs < 5) at = k
       }
-      _pick[i] = [p[0], p[1], rates[(at + d) % rates.count]]
+      _pick[i] = [p[0], p[1], rates[(at + d) % rates.count], p[3]]
     }
-    if (_pick[i][0] == now[0] && _pick[i][1] == now[1] && (now[3] < 2 || (_pick[i][2] - now[2]).abs < 5)) _pick[i] = null
+    if (_pick[i][0] == now[0] && _pick[i][1] == now[1] && (now[3] < 2 || (_pick[i][2] - now[2]).abs < 5) && _pick[i][3] == Screens.fit(i)) _pick[i] = null
   }
   // something else is on the screens now; it goes back by itself unless somebody says that it is good
   ask(undo) {
     _undo = undo
-    _until = Sys.ticks + 12000
+    _until = Sys.ticks + (Screens.fit(0) >= 0 ? 15000 : 12000)
     _sel = 1
     Windows.open("screens", "again")
     tick()
@@ -668,7 +674,7 @@ class ScreensWindow is Window {
   }
   draw(view) {
     var node = Color.node
-    var w = (Screen.cols - 2).min(66)
+    var w = (Screen.cols - 2).min(Screens.fit(0) >= 0 ? 74 : 66)
     var count = Screens.all.count
     var two = count > 1
     var more = (count - 2).max(0)
@@ -713,6 +719,7 @@ class ScreensWindow is Window {
       var n = Screens.now(Num.fromString(_items[_sel][0][-1]))
       help = "←→ another one, then USE IT. Made for %(n[4])x%(n[5])"
     }
+    if (_items[_sel][0].startsWith("fit")) help = "←→ BARS: its shape is kept, FILL: the whole screen, 1:1: its real size"
     Screen.text(x, y + 2, _note != "" ? Color.gw : Color.sub, node, Text.cut(_note != "" ? _note : help, w - 6))
     Screen.text(x, y + 3, Color.sub, node, Text.cut(two && Screens.split ? "Start+Tab: the other screen   Start+O: changes them over" : "Tab: next   Enter: use it   Esc: close", w - 6))
   }
@@ -759,7 +766,7 @@ class ScreensWindow is Window {
       Sys.log("screens: kept")
     } else if (what == "back") {
       back()
-    } else if (what.startsWith("size") || what.startsWith("rate")) {
+    } else if (what.startsWith("size") || what.startsWith("rate") || what.startsWith("fit")) {
       turnOver(what, 1)
     } else if (what.startsWith("use")) {
       var i = Num.fromString(what[-1])
@@ -767,11 +774,12 @@ class ScreensWindow is Window {
       var now = Screens.now(i)
       _pick = List.filled(5, null)
       Sys.log("screens: %(i) to %(p[0])x%(p[1]), %(p[2])")
-      if (!Screens.use(i, p[0], p[1], p[2])) {
+      var fit = Screens.fit(i)
+      if (!Screens.use(i, p[0], p[1], p[2], p[3])) {
         _note = "This screen does not take %(p[0])x%(p[1])"
         return
       }
-      ask(Fn.new { Screens.use(i, now[0], now[1], now[2]) })
+      ask(Fn.new { Screens.use(i, now[0], now[1], now[2], fit) })
     } else if (what != "picture" && what != Screens.shows) {
       var was = [Screens.shows, Screens.first]
       Sys.log("screens: shows " + ({ "both": "the same", "only": "monitor" }[what] || what))
@@ -841,7 +849,7 @@ class ScreensWindow is Window {
       return false
     } else if (_sel == 0) {
       if (Screens.at(1) != null) _picture.push(arrow) else if (k.name == "down") _sel = 1
-    } else if ((k.name == "left" || k.name == "right") && (_items[_sel][0].startsWith("size") || _items[_sel][0].startsWith("rate"))) {
+    } else if ((k.name == "left" || k.name == "right") && (_items[_sel][0].startsWith("size") || _items[_sel][0].startsWith("rate") || _items[_sel][0].startsWith("fit"))) {
       turnOver(_items[_sel][0], k.name == "left" ? -1 : 1)
     } else if (k.name == "left" || k.name == "right") {
       var i = _sel + (k.name == "left" ? -1 : 1)

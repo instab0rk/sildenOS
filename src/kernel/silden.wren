@@ -841,6 +841,8 @@ class Screens {
   foreign static sizes(i)                            // [[width, height], ...], the largest first
   foreign static rates(i, w, h)                      // pictures a second * 10 that the monitor lists for a size
   foreign static use(i, w, h, rate)
+  foreign static fit(i)                              // how a smaller size is shown: 0 with black bars, 1 over the whole screen, 2 as it is; -1: that cannot be chosen (only on the graphics card's own screens)
+  foreign static use(i, w, h, rate, how)
   foreign static desktop                             // no laptop: all screens are monitors
 }
 

@@ -136,6 +136,7 @@ static void m_mode(WrenVM *vm) { wrenSetSlotBool(vm, 0, set_resolution(NUM(1), N
 static void m_now(WrenVM *vm) { int a[7], i, c = screen_now(NUM(1), &a[0], &a[1], &a[2], &a[4], &a[5], &a[6]); if (!a[0]) { wrenSetSlotNull(vm, 0); return; } a[3] = c; list(vm); for (i = 0; i < 7; i++) num(vm, a[i]); }
 static void m_sizes(WrenVM *vm) { static int o[80]; int i, k, n = screen_sizes(NUM(1), o, 40); list(vm); for (i = 0; i < n; i++) { wrenSetSlotNewList(vm, 2); for (k = 0; k < 2; k++) { wrenSetSlotDouble(vm, 1, o[i * 2 + k]); wrenInsertInList(vm, 2, -1, 1); } wrenInsertInList(vm, 0, -1, 2); } }
 static void m_rates(WrenVM *vm) { int o[32], i, n = screen_rates(NUM(1), NUM(2), NUM(3), o, 32); list(vm); for (i = 0; i < n; i++) num(vm, o[i]); }
+int screen_fit(int i), screen_use_as(int i, int w, int h, int hz, int fit); static void m_fit(WrenVM *vm) { wrenSetSlotDouble(vm, 0, screen_fit(NUM(1))); } static void m_useas(WrenVM *vm) { wrenSetSlotBool(vm, 0, screen_use_as(NUM(1), NUM(2), NUM(3), NUM(4), NUM(5)) != 0); }
 static void m_use(WrenVM *vm) { wrenSetSlotBool(vm, 0, screen_use(NUM(1), NUM(2), NUM(3), NUM(4)) != 0); } static void m_desk(WrenVM *vm) { wrenSetSlotBool(vm, 0, pc_kind() == 2); }
 /* drives.c and zip.c */
 int drive_get(int i, char *name, u64 *size, u64 *free_, int *ex, int *ro); const char *drive_eject(const char *name); int job_add(int what, const char **from, int n, const char *to); int job_on(void); void job_stop(void); const char *job_line(char *o, int n); const char *job_last(int *ok, const char **made); extern int job_count; char *zip_list(const char *path, int most, char *err, int en); void unzip_place(const char *zip, char *to, int n); int path_ro(const char *p);
@@ -155,7 +156,7 @@ static void v_ways(WrenVM *vm) { char id[48], n[64]; int i, w; list(vm); for (i 
 static const struct { const char *cls, *sig; Fn fn; } binds[] = {
     { "Devices", "at(_)", v_at }, { "Devices", "outputs", v_ways },
     { "File", "rename(_,_)", f_rename }, { "Drives", "list", d_list }, { "Drives", "eject(_)", d_eject }, { "Jobs", "copy(_,_,_)", j_copy }, { "Jobs", "zip(_,_)", j_zip }, { "Jobs", "unzip(_,_)", j_unzip }, { "Jobs", "line", j_line }, { "Jobs", "busy", j_on }, { "Jobs", "stop()", j_stop }, { "Jobs", "count", j_count }, { "Jobs", "last", j_last }, { "Jobs", "zipList(_,_)", z_list }, { "Jobs", "zipFolder(_)", z_place }, { "Jobs", "readOnly(_)", z_ro },
-    { "Screens", "now(_)", m_now }, { "Screens", "sizes(_)", m_sizes }, { "Screens", "rates(_,_,_)", m_rates }, { "Screens", "use(_,_,_,_)", m_use }, { "Screens", "desktop", m_desk },
+    { "Screens", "now(_)", m_now }, { "Screens", "sizes(_)", m_sizes }, { "Screens", "rates(_,_,_)", m_rates }, { "Screens", "use(_,_,_,_)", m_use }, { "Screens", "desktop", m_desk }, { "Screens", "fit(_)", m_fit }, { "Screens", "use(_,_,_,_,_)", m_useas },
     { "Windows", "add(_,_,_)", w_add }, { "Windows", "open(_,_)", w_open }, { "Windows", "close()", w_close }, { "Windows", "current", w_name }, { "Windows", "column(_)", w_bar },
     { "Later", "run(_)", o_run }, { "Later", "show(_)", o_show }, { "Setting", "get_(_)", o_get }, { "Setting", "change(_,_)", o_set }, { "Setting", "change(_)", o_page }, { "Setting", "answer", o_answer },
     { "Notes", "list", n_list }, { "Notes", "seen()", n_seen }, { "Notes", "open(_)", n_open }, { "Notes", "send(_,_,_,_)", n_send },
