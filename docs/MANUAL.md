@@ -1220,6 +1220,10 @@ mice), `keyboard usb own` takes them back. A PC
 that starts fast may leave its USB ports asleep; they are woken behind the splash screen, and left alone after a start that stopped there. The installer and safe mode always use the firmware's: there the key next to Z types `'` and `*`, so use
 AltGr+, and AltGr+. for `<` and `>`. Keys for the volume on a USB keyboard, and tablets, do not work yet. Test: `tests/vm/usb.py`.
 
+Receivers of mice and game controllers are often a keyboard too, and some send their reports in a way of their own although the simple one was asked for: the device's description says how to read them. A Shift, Ctrl, Alt or
+Start key that one device holds for 20 seconds no longer counts once you type on another; `log usb` says which device it was, and `keyboard` which one holds such a key now. If typing goes wrong, press and let go Shift, Ctrl, Alt,
+AltGr and Start once each. Test: `tests/vm/keypad.py` (needs a QEMU with usb-redir).
+
 ## Making a release
 
 1. Write what is new in `CHANGES.md` (a new first part, `## 1.19`) and put the same number in `src/kernel/kernel.h` and `src/boot/loader.c`.
