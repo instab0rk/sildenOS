@@ -63,7 +63,8 @@ static int card_work(void *a) { int r; cr3_set(cr3_()); r = N.d->look(&J.c, &J.s
 
 /* ---- the guard's core ---- */
 static void ask_end(const char *why) { if (!J.want) { J.why = why; J.want = 1; klog("nvidia: the end is asked for: %s\n", why); } }
-static void cut_off(const char *why) { u64 t = ticks_ms(); if (J.cut) return; J.cut = 1; J.why = why; J.want = 1; klog("nvidia: THE CARD IS CUT OFF: %s\n", why); pass_quiet(); klog("nvidia: it reaches nothing any more, after %d ms\n", (int)(ticks_ms() - t)); }
+int xchg_(volatile int *p, int v);      /* the main core may see it in the same moment as the guard */
+static void cut_off(const char *why) { u64 t = ticks_ms(); if (xchg_(&J.cut, 1)) return; J.why = why; J.want = 1; klog("nvidia: THE CARD IS CUT OFF: %s\n", why); pass_quiet(); klog("nvidia: it reaches nothing any more, after %d ms\n", (int)(ticks_ms() - t)); }
 static int guard(void *a) {
     u64 t0 = ticks_ms(), since = t0, asked = 0, good = 0, t, w, x; int was = N_IDLE, s; u32 n = 0; J.main = t0; J.core = thread_id();
     for (;; udelay(10000)) { J.beat = t = ticks_ms(); if (J.over) return 0; if (!J.run || J.cut) continue; s = J.s.step; if (s != was) was = s, since = t; if (J.want && !asked) asked = t;
@@ -92,7 +93,7 @@ static int start_(int how, const char *play, int secs, int really, Show *show, c
 /* the main core lives. If sildenOS hangs for good, the guard ends the card, and then the firmware restarts the PC */
 void nv_beat(void) { u64 t; if (!J.live) return; J.main = t = ticks_ms(); if (J.real && t - J.dog > 5000) J.dog = t, BS->SetWatchdogTimer(60, 0x10002, 0, 0); }
 static int step_(void) {
-    u64 t = ticks_ms(); nv_beat(); pass_poll(); if (t > J.beat && t - J.beat > 3000 && !J.cut) cut_off("the guard itself stands still"); if (J.id < 0 || task_done(J.id)) return 0; if (J.cut) { if (!J.cut_at) J.cut_at = t; if (t - J.cut_at > 3000) { J.stands = 1; return 0; } } return 1; }
+    u64 t = ticks_ms(); nv_beat(); pass_poll(); if (t > J.beat && t - J.beat > 3000 && !J.cut) cut_off("the guard itself stands still"); if (J.id < 0) return 0; if (task_done(J.id)) { if (!J.done) cut_off("NVIDIA's driver has crashed"); return 0; } if (J.cut) { if (!J.cut_at) J.cut_at = t; if (t - J.cut_at > 3000) { J.stands = 1; return 0; } } return 1; }
 /* say: how it went, for people. 1: the card was given back */
 static int finish_(char *say, int n) {
     int k, clean, fine; u64 t; if (J.id >= 0) { if (J.stands) task_stop(J.id); k = task_join(J.id); if (k == -1000) broken = 1; } else k = 1; J.result = k; if (J.dog) BS->SetWatchdogTimer(0, 0, 0, 0); if (J.stands || !J.done) broken = 1; J.over = 1; for (t = ticks_ms(); !task_done(J.guard) && ticks_ms() - t < 2000;) BS->Stall(1000); if (task_done(J.guard)) task_join(J.guard); else task_stop(J.guard);
