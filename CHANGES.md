@@ -1,5 +1,10 @@
 # What is new
 
+## 2.06
+- **Typing stopped on every keyboard, until a restart.** Receivers of mice and game controllers often say that they are a keyboard too. sildenOS asks each of them for the simplest kind of report, and took for granted that it gets that. One that sends another kind could be read as Shift, Ctrl, Alt or the Start key, held down for good, also on the real keyboard. Now the device's own description decides. Shown with a pretended receiver; which device it was on a real PC, if it was this, is not known yet.
+- **A key such as Shift that another device holds for 20 seconds** no longer counts once you type on your keyboard. `log usb` names the device.
+- `keyboard` shows which device holds such a key, and `log usb` how many reports a device had sent when it was pulled out.
+
 ## 2.05
 - **The first look at a real GeForce RTX 5080 worked**: NVIDIA's driver started on it, and its values came each second (35 degrees, 17 W, the fans standing still). Only its end was not proper: the driver was never taken out, because Steam's Linux has no `rmmod`, and the PC was switched off, as it should be then. Now the kernel is asked directly, and it is tried for 25 seconds when something still has the card.
 - The same for `awk`, which would have been missed when Steam gets the card: `/dev/nvidia-uvm` was not made.
