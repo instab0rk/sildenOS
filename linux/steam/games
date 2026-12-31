@@ -59,7 +59,7 @@ def end(root):
     for w in prop(root, '_NET_CLIENT_LIST'):
         if w in own and atom('WM_DELETE_WINDOW') in prop(w, 'WM_PROTOCOLS'): m = Message(type=33, window=w, message_type=atom('WM_PROTOCOLS'), format=32); m.l[0] = atom('WM_DELETE_WINDOW'); X.XSendEvent(D, w, 0, 0, C.byref(m)); X.XSync(D, 0); n += 1
     say(f'the game is asked to end, {n} windows'); n or kill(signal.SIGTERM)
-LOG = os.path.expanduser('~/.local/share/Steam/logs/console-linux.txt'); size = lambda: os.path.getsize(LOG) if os.path.exists(LOG) else 0; began = at = shown = 0
+LOGS = [os.path.expanduser(p) for p in ('~/steam.log', '~/.local/share/Steam/logs/console-linux.txt')]; size = lambda: [str(os.path.getsize(p) if os.path.exists(p) else 0) for p in LOGS]; began = at = shown = 0
 own = []; was = gone = 0; seen = main = False; done = set(); late = {}; D = X.XOpenDisplay(None); root = X.XDefaultRootWindow(D)
 while True:
     if not main:                                                    # is there a window of Steam's yet? Until its real one is there, sildenOS says how far it is (progress)
@@ -68,7 +68,7 @@ while True:
         if main: open('/run/user/1000/steam-window', 'w').close()
     g = game()
     gone = 0 if g else gone + 1                                     # Steam prepares some games first, in the same way: the end of something without a window counts after 6 s
-    if g != was and (g or own or gone > 15): say(f'@game {g}'); began and not g and not shown and (say(f'game {was} has ended after {int(time.time() - began)} s and never had a window'), subprocess.Popen(['python3', '/silden/why', str(was), str(at)])); began, at, shown = (time.time(), size(), 0) if g else (0, 0, 0); was = g; done = set(); own = []; late.clear()
+    if g != was and (g or own or gone > 15): say(f'@game {g}'); began and not g and not shown and (say(f'game {was} has ended after {int(time.time() - began)} s and never had a window'), subprocess.Popen(['python3', '/silden/why', str(was), *at])); began, at, shown = (time.time(), size(), 0) if g else (0, 0, 0); was = g; done = set(); own = []; late.clear()
     if g: fill(root, done); shown = shown or len(own)
     s = wish()
     if g and s == 'endgame': end(root)

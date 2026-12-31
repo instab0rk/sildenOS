@@ -20,5 +20,5 @@ for d in $U $W; do ldconfig -n $d; ln -s ../libnvidia-allocator.so.1 $d/gbm/nvid
 mv nvidia-smi nvidia-persistenced $T/usr/bin/; mv firmware/*.bin $T/usr/lib/firmware/nvidia/$V/; mv nvidia_icd.json $T/usr/share/vulkan/icd.d/; mv nvidia_layers.json $T/usr/share/vulkan/implicit_layer.d/; mv 10_nvidia.json $T/usr/share/glvnd/egl_vendor.d/; mv {09_nvidia_wayland2,10_nvidia_wayland,15_nvidia_gbm,20_nvidia_x*}.json $T/usr/share/egl/egl_external_platform.d/ 2>/dev/null
 mv LICENSE $T/usr/share/doc/nvidia/; mv nvidia-application-profiles-* $T/usr/share/nvidia/ 2>/dev/null
 for f in $T/usr/bin/nvidia-smi $U/libnvidia-ml.so.1 $U/libGLX_nvidia.so.0 $W/libGLX_nvidia.so.0 $U/libnvidia-glcore.so.$V $T/usr/lib/firmware/nvidia/$V/gsp_ga10x.bin $T/usr/share/vulkan/icd.d/nvidia_icd.json $T/usr/share/doc/nvidia/LICENSE; do [ -e $f ] || no "${f#$T} is missing in it"; done
-chown -R 0:0 $T; cd /home/.nvidia; rm -rf "$V"; mkdir "$V"; mv $T "$V/tree"; rm -rf new run tmp; sync; : > "$V/complete"; sync; for d in */; do [ "$d" = "$V/" ] || rm -rf "$d"; done
+chown -R 0:0 $T; chmod -R a+rX $T; cd /home/.nvidia; rm -rf "$V"; mkdir "$V"; mv $T "$V/tree"; rm -rf new run tmp; sync; : > "$V/complete"; sync; for d in */; do [ "$d" = "$V/" ] || rm -rf "$d"; done
 echo "$(du -sm $V | cut -f1) MB, $(find $V -type f | wc -l) files"; cd /; echo "@gpu $K installed $V"; sleep .5; exit 42

@@ -16,6 +16,8 @@ if [ "$pretend" ]; then : > /dev/nvidia0; chmod 666 /dev/nvidia0; export SMI=$G/
 else
   export SMI=/usr/bin/nvidia-smi; [ -x $SMI ] || no "NVIDIA's files are not there: steam install nvidia"
   ldconfig 2>/dev/null
+  # some of NVIDIA's files come so that only root may read them. Proton copies them for every game, as the ordinary user, and breaks off when it may not
+  find /usr/lib/x86_64-linux-gnu/nvidia /usr/lib/i386-linux-gnu/nvidia /usr/share/nvidia ! -type l ! -perm -004 -exec chmod a+rX {} + 2>/dev/null; echo "for Proton: $(find /usr/lib/x86_64-linux-gnu/nvidia -name '*.dll' -perm -004 | wc -l) of $(find /usr/lib/x86_64-linux-gnu/nvidia -name '*.dll' | wc -l) files of NVIDIA's can be read"
   # nvidia-drm without modeset: sildenOS draws the screen, and the monitor on the card stays dark
   mods="nvidia"; [ "$mode" = steam ] && mods="nvidia nvidia-uvm nvidia-modeset nvidia-drm"
   for m in $mods; do python3 -IS - $G/$m.ko $([ $m = nvidia-drm ] && echo modeset=0 fbdev=0) <<'P' || { dmesg | grep -i "nvrm\|nvidia" | tail -8; no "NVIDIA's driver does not start ($m)"; }
