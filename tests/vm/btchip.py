@@ -41,7 +41,7 @@ class Chip:
         caps = 1 << 1 | 1 << 4 | 1 << 5 | 1 << 6                               # device version, packet sizes, 64 bits ids, 32 bits lengths
         s.out(0, 0, b'paper chip'.ljust(64, b'\0') + struct.pack('<I', caps))
         t, l, i = struct.unpack('<III', s.rd(12)); theirs = struct.unpack('<I', s.rd(l)[64:68])[0]; s.w64 = theirs >> 5 & 1
-        fast, ty, mx, cl = s.usb(); iv = [0] * 32; inf = [0] * 32; iv[17] = 1
+        fast, ty, mx, cl = s.usb(); iv = [1] * 32; inf = [0] * 32
         s.out(4, 0, struct.pack('<I32B32B32B32B', 1, *([0] * 32), *([cl[0]] + [0] * 31), *([cl[1]] + [0] * 31), *([cl[2]] + [0] * 31)))
         s.out(5, 0, bytes(ty) + bytes(iv) + bytes(inf) + struct.pack('<32H', *mx)); s.out(1, 0, struct.pack('<BBBBHHH', fast, *cl, s.vid, s.pid, 0x100))
         while True:

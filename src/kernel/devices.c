@@ -2,6 +2,7 @@
  * What is switched off stays off after a restart: /system/devices.cfg has a line for each. Safe mode and the installer do not read that file, so nobody can lock themselves out.
  * Some devices have had a switch for long (Wi-Fi, Bluetooth, touchpad, screens, drives); then the same command is used here, and that one remembers it. */
 #include "kernel.h"
+#include "usb.h"
 enum { OUT, IN, TOOTH, NET, KEYB, SCREEN, CAMERA, DRIVE, USB, KINDS }; static const char *const kinds[] = { "SOUND OUT", "SOUND IN", "BLUETOOTH", "NETWORK", "KEYBOARD, MOUSE, TOUCH", "SCREENS", "CAMERA", "DRIVES", "OTHER THINGS ON USB" };
 typedef struct { int kind, sw, use; char id[48], name[48], state[80]; } Dev; static Dev dev[72]; static int ndev; static u64 made;      /* sw: 0 has no switch, 1 on, 2 off. use: 1 the sound can go there, 2 it goes there */
 int mic_use(int way), mic_state(void), mic_choose(const char *id, char *say); void mic_again(void); int audio_way(int i, char *id, char *name, int *what), audio_choose(const char *id, char *say); void audio_reopen(void), audio_look(void); int bt_device(int i, char *name, char *id, int *kind), bt_switch(int i, int on); int kbd_own(void); extern int kbd_mute, touch_off; const char *kbd_aux_name(void);
@@ -26,9 +27,11 @@ static int mark(const char *id, const char *name, int on, int really) {      /* 
 /* ---- keyboards and touch: they are left alone rather than stopped, so they are back at once ---- */
 /* the name of the device that part i belongs to: usb:maker:model:k when there are keys on it, otherwise :m. Two of the same model count as one */
 static int part_of(int i, char *id, int *group) { EFI_HANDLE h, hh; int v, p, m, k, j, vv, pp, mm; if (!usbhid_at(i, &h, &v, &p, &m)) return 0; *group = usb_group(h); k = !m; for (j = 0; usbhid_at(j, &hh, &vv, &pp, &mm); j++) if (!mm && *group >= 0 && usb_group(hh) == *group) k = 1; sprintf(id, "usb:%04x:%04x:%c", v, p, k ? 'k' : 'm'); return 1 + k; }
+/* the receiver of a mouse says that it is a keyboard too. It counts as one when somebody has typed on it: otherwise a keyboard that was switched off would stay so when it is the last one */
+int usbhid_typed(int i); static int real_(int i, int group) { EFI_HANDLE h; int j, v, p, m; if (usbhid_typed(i)) return 1; for (j = 0; usbhid_at(j, &h, &v, &p, &m); j++) if (m && group >= 0 && usb_group(h) == group) return 0; return 1; }
 static int keyboards(const char *but, int built_in) {               /* how many others type now */
-    int i, g, k, n = built_in && kbd_own() && !device_off("keyboard"); char id[48]; for (i = 0; (k = part_of(i, id, &g)); i++) if (k == 2 && strcmp(id, but) && !device_off(id)) n++;
-    for (i = 12; i < 16; i++) if (air_kind(i) & 1) n++; return n;
+    int i, g, k, n = built_in && kbd_own() && !device_off("keyboard"); char id[48]; for (i = 0; (k = part_of(i, id, &g)); i++) if (k == 2 && strcmp(id, but) && !device_off(id) && real_(i, g)) n++;
+    for (i = ON_USB; i < ON_USB + ON_AIR; i++) if (air_kind(i) & 1) n++; return n;
 }
 static void apply(void) {
     int i, k, g, v, p; u32 w; char s[48], id[48]; usb_each(0, &v, &p, &w, s); loose = !keyboards("", 1); kbd_mute = keys_off("keyboard"); touch_off = device_off("touchscreen"); for (i = 0; (k = part_of(i, id, &g)); i++) usbhid_off(i, k == 2 ? keys_off(id) : device_off(id));
@@ -72,7 +75,7 @@ static Dev *dev_of(const char *a) { int i; if (isdigit((u8)a[0]) && strlen(a) < 
 static const char *warns(Dev *d) {
     int v, i, on, k, link = testlink_state() != 0; char n[64], id[48]; if (d->sw != 1) return 0;
     if (!strcmp(d->id, "keyboard") || !strncmp(d->id, "usb:", 4)) { if (d->id[0] == 'u' && d->id[14] != 'k') return 0; return keyboards(d->id, d->id[0] == 'u') ? 0 : "It is the only keyboard. Without it only the pointer is left. Safe mode has it again"; }
-    if (!strncmp(d->id, "bt:", 3) || !strcmp(d->id, "bluetooth")) { for (i = 0, on = 0; (k = bt_device(i, n, id, &v)); i++) if (k & 2 && v & 1 && v < 4 && (d->id[1] == 'l' || !strcmp(id, d->id))) on = 1; if (!on) return 0; for (i = 12, k = 0; i < 16; i++) k += air_kind(i) & 1; return keyboards("", 1) - (d->id[1] == 'l' ? k : 1) > 0 ? 0 : "The only keyboard is connected with it. Safe mode does not start Bluetooth, but the PC's own keyboard works there"; }
+    if (!strncmp(d->id, "bt:", 3) || !strcmp(d->id, "bluetooth")) { for (i = 0, on = 0; (k = bt_device(i, n, id, &v)); i++) if (k & 2 && v & 1 && v < 4 && (d->id[1] == 'l' || !strcmp(id, d->id))) on = 1; if (!on) return 0; for (i = ON_USB, k = 0; i < ON_USB + ON_AIR; i++) k += air_kind(i) & 1; return keyboards("", 1) - (d->id[1] == 'l' ? k : 1) > 0 ? 0 : "The only keyboard is connected with it. Safe mode does not start Bluetooth, but the PC's own keyboard works there"; }
     if (!strcmp(d->id, "wifi") || !strcmp(d->id, "cable")) { if (!net_online()) return 0; on = net_wired(n, sizeof n); if ((d->id[0] == 'c') != on) return 0; if (link) return "The test link runs over it: the other PC loses this one"; return 0; }
     return 0;
 }

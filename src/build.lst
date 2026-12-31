@@ -98,6 +98,7 @@ kernel/power.c
 kernel/synaptics.c
 kernel/kbd.c
 kernel/usbhid.c
+kernel/usbport.c
 kernel/btcrypt.c
 kernel/xhci.c
 kernel/fpmatch.c

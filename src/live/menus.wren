@@ -147,7 +147,7 @@ class Power is Window {
   construct new() {
     super()
     _choices = [["LOCK", "l", "lock", "Everything keeps running behind the password"], ["SLEEP", "s", "sleep", "Saves everything and switches off. Goes on next time"],
-      ["RESTART", "r", "reboot now", "Closes everything and starts again"], ["POWER OFF", "p", "poweroff now", "Closes everything and switches off"]]
+      ["RESTART", "r", "reboot now", "Closes everything and starts again"], ["POWER OFF", "p", "poweroff now", "Closes everything and switches off"], ["LOOK FOR KEYBOARDS", "k", "keyboard usb again", "When one that was just plugged in does not type"]]
   }
   open(text) {
     _sel = Setting.has("lock-now") ? 0 : 1
@@ -159,7 +159,7 @@ class Power is Window {
     var node = Color.node
     var narrow = Screen.cols < 72
     var w = narrow ? 58 : 67
-    var r = frame((Screen.cols - w) / 2, (Screen.rows - 12) / 2, w, 12, "POWER")
+    var r = frame((Screen.cols - w) / 2, (Screen.rows - 14) / 2, w, 14, "POWER")
     _buttons = []
     for (i in 0..3) {
       var b = Rect.new(r.x + 2 + i * (narrow ? 13 : 16), r.y + 2, narrow ? 13 : 15, 5)
@@ -173,13 +173,16 @@ class Power is Window {
     }
     var s = Text.cut(_note != "" ? _note : _choices[_sel][3], w - 4)
     Screen.text(r.x + 2 + ((w - 4 - s.count) / 2).floor, r.y + 8, _note != "" ? Color.gw : Color.text, node, s)
-    Screen.text(r.x + 2, r.y + 10, Color.sub, node, "←→ choose  Enter does it  Esc closes")
+    var b = Rect.new(r.x + 2, r.y + 10, _choices[4][0].count + 4, 1)       // there for the mouse alone: a new keyboard that stays dead
+    Window.button(b.x, b.y, _choices[4][0], _sel == 4)
+    _buttons.add(b)
+    Screen.text(r.x + 2, r.y + 12, Color.sub, node, "←→ choose  Enter does it  Esc closes")
   }
   does(i) {
     _sel = i
     if (i == 0 && !Setting.has("lock-now")) {
       _note = "No password yet: SETTINGS, User and lock, makes one"
-    } else if (i > 1 && Sys.unsaved && _asked != i) {
+    } else if (i > 1 && i < 4 && Sys.unsaved && _asked != i) {
       _asked = i
       _note = "Unsaved changes in the editor: press again to lose them"
     } else {
@@ -189,13 +192,13 @@ class Power is Window {
     }
   }
   choose(d) {
-    _sel = (_sel + d) % 4
+    _sel = (_sel + d) % 5
     _note = ""
     _asked = null
   }
   key(k) {
     if (k.name == "click" || k.name == "doubleclick") {
-      for (i in 0..3) {
+      for (i in 0..4) {
         if (Window.hit(_buttons[i])) {
           does(i)
           return true
@@ -211,7 +214,7 @@ class Power is Window {
     } else if (k.name == "enter") {
       does(_sel)
     } else {
-      for (i in 0..3) {
+      for (i in 0..4) {
         if (Text.lower(k.char) == _choices[i][1]) {
           does(i)
           return true
