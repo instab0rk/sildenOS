@@ -33,8 +33,8 @@ static int from_disk(char *s) { char *o = s; size_t n = strlen(s); int l = n > 3
 
 /* ---- what only the main core can do ---- */
 typedef struct { int op; const char *a, *b; void *p; u64 at, n; int type; u64 size, all; i64 mtime; Entry *e; int ne; } Talk; enum { O_STAT = 1, O_READ, O_WRITE, O_LIST, O_MKDIR, O_REMOVE, O_RENAME, O_IMG, O_MOUNT, O_END, O_FREE, O_WRITABLE, O_RND, O_PATCH, O_PUT, O_ALL };
-static struct { EFI_FILE *f; int mapped, changed; u64 size; i64 time; } im_[SQ_IMAGES]; int fat_map(int m, const char *path); void fat_unmap(int m); u64 fat_size(int m); int fat_read(int m, u64 p, void *to, u64 n); enum { MAP = 4 };      /* the first of two */
-static const char *const IMG[SQ_IMAGES] = { "/system/linux/system.img", "/system/linux/tools.img" }; static EFI_FILE *held; static char held_path[512];
+static struct { EFI_FILE *f; int mapped, changed; u64 size; i64 time; } im_[SQ_IMAGES]; int fat_map(int m, const char *path); void fat_unmap(int m); u64 fat_size(int m); int fat_read(int m, u64 p, void *to, u64 n); enum { MAP = 4 };      /* the first of them */
+static const char *const IMG[SQ_IMAGES] = { "/system/linux/system.img", "/system/linux/tools.img", "/system/linux/games.img" }; static EFI_FILE *held; static char held_path[512];
 /* The disk that Firefox had in its virtual machine (data_rw in vmdev.c): a table says where in the file each megabyte of it is, 0: never written, zeros */
 static const char OLD[] = "/system/linux/data.img"; enum { OPIECE = 1 << 20, OPIECES = 4096 };
 static int old_read(u8 *o, u64 at, u64 n) {
@@ -144,7 +144,7 @@ static void policies(void) {
     lx_mkdir("/etc/firefox/policies"); if ((m = mem_add(P, 2)) && (m->node = mem_node())) m->node->no = m->no, m->node->mode = 0644, node_write(m->node, 0, t, strlen(t)); free(t);
 }
 /* the tools' image. It may arrive while Firefox runs, so everything that starts in the terminal looks for it */
-void lxfs_tools(void) { int r; if (sq_mounted(1) && im_[1].f) return; r = talk(O_MOUNT, 0, 0, 0, 1, 0, 0); if (im_[1].changed) sq_drop(1), im_[1].changed = 0; if (r && !sq_mount(1)) klog("programs: %s is damaged\n", IMG[1]); }
+void lxfs_tools(void) { int r, i; for (i = 1; i < SQ_IMAGES; i++) { if (sq_mounted(i) && im_[i].f) continue; r = talk(O_MOUNT, 0, 0, 0, i, 0, 0); if (im_[i].changed) sq_drop(i), im_[i].changed = 0; if (r && !sq_mount(i)) klog("programs: %s is damaged\n", IMG[i]); } }
 int lxfs_start(char *why, int n) { st_drop(); nkept = kept_bytes = 0; dq_bad = 0; int r = talk(O_MOUNT, 0, 0, 0, 0, 0, 0), i; sq_raw = from_img; numbers = 1000000; if (im_[0].changed) sq_drop(0), im_[0].changed = 0; if (r && !sq_mount(0)) { snprintf(why, n, "%s is damaged", IMG[0]); return 0; } for (i = 0; memroot[i]; i++) lx_mkdir(memroot[i]); lx_mkdir("/run/user"); lx_mkdir("/run/user/1000"); policies(); return 1; }
 void lxfs_end(void) { MemEnt *m; Node *n; while ((m = mem)) { mem = m->next; if (m->node) node_put(m->node); free(m->path); free(m->link); free(m); } while ((n = nodes)) { u64 i; nodes = n->next; if (n->dirty && n->kind == N_HOME && !n->gone) lx_sync(n); for (i = 0; i < n->npg; i++) if (n->pg[i]) pg_free(n->pg[i]); free(n->pg); free(n->db); free(n->path); free(n); } talk(O_END, 0, 0, 0, 0, 0, 0); }      /* the lists of the image stay, for the next program */
 

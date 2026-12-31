@@ -4,7 +4,7 @@
  * the firmware does it as before. (Microsoft's FAT specification of 2000: chapters 3 to 7) */
 #include "kernel.h"
 typedef struct { u32 at; u64 lba; } Run;                                       /* from which cluster of the file on, and where that is */
-typedef struct { EFI_BLK *b; Run *r; int n; u32 clusters, per; u64 size; } Map; enum { MAPS = 6, RUNS = 60000 };
+typedef struct { EFI_BLK *b; Run *r; int n; u32 clusters, per; u64 size; } Map; enum { MAPS = 7, RUNS = 60000 };
 static Map map[MAPS]; static EFI_BLK *bk; static u32 bs, spc, fat0, data0, nclus; static u8 *fb; static u64 fb_at; enum { FB = 65536 };
 static int get(u64 lba, void *to, u64 n) { return !EFI_ERR(bk->Read(bk, bk->Media->MediaId, lba, n, to)); }
 static u32 next(u32 c) { u64 s = fat0 + (u64)c * 4 / FB * (FB / bs), left; if (fb_at != s) { left = data0 - s; fb_at = 0; if (!get(s, fb, left * bs < FB ? left * bs : FB)) return 0; fb_at = s; } return *(u32 *)(fb + (u64)c * 4 % FB) & 0x0FFFFFFF; }
