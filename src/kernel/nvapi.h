@@ -7,9 +7,20 @@
 #else
 #define MS __attribute__((ms_abi))
 #endif
-enum { API_VERSION = 2 };
-/* The card. window: address and size of each of its six (0: none). play: no real driver work, the way there and back is only pretended (gpu native test); then what is to go wrong */
-typedef struct { int bdf; unsigned id, sub; unsigned long long window[6], size[6]; int seconds; char play[12]; } Card;
+enum { API_VERSION = 3 };
+/* The card's own screens. Both sides see one Show: nvidia/show.c lights them, src/kernel/show.c says which and draws on them. sildenOS writes a wish (what ... oh) and then counts ask up; the driver does it between its other
+ * work, writes ok and why, and lets got follow. All the rest is written by the driver alone: news is counted up before and after the list of screens changes, so it is odd while that happens, and times with each time that a screen comes.
+ *  S_SET   screen which: a picture of w x h, shown in the mode way (its size is the raster's) at x, y, as large as ow x oh there; everything around it is black. at then says where its pixels are (BGRX, one row every pitch bytes)
+ *  S_DARK  screen which goes dark, its picture is no more       S_RATE  how often a second it really shows a picture: rate, a second * 1000
+ *  S_PLAY  only for pretended screens: which was unplugged (way 0) or plugged in (1)
+ * ok: 1 done, 0 refused, -1 refused because the card cannot enlarge or shrink that picture. gone: sildenOS does not draw there any more, so everything can go dark at the end
+ * view: where pretended screens are painted, small, so that somebody can see them: the firmware's picture */
+enum { SCREENS = 8, WAYS = 160 }; enum { S_SET = 1, S_DARK, S_RATE, S_PLAY };
+typedef struct { int w, h, mhz, khz, first; } Way;                             /* mhz: pictures a second * 1000; first: what the screen prefers */
+typedef struct { int there, times, nway, size; char plug[16]; Way way[WAYS]; unsigned char ed[2048]; volatile int lit, now, pitch, w, h, rate; volatile unsigned long long at, bytes; } Screen;
+typedef struct { volatile int ready, n, gone, ok; volatile unsigned news, ask, got; int what, which, way, w, h, x, y, ow, oh; char why[120]; unsigned long long view; int vw, vh, vpitch; Screen s[SCREENS]; } Show;
+/* The card. window: address and size of each of its six (0: none). play: no real driver work, the way there and back is only pretended (gpu native test); then what is to go wrong. seconds 0: until somebody wants the end. show 0: no pictures */
+typedef struct { int bdf; unsigned id, sub; unsigned long long window[6], size[6]; int seconds; char play[12]; Show *show; } Card;
 /* What the driver's core lets the others see: everything here is written by it alone, in the order value, then time. The guard (nv.c) reads it on another core and never asks the driver for anything */
 enum { N_IDLE, N_CORE, N_PROBE, N_START, N_RUN, N_END, N_DONE };
 typedef struct { volatile int step, temp, watt, most, touched, clean; volatile unsigned count; volatile unsigned long long at; char name[64], why[160]; int left; } Seen;      /* watt: -1 = not known; touched: the card was started; clean: its driver has ended it properly; at: ns of the last temperature; left: bytes that did not come back */
