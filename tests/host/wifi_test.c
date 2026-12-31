@@ -6,6 +6,7 @@
 static char scr_[1 << 16]; static int scrn;
 static int out_(const char *f, ...) { va_list a; int n; va_start(a, f); n = vsnprintf(scr_ + scrn, sizeof scr_ - scrn, f, a); va_end(a); scrn += n; return n; }
 #define printf out_
+int bt_chip; int pci_first_state(int bdf, int how, void (*wait)(int ms)) { return 1; }
 #include "../../src/kernel/wifi.c"
 #undef printf
 int printf(const char *, ...); char *getenv(const char *); char *strtok(char *, const char *);

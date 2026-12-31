@@ -331,7 +331,7 @@ Tests: `tests/vm/power.py` (a laptop made of numbers, then a pretend Ryzen), `te
 - **a phone with USB tethering** (Android: Settings > Hotspot & tethering > USB tethering), also when the phone is on Wi-Fi
 - **a USB network adapter** that supports the CDC-ECM or CDC-NCM standard, directly or as its second mode
 - **a built-in network port** that the PC's firmware has a driver for
-- **Wi-Fi** with a MediaTek MT7921 card (PCI 14c3:7961, also sold as AMD RZ608; in the Lenovo Yoga 6 13ABR8) or an MT7902 (14c3:7902; on the Gigabyte B650E EAGLE WIFI6E: works; since 2.01 it is reset before a `reboot`, after which it did not answer, and that is not yet tried there)
+- **Wi-Fi** with a MediaTek MT7921 card (PCI 14c3:7961, also sold as AMD RZ608; in the Lenovo Yoga 6 13ABR8) or an MT7902 (14c3:7902; on the Gigabyte B650E EAGLE WIFI6E: works after a cold start; after a `reboot` it often did not answer, so since 2.02 its slot is reset before a restart and at every start, which is not yet tried there; if it does not answer, `poweroff` and 30 seconds without power help)
 
 A cable comes before Wi-Fi. When it gives no address within 6 seconds, or is pulled, Wi-Fi takes over; `net` then says what was left out. Tests: `tests/vm/twonets.py`, and `tests/vm/netpull.py` for a dock that is unplugged.
 

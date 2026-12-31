@@ -213,7 +213,7 @@ static int mcu_send(int kind, int id, int ext, int query, const void *data, int 
     want_seq = wait ? seq : 0; got_resp = 0;
     tx_kick(r, tot);
     if (!wait) return 0;
-    end = ticks_ms() + 3000; in_mcu++;
+    end = ticks_ms() + (kind == K_MCU && id == 0x10 && is7902() ? 1000 : 3000); in_mcu++;      /* a card that is awake answers this one in 10 ms */
     for (;;) { int late = ticks_ms() >= end; rx_poll(); if (got_resp || late) break; rest(50); }
     in_mcu--; want_seq = 0;
     if (!got_resp) { wlog("command %d/%02x/%02x: no answer (seq %d)\n", kind, id, ext, seq); return -1; }
@@ -506,11 +506,13 @@ static int add_dev(void) {
 }
 static void halt_dma(void) { if (!pci || !t17.n) return; clrb(WFDMA0_GLO_CFG, GLO_TX_DMA_EN | GLO_RX_DMA_EN); poll(WFDMA0_GLO_CFG, GLO_TX_BUSY | GLO_RX_BUSY, 0, 100); }
 /* As Linux leaves it (mt792x_dma_cleanup, mt792x_wfsys_reset): its DMA and its processor begin anew. "reboot" does not take the power from the card, and an
- * MT7902 whose program still ran did not answer the first command of the next start (seen on a Gigabyte B650E EAGLE WIFI6E) */
+ * MT7902 whose program still ran does not answer the first command of the next start (seen on a Gigabyte B650E EAGLE WIFI6E; Linux knows it too, as "Failed to get
+ * patch semaphore"). Those resets do not help it, and switching its power off and on helped once and once not. So its whole slot is reset, before a restart and at every start */
+int pci_first_state(int bdf, int how, void (*wait)(int ms)); static int bdf_(void) { return (int)(pci_bus << 8 | pci_slot << 3 | pci_fn); }
 static int core_reset(void) { clrb(WFSYS_SW_RST_B, 1); doze(50); setb(WFSYS_SW_RST_B, 1); return poll(WFSYS_SW_RST_B, 16, 16, 500); }
 void wifi_halt(void) {
     if (!pci || !dma_host || !t17.n) return; W.up = 0; if (raw_rd(0) == 0xffffffff && raw_rd(0x10000) == 0xffffffff) return;
-    own_driver(); halt_dma(); wr(WFDMA0_HOST_INT_ENA, 0); wr(PCIE_MAC_INT_ENABLE, 0); clrb(WFDMA0_RST, 3u << 4); setb(WFDMA0_RST, 3u << 4); core_reset();
+    own_driver(); halt_dma(); wr(WFDMA0_HOST_INT_ENA, 0); wr(PCIE_MAC_INT_ENABLE, 0); clrb(WFDMA0_RST, 3u << 4); setb(WFDMA0_RST, 3u << 4); core_reset(); if (is7902()) pci_first_state(bdf_(), 2, doze);
 }
 /* the last way out: the card's own power state, off and on again (PCI Power Management 1.2, chapter 3.2.4), and then the settings that it may have forgotten */
 static int power_cycle(void) {
@@ -520,6 +522,7 @@ static int power_cycle(void) {
     for (i = 15; i > 0; i--) if (i != 2) pci->PciWrite(pci, 2, i * 4, 1, &c[i]); doze(10); return 1;
 }
 
+extern int bt_chip; enum { TURNS = 6 };                      /* so often an MT7902 is asked, each time after another reset; others twice */
 static int bring_up(void) {
     EFI_STATUS s; u64 attr = 0;
     memset(&W, 0, sizeof W); wln = 0; dbg_lines = 0;
@@ -539,23 +542,26 @@ static int bring_up(void) {
         wlog("DMA memory %p, card sees it at %x:%08x\n", host, (unsigned)(dev >> 32), (unsigned)dev);
         if (dev + bytes > 0x100000000ull) { strcpy(W.why, "DMA memory above 4 GB"); wlog("%s\n", W.why); return 0; }
     }
-    int turn = 0; if (is7902()) wlog(power_cycle() ? "its power was off and on again\n" : "its power cannot be switched\n"), doze(200);      /* after a restart no reset wakes an MT7902, only this (seen on a real one) */
-    again: dma_used = 0;
-    if (raw_rd(0) == 0xffffffff && raw_rd(0x10000) == 0xffffffff) { strcpy(W.why, "the card does not answer (registers read all ones)"); wlog("%s\n", W.why); return 0; }
-    if (!own_driver()) { strcpy(W.why, "could not wake the card (driver own)"); wlog("%s, LPCTL %08x\n", W.why, rd(CONN_ON_LPCTL)); return 0; }
+    int turn = 0; if (is7902()) wlog("found: ready %08x, owner %08x, reset %08x, DMA %08x\n", rd(CONN_ON_MISC), rd(CONN_ON_LPCTL), rd(WFSYS_SW_RST_B), rd(WFDMA0_GLO_CFG));
+    again: if (is7902()) {
+        static const char *const what[] = { "its power off and on", "a reset of its own", "a reset of its slot" }; static const u8 order[] = { 2, 0, 1, 2, 0, 2 }; int how = order[turn], ok = how ? pci_first_state(bdf_(), how, doze) : power_cycle();
+        wlog("try %d, %s: %s\n", turn + 1, what[how], ok > 0 ? "done" : ok ? "it did not come back" : "not possible"); doze(100 + turn * 100); }
+    dma_used = 0; if (turn && turn < TURNS) W.why[0] = 0;
+    if (raw_rd(0) == 0xffffffff && raw_rd(0x10000) == 0xffffffff) { strcpy(W.why, "the card does not answer (registers read all ones)"); wlog("%s\n", W.why); goto next; }
+    if (!own_driver()) { strcpy(W.why, "could not wake the card (driver own)"); wlog("%s, LPCTL %08x\n", W.why, rd(CONN_ON_LPCTL)); goto next; }
     W.chip = rd(HW_CHIPID) & 0xffff; W.rev = rd(HW_REV) & 0xff;
     wlog("chip %04x revision %02x\n", W.chip, W.rev);
-    if (!core_reset()) { strcpy(W.why, "Wi-Fi core did not come out of reset"); wlog("%s\n", W.why); return 0; }
+    if (!core_reset()) { strcpy(W.why, "Wi-Fi core did not come out of reset"); wlog("%s\n", W.why); goto next; }
     wr(WFDMA0_HOST_INT_ENA, 0); wr(PCIE_MAC_INT_ENABLE, 0);
-    if (!dma_setup()) { wlog("%s\n", W.why); return 0; }
+    if (!dma_setup()) { wlog("%s\n", W.why); goto next; }
     wlog("DMA rings ready, %u KB used\n", (unsigned)(dma_used / 1024));
     wr(SWDEF_MODE, 0);
     wr(TOP_LPCR_HOST_BAND0, 2);                                      /* driver own */
-    if (!poll(TOP_LPCR_HOST_BAND0, 1, 0, 500)) { strcpy(W.why, "card did not give the driver control"); wlog("%s\n", W.why); return 0; }
+    if (!poll(TOP_LPCR_HOST_BAND0, 1, 0, 500)) { strcpy(W.why, "card did not give the driver control"); wlog("%s\n", W.why); goto next; }
     setb(PCIE_MAC_PM, 1u << 8);
     if (!load_patch() || !load_ram()) {
-        wlog("%s\n", W.why); wlog("commands: ours %u, the card's %u; events: ours %u, the card's %u; DMA %08x, ready %08x, owner %08x, reset %08x\n", raw_rd(t17.regs + 8), raw_rd(t17.regs + 12), raw_rd(r0.regs + 8), raw_rd(r0.regs + 12), rd(WFDMA0_GLO_CFG), rd(CONN_ON_MISC), rd(CONN_ON_LPCTL), rd(WFSYS_SW_RST_B));
-        if (turn == 2) return 0; halt_dma(); wlog("try %d, after %s\n", turn + 2, power_cycle() ? "its power was off" : "one more reset"); turn++; W.why[0] = 0; doze(200); goto again;
+        wlog("%s\n", W.why); wlog("commands: ours %u, the card's %u; events: ours %u, the card's %u; DMA %08x, ready %08x, owner %08x, reset %08x; Bluetooth %s\n", raw_rd(t17.regs + 8), raw_rd(t17.regs + 12), raw_rd(r0.regs + 8), raw_rd(r0.regs + 12), rd(WFDMA0_GLO_CFG), rd(CONN_ON_MISC), rd(CONN_ON_LPCTL), rd(WFSYS_SW_RST_B), bt_chip ? "runs" : "is off");
+        next: if (++turn >= (is7902() ? TURNS : 2)) return 0; if (t17.n) halt_dma(); if (!is7902()) wlog("once more\n"), doze(200); goto again;
     }
     wlog("firmware running\n");
     W.up = 1;

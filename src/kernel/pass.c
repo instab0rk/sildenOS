@@ -121,6 +121,19 @@ static int first_state(Pd *d, int nd, char *why, int wn) {                    /*
     if (ok) klog("pass: %s was reset (%s)\n", name_(d->bdf), how == 1 ? "flr" : "bus"); return ok;
 }
 
+/* For a driver of sildenOS (wifi.c): a card back to its first state without taking its power. how 1: the card's own reset (FLR), 2: the slot's, through the bridge above it, only when nothing else is on that bus.
+ * Its settings are put back, but it may not put its line to sleep any more (ASPM). 1 done, 0 not possible here, -1 it did not come back */
+int pci_first_state(int bdf, int how, void (*wait)(int ms)) {
+    u32 h[16], id = cr(bdf, 0), x; u16 p[4]; static const u8 po[4] = { 8, 0x10, 0x28, 0x30 }; int k, t, br = bridge(bdf >> 8), pc = cap(bdf, 0x10), bc, v2; if ((id & 0xffff) == 0xffff || !pc) return 0;
+    if (how == 1 ? !(cr(bdf, pc + 4) >> 28 & 1) : br < 0) return 0; if (how == 2) for (k = 0; k < 256; k++) if (((bdf & ~255) | k) != bdf && (!(k & 7) || cr((bdf & ~255) | (k & ~7), 0xC) >> 23 & 1) && (cr((bdf & ~255) | k, 0) & 0xffff) != 0xffff) return 0;
+    for (k = 0; k < 16; k++) h[k] = cr(bdf, k * 4); v2 = (cr(bdf, pc) >> 16 & 15) > 1; for (k = 0; k < 4; k++) p[k] = k < 2 || v2 ? (u16)cr(bdf, pc + po[k]) : 0; p[1] &= ~3;
+    cw16(bdf, pc + 0x10, p[1]); if (br >= 0 && (bc = cap(br, 0x10))) cw16(br, bc + 0x10, cr(br, bc + 0x10) & 0xfffc);
+    cw16(bdf, 4, 0x400); for (t = 0; t < 100 && cr(bdf, pc + 8) >> 21 & 1; t += 5) wait(5);
+    if (how == 1) cw(bdf, pc + 8, (cr(bdf, pc + 8) & 0xffff) | 0x8000); else { x = cr(br, 0x3C); cw(br, 0x3C, x | 1 << 22); wait(10); cw(br, 0x3C, x & ~(1u << 22)); }
+    wait(120); for (t = 0; cr(bdf, 0) != id; t += 20) { if (t > 3000) return -1; wait(20); }
+    for (k = 15; k >= 3; k--) if (k != 10 && k != 11 && k != 13) cw(bdf, k * 4, h[k]); for (k = 0; k < 4; k++) if (k < 2 || v2) cw16(bdf, pc + po[k], p[k] & (k ? 0xffff : 0x7fff)); cw16(bdf, 4, h[1] & 0xffff); wait(20); return 1;
+}
+
 /* ---- what Linux sees of its settings ---- */
 static int bar_of(u64 a, Pd **pd) { int i, k; for (i = 0; i < P.n; i++) for (k = 0; k < 6; k++) { Bar *b = &P.d[i].b[k]; if (b->size && P.d[i].cmd & 2 && a >= b->guest && a - b->guest < b->size) { *pd = &P.d[i]; return k; } } return -1; }
 static void bar_moved(Pd *d, int k) { Bar *b = &d->b[k]; u64 g = d->vbar[k] & ~15u; if (b->flags & WIDE) g |= (u64)d->vbar[k + 1] << 32; if (g == b->guest) return; vm_unmap(b->guest, b->size); b->guest = g; }
