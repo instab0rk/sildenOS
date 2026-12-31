@@ -49,7 +49,7 @@ static int noted(u8 *id) { char *t = read_file(CFG, 0), v[40]; int i, ok = 0; if
 static int note_it(const u8 *id) { char b[80]; int i, n = sprintf(b, "partition="); for (i = 0; i < 16; i++) n += sprintf(b + n, "%02x", id[i]); n += sprintf(b + n, "\n"); return write_file(CFG, b, n); }
 /* the /home that belongs to the disk that "root" is now. 1: it is open, 0: it has none of its own, -1: it cannot be opened (home_why) */
 int home_open(EFI_HANDLE dev) { u8 id[16]; EFI_FILE *r; why_[0] = 0; if (!noted(id)) return 0; if (!(r = open_on(dev, id, why_, sizeof why_))) { klog("home: %s\n", why_); return -1; } home_root = r; home_for = root; return 1; }
-void home_close(void) { if (home_root) stdfs_shut(home_root); home_root = home_for = 0; }
+void home_close(void) { void swap_lost(void); if (home_root) swap_lost(), stdfs_shut(home_root); home_root = home_for = 0; }
 void home_init(void) { EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED); u64 o[8]; int k; if (sys.installer || sys.safemode) return; k = home_open(li->Device); if (k == 1) { stdfs_facts(home_root, o); klog("home: on STDfs, %d GB, state %d\n", (int)(o[0] / 1000000000), (int)o[2]); } }
 void home_tick(void) { static int told; static u64 at; u64 o[8], t = ticks_ms(); const char *w; if (!told && why_[0] && t > 8000 && !home_root) { told = 1; notify(C_BAD, "", "Your files", "/home could not be opened: %s. Nothing on it was changed. The command stdfs says more", why_); } if (!home_root || t - at < 200) return; at = t; if (!stdfs_rest(home_root, 0) && !told) { told = 1; w = stdfs_facts(home_root, o); if (*w) notify(C_BAD, "", "Your files", "/home can only be read now: %s. stdfs check looks closer", w); } }
 void home_sync(void) { if (home_root) stdfs_rest(home_root, 1); }
@@ -97,4 +97,4 @@ static int c_stdfs(int c, char **v) {
     if (*a) { printf("usage: stdfs [setup | check | speed | tidy | on]\n"); return 1; } w = stdfs_facts(home_root, o); gb_(x, o[0]); gb_(y, o[1]); printf(T_SUB "/home     " T_TEXT "STDfs, %s, %s free%s\n" T_SUB "state     " T_TEXT "%d, %d since the start; index %d high, %d parts of it in memory\n" T_SUB "damage    " T_TEXT "%s\n", x, y, o[7] ? ", read-only" : "", (int)o[2], (int)o[3], (int)o[5], (int)o[6], *w ? w : o[4] ? "some was found, see log" : "none seen");
     if (exists(OLD) == 2) printf("The old copy is still in " OLD ": " T_HI "stdfs tidy" T_TEXT " deletes it.\n"); printf(T_SUB "stdfs check reads and checks everything, stdfs speed measures it" T_TEXT "\n"); return 0;
 }
-void home_cmds(void) { add_command("stdfs", "the file system of /home: stdfs [setup | check | speed | tidy]", c_stdfs); }
+void home_cmds(void) { add_command("stdfs", "the file system of /home: stdfs [setup | check | speed | tidy]", c_stdfs); { void swap_cmds(void); swap_cmds(); } }

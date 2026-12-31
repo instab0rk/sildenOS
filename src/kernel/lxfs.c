@@ -143,7 +143,7 @@ void node_put(Node *n) { if (!n || --n->refs > 0 || n->kind == N_IMG) return; if
 static int room(Node *n, u64 i) { u64 k; u64 *p; if (i < n->npg) return 1; k = i + 16 + i / 4; if (k > 1 << 26 || !(p = realloc(n->pg, k * 8))) return 0; memset(p + n->npg, 0, (k - n->npg) * 8); n->pg = p; n->npg = k; return 1; }
 /* page i of it, with what belongs there. 0: no memory, or the disk did not answer. Behind the end: only zeros */
 u64 node_page(Node *n, u64 i, int make) {
-    u64 p, at = i * PG, k; if (i < n->npg && n->pg[i]) return n->pg[i]; if (!room(n, i)) return 0;
+    u64 p, at = i * PG, k; if (i < n->npg && n->pg[i]) return n->pg[i]; pager_need(); if (!room(n, i)) return 0;
     if (n->kind == N_HOME && at < n->sq.size) {                              /* sq.size: how long it is on the disk. 256 KB at once, 1 MB of the large ones: Firefox' own */
         u64 m = n->sq.size > 8 << 20 ? 256 : 64, a = i & ~(m - 1), j; u8 *t; if ((a + m) * PG > n->sq.size) m = (n->sq.size + PG - 1) / PG - a; if (!room(n, a + m)) return 0; if (!(t = malloc(m * PG))) return 0; memset(t, 0, m * PG); k = n->sq.size - a * PG; if (k > m * PG) k = m * PG; if (!talk(O_READ, n->path, 0, t, a * PG, k, 0)) { free(t); return 0; }
         for (j = 0; j < m; j++) if (!n->pg[a + j]) { if (!(p = pg_new(0))) break; memcpy((void *)p, t + j * PG, PG); n->pg[a + j] = p; } free(t); return n->pg[i]; }
@@ -164,6 +164,7 @@ i64 lx_sync(Node *n) { if (n->path && !strcmp(n->path, OLD)) { n->dirty = 0; ret
     u8 *t; int ok; if (n->kind != N_HOME || !n->dirty || n->gone) return 0; if (n->path && queued_(n->path)) return sync_later(n); if (n->path && ((home_root && !strncmp(n->path, "/home/", 6)) || n->size > 256 << 10)) { Talk go; go.n = 0; do ok = talk(O_PATCH, n->path, 0, n, go.n, 0, &go); while (ok && go.n); if (!ok) { klog("programs: %s could not be written\n", n->path); return -5; } if (!n->mapped) n->dirty = 0; if (n->db) memset(n->db, 0, n->ndb); n->nd = 0; n->sq.size = n->size; return 0; } if (!(t = malloc(n->size + 1))) return -12; if (node_read(n, 0, t, n->size) != (i64)n->size) { free(t); return -5; } ok = talk(O_WRITE, n->path, 0, t, 0, n->size, 0); free(t); if (!ok) { klog("programs: %s could not be written\n", n->path); return -5; } n->dirty = 0; if (n->db) memset(n->db, 0, n->ndb); n->nd = 0; n->sq.size = n->size; return 0; }
 void lx_random(void *b, u64 n) { random_bytes(b, (int)n); }
 void node_touch(Node *n, u64 at, u64 len) { u64 i = at / PG, e = (at + len + PG - 1) / PG; if (n->kind != N_HOME) return; if ((e + 7) / 8 > n->ndb) { u64 k = (e + 7) / 8 + 64 + e / 32; u8 *p = realloc(n->db, k); if (!p) { n->mapped = 1; return; } memset(p + n->ndb, 0, k - n->ndb); n->db = p; n->ndb = k; } for (; i < e; i++) if (!(n->db[i / 8] >> (i & 7) & 1)) n->db[i / 8] |= 1 << (i & 7), n->nd++; if (n->nd >= 256) lx_sync(n); }      /* not more than 1 MB of each file waits for the disk */
+/* what programs are told about disks; about memory: lx_mem in lx.c */
 u64 lx_free(u64 *all) { *all = 64ULL << 30; return 32ULL << 30; }
 
 /* ---- names ---- */

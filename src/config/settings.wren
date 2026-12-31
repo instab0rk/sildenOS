@@ -124,6 +124,7 @@ class Settings {
       Item.new(5, "fan", "Fan", "fan \%", "auto|max|firmware", "auto: extra cooling when hot|max: extra cooling all the time|only the laptop itself", "The laptop runs its fan by itself; sildenOS can ask for more"),
       Item.new(5, "lid", "Closing the lid", "lid \%", "sleep|nothing", "saves everything and switches off|does nothing", "Opening it starts where you left off, if the firmware has Flip to Start on"),
       Item.new(5, "cores", "Processor threads", "cores \%", "all|cores|off", "all|one on every core|only the main core", "All is the fastest"),
+      Item.new(5, "swap", "Swap space", "swap \%", "off|4|8|16|32", "off|4 GB|8 GB|16 GB|32 GB", "Of the disk, encrypted, for what does not fit into the memory: of Firefox, programs for Linux and Steam. Another size: swap 12"),
       Item.new(6, "wifi", "Wi-Fi", "wifi \%", "on|off", null, "On joins the saved network by itself. Switching it on can take some seconds"),
       Item.new(6, "bluetooth", "Bluetooth", "bluetooth \%", "on|off", null, "For keyboards and mice. What is paired comes back by itself"),
       Item.new(6, "bluetooth-window", "Bluetooth devices", "bluetooth window", null, null, "Enter opens the window for pairing keyboards and mice. Also Start+K"),
@@ -165,7 +166,7 @@ class Settings {
         "monitor": "monitor", "side": "monitor side", "main": "main screen", "resolution": "resolution", "turn-auto": "turns by itself",
         "sound": "sound", "volume": "volume", "blips": "notifications", "jingle": "jingle",
         "pointer": "pointer", "speed": "pointer speed", "scroll": "scroll direction", "scroll-speed": "scroll speed", "gestures": "gestures", "touchpad": "touchpad", "firmware-mice": "firmware mice",
-        "layout": "layout", "keyboard": "driver", "power": "speed", "fan": "fan", "lid": "lid", "cores": "threads",
+        "layout": "layout", "keyboard": "driver", "power": "speed", "fan": "fan", "lid": "lid", "cores": "threads", "swap": "swap",
         "wifi": "wi-fi", "bluetooth": "bluetooth", "country": "country", "firewall": "firewall", "updates": "look for updates",
         "browser": "browser", "firefox-boot": "start with the pc", "share": "firefox files", "js": "javascript", "lock-after": "lock after"
       }

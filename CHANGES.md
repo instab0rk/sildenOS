@@ -1,5 +1,13 @@
 # What is new
 
+## 1.99
+- **Swap space.** When memory gets short, what has not been used for a while goes to the disk: `swap 8` gives it 8 GB, `swap off` takes it away again, and it is in SETTINGS under Power and cooling. It is off until you switch it on, and needs `/home` on STDfs.
+- **It is for Firefox, other Linux programs and Steam.** Nothing is written as long as there is enough memory. In a virtual PC with 3.5 GB, 7 large tabs stayed open instead of 4. A program that constantly needs more than there is gets very slow.
+- **What goes there is encrypted**, with a new key at every start that is never stored. No partition is touched, and snapshots and updates never contain it.
+- **`web <address>` works more than once.** After the first address, all later ones were lost until Firefox was started again.
+- **Programs for Linux that stop one of their own threads no longer hang when they end.** That was the reason for it.
+- With swap on, Steam's Linux gets half of it. Tried with a test program in virtual PCs, not yet with a real game.
+
 ## 1.98
 - **Bluetooth works while a dock is plugged in.** On laptops where both share a USB controller, sildenOS asked you to unplug the dock. Now the chip is used beside the dock, whose keyboard, mouse, drives and network go on as before. On a Yoga 6 AirPods Max connect that way; sound beside a dock was only tried in virtual PCs so far.
 - **A dock may be plugged in later, too.** Bluetooth is away for some seconds then, and comes back by itself.

@@ -105,9 +105,10 @@ void smp_pages(void) {
         t->req = R_READY; }
 }
 static int do_req(void *a) { Thr *t = a; return t->rfn(t->rarg); }
+extern volatile int pager_work; void pager_main(void);                      /* pages on their way to the swap space or back (pager.c) */
 /* called where the main core waits: for keys, for time to pass, or for helpers */
 void smp_serve(void) {
-    int i; if (!nreq) return;
+    int i; if (pager_work) pager_main(); if (!nreq) return;
     smp_pages();
     for (i = 0; i < nt; i++) { Thr *t = &thr[i]; int r;
         if (t->req != R_CALL) continue;
@@ -118,8 +119,8 @@ void smp_serve(void) {
 /* the same, for the loop that waits for keys: a program that starts asks for one file after another, and each question used to wait for a whole round of the loop (network, touchpad, picture).
  * So after an answer it stays for the next question: 0.1 ms, and 6 ms altogether */
 void smp_serve_more(void) {
-    u64 ms = tsc_ms(), t0 = rdtsc_(), last; if (!nreq) return;
-    do { smp_serve(); last = rdtsc_(); while (!nreq && rdtsc_() - last < ms / 10) pause_(); } while (nreq && rdtsc_() - t0 < 6 * ms);
+    u64 ms = tsc_ms(), t0 = rdtsc_(), last; if (!nreq && !pager_work) return;
+    do { smp_serve(); last = rdtsc_(); while (!nreq && !pager_work && rdtsc_() - last < ms / 10) pause_(); } while ((nreq || pager_work) && rdtsc_() - t0 < 6 * ms);
 }
 /* text printed by a helper is collected, and written by the main core */
 static int do_out(void *a) { Thr *t = a; con_write(t->out, t->nout); return 0; }

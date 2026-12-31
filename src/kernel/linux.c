@@ -120,7 +120,7 @@ static void wake(void) { if (!rest_at) return; if (web_still()) klog("firefox: g
 static void close_(void); void firefox_rest(void) { int w = web_seat(front() == 1); rest_(); web_seat(w); }
 static void rest_tick(void) {
     u64 t = ticks_ms(); if (!rest_at || !web_on()) { rest_at = 0; return; }
-    if (web_still()) { static u64 next; if (t < next) return; next = t + 1000; if (sys.mem_total - mem_used() < sys.mem_total / 12) { klog("firefox: closed, its memory is needed\n"); close_(); } return; }
+    if (web_still()) { static u64 next; if (t < next) return; next = t + 1000; u64 mem_left(void), mem_low(void); const char *swap_get(void); if (mem_left() < (*swap_get() == 'o' ? sys.mem_total / 12 : mem_low() / 2)) { klog("firefox: closed, its memory is needed\n"); close_(); } return; }
     if (!seen_it || t - rest_at < 40000) return; if (web_rx() - rest_rx > 2 << 20 && t - rest_from < 1800000) { rest_at = t; rest_rx = web_rx(); return; }      /* something large is being fetched: up to half an hour more */
     web_freeze(1); klog("firefox: rests\n");
 }

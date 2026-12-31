@@ -23,6 +23,7 @@ if [ "$(cat /sys/block/vdb/serial 2>/dev/null)" = silden-data ]; then blkid /dev
   e2fsck -p /dev/vdb >/dev/null 2>&1; mount /dev/vdb /home -o noatime,commit=15 || { echo "@failed the disk for Steam cannot be used"; off 1; }
 elif [ -z "$(opt app)" ]; then echo "@failed There is no disk for Steam. Is /home full?"; off 1
 else echo "no disk: nothing stays"; mount -t tmpfs tmpfs /home; fi
+echo 10 > /proc/sys/vm/swappiness; echo 5 > /proc/sys/vm/page-cluster; for s in /sys/block/vd*/serial; do [ "$(cat $s)" = silden-swap ] || continue; echo 0 > ${s%/serial}/queue/rotational; b=/dev/$(basename ${s%/serial}); mkswap $b >/dev/null 2>&1 && swapon $b && echo "swap space: $(($(cat ${s%/serial}/size) / 2048)) MB"; done      # when swap is on (src/kernel/swap.c); encrypted there, and empty at every start. A trip to the main core costs more than what it brings, so up to 128 KB at once
 mkdir -p /home/silden /home/tmp; chown 1000:1000 /home/silden; chmod 1777 /home/tmp; rm -rf /home/tmp/* 2>/dev/null; mount --bind /home/tmp /tmp
 # drives of this PC with games on them (drives add). They are only read: what Steam and the games change there goes into a layer on our own disk
 for s in /sys/block/vd*/serial; do n=$(cat $s); case $n in game-*) ;; *) continue ;; esac
