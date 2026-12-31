@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Makes linux/system.img, the Linux programs behind the WEB tab: everything Firefox needs, but not Firefox itself, which sildenOS
-# fetches from Mozilla when the button is pressed. Built from Ubuntu 24.04's packages, with their versions in linux/packages.txt.
+# fetches from Mozilla when the button is pressed, and what Discord's own program needs beside that (libnss3, libatomic1). Built from Ubuntu 24.04's packages, with their versions in linux/packages.txt.
 # Needs root, mmdebstrap and squashfs-tools. Only needed to change or renew the image: a finished one is included.
 set -euo pipefail
 cd "$(dirname "$0")"; say() { printf '\e[33m==>\e[0m %s\n' "$*"; }
@@ -8,7 +8,7 @@ cd "$(dirname "$0")"; say() { printf '\e[33m==>\e[0m %s\n' "$*"; }
 W=$(mktemp -d "${TMPDIR:-/var/tmp}/silden-base.XXXXXX"); R=$W/root; trap '[[ $W == */silden-base.* ]] && rm -rf --one-file-system "$W"' EXIT
 export DEBIAN_FRONTEND=noninteractive; M=http://archive.ubuntu.com/ubuntu
 P=bash,dash,coreutils,util-linux,mount,e2fsprogs,iproute2,udev,seatd,cage,wl-clipboard,diffutils,dbus,dbus-daemon,dbus-bin,procps,sed,grep,hostname,passwd,curl,ca-certificates,xz-utils,bzip2,tar,gzip,tzdata,libc-bin,mawk
-P+=,libgtk-3-0t64,libdbus-1-3,libasound2t64,pulseaudio,pulseaudio-utils,libx11-xcb1,libxt6t64,libxtst6,libxcomposite1,libxdamage1,libxrandr2,libxcursor1,libxi6,libpci3,libpixman-1-0
+P+=,libgtk-3-0t64,libdbus-1-3,libasound2t64,pulseaudio,pulseaudio-utils,libx11-xcb1,libxt6t64,libxtst6,libxcomposite1,libxdamage1,libxrandr2,libxcursor1,libxi6,libpci3,libpixman-1-0,libnss3,libnspr4,libatomic1
 P+=,fonts-dejavu-core,fonts-liberation,fonts-noto-color-emoji,xkb-data,adwaita-icon-theme,shared-mime-info,gsettings-desktop-schemas
 say "unpacking the packages"
 mmdebstrap --mode=root --variant=extract --extract-hook='ls "$1"/var/cache/apt/archives/*.deb | sed "s,.*/,,; s,%3a,:," > '"$PWD"'/packages.txt' --include=$P noble "$R" "deb $M noble main universe" "deb $M noble-updates main universe" "deb $M noble-security main universe" >"$W/log" 2>&1 || { tail -20 "$W/log"; exit 1; }

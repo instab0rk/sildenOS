@@ -73,6 +73,7 @@ static const char SOUND[] = "mkdir -p $XDG_RUNTIME_DIR $HOME; rm -rf $XDG_RUNTIM
 static const char DGET[] =
     "fail() { echo \"@failed $*\"; exit 1; }; say() { echo \"@progress $*\"; }; H=/home/.discord\n"
     "get() { curl -fsSL --proto '=https' --connect-timeout 15 --retry 4 --retry-delay 2 --retry-all-errors \"$@\"; }\n"
+    "[ -e /usr/lib/x86_64-linux-gnu/libnss3.so ] || fail \"the programs for Linux on this disk are too old for Discord. Start from the USB stick and type upgrade\"\n"
     "mkdir -p $H || fail \"/home cannot be written to\"; rm -f $H/version; say 1 \"asking Discord for the newest version\"\n"
     "head=$(get -I -w '\\nurl %{url_effective}\\n' \"${FROM:-https://discord.com/api/download?platform=linux&format=tar.gz}\" 2>/tmp/derr) || fail \"Discord's server does not answer: $(tail -1 /tmp/derr | cut -c1-120)\"\n"
     "head=$(tr -d '\\r' <<<\"$head\"); url=$(sed -n 's/^url //p' <<<\"$head\" | tail -1); size=$(sed -n 's/^[Cc]ontent-[Ll]ength: *//p' <<<\"$head\" | tail -1); sum=$(sed -n 's/^x-goog-hash:.*md5=//Ip' <<<\"$head\" | tail -1)\n"
