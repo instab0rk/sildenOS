@@ -6,7 +6,7 @@
 #   testpc.sh copy <name>           a fresh copy to test in, /root/w_<name>; an old one is replaced
 #   testpc.sh test <name> <test>... tests/vm/<test>.py in that copy, one after the other; a line of verdict each
 #   testpc.sh one <name> <test> [arguments]   the same for one, with arguments for it
-#   testpc.sh go <branch> a:tools b:lx,select c:smoke    the newest source, a fresh copy for each letter, and all of them side by side; a : with nothing behind only makes the copy
+#   testpc.sh go <branch> a:tools b:lx,selecting c:smoke    the newest source, a fresh copy for each letter, and all of them side by side; a : with nothing behind only makes the copy
 # Every test has a network of its own, so that several copies can run side by side. NET=1 gives it the real one. SIZE=40G: a larger disk.
 set -u; R=/root; SRC=$R/silden; URL=https://github.com/instab0rk/sildenOS; export DEBIAN_FRONTEND=noninteractive
 die() { echo "$*" >&2; exit 1; }

@@ -897,7 +897,7 @@ the emulator; `--acpi file.aml` adds such tables to `run.sh`), `tests/host/touch
 pretend ACPI tables, I2C controller, touchpad and firmware driver, since the emulator has no I2C touchpad; needs iasl from
 `acpica`), `tests/vm/takeover.py` (with `tests/vm/fakefw.c`, pretend laptop firmware that keeps using the I2C buses),
 `tests/vm/live.py` (a kernel with pretend I2C hardware, fingers on it, and five kinds of firmware that is in the way),
-`tests/host/gesture_test.c` (pretend fingers), `tests/host/synaptics_test.c` (a pretend touchpad of a ThinkPad), `tests/host/gesture_feel.c` (how scrolling feels, in numbers), `tests/vm/zoom.py` (text sizes), `tests/vm/scroll.py` (smooth scrolling, measured in pictures), `tests/vm/splash.py` (the start and the zoom, in pictures), `tests/vm/select.py` (copy and paste), `tests/vm/touch.py`
+`tests/host/gesture_test.c` (pretend fingers), `tests/host/synaptics_test.c` (a pretend touchpad of a ThinkPad), `tests/host/gesture_feel.c` (how scrolling feels, in numbers), `tests/vm/zoom.py` (text sizes), `tests/vm/scroll.py` (smooth scrolling, measured in pictures), `tests/vm/splash.py` (the start and the zoom, in pictures), `tests/vm/selecting.py` (copy and paste), `tests/vm/touch.py`
 (fingers in the running system: `mouse play <file>` plays them back).
 
 ## Files and aliases
@@ -1361,7 +1361,7 @@ GitHub does the rest (`.github/workflows/release.yml`): it builds the ISO, start
   makes it work on ordinary PCs. The price: one program on the screen at a time (its helpers run beside it, `src/kernel/smp.c`), no memory protection between programs.
   The Wi-Fi driver (`src/kernel/wifi.c`) is ported from Linux mt76.
 
-Tests: `tests/vm/web.py` (the browser), `tests/vm/js.py` (JavaScript; `tests/data/js/*.txt` are Chrome's answers), `tests/vm/linux.py`, `tests/vm/e2e.py`, `tests/vm/extra.py`, `tests/vm/net.py` (needs root and openssl), `tests/vm/firewall.py` (needs root), `tests/vm/new11.py`, `tests/vm/sleep.py`, `tests/vm/kbd.py`, `tests/vm/mouse.py`, `tests/vm/hang.py`, `tests/vm/battery.py`, `tests/vm/fan.py`, `tests/vm/cores.py`, `tests/vm/lag.py`, `tests/vm/zoom.py`, `tests/vm/select.py`, `tests/vm/touch.py`, `tests/vm/takeover.py`. They reset the virtual machine.
+Tests: `tests/vm/web.py` (the browser), `tests/vm/js.py` (JavaScript; `tests/data/js/*.txt` are Chrome's answers), `tests/vm/linux.py`, `tests/vm/e2e.py`, `tests/vm/extra.py`, `tests/vm/net.py` (needs root and openssl), `tests/vm/firewall.py` (needs root), `tests/vm/new11.py`, `tests/vm/sleep.py`, `tests/vm/kbd.py`, `tests/vm/mouse.py`, `tests/vm/hang.py`, `tests/vm/battery.py`, `tests/vm/fan.py`, `tests/vm/cores.py`, `tests/vm/lag.py`, `tests/vm/zoom.py`, `tests/vm/selecting.py`, `tests/vm/touch.py`, `tests/vm/takeover.py`. They reset the virtual machine.
 **A fast PC for the tests**: `tools/testpc.sh setup` makes one of any Linux with KVM, also of Ubuntu inside Windows (WSL 2, started as root). It installs the packages, fetches the source and
 builds it; `tools/testpc.sh go main a:smoke,tiles b:lx` then builds the newest source and runs tests side by side, each letter in a copy of its own. Without words after it, it says what else it does.
 
