@@ -1,5 +1,12 @@
 # What is new
 
+## 2.21
+- **A monitor that hangs upside down: `monitor turn 2`**, or Start+Shift+M, Turned. Each monitor is turned by itself, and that is remembered for it, wherever it is plugged in. On a desktop PC Start+T turns the monitor that the keys are on. Until now only the first screen could be turned. The login page and the boot menu are turned as well.
+- **The first real picture from sildenOS' own NVIDIA driver:** an RTX 5080 showed the desktop over HDMI, 1920x1080 at 144 Hz, for two minutes, and was given back properly.
+- **A monitor at the card may go away for a moment.** A large one (5120x1440, DisplayPort) did that 0.7 seconds after its first picture, as many do when they wake up, and sildenOS gave up at once. Now it waits up to 12 seconds for it to come back, and the 15 seconds for the question begin anew then. Tried with a pretended monitor that does the same; not yet with the real one.
+- `log cards` has all that a monitor says about itself (without its serial number), for finding out why a size is missing.
+- SETTINGS does not speak of "the laptop" on a desktop PC any more; the screens have their names there.
+
 ## 2.20
 - **sildenOS' own NVIDIA driver has run on a real card for the first time:** an RTX 5080, for 5 seconds with `gpu native look 5`. It gave its name, 31 to 32 degrees and 32 to 46 W, and was given back properly. No picture yet: the screens on the card have still only been tried with pretended ones.
 - NVIDIA's driver is told the date now. It always got 0, complained about that with each message to the card ("Assertion failed: ... ts_start != 0"), and could not set the card's own clock. That needs a newly built `driver.snv` for parts of a second; an older one works too.

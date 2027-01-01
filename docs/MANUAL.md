@@ -709,7 +709,7 @@ and `append=pictures=1` takes the layer without a card too. OpenGL is still draw
 ### NVIDIA's driver inside sildenOS, without a Linux (being made)
 
 The aim: a monitor on the NVIDIA card's own connectors shows sildenOS. **This is not there yet.** So far NVIDIA's core driver (their open kernel modules, version 620.73.04) runs in sildenOS itself, can take the card, read its name, temperature and power, and give it back.
-**`gpu native look 5` has run once on a real RTX 5080 and ended properly** (32 degrees, 46 W); the screens have only been tried with pretended cards. Nothing of it starts by itself.
+**`gpu native look 5` has run once on a real RTX 5080 and ended properly** (32 degrees, 46 W); and `gpu native screens` has shown the desktop on one over HDMI, 1920x1080 at 144 Hz, for two minutes. DisplayPort, two screens at once and other sizes have only been tried with pretended cards. Nothing of it starts by itself.
 
 | | |
 |---|---|
@@ -1060,7 +1060,8 @@ They see `/home`, not `/src`. `python` is still the small MicroPython with silde
 | `monitor scale` | only for screens on the NVIDIA card's own connectors (below): how a size smaller than the screen's own is shown. `monitor scale 1 bars` keeps its shape, with black bars where nothing is left (from the start), `fill` stretches it over the whole screen, `real` shows it at its real size in the middle |
 | `monitor only` | only the monitor, in its own resolution; the laptop's screen is dark. Several monitors stay beside each other |
 | `monitor laptop` | only the laptop's own |
-| `monitor turn` | the laptop's own screen upside down, and back: for standing it up like a tent, or folded as a tablet. Touch turns with it, a monitor stays as it is. Also **Start+T**, quick settings (Start+A, or a finger on its button) and SETTINGS; it stays that way after a restart. There is no keyboard on the screen yet. Test: `tests/vm/turn.py` |
+| `monitor turn` | the laptop's own screen upside down, and back: for standing it up like a tent, or folded as a tablet. Touch turns with it, a monitor stays as it is. On a desktop PC: the monitor that the keys are on. Also **Start+T**, quick settings (Start+A, or a finger on its button) and SETTINGS; it stays that way after a restart. There is no keyboard on the screen yet. Test: `tests/vm/turn.py` |
+| `monitor turn 2` | another screen upside down, and back: for a monitor that hangs that way. `monitor turn 2 on` or `off` says which. Also in `monitor window`, in the line Turned. It is remembered for that monitor, also when it is the only one or at another connector. Test: `tests/vm/sizes.py hang` |
 | `monitor turn auto on` or `off` | the picture turns by itself when the laptop is folded (on from the start): in a tent it is upside down, as a tablet it goes by where down is, as an ordinary laptop it is always the usual way up. A turn by hand holds until the laptop is folded again. It asks the sensor hub in the keyboard controller (HID over I2C, ENES6243 in the Yoga 6: `src/kernel/hub.c`), the AMD Sensor Fusion Hub (1022:15e4) and the hinge of Lenovo's Yogas; `hardware` shows what they say, and `monitor turn report` what they said during the last changes, for a photo. Code: `src/kernel/fold.c`, test: `tests/vm/fold.py` |
 | `monitor auto on` or `off` | on laptops with AMD Ryzen 4000 to 7030 sildenOS lights a monitor itself (`src/kernel/dcn.c`): one at up to 1920x1200, or up to three behind a dock or hub that can feed several over one cable (DisplayPort MST, `src/kernel/mst.c`), there at up to 3840x1600 and 300 MHz. When the cable is too slow for all of them, the largest gets fewer pictures a second or a smaller size. This happens at the start and when it is plugged in (on from the start). It comes back the way the screens stood last time. If the PC stops while that happens, or within 20 seconds after it, the next start leaves the monitor dark, the one after tries once more, and then it waits for `monitor find`. Test: `tests/vm/hotplug.py` |
 | `monitor find` | tries one that stays dark, and says what came of every step. When that does not work, or on another PC, it asks first and then starts the firmware's graphics driver again: every screen goes dark for up to half a minute, and without Enter within 20 seconds the PC restarts |
@@ -1079,7 +1080,7 @@ firmware has lit a screen. So on other PCs a monitor at USB-C or HDMI should be 
 
 ### Screens on the NVIDIA card
 
-With NVIDIA's driver inside sildenOS (see "NVIDIA's driver inside sildenOS" above; so far for the chip GB203) the desktop can be on the card's own DisplayPort and HDMI connectors, each screen at its real resolution and rate. **It has not run on a real card yet**, only with pretended screens.
+With NVIDIA's driver inside sildenOS (see "NVIDIA's driver inside sildenOS" above; so far for the chip GB203) the desktop can be on the card's own DisplayPort and HDMI connectors, each screen at its real resolution and rate. On a real RTX 5080 one screen has been lit so far: HDMI, 1920x1080 at 144 Hz. Everything else has only been tried with pretended screens.
 
 | | |
 |---|---|
@@ -1088,7 +1089,7 @@ With NVIDIA's driver inside sildenOS (see "NVIDIA's driver inside sildenOS" abov
 | `gpu native screens rate` | counts how many pictures a second each screen really gets |
 | `gpu native screens test` | the same with a card and two screens that are only pretended (5120x1440 at 240 Hz and 1920x1080 at 144 Hz), painted small at the lower edge. `test hot`, `test crash` and others go wrong on purpose |
 
-**The way back.** Leave the cable at the motherboard's connector, too. That screen shows a notice while the card's screens are used. When nobody presses Y within 15 seconds, when the last screen is pulled out, when the card gets too warm, or when the driver ends or crashes, the desktop is there again. Nothing starts by itself: after a restart sildenOS is on the firmware's screen, and `gpu native screens` lights the others as they were chosen last.
+**The way back.** Leave the cable at the motherboard's connector, too. That screen shows a notice while the card's screens are used. When nobody presses Y within 15 seconds, when the last screen is pulled out and not back within 12 seconds (some go away for a moment when they wake up), when the card gets too warm, or when the driver ends or crashes, the desktop is there again. Nothing starts by itself: after a restart sildenOS is on the firmware's screen, and `gpu native screens` lights the others as they were chosen last.
 
 **Sizes.** Each screen starts with the resolution it is made for, at its highest rate that the card accepts. `monitor size`, `monitor scale`, `res` and the Screens window change that, ask, and go back after 15 seconds without an answer. The screen's own timing stays; the card puts the smaller picture into it. 2560x1440 on a screen with 5120x1440 stands in the middle with a black bar of 1280 pixels on each side, at the full rate. What is chosen is remembered for each screen.
 While the card shows sildenOS, Steam cannot have it: Steam starts without it, or `gpu native screens off` first. A screen at the motherboard and one at the card cannot be one desktop, and screens behind a DisplayPort hub are not found yet. Files: `nvidia/show.c`, `src/kernel/show.c`. Test: `tests/vm/native_screens.py`.

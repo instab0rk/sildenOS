@@ -1,6 +1,6 @@
 // The list of everything that can be changed while the PC runs, sorted. The page SETTINGS, quick settings (/src/live/settings.wren) and the config file
 // /home/config/sildenOS.conf (/src/live/config.wren) use it. A new one is a line in Settings.all; what it is now comes from src/kernel/settings.c.
-import "silden" for Sys, Text, File, Screen, Programs, Setting, Devices
+import "silden" for Sys, Text, File, Screen, Programs, Setting, Devices, Screens
 
 class Item {
   // group, name for Setting.get, what people read, the command (% is the new value), the words for it (or a range of numbers), what they are called here, help
@@ -33,9 +33,20 @@ class Item {
     if (_id == "size") return word == "auto" ? "auto (%(Sys.fontSize))" : "%(Sys.fontSize)"
     if (_id == "lock-now" && word == "") return "Enter"
     if (_id == "output") return Item.output(word)
+    if (Screens.desktop && (_id == "main" || _id == "monitor")) return _id == "monitor" && word == "laptop" ? "only " + Item.desk(word) : Item.desk(word)
     if (!(_words is List) || _shown == null) return word
     var i = _words.indexOf(word)
     return i < 0 ? word : _shown[i]
+  }
+  // no laptop: the screens have names
+  static desk(word) {
+    var names = Screens.all.map {|s| s[0] }.toList
+    var first = names.count > 0 ? names[0] : "the first one"
+    var other = names.count > 1 ? names[1] : "the other one"
+    if (word == "beside") return "beside each other"
+    if (word == "both") return "the same on every screen"
+    if (word == "only") return names.count > 2 ? "all but " + first : "only " + other
+    return word == "monitor" ? other : first
   }
   static output(word) {
     for (o in Devices.outputs) {
@@ -102,7 +113,7 @@ class Settings {
       Item.new(1, "monitor-window", "In a window", "monitor window", null, null, "Enter opens this as a window; it also looks for a monitor that was plugged in later. Also Start+Shift+M"),
       Item.new(1, "resolution", "Resolution", "res \%", null, null, "Of the screen that this is on. Choose with the arrows, then press Enter. It goes back by itself if the screen stays dark"),
       Item.new(1, "turn-auto", "Turns by itself", "monitor turn auto \%", "on|off", null, "The laptop's own picture, when it is folded into a tent or a tablet and back. By the sensors of the laptop; hardware shows what they say"),
-      Item.new(1, "turn", "Upside down", "monitor turn \%", "on|off", null, "The laptop's own screen, for standing it up like a tent or folding it. Touch turns with it. Also Start+T, and quick settings"),
+      Item.new(1, "turn", "Upside down", "monitor turn \%", "on|off", null, "The laptop's own screen, standing like a tent or folded; on a desktop PC the monitor that this is on. Each one by itself: in a window, above. Also Start+T"),
       Item.new(1, "monitor-auto", "By itself", "monitor auto \%", "on|off", "it comes on when it is plugged in|it waits for: monitor find", "On laptops with AMD Ryzen 4000 to 7030. It comes back the way the screens stood last time"),
       Item.new(4, "sound", "Sound", "volume \%", "on|mute", "on|off", "Of everything. Also the key for it on the laptop"),
       Item.new(4, "volume", "Volume", "volume \%", 0..100, null, "Also the keys for it on the laptop, and volume in the terminal"),

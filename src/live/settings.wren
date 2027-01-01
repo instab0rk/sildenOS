@@ -711,7 +711,10 @@ class ScreensWindow is Window {
     for (i in 0...count) line(i, 3 + i, x, y + i, w)
     y = y + count + 1
     var e = x
-    if (!Screens.desktop) e = button("turn", 9, x, y, Screens.turned ? "LAPTOP IS UPSIDE DOWN" : "TURN THE LAPTOP'S PICTURE", Screens.turned)
+    // which of them hang, or stand, upside down
+    Screen.text(x, y, Color.sub, node, "Turned")
+    e = x + 7
+    for (i in 0...count.min(4)) e = button("turn %(i)", 9, e, y, name(i), Screens.turned(i))
     if (!two) button("find", 9, e, y, "LOOK FOR A MONITOR", false)
     if (_sel >= _items.count) _sel = 0
     var help = two ? (count > 2 ? "Move them with the pointer or a finger; or its number, then arrows" : "Move a screen: pointer, finger or the arrow keys") : "There is one screen. Plug a monitor in, then look for it"
@@ -719,6 +722,7 @@ class ScreensWindow is Window {
       var n = Screens.now(Num.fromString(_items[_sel][0][-1]))
       help = "←→ another one, then USE IT. Made for %(n[4])x%(n[5])"
     }
+    if (_items[_sel][0].startsWith("turn")) help = "Upside down, and back: for a screen that hangs that way"
     if (_items[_sel][0].startsWith("fit")) help = "←→ BARS: its shape is kept, FILL: the whole screen, 1:1: its real size"
     Screen.text(x, y + 2, _note != "" ? Color.gw : Color.sub, node, Text.cut(_note != "" ? _note : help, w - 6))
     Screen.text(x, y + 3, Color.sub, node, Text.cut(two && Screens.split ? "Start+Tab: the other screen   Start+O: changes them over" : "Tab: next   Enter: use it   Esc: close", w - 6))
@@ -749,8 +753,8 @@ class ScreensWindow is Window {
       Screens.main(Num.fromString(what[-1]))
       if (!Screens.split) _note = "It counts when they are beside each other"
       Sys.log("screens: %(what)")
-    } else if (what == "turn") {
-      Screens.turn()
+    } else if (what.startsWith("turn ")) {
+      Screens.turn(Num.fromString(what[-1]))
     } else if (what == "swap") {
       Screens.swap()
     } else if (what == "find") {
