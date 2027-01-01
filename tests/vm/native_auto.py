@@ -25,7 +25,7 @@ def again(v): m = len(v.text()); v.type('reboot\n'); return ready(v, m)
 def state(v): return out(v, 'cat /system/nvidia/auto.cfg').split('auto.cfg', 1)[1].split()[0]
 HERE = 'came by themselves'
 if part('start'):
-    v, t = start('on\npretend=ok\n'); assert HERE in t and 'on 2 of the graphics card' in t and 'the PC: trying' in t, t[-3000:]; ok('the card\'s screens come by themselves, before the prompt')
+    v, t = start('on\npretend=ok\n'); assert HERE in t and 'on 2 of the graphics card' in t and 'the PC: trying' in t, t[-3000:]; a = re.search(r'for the driver are kept at ([0-9a-f]+)', t); assert a and f'KB at {a[1]}, ' in t, t[:3000]; ok('the card\'s screens come by themselves, before the prompt, and the driver lies in the place that was kept for it')
     m = len(v.text()); until(v, 0, r'start of the PC: on', 40); assert state(v) == 'on'; ok('after 20 seconds it counts as good')
     t = out(v, 'update look'); assert 'in use' not in t, t; t = out(v, 'gpu native auto'); assert 'come by themselves' in t, t
     t = again(v); assert HERE in t and 'the card was given back' in t, t[-3000:]; ok('a restart gives the card back first, and has the screens again')

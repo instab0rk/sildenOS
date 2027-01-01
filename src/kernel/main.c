@@ -35,6 +35,7 @@ static void kernel_main(void) {
       if (sys.installer && !sys.readonly) { char *t = read_file("/system/installer.cfg", 0); if (t && strstr(t, "off")) sys.installer = 0; free(t); }
       klog("started from %s\n", sys.installer ? "a USB stick or disc: installer mode" : stick ? "a USB stick, everything on (installer off)" : "an internal disk"); }
     if (sys.installer) sys.safemode = 1;                       /* installing needs the screen, the disks and keys: nothing more */
+    { void nv_early(void); nv_early(); }
     { void home_init(void); home_init(); }
     if (!sys.installer) { void user_load(void); user_load(); }          /* safe mode asks for the password as well */
     if (!sys.safemode) {

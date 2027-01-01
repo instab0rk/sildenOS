@@ -34,7 +34,7 @@ static char *disk_(const char *p, int link, char *o, int cap) {               /*
 static int from_disk(char *s) { char *o = s; size_t n = strlen(s); int l = n > 3 && !strcmp(s + n - 3, LNK) ? 1 : n > 3 && !strcmp(s + n - 3, WHT) ? 2 : 0; if (l) s[n - 3] = 0; for (; *s; s++) if ((u8)s[0] == 0xEF && ((u8)s[1] & 0xFE) == 0x80 && s[2]) *o++ = (char)((s[1] & 1) << 6 | (s[2] & 63)), s += 2; else *o++ = *s; *o = 0; return l; }
 
 /* ---- what only the main core can do ---- */
-typedef struct { int op; const char *a, *b; void *p; u64 at, n; int type; u64 size, all; i64 mtime; Entry *e; int ne; } Talk; enum { O_STAT = 1, O_READ, O_WRITE, O_LIST, O_MKDIR, O_REMOVE, O_RENAME, O_IMG, O_MOUNT, O_END, O_FREE, O_WRITABLE, O_RND, O_PATCH, O_PUT, O_ALL, O_SPACE };
+typedef struct { int op; const char *a, *b; void *p; u64 at, n; int type; u64 size, all; i64 mtime; Entry *e; int ne, again; } Talk; enum { O_STAT = 1, O_READ, O_WRITE, O_LIST, O_MKDIR, O_REMOVE, O_RENAME, O_IMG, O_MOUNT, O_END, O_FREE, O_WRITABLE, O_RND, O_PATCH, O_PUT, O_ALL, O_SPACE };
 static struct { EFI_FILE *f; int mapped, changed; u64 size; i64 time; } im_[SQ_IMAGES]; int fat_map(int m, const char *path); void fat_unmap(int m); u64 fat_size(int m); int fat_read(int m, u64 p, void *to, u64 n); enum { MAP = 4 };      /* the first of them */
 static const char *const IMG[SQ_IMAGES] = { "/system/linux/system.img", "/system/linux/tools.img", "/system/linux/games.img" }; static EFI_FILE *held; static char held_path[512];
 /* The disk that Firefox had in its virtual machine (data_rw in vmdev.c): a table says where in the file each megabyte of it is, 0: never written, zeros */
@@ -68,8 +68,8 @@ static int do_talk_(void *x);
 /* ---- changes on their way to the disk. While somebody waits for the main core, which has the disks, he has the lock, and all programs stand still: also the one that plays sound. So what Firefox
  * changes in its folder and in the downloads goes into this queue, and the main core does it when it has time, in the same order. Before it answers a question (talk), the queue has to be empty,
  * so nobody ever sees an old state ---- */
-typedef struct Dq { struct Dq *next; int op; char *a, *b; u8 *d; u64 at, n, size; } Dq; static Dq *volatile dq_first, *dq_last; static volatile int dq_lock, dq_bad; static volatile u64 dq_bytes; int xchg_(volatile int *p, int v); void pause_(void);
-static EFI_FILE *put_f; static char put_path[512]; static void put_done(void) { if (put_f) put_f->Close(put_f); put_f = 0; put_path[0] = 0; }
+typedef struct Dq { struct Dq *next, *prev; int op; char *a, *b; u8 *d; u64 at, n, size; } Dq; static Dq *volatile dq_first, *dq_last; static volatile int dq_lock, dq_bad; static volatile u64 dq_bytes; int xchg_(volatile int *p, int v); void pause_(void);
+static EFI_FILE *put_f; static char put_path[512]; static void put_done(void) { u64 t = ticks_ms(); if (!put_f) return; put_f->Close(put_f); if ((t = ticks_ms() - t) > 300) klog("programs: the disk took %d ms to end %s\n", (int)t, put_path); put_f = 0; put_path[0] = 0; }
 static int put_file(Dq *q) {                                                 /* some bytes of a file (n = 0: only its length). The file stays open for the next piece */
     u64 b[160], z = sizeof b, l = q->n; EFI_FILE_INFO *in = (void *)b; EFI_GUID g = G_FINFO; int ok = 1; let_go(); if (!put_f || strcmp(put_path, q->a)) { put_done(); if (!(put_f = file_open(q->a, 1))) return 0; snprintf(put_path, sizeof put_path, "%s", q->a); } stdfs_hold++;
     if (EFI_ERR(put_f->GetInfo(put_f, &g, &z, in))) ok = 0; else if (in->FileSize > q->size) { in->FileSize = q->size; if (EFI_ERR(put_f->SetInfo(put_f, &g, in->Size, in))) ok = 0; }
@@ -77,22 +77,36 @@ static int put_file(Dq *q) {                                                 /* 
     stdfs_hold--; return ok;
 }
 static int dq_busy; static void dq_one(void) {
-    Dq *q; int ok; Talk t; while (xchg_(&dq_lock, 1)) pause_(); if ((q = dq_first)) { dq_first = q->next; if (!dq_first) dq_last = 0; dq_bytes -= q->n + 200; } dq_lock = 0; if (!q) return; dq_busy++; { u64 t0 = ticks_ms();
+    Dq *q; int ok; Talk t; while (xchg_(&dq_lock, 1)) pause_(); if ((q = dq_first)) { dq_first = q->next; if (!dq_first) dq_last = 0; else dq_first->prev = 0; dq_bytes -= q->n + 200; } dq_lock = 0; if (!q) return; dq_busy++; { u64 t0 = ticks_ms();
+    if (q->op == O_WRITE && exists(q->a) == 0) q->op = O_PUT, q->at = 0, q->size = q->n;      /* a new one: nothing can be lost, so it is written at once, and not first under another name */
     if (q->op == O_PUT) ok = put_file(q), lx_ntalk++; else { put_done(); memset(&t, 0, sizeof t); t.op = q->op; t.a = q->a; t.b = q->b; t.p = q->d ? (void *)q->d : ""; t.n = q->n; ok = do_talk_(&t); } if (!ok) klog("programs: %s could not be %s\n", q->a, q->op == O_REMOVE ? "removed" : q->op == O_RENAME ? "renamed" : "written"), dq_bad = q->op != O_REMOVE;
     if ((t0 = ticks_ms() - t0) > 300) klog("programs: the disk took %d ms for %d, %s, %d bytes at %d of %d\n", (int)t0, q->op, q->a, (int)q->n, (int)q->at, (int)q->size); }
     free(q->a); free(q->b); free(q->d); free(q); dq_busy--;
 }
 static void dq_down(u64 left) { if (dq_busy) return; while (dq_first && dq_bytes > left) dq_one(); if (!dq_first) put_done(); }      /* until only so much is left */
 void lx_disk(int all) { u64 t = ticks_ms(); if (all) { dq_down(0); return; } if (dq_busy) return; while (dq_first && ticks_ms() - t < 3) dq_one(); if (!dq_first) put_done(); }      /* main, often: at most some milliseconds of it, or all */
-static void dq_put_(int op, const char *a, const char *b, int link, u8 *d, u64 at, u64 n, u64 size) { char t[1200]; Dq *q = calloc(1, sizeof *q); if (!q) { free(d); dq_bad = 1; return; } q->op = op; q->a = strdup(disk_(a, link, t, sizeof t)); q->b = b ? strdup(disk_(b, link, t, sizeof t)) : 0; q->d = d; q->at = at; q->n = n; q->size = size; while (xchg_(&dq_lock, 1)) pause_(); if (dq_last) dq_last->next = q; else dq_first = q; dq_last = q; dq_bytes += n + 200; dq_lock = 0; }
+static void dq_put_(int op, const char *a, const char *b, int link, u8 *d, u64 at, u64 n, u64 size) { char t[1200]; Dq *q = calloc(1, sizeof *q); if (!q) { free(d); dq_bad = 1; return; } q->op = op; q->a = strdup(disk_(a, link, t, sizeof t)); q->b = b ? strdup(disk_(b, link, t, sizeof t)) : 0; q->d = d; q->at = at; q->n = n; q->size = size; while (xchg_(&dq_lock, 1)) pause_(); if ((q->prev = dq_last)) dq_last->next = q; else dq_first = q; dq_last = q; dq_bytes += n + 200; dq_lock = 0; }
 static void dq_put(int op, const char *a, const char *b, u8 *d, u64 at, u64 n, u64 size) { dq_put_(op, a, b, 0, d, at, n, size); }
 int lx_queued(void) { return (int)(dq_bytes >> 10); }
 static int own(const char *p) { return under(p, "/home/.firefox") || rich(p); } static int queued_(const char *p) { return own(p) || under(p, "/home/downloads"); }
 /* does a question about p have to wait for the queue? Only if something in there is about the same file, a folder above it, or something below it */
 static int near_(const char *p, const char *q) { size_t n, m; if (!p || !q) return 0; n = strlen(p); m = strlen(q); if (n > m) n = m; return !strnicmp(p, q, n) && ((!p[n] && !q[n]) || p[n] == '/' || q[n] == '/'); }
 static int dq_about(const char *a) { Dq *q; int r = 0; while (xchg_(&dq_lock, 1)) pause_(); for (q = dq_first; q && !r; q = q->next) r = near_(a, q->a) || near_(a, q->b); dq_lock = 0; return r; }
+/* How much may wait: 32 MB, more on a PC with much memory. Steam brings a thousand small files at once when it updates itself */
+static u64 dq_room(void) { static u64 m; if (!m) { m = sys.mem_total / 64; if (m < 32 << 20) m = 32 << 20; if (m > 256 << 20) m = 256 << 20; } return m; }
+/* n bytes of a file from at on, as they will be on the disk when all that waits is done: taken from what waits, so the disk is not asked and nobody waits for it. From the newest change back to the older ones: each page is the one that is
+ * met first; a new name leads to the old one. 0: not all of it is there, or it is not simple */
+u32 lx_fromq; static int dq_read(const char *path, u64 at, u8 *o, u64 n) {
+    Dq *q; char name[1200]; u8 have[256]; u64 i, lim = ~0ull, np = (n + PG - 1) / PG, left = np; int r = 0; if (!dq_first || at & (PG - 1) || !n || np > 256 || strlen(path) >= sizeof name) return 0; strcpy(name, path); memset(have, 0, sizeof have); while (xchg_(&dq_lock, 1)) pause_();
+    for (q = dq_last; q && left; q = q->prev) {
+        if (q->op == O_RENAME) { if (q->b && !stricmp(q->b, name) && strlen(q->a) < sizeof name) { strcpy(name, q->a); continue; } if (near_(name, q->a) || near_(name, q->b)) break; continue; }
+        if (!near_(name, q->a) || q->op == O_MKDIR) continue; if ((q->op != O_WRITE && q->op != O_PUT) || stricmp(q->a, name)) break;
+        { u64 from = q->op == O_WRITE ? 0 : q->at, to = from + q->n, end = to < lim ? to : lim; if (from & (PG - 1)) break;
+          for (i = 0; i < np; i++) { u64 p = at + i * PG, k = n - i * PG < PG ? n - i * PG : PG, m; if (have[i] || ((p < from || p >= to) && q->op == O_PUT)) continue; m = p < end ? end - p < k ? end - p : k : 0; if (m) memcpy(o + i * PG, q->d + (p - from), m); memset(o + i * PG + m, 0, k - m); have[i] = 1; left--; } }
+        if (q->op == O_WRITE) q->size = q->n; if (q->size < lim) lim = q->size; }
+    r = !left; dq_lock = 0; if (r) lx_fromq++; return r; }
 u64 lx_diskt; volatile u64 lx_diskn;      /* how long the disk was asked, and for how much, since Firefox was started */
-static int do_talk(void *x) { Talk *k = x; u64 a = rdtsc_(), t = ticks_ms(); int kb = (int)(dq_bytes >> 10); if (k->op == O_ALL || k->op == O_END) dq_down(k->op == O_ALL ? k->n : 0); else while (dq_first && !dq_busy && (dq_about(k->a) || dq_about(k->b))) dq_one();      /* what waits for this file goes first, in its order; what comes after it can wait on */
+static int do_talk(void *x) { Talk *k = x; u64 a = rdtsc_(), t = ticks_ms(); int kb = (int)(dq_bytes >> 10); { u64 left = k->op == O_ALL ? k->n : 0; int all = k->op == O_ALL || k->op == O_END; while (dq_first && !dq_busy && (all ? dq_bytes > left : dq_about(k->a) || dq_about(k->b))) { if (ticks_ms() - t > 8) { k->again = 1; return 0; } dq_one(); } if (all && !dq_first && !dq_busy) put_done(); }      /* what waits for this file goes first, in its order; what comes after it can wait on. Only some milliseconds of it: then the main core looks after the keys and the screen, and is asked again */
     if (put_f && !dq_busy && (near_(k->a, put_path) || near_(k->b, put_path))) put_done();      /* still open from the piece before: a second look at it could see the old file */
     { int r = do_talk_(x); lx_diskt += rdtsc_() - a; if (k->op == O_READ || k->op == O_IMG) lx_diskn += k->n; if ((t = ticks_ms() - t) > 1000) klog("programs: the disk took %d ms for %d, %s, with %d KB on the way to it\n", (int)t, k->op, k->a ? k->a : "", kb); return r; } }
 static int do_talk_(void *x) {
@@ -115,7 +129,7 @@ static int do_talk_(void *x) {
     case O_WRITABLE: return !path_ro(t->a);
     } return 0;
 }
-static int talk(int op, const char *a, const char *b, void *p, u64 at, u64 n, Talk *o) { Talk t; int r; char x[1200], y[1200]; memset(&t, 0, sizeof t); t.op = op; if (a && rich(a) && !strstr(a, LNK)) a = disk_(a, 0, x, sizeof x); if (b && rich(b) && !strstr(b, LNK)) b = disk_(b, 0, y, sizeof y); t.a = a; t.b = b; t.p = p; t.at = at; t.n = n; r = on_main(do_talk, &t); if (o) *o = t; return r; }
+static int talk(int op, const char *a, const char *b, void *p, u64 at, u64 n, Talk *o) { Talk t; int r; char x[1200], y[1200]; memset(&t, 0, sizeof t); t.op = op; if (a && rich(a) && !strstr(a, LNK)) a = disk_(a, 0, x, sizeof x); if (b && rich(b) && !strstr(b, LNK)) b = disk_(b, 0, y, sizeof y); t.a = a; t.b = b; t.p = p; t.at = at; t.n = n; if (op == O_READ && a && dq_read(a, at, p, n)) return 1; u64 began = lx_ns(); for (;;) { t.again = 0; r = on_main(do_talk, &t); if (!t.again) break; if (thread_id()) { u64 z = rdtsc_(); while (rdtsc_() - z < tsc_ms()) pause_(); } } if (lx_ns() - began > 400000000) klog("programs: everybody waited %d ms for %d, %s, %d KB are on the way to the disk\n", (int)((lx_ns() - began) / 1000000), op, a ? a : "", lx_queued()); if (o) *o = t; return r; }
 /* what is in the own folders of Firefox, Discord and the games, as far as somebody has asked: nobody else changes anything there while it runs */
 typedef struct St { struct St *next; int type, known; u64 size; i64 mtime; char *link; u8 low, lt, wh; char path[1]; } St; enum { NST = 16384 }; static St *st_[NST];      /* link: where it leads to, once somebody has asked. lt: what the other drive has there, low: that is what a program sees, wh: it was deleted */ static int can_own = -1;
 /* ---- other drives. A folder of /home/.games has another one under it, from a drive that is only read (mt_). What is in both is the one of our disk. Of what is only in the lower one, a program sees that too (low), until it
@@ -194,9 +208,9 @@ i64 node_write(Node *n, u64 at, const void *b, u64 len) { const u8 *o = b; u64 d
 i64 lx_size(Node *n, u64 size) { u64 i; if (n->kind == N_IMG) return -30; if (size > 1ULL << 38) return -27; if (size < n->size) { u64 p; if (size & (PG - 1) && (p = node_page(n, size / PG, 1))) memset((u8 *)p + (size & (PG - 1)), 0, PG - (size & (PG - 1))), node_touch(n, size, 1); for (i = (size + PG - 1) / PG; i < n->npg; i++) if (n->pg[i]) pg_free(n->pg[i]), n->pg[i] = 0; if (n->kind == N_HOME && n->sq.size > size) n->sq.size = size; } n->size = size; n->dirty = 1; return 0; }
 #define HAS_(x) ((x) < n->npg && n->pg[x] && (n->mapped || ((x) / 8 < n->ndb && n->db[(x) / 8] >> ((x) & 7) & 1)))
 static i64 sync_later(Node *n) {
-    u64 i, k, all = (n->size + PG - 1) / PG; u8 *t; if (dq_bytes > 32 << 20) talk(O_ALL, 0, 0, 0, 0, 31 << 20, 0);      /* everybody waits meanwhile: so only as much as has to be. A FAT disk needs seconds for all of it */
+    u64 i, k, all = (n->size + PG - 1) / PG; u8 *t; if (dq_bytes > dq_room()) talk(O_ALL, 0, 0, 0, 0, dq_room() - (1 << 20), 0);      /* everybody waits meanwhile: so only as much as has to be. A FAT disk needs seconds for all of it */
     if (!home_root && n->size <= 256 << 10) { if (!(t = malloc(n->size + 1))) return -12; if (node_read(n, 0, t, n->size) != (i64)n->size) { free(t); return -5; } dq_put(O_WRITE, n->path, 0, t, 0, n->size, 0); }
-    else { for (i = 0; i < all; i = k) { u64 m, j; if (!HAS_(i)) { k = i + (!n->mapped && !(i & 7) && (i / 8 >= n->ndb || !n->db[i / 8]) ? 8 : 1); continue; } for (k = i; k < all && k - i < 64 && HAS_(k); k++); m = (k - i) * PG; if (!(t = malloc(m))) return -12; for (j = i; j < k; j++) memcpy(t + (j - i) * PG, (void *)n->pg[j], PG); if (i * PG + m > n->size) m = n->size - i * PG; dq_put(O_PUT, n->path, 0, t, i * PG, m, n->size); if (dq_bytes > 48 << 20) talk(O_ALL, 0, 0, 0, 0, 47 << 20, 0); }
+    else { for (i = 0; i < all; i = k) { u64 m, j; if (!HAS_(i)) { k = i + (!n->mapped && !(i & 7) && (i / 8 >= n->ndb || !n->db[i / 8]) ? 8 : 1); continue; } for (k = i; k < all && k - i < 64 && HAS_(k); k++); m = (k - i) * PG; if (!(t = malloc(m))) return -12; for (j = i; j < k; j++) memcpy(t + (j - i) * PG, (void *)n->pg[j], PG); if (i * PG + m > n->size) m = n->size - i * PG; dq_put(O_PUT, n->path, 0, t, i * PG, m, n->size); if (dq_bytes > dq_room() * 3 / 2) talk(O_ALL, 0, 0, 0, 0, dq_room() * 3 / 2 - (1 << 20), 0); }
         dq_put(O_PUT, n->path, 0, 0, 0, 0, n->size); }
     if (!n->mapped) n->dirty = 0; if (n->db) memset(n->db, 0, n->ndb); n->nd = 0; n->sq.size = n->size; st_set(n->path, 2, n->size, n->mtime); if (dq_bad) { dq_bad = 0; return -5; } return 0;
 }

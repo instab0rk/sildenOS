@@ -29,7 +29,7 @@ class VM:
     def wait(s, w, t=60):
         e = time.time()+t; ask = 0
         while time.time() < e:
-            if w == 'READY' and time.time() > ask: ask = time.time() + 1; s.p.poll() is None and s.cmd('query-status')      # QEMU itself can fall asleep during the start, with work left to do, when a network card hangs at a socket or a tap: any question wakes it
+            if time.time() > ask: ask = time.time() + 1; s.p.poll() is None and s.cmd('query-status')      # QEMU itself can fall asleep during the start, or when the firmware writes down a setting, with work left to do: any question wakes it
             x = s.text(); i = x.find(w, x.rfind(' kernel\n') if w.startswith('NET online') else s.mark)          # may come while the first form is there
             if s.skip and x.count('LOGIN form 1') > s.skipped: s.skipped += 1; time.sleep(.5); s.key('esc')      # no user in most tests
             if s.skip and x.count('SETUP menu') > s.menus: s.menus += 1; time.sleep(.5); s.key('c')      # the installer's menu: on to its command line

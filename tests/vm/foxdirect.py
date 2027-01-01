@@ -6,7 +6,7 @@ from vm import *
 import numpy as np
 from PIL import Image
 from ffdisk import disk, put, ok, clean
-PAGE = b'<!doctype html><title>Test</title><style>body{font:20px sans-serif;background:#0044cc;color:#fff}</style><h1>Hello from the test page</h1><input autofocus oninput="fetch(\'/typed?\'+encodeURIComponent(value))"><p id=p></p><div style="height:3000px"></div><script>p.textContent=navigator.userAgent;onscroll=()=>fetch("/scroll?"+scrollY)</script>'
+PAGE = b'<!doctype html><title>Test</title><style>body{font:20px sans-serif;background:#0044cc;color:#fff}</style><h1>Hello from the test page</h1><input autofocus oninput="fetch(\'/typed?\'+encodeURIComponent(value))"><p id=p></p><div style="height:3000px"></div><script>p.textContent=navigator.userAgent;onscroll=()=>fetch("/scroll?"+scrollY);onresize=()=>fetch("/wide?"+innerWidth)</script>'
 got = []; F = sys.argv[1]; V = sorted(p.name for p in (pathlib.Path(F)/'pub/firefox/releases').iterdir())[-1]
 class H(http.server.SimpleHTTPRequestHandler):
     def log_message(s, *a): pass
@@ -47,6 +47,12 @@ for i in range(10): v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'
 for i in range(5):
     for d in (True, False): v.cmd('input-send-event', events=[{'type': 'btn', 'data': {'button': 'wheel-down', 'down': d}}]); time.sleep(.1)
 until(lambda: any('/scroll?' in g for g in got), 30, 'scrolling'); ok('the wheel scrolls'); shot('fd5')
+def send(*e): v.cmd('input-send-event', events=list(e))
+def hold(on): send({'type': 'key', 'data': {'down': on, 'key': {'type': 'qcode', 'data': 'meta_l'}}}); send({'type': 'btn', 'data': {'down': on, 'button': 'right'}})
+def pull(x, n):
+    for _ in range(n): send({'type': 'rel', 'data': {'axis': 'x', 'value': x}}); time.sleep(.04)
+wide = lambda: [int(g.split('?')[1]) for g in got if g.startswith('/wide?')]      # Start and the right button: Firefox follows while the button is still down
+k0 = len(wide()); hold(True); pull(-8, 20); shot('fr1'); pull(-8, 20); until(lambda: len(wide()) > k0, 40, 'Firefox follows the mouse'); w1 = wide()[-1]; pull(-8, 30); shot('fr2'); until(lambda: wide()[-1] > w1, 40, 'and goes on following'); shot('fr3'); w1 = wide()[-1]; pull(8, 40); shot('fr4'); until(lambda: wide()[-1] < w1, 40, 'and back'); hold(False); time.sleep(4); shot('fr5'); print('       widths:', wide()[k0:]); ok('it takes on its new size while the mouse still holds its edge')
 if 'steam' in sys.argv:                                                 # both at once, each in its window
     m = len(v.text()); f = lambda w: w in clean(v.text()[m:]); win = lambda: [l for l in clean(v.text()).split('\n') if 'windows: ' in l][-1]
     v.key('f1'); time.sleep(1); v.run('steam old game'); until(lambda: f('firefox: a picture'), 90, 'Steam is there'); time.sleep(1); a = shot('fs1'); print('      ', win()); assert ' WEB' in win() and '*STEAM' in win() and blue(a) > .1, blue(a); ok('Steam opens beside Firefox')
