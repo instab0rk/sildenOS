@@ -95,6 +95,7 @@ void user_boot(void) {
 }
 static int want; void lock_soon(void) { want = 1; }
 /* from getkey(): time to lock? */
+int login_past(void) { return asked && !locked; }      /* somebody has signed in, or nobody has to */
 void lock_tick(void) { if (locked || !asked || !U.have || screen_hold) { want = 0; return; } if (want || (after > 0 && ticks_ms() - last_key_at > (u64)after * 60000)) { want = 0; form(ENTER_); } }
 int user_confirm(void) { return form(CONFIRM); }                              /* the password once more, before something that opens the PC is added */
 int user_have(int *minutes) { *minutes = after; return U.have; }

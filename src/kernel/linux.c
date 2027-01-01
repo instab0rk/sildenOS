@@ -73,8 +73,8 @@ int linux_scan(int sc, int e0, int up) {
 /* from other keyboards sildenOS only hears characters, and from the built-in one what came while another key waited: the key is pressed and let go for Linux */
 static void typed(Key k) {
     static const u8 sp[] = { [K_UP] = 103, [K_DOWN] = 108, [K_RIGHT] = 106, [K_LEFT] = 105, [K_HOME] = 102, [K_END] = 107, [K_INS] = 110, [K_DEL] = 111, [K_PGUP] = 104, [K_PGDN] = 109, [K_ESC] = 1 };
-    int m = 0, c = k.ch ? kbd_find(k.ch, &m) : k.key <= K_ESC ? sp[k.key] : 0, sh = k.shift || m == 1; if (!c) return; if (kbd_caps && !k.ctrl && ((k.ch | 32) - 'a' < 26u || (k.ch | 32) == 0xE5 || (k.ch | 32) == 0xE6 || (k.ch | 32) == 0xF8)) sh = m != 1;      /* Linux knows of Caps Lock too */ if (c == 16 && k.ctrl && !k.alt && !(steam_game && seat_ == STEAM_)) { no_quit(); return; }
-    { const u8 md[] = { 29, 97, 42, 54, 56, 100 }, was[] = { k.ctrl, 0, sh, 0, k.alt, m == 2 }; int i; for (i = 0; i < 6; i++) key(md[i], was[i] != 0); key(c, 1); key(c, 0); for (i = 0; i < 6; i++) key(md[i], kbd_held(md[i]) != 0); }      /* as it was when the key was pressed, then as it is now */
+    int m = 0, c = k.ch ? kbd_find(k.ch, &m) : k.key <= K_ESC ? sp[k.key] : 0, sh = k.shift || m & 1; if (!c) return; if (kbd_caps && !k.ctrl && ((k.ch | 32) - 'a' < 26u || (k.ch | 32) == 0xE5 || (k.ch | 32) == 0xE6 || (k.ch | 32) == 0xF8)) sh = !(m & 1);      /* Linux knows of Caps Lock too */ if (c == 16 && k.ctrl && !k.alt && !(steam_game && seat_ == STEAM_)) { no_quit(); return; }
+    { const u8 md[] = { 29, 97, 42, 54, 56, 100 }, was[] = { k.ctrl, 0, sh, 0, k.alt, m > 1 }; int i; for (i = 0; i < 6; i++) key(md[i], was[i] != 0); key(c, 1); key(c, 0); for (i = 0; i < 6; i++) key(md[i], kbd_held(md[i]) != 0); }      /* as it was when the key was pressed, then as it is now */
 }
 /* ---- pointer ---- */
 /* the window of this seat that is there, -1: none */

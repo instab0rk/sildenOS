@@ -2,7 +2,31 @@
  * registry.npmjs.org when you ask for it, and its checksum is compared before it is used. "claude connect" makes this PC one that can be
  * chosen on claude.ai/code. What it may see is what every program for Linux may see: /home and /programs, not /system, and the log of sildenOS (/proc/sildenos), which "connect" writes into /home/projects/CLAUDE.md. */
 #include "kernel.h"
-int lx_run(const char *path, int argc, char **argv);
+int lx_run(const char *path, int argc, char **argv), lx_service(const char *path, int argc, char **argv, int here); void lx_service_hide(int j, const char *say), lx_service_end(int j); int net_online(void), login_past(void); extern int locked;
+/* The connection. "claude connect" makes it one that stays: a service (lx.c) that begins in the terminal, since Claude Code may have a question the first time, and goes on without it as soon as it is connected. From then on it comes by
+ * itself after each start, once somebody has signed in to this PC and the network is there, and again when it ends. What it does is read from what Claude Code writes, and from the script below (ESC ] 777 ; word BEL, which a terminal does
+ * not show). /system/claude.cfg: "on" */
+enum { OFF, WAITS_NET, STARTS, SIGNIN, UP, AGAIN, SIGNED_OUT, MISSING, WRONG }; static int st, job_, wanted = -1, tries, part_, stop_; static u64 next_at, since; static char url[300], said[200];
+static const char *const words[] = { "Not connected", "Waits for the network", "Connecting ...", "Waits for you to sign in", "Connected", "The connection is gone. Trying again ...", "Signed out", "Not installed yet", "It ended" };
+static void now_(int s) { if (s == st) return; if (s == UP) said[0] = 0; klog("claude: %s%s%s\n", words[s], s >= AGAIN && said[0] ? ": " : "", s >= AGAIN ? said : ""); if (s == UP) since = ticks_ms(), tries = 0; if (s == SIGNED_OUT && st && !locked) notify(C_GW, "claude window", "Claude Code is signed out", "This PC cannot be chosen on claude.ai/code any more. Enter opens it"); st = s; redraw(); }
+static void line_(const char *l) {
+    const char *p = strstr(l, "https://claude.ai/"); int n = 0; if (p && st != SIGNIN) { while (p[n] > 32 && n < 299) url[n] = p[n], n++; url[n] = 0; }
+    if (strstr(l, "Reconnecting")) { if (st == UP) now_(AGAIN); return; } if (st != SIGNIN && (strstr(l, "Connected") || strstr(l, "Capacity:") || strstr(l, "Continue coding"))) { now_(UP); return; }
+    for (p = l; *p && (*p | 32) - 'a' >= 26u; p++); if (strlen(p) > 5 && (st != UP || strstr(p, "rror"))) snprintf(said, sizeof said, "%s", p);
+}
+void claude_saw(const u8 *s, int n) {
+    static char l[400], e[80]; static int nl, ne;
+    while (n--) { u8 c = *s++;
+        if (ne) { if (ne < 79) e[ne++] = (char)c; else e[2] = e[3], e[3] = (char)c, ne = 4;
+            if (e[1] == ']' ? c == 7 || (c == '\\' && ne > 2 && e[ne - 2] == 27) : e[1] == '[' ? ne > 2 && c >= 64 : ne >= (e[1] >= 32 && e[1] < 48 ? 3 : 2)) {
+                e[ne - 1] = 0; if (!strncmp(e, "\033]777;", 6)) { const char *w = e + 6; if (!strcmp(w, "stop")) { wanted = 0; stop_ = 1; } else now_(!strcmp(w, "signin") ? SIGNIN : !strcmp(w, "out") ? SIGNED_OUT : !strcmp(w, "missing") ? MISSING : !strcmp(w, "again") ? AGAIN : STARTS); } else if (e[1] == '[' && (c == 'A' || c == 'H' || c == 'B' || c == 'E')) { l[nl] = 0; line_(l); nl = 0; } else if (e[1] == '[' && (c == 'C' || c == 'G') && nl < 398) l[nl++] = ' ';
+                ne = 0; } continue; }
+        if (c == 27) e[0] = 27, ne = 1; else if (c == '\n' || c == '\r') { l[nl] = 0; if (nl) line_(l); nl = 0; } else if (c >= 32 && nl < 399) l[nl++] = (char)c; }
+    l[nl] = 0; if (strstr(l, "Connected") || strstr(l, "Capacity:")) line_(l); if (st == UP) part_ = 1; }
+static void apart(void) { part_ = 0; lx_service_hide(job_, "\n" T_OK "Connected." T_TEXT " This PC can be chosen on claude.ai/code. That goes on in the background, also after the next start. " T_HI "claude status" T_TEXT ", " T_HI "claude disconnect" T_TEXT "\n");
+}
+void claude_over(int code, const char *why) { int s = st; job_ = 0; if (why && why[0]) snprintf(said, sizeof said, "%s", why); if (wanted != 1) { st = OFF; redraw(); return; } if (s == SIGNED_OUT || s == MISSING) return; if (s == SIGNIN) { now_(SIGNED_OUT); return; } tries++; next_at = ticks_ms() + (tries > 5 ? 300000 : 10000 << (tries - 1)); now_(WRONG); }
+static void keep(int on) { wanted = on; if (on) write_file("/system/claude.cfg", "on\n", 3); else if (exists("/system/claude.cfg")) remove_path("/system/claude.cfg"); }
 static const char script[] =
     "D=/home/.claude-code; P=https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/latest\n"
     "get() {\n"
@@ -15,14 +39,38 @@ static const char script[] =
     "  ./claude --version\n"
     "}\n"
     "export DISABLE_AUTOUPDATER=1; [ \"$1\" = install ] && { get; exit; }; [ -x $D/claude ] || get || exit 1\n"
-    "if [ \"$1\" = connect ]; then\n"
-    "  $D/claude auth status >/dev/null 2>&1 || { echo; echo 'Sign in: highlight the address below, Ctrl+C, and open it in Firefox (Start+B). Copy the code you get there,'; echo 'click on this terminal again, and press Ctrl+V and Enter.'; echo; $D/claude auth login --claudeai || exit 1; }\n"
-    "  mkdir -p /home/projects; cd /home/projects; [ -e CLAUDE.md ] || printf '%s\\n' 'This PC runs sildenOS (github.com/instab0rk/sildenOS). There is no Linux below: sildenOS itself runs the programs for Linux.' 'What sildenOS says, only for reading, with seconds since the start. Read a file again for what is new:' '- /proc/sildenos/log    this start, also what Steam and the graphics card said' '- /proc/sildenos/last   the start before this one' '- /proc/sildenos/crash  the last start that did not end properly' '- /proc/sildenos/wifi   Wi-Fi' > CLAUDE.md; echo; echo 'This PC can now be chosen on claude.ai/code, with the folder /home/projects. Ctrl+C ends that.'; exec $D/claude remote-control\n"
+    "say() { printf '\\033]777;%s\\007' \"$1\"; }\n"
+    "if [ \"$1\" = serve ]; then trap 'say stop; exit 130' INT\n"
+    "  if ! $D/claude auth status >/dev/null 2>&1; then [ \"$2\" = here ] || { say out; exit 3; }; say signin; echo; echo 'Sign in: highlight the address below, Ctrl+C, and open it in Firefox (Start+B). Copy the code you get there,'; echo 'click on this terminal again, and press Ctrl+V and Enter.'; echo; $D/claude auth login --claudeai || { say out; exit 3; }; fi\n"
+    "  mkdir -p /home/projects; cd /home/projects; [ -e CLAUDE.md ] || printf '%s\\n' 'This PC runs sildenOS (github.com/instab0rk/sildenOS). There is no Linux below: sildenOS itself runs the programs for Linux.' 'What sildenOS says, only for reading, with seconds since the start. Read a file again for what is new:' '- /proc/sildenos/log    this start, also what Steam and the graphics card said' '- /proc/sildenos/last   the start before this one' '- /proc/sildenos/crash  the last start that did not end properly' '- /proc/sildenos/wifi   Wi-Fi' > CLAUDE.md\n"
+    "  n=5; first=; while :; do say starts; t=$SECONDS; $D/claude remote-control $first; d=$((SECONDS-t)); [ $d -gt 120 ] && { n=5; first=--no-create-session-in-dir; }\n"
+    "    $D/claude auth status >/dev/null 2>&1 || { say out; exit 3; }; say again; sleep $n; n=$((n*2)); [ $n -gt 300 ] && n=300; done\n"
     "fi\n"
+    "case $PWD/ in /home/*) ;; *) mkdir -p /home/projects; cd /home/projects;; esac; export TERM=xterm-256color COLORTERM=truecolor\n"
     "exec $D/claude \"$@\"\n";
+static int begin(int here) { char *a[6]; int n = 4; if (here) a[n++] = "serve", a[n++] = "here"; else a[n++] = "serve"; a[0] = "bash"; a[1] = "-c"; a[2] = (char *)script; a[3] = "claude"; said[0] = 0; job_ = 0; now_(STARTS); return (job_ = lx_service("/bin/bash", n, a, here)) != 0; }
+static int there(void) { return exists("/system/linux/system.img") == 1 && exists("/home/.claude-code/claude") == 1; }
+/* main, often */
+void claude_tick(void) {
+    static u64 look; if (part_ && job_) apart(); if (stop_) keep(0), stop_ = 0; if (ticks_ms() < look) return; look = ticks_ms() + 1000; if (sys.safemode || sys.installer) return; if (!login_past()) return; if (wanted < 0) { wanted = exists("/system/claude.cfg") == 1; }
+    if (!wanted || job_ || ticks_ms() < next_at || st == SIGNED_OUT || st == MISSING) return; if (!net_online()) { now_(WAITS_NET); return; } if (!there()) { now_(MISSING); return; } begin(0);
+}
+/* the programs for Linux have to end, for example because their image is replaced: it comes back by itself */
+void claude_rest(void) { if (job_) { next_at = ticks_ms() + 5000; tries = 0; lx_service_end(job_); st = wanted == 1 ? WAITS_NET : OFF; } }
+/* for the window: what it does, a sentence about that, the address, and whether it is wanted */
+int claude_state(const char **w, const char **more, const char **at, int *on, int *secs) { *w = words[st]; *more = st >= AGAIN ? said : ""; *at = st == UP && url[0] ? url : "https://claude.ai/code"; *on = wanted == 1; *secs = st == UP ? (int)((ticks_ms() - since) / 1000) : 0; return st; }
 int c_claude(int c, char **v) {
-    char *a[40]; int i, n = 4;
-    if (c < 2) { printf(T_HI "claude connect" T_TEXT "       signs in, and makes this PC one that can be chosen on claude.ai/code\n" T_HI "claude -p" T_TEXT " \"question\" one answer here\n" T_HI "claude install" T_TEXT "       fetches the newest version; the first use does that by itself\n" T_HI "claude auth logout" T_TEXT "   signs out\n" T_SUB "Claude Code is a program by Anthropic. It can read and change what is in /home, read the log of sildenOS, and needs an account there.\nIts full-screen view does not work in this terminal yet." T_TEXT "\n"); return 0; }
+    char *a[40]; int i, n = 4; extern int cmd_tail; const char *w = c > 1 ? v[1] : "";
+    if (!strcmp(w, "help")) { printf(T_HI "claude" T_TEXT "               Claude Code in this terminal, in /home/projects or the folder below /home you are in\n" T_HI "claude connect" T_TEXT "       makes this PC one that can be chosen on claude.ai/code, now and after every start\n" T_HI "claude disconnect" T_TEXT "    ends that\n" T_HI "claude status" T_TEXT "        what it does now\n" T_HI "claude window" T_TEXT "        the same as a window\n" T_HI "claude -p" T_TEXT " \"question\" one answer here\n" T_HI "claude install" T_TEXT "       fetches the newest version; the first use does that by itself\n" T_HI "claude auth logout" T_TEXT "   signs out\n" T_SUB "Claude Code is a program by Anthropic. It can read and change what is in /home, read the log of sildenOS, and needs an account there." T_TEXT "\n"); return 0; }
+    if (!strcmp(w, "web")) { void firefox_open(const char *what); firefox_open(st == UP && url[0] ? url : "https://claude.ai/code"); return 0; }
+    if (!strcmp(w, "window")) { void win_toggle(const char *name); win_toggle("claude"); return 0; }
+    if (!strcmp(w, "disconnect") || (!strcmp(w, "stay") && c > 2 && !strcmp(v[2], "off"))) { keep(0); if (job_) lx_service_end(job_); st = OFF; redraw(); printf("This PC cannot be chosen on claude.ai/code any more.\n"); return 0; }
+    if (!strcmp(w, "status")) { printf("%s%s" T_TEXT, st == UP ? T_OK : st >= AGAIN ? T_BAD : T_TEXT, words[st]); if (st >= AGAIN && said[0]) printf(": %s", said); if (st == UP) printf(" for %d min. %s", (int)((ticks_ms() - since) / 60000), url[0] ? url : "https://claude.ai/code"); printf("\n"); if (st == SIGNED_OUT || st == MISSING || st == OFF) printf(T_HI "claude connect" T_TEXT " connects it\n"); return 0; }
     if (exists("/system/linux/system.img") != 1) { printf("The programs it needs come with Firefox: type " T_HI "firefox install" T_TEXT ".\n"); return 1; }
+    if (!strcmp(w, "stay")) { keep(1); next_at = 0; if (st == SIGNED_OUT || st == MISSING) st = OFF; printf("This PC connects by itself from now on.\n"); return 0; }
+    if (!strcmp(w, "connect")) {
+        if (st == UP) { printf(T_OK "It is connected." T_TEXT " %s\n", url[0] ? url : "https://claude.ai/code"); return 0; } keep(1); if (job_) lx_service_end(job_); next_at = 0; tries = 0; printf("Then this PC can be chosen on claude.ai/code, with the folder /home/projects: whoever is signed in there as you can read and change /home from afar.\n");
+        i = cmd_tail; cmd_tail = 0; if (!begin(i)) { printf("It could not be started%s%s\n", said[0] ? ": " : "", said); return 1; } return 0; }
+    if (!strcmp(w, "install") && job_) claude_rest(), next_at = ticks_ms() + 600000;
     a[0] = "bash"; a[1] = "-c"; a[2] = (char *)script; a[3] = "claude"; for (i = 1; i < c && n < 40; i++) a[n++] = v[i]; return lx_run("/bin/bash", n, a);
 }

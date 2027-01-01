@@ -14,7 +14,7 @@ static void yes(WrenVM *vm, int b) { wrenSetSlotBool(vm, 1, b != 0); wrenInsertI
 
 /* ---- which window ---- */
 int tray_on;                                                        /* 3 the frame of a screenshot (shot.c), 4 a window from Wren */
-static struct { char name[16]; void *ref; int again; } win[16]; static int nwin, cur, fresh, part_; static char arg_[80], shut[16]; static u64 opened, drawn;
+static struct { char name[16]; void *ref; int again; } win[24]; static int nwin, cur, fresh, part_; static char arg_[80], shut[16]; static u64 opened, drawn;
 static int find(const char *n) { int i; for (i = 0; i < nwin; i++) if (!strcmp(win[i].name, n)) return i; return -1; }
 const char *win_name(void) { return tray_on == 4 ? win[cur].name : ""; }
 int win_open(const char *name, const char *arg) {
@@ -108,7 +108,7 @@ static int c_open(int c, char **v) { char a[512]; if (c < 2) { printf("usage: op
 void windows_init(void) { add_command("open", "a file with what fits it: the editor, the browser, music, or FILES for a folder", c_open); }
 
 /* ---- what the windows ask for ---- */
-static void w_add(WrenVM *vm) { const char *n = STR(1); int i = find(n), again = NUM(3); if (i < 0) { if (nwin == 16) return; i = nwin++; } else { void wren_let(void *r); wren_let(old); old = win[i].ref; }      /* the one before may be busy with this very key */ snprintf(win[i].name, 16, "%s", n); win[i].ref = wren_keep(vm, 2); win[i].again = again; }
+static void w_add(WrenVM *vm) { const char *n = STR(1); int i = find(n), again = NUM(3); if (i < 0) { if (nwin == 24) return; i = nwin++; } else { void wren_let(void *r); wren_let(old); old = win[i].ref; }      /* the one before may be busy with this very key */ snprintf(win[i].name, 16, "%s", n); win[i].ref = wren_keep(vm, 2); win[i].again = again; }
 static void w_open(WrenVM *vm) { win_open(STR(1), STR(2)); } static void w_close(WrenVM *vm) { tray_on = 0; } static void w_name(WrenVM *vm) { wrenSetSlotString(vm, 0, win_name()); }
 static void w_bar(WrenVM *vm) { int i, k = K_BARBT; const char *n = STR(1); if (!strcmp(n, "network")) k = K_BARNET; for (i = 0; i < sys.cols && hotspot_at(i, 0) != k; i++); wrenSetSlotDouble(vm, 0, i < sys.cols ? i : -1); }
 static void o_run(WrenVM *vm) { put_off(QUIET, STR(1), ""); } static void o_show(WrenVM *vm) { put_off(SHOWN, STR(1), ""); } static void o_set(WrenVM *vm) { put_off(SETTING, STR(1), STR(2)); } static void o_page(WrenVM *vm) { put_off(PAGE, STR(1), ""); }

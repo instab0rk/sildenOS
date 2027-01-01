@@ -524,22 +524,18 @@ int lx_line(int j, char *o, int cap) { Job *q = &job[j]; u32 r = q->or_; int n =
 /* A program that is typed at a prompt gets a job of its own, from TJ on, and the terminal keeps it: lx_run() is back at once, the shell goes on in the other terminals,
  * lx_terms() shows from getkey() what the programs write, each in its terminal, and lx_key() takes what is typed there. Everything else (a line that goes on after the
  * program, a command that needs what it wrote) waits for it in lx_run(), as job 0. */
-static struct { int on, id, cc, nseq, nedit; u64 t, hup; u8 seq[64]; char edit[2048]; } ui[NJOB]; static int uj; int cmd_tail;      /* id: of its terminal. hup: when that was closed. uj: whose turn it is below. cmd_tail: nothing comes after this command (shell.c) */
+static struct { int on, id, cc, nseq, nedit, appk, paste, svc; u64 t, hup; u8 seq[64]; char edit[2048]; } ui[NJOB]; static int uj; int cmd_tail;      /* id: of its terminal. hup: when that was closed. uj: whose turn it is below. cmd_tail: nothing comes after this command (shell.c) */
 #define T0 (job[uj])
 #define seq (ui[uj].seq)
 #define nseq (ui[uj].nseq)
 #define edit (ui[uj].edit)
 #define nedit (ui[uj].nedit)
 int term_index(int id), term_id(int i), term_current(void), term_job(void), term_into(int i), term_keep(int j), term_width(int i, int *h); void term_back(void), term_done(void);
-void term_cursor(int on), term_edit(int what, int n); extern int *nobreak, brk_flag;
-static void shown(const u8 *s, u32 n) {                                      /* what the program writes. Of the control sequences only colours and what moves inside a line */
-    static const char col[] = "ckijfghc"; char o[1200]; int k = 0; while (n--) { u8 c = *s++;
-        if (nseq) { if (nseq < 63) seq[nseq++] = c; if (nseq == 2 && c == '[') continue; if (nseq == 2 && c == ']') continue; if (seq[1] == ']') { if (c == 7 || (c == '\\' && seq[nseq - 2] == 27)) nseq = 0; else if (nseq > 62) nseq = 3; continue; } if (nseq == 2) { nseq = 0; continue; } if (c < 64) continue;
-            { int a = atoi((char *)seq + 2), i; seq[nseq] = 0; if (c == 'm') { char *q = (char *)seq + 2; for (i = 0; ; ) { a = atoi(q); if (!a || a == 39) i = 'c'; else if (a >= 30 && a < 38) i = col[a - 30]; else if (a >= 90 && a < 98) i = col[a - 90]; else if (a == 38) break; else if (a == 1 && !i) i = 'l'; while (*q >= '0' && *q <= '9') q++; if (*q++ != ';') break; } if (i) o[k++] = 1, o[k++] = (char)i; } else { con_write(o, k); k = 0; term_edit(c, a); } nseq = 0; } }
-        else if (c == 27) seq[nseq++] = c; else if (c >= 32 || c == '\n' || c == '\r' || c == 8 || c == 9) o[k++] = (char)c; if (k > 1100) con_write(o, k), k = 0; } if (k) con_write(o, k);
-}
+void term_cursor(int on), term_edit(int what, int a, int b), term_where(int *y, int *x), term_end(void); int term_alt(void); extern int *nobreak, brk_flag;
 static int utf8_put(char *b, int c) { if (c < 128) { b[0] = (char)c; return 1; } if (c < 2048) { b[0] = (char)(0xC0 | c >> 6); b[1] = (char)(0x80 | (c & 63)); return 2; } b[0] = (char)(0xE0 | c >> 12); b[1] = (char)(0x80 | (c >> 6 & 63)); b[2] = (char)(0x80 | (c & 63)); return 3; }
 static void typed(const char *s, int n) { while (n-- && T0.iw - T0.ir < IN) { T0.in[T0.iw % IN] = (u8)*s++; T0.iw++; } }
+static void vt_mode(int n, int on) { if (n == 1) ui[uj].appk = on; else if (n == 2004) ui[uj].paste = on; }
+#include "vtseq.h"
 static void echo(const char *s, int n) { if (T0.lflag & 8) con_write(s, n); }
 static void key(Key k) {
     static const struct { int k; const char *s; } ks[] = { { K_UP, "\033[A" }, { K_DOWN, "\033[B" }, { K_RIGHT, "\033[C" }, { K_LEFT, "\033[D" }, { K_HOME, "\033[H" }, { K_END, "\033[F" }, { K_DEL, "\033[3~" }, { K_PGUP, "\033[5~" }, { K_PGDN, "\033[6~" }, { K_ESC, "\033" } }; char b[8]; int n = 0, c = k.ch, i;
@@ -547,11 +543,11 @@ static void key(Key k) {
     if (T0.lflag & 2) {                                                       /* a whole line at a time, which can be corrected until Enter */
         if (c == T0.cc[2]) { if (nedit) { do nedit--; while (nedit && (edit[nedit] & 0xC0) == 0x80); if (T0.lflag & 8) con_write("\b \b", 3); } return; } if (c == T0.cc[3]) { while (nedit) { do nedit--; while (nedit && (edit[nedit] & 0xC0) == 0x80); if (T0.lflag & 8) con_write("\b \b", 3); } return; } if (c == T0.cc[4]) { if (nedit) typed(edit, nedit), nedit = 0; else T0.eof++; return; }
         if (c == '\n' || c == '\r') { edit[nedit++] = '\n'; echo("\n", 1); typed(edit, nedit); nedit = 0; return; } if ((c >= 32 || c == 9) && nedit < 2000) { n = utf8_put(b, c); memcpy(edit + nedit, b, n); nedit += n; echo(b, n); } return; }
-    if (k.key) { for (i = 0; i < 10; i++) if (ks[i].k == k.key) typed(ks[i].s, (int)strlen(ks[i].s)); return; } if (!c) return; if (k.alt) typed("\033", 1); n = utf8_put(b, c); typed(b, n); if (T0.lflag & 8) echo(b, n);
+    if (k.key) { for (i = 0; i < 10; i++) if (ks[i].k == k.key) { char t[12]; int m = 1 + (k.shift ? 1 : 0) + (k.alt ? 2 : 0) + (k.ctrl ? 4 : 0); if (m > 1 && i < 6) typed(t, snprintf(t, sizeof t, "\033[1;%d%c", m, ks[i].s[2])); else if (ui[uj].appk && i < 6) typed(t, snprintf(t, sizeof t, "\033O%c", ks[i].s[2])); else typed(ks[i].s, (int)strlen(ks[i].s)); } return; } if (!c) return; if (c == 9 && k.shift) { typed("\033[Z", 3); return; } if (k.alt) typed("\033", 1); n = utf8_put(b, c); typed(b, n); if (T0.lflag & 8) echo(b, n);
 }
 int utf8_next(const char **s); static int typing;                                                           /* a program has the terminal */
 /* the clipboard goes to the program, as if it was typed; the end of the last line is left for you to press */
-int lx_paste(const char *s) { int n; uj = typing ? 0 : term_job(); if (!typing && !uj) return 0; n = (int)strlen(s); while (n && (s[n - 1] == '\n' || s[n - 1] == '\r')) n--; { const char *e = s + n; while (s < e) { Key k; memset(&k, 0, sizeof k); k.ch = utf8_next(&s); if (k.ch == '\r' || (k.ch < 32 && k.ch != '\n' && k.ch != 9)) continue; key(k); } } lx_wake(); return 1; }
+int lx_paste(const char *s) { int n; uj = typing ? 0 : term_job(); if (!typing && !uj) return 0; n = (int)strlen(s); while (n && (s[n - 1] == '\n' || s[n - 1] == '\r')) n--; if (ui[uj].paste && n) typed("\033[200~", 6); { int br = ui[uj].paste && n; const char *e = s + n; while (s < e) { Key k; memset(&k, 0, sizeof k); k.ch = utf8_next(&s); if (k.ch == '\r' || (k.ch < 32 && k.ch != '\n' && k.ch != 9)) continue; key(k); } if (br) typed("\033[201~", 6); } lx_wake(); return 1; }
 /* a program for Linux (1), or a script that names one in its first line (2)? By how the file begins */
 int is_elf(const char *path) { EFI_FILE *f = file_open(path, 0); u8 b[8]; u64 n = 8; int r = 0; if (f) { r = !EFI_ERR(f->Read(f, &n, b)) ? n == 8 && !memcmp(b, "\177ELF", 4) ? 1 : n > 2 && b[0] == '#' && b[1] == '!' ? 2 : 0 : 0; f->Close(f); } return r; }
 /* path: as the program sees it (lxfs.c) */
@@ -559,12 +555,22 @@ static int begin_(const char *path, int argc, char **argv) {
     int w, h, j = uj; memset(&T0, 0, sizeof T0); memset(&ui[j], 0, sizeof ui[j]); w = term_width(term_current(), &h); T0.path = strdup(path); T0.argc = argc; T0.argv = argv; snprintf(T0.cwd, sizeof T0.cwd, "%s", sys.cwd); T0.cols = w; T0.rows = h; T0.iflag = 0x500; T0.oflag = 5; T0.cflag = 0xBF; T0.lflag = 0x8A3B;
     T0.cc[0] = 3; T0.cc[1] = 28; T0.cc[2] = 127; T0.cc[3] = 21; T0.cc[4] = 4; T0.cc[6] = 1; T0.cc[10] = 26; ui[j].t = ticks_ms(); if (job_start(j)) return 1; uj = j; strcpy(T0.why, "no processor thread is free"); T0.state = J_DONE; return 0;
 }
-static int write_some(void) { u32 n = T0.ow - T0.or_, o = T0.or_ % OUT; if (!n) return 0; if (n > OUT - o) n = OUT - o; if (n > 4096) n = 4096; shown(T0.out + o, n); T0.or_ += n; return n; }
+/* A service (claude.c): it goes on without a terminal. claude_saw() gets what it writes, claude_over() how it ended */
+void claude_saw(const u8 *s, int n), claude_over(int code, const char *why);
+static int write_some(void) { u32 n = T0.ow - T0.or_, o = T0.or_ % OUT; if (!n) return 0; if (n > OUT - o) n = OUT - o; if (n > 4096) n = 4096; if (ui[uj].svc) claude_saw(T0.out + o, n); if (!ui[uj].svc || ui[uj].id) shown(T0.out + o, n); T0.or_ += n; return n; }
 static void size_(int i) { int h, w = term_width(i, &h); if (T0.cols != w || T0.rows != h) T0.cols = w, T0.rows = h, T0.winch = 1, lx_wake(); }
 static int over_(void) {
-    int i = T0.code; con_write(T_TEXT, 2); if (i == -1000) printf(T_BAD "The part that runs programs for Linux has crashed." T_TEXT "\n"); if (T0.why[0]) printf(T_BAD "%s cannot be run" T_TEXT ": %s\n", T0.argv ? T0.argv[0] : T0.path, T0.why);
+    int i = T0.code; if (ui[uj].svc) claude_over(i, T0.why); term_end(); con_write(T_TEXT, 2); if (i == -1000) printf(T_BAD "The part that runs programs for Linux has crashed." T_TEXT "\n"); if (T0.why[0]) printf(T_BAD "%s cannot be run" T_TEXT ": %s\n", T0.argv ? T0.argv[0] : T0.path, T0.why);
     klog("programs: %s ended with %d after %d ms, %d times the disk was asked\n", T0.path, T0.code, (int)(ticks_ms() - ui[uj].t), lx_ntalk); lx_ntalk = 0; i = T0.why[0] ? 126 : i == -1000 ? -1000 : T0.code; free(T0.path); T0.path = 0; T0.state = J_FREE; return i;
 }
+/* starts a service, in the current terminal (1) or in none. 0: it cannot. Its job */
+int lx_service(const char *path, int argc, char **argv, int here) {
+    int j, i; char why[160], **a; if (world < 0 && !box_able(why, sizeof why)) { claude_over(126, why); return 0; } for (j = TJ; j < NJOB && ui[j].on; j++); if (j == NJOB) return 0; a = calloc(argc + 1, sizeof *a); for (i = 0; i < argc; i++) a[i] = strdup(argv[i]);
+    i = uj; uj = j; begin_(path, argc, a); if (!here) T0.cols = 200, T0.rows = 50; ui[j].on = ui[j].svc = 1; if (here) ui[j].id = term_id(term_current()), term_keep(j); uj = i; return j;
+}
+/* its terminal goes back to the shell, and it goes on. say: what the terminal says about that */
+void lx_service_hide(int j, const char *say) { int i; if (!ui[j].on || !ui[j].svc || !ui[j].id) return; i = term_index(ui[j].id); ui[j].id = 0; if (i < 0) return; term_into(i); term_end(); con_write(T_TEXT, 2); con_write(say, (int)strlen(say)); term_done(); term_back(); }
+void lx_service_end(int j) { u64 t = ticks_ms(); int hard = 0; if (!ui[j].on || !ui[j].svc) return; job[j].sig = 15; lx_wake(); while (ui[j].on && ticks_ms() - t < 4000) { int lx_terms(void); smp_serve(); lxnet_pump(); lx_terms(); if (!hard && ticks_ms() - t > 2000) hard = 1, job[j].sig = 99, lx_wake(); BS->Stall(500); } }
 int lx_run(const char *path, int argc, char **argv) {
     static int busy; int was = *nobreak, i, j; u64 last = 0; char why[160]; Key k; if (world < 0 && !box_able(why, sizeof why)) { printf(T_BAD "Programs for Linux do not run here" T_TEXT ": %s\n", why); return 1; }
     if (cmd_tail) { cmd_tail = 0; for (j = TJ; j < NJOB && ui[j].on; j++); if (j < NJOB) { char **a = calloc(argc + 1, sizeof *a); for (i = 0; i < argc; i++) a[i] = strdup(argv[i]); uj = j; begin_(path, argc, a); ui[j].on = 1; ui[j].id = term_id(term_current()); term_keep(j); return 0; } }
@@ -582,7 +588,9 @@ void lx_key(int j, Key k) { uj = j; key(k); lx_wake(); }
 int lx_terms(void) {
     static int in; static u64 drawn; static int fresh; int j, i, n, r = 0, was = uj; if (in) return 0; in = 1;
     for (j = TJ; j < NJOB; j++) { if (!ui[j].on) continue; uj = j; i = term_index(ui[j].id);
-        if (i < 0) {                                                          /* its terminal was closed: it is told, and has three seconds */
+        if (ui[j].svc && i < 0) {                                              /* without a terminal, or its terminal was closed */
+            if (ui[j].id) ui[j].id = 0; if (T0.ow != T0.or_) write_some(); if (T0.ow != T0.or_ || !job_over(j)) continue; claude_over(T0.code, T0.why); klog("programs: claude in the background ended with %d\n", T0.code); free(T0.path); T0.path = 0; T0.state = J_FREE;
+        } else if (i < 0) {                                                          /* its terminal was closed: it is told, and has three seconds */
             T0.or_ = T0.ow; T0.eof = 1; if (!ui[j].hup) ui[j].hup = ticks_ms(), T0.sig = 1, lx_wake(); else if (ticks_ms() - ui[j].hup > 3000 && ui[j].hup > 1) ui[j].hup = 1, T0.sig = 99, lx_wake();
             if (!job_over(j)) continue; klog("programs: %s ended with its terminal\n", T0.path); free(T0.path); T0.path = 0; T0.state = J_FREE;
         } else {
@@ -594,10 +602,11 @@ int lx_terms(void) {
 }
 /* how many of them there are; busy: only those that are not just waiting */
 /* whose window has the keys: desk 0 to 2, or -1 for the terminal, or -2 for something else */
-void lx_keys(int desk) { int j, f = desk + 1; if (desk < 0) for (f = 0, j = TJ; desk == -1 && j < NJOB; j++) if (ui[j].on && ui[j].id == term_id(term_current())) f = 16 + j; lx_front = f; }
-int lx_terms_on(int busy) { int j, n = 0; for (j = TJ; j < NJOB; j++) n += ui[j].on && (!busy || !job[j].want || job[j].ow != job[j].or_); return n; }
+void lx_keys(int desk) { int j, f = desk + 1; if (desk < 0) for (f = 0, j = TJ; desk == -1 && j < NJOB; j++) if (ui[j].on && ui[j].id && ui[j].id == term_id(term_current())) f = 16 + j; lx_front = f; }
+/* how many run in terminals. 1: and do something, or a service does; 2: all of them */
+int lx_terms_on(int busy) { int j, n = 0; for (j = TJ; j < NJOB; j++) n += ui[j].on && (busy || !ui[j].svc) && (busy != 1 || !job[j].want || job[j].ow != job[j].or_); return n; }
 /* before a restart */
-void lx_terms_end(void) { u64 t = ticks_ms(); int j, hard = 0; if (!lx_terms_on(0)) return; for (j = TJ; j < NJOB; j++) if (ui[j].on) job[j].sig = 15; lx_wake(); while (lx_terms_on(0) && ticks_ms() - t < 4000) { smp_serve(); lxnet_pump(); for (j = TJ; j < NJOB; j++) if (ui[j].on) { job[j].or_ = job[j].ow; if (job_over(j)) ui[j].on = 0; } if (!hard && ticks_ms() - t > 2000) { hard = 1; for (j = TJ; j < NJOB; j++) if (ui[j].on) job[j].sig = 99; lx_wake(); } BS->Stall(500); } lx_disk(1); }
+void lx_terms_end(void) { u64 t = ticks_ms(); int j, hard = 0; if (!lx_terms_on(2)) return; for (j = TJ; j < NJOB; j++) if (ui[j].on) job[j].sig = 15; lx_wake(); while (lx_terms_on(2) && ticks_ms() - t < 4000) { smp_serve(); lxnet_pump(); for (j = TJ; j < NJOB; j++) if (ui[j].on) { job[j].or_ = job[j].ow; if (job_over(j)) ui[j].on = 0; } if (!hard && ticks_ms() - t > 2000) { hard = 1; for (j = TJ; j < NJOB; j++) if (ui[j].on) job[j].sig = 99; lx_wake(); } BS->Stall(500); } lx_disk(1); }
 #undef seq
 #undef nseq
 #undef edit
