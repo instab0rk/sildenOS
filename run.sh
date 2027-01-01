@@ -40,7 +40,7 @@ accel=(-accel tcg -cpu "$cpu"); [[ -w /dev/kvm ]] && accel=(-accel kvm -cpu "hos
 machine=q35; [[ $mouse == usb-only ]] && { machine=q35,i8042=off; kbd=usb; mouse=usb; }   # a PC with no PS/2 at all
 q=(-name sildenOS -machine $machine "${accel[@]}" -m "$mem" -smp "$smp" -rtc base=localtime
    -drive if=pflash,format=raw,unit=0,readonly=on,file="$CODE" -drive if=pflash,format=raw,unit=1,file=$B/vars.fd
-   -vga none -device VGA,edid=on,xres="${res%x*}",yres="${res#*x}",vgamem_mb=128
+   -vga none -device VGA,edid=on,xres="${res%x*}",yres="${res#*x}",vgamem_mb=128${VGA_AT:+,addr=$VGA_AT}
    -device qemu-xhci "${serial[@]}")
 [[ $kbd == usb ]] && q+=(-device usb-kbd)   # --kbd ps2: only the built-in PS/2 keyboard, like a laptop
 [[ $mouse == usb ]] && q+=(-device usb-mouse,id=mouse1); [[ $mouse == tablet ]] && q+=(-device usb-tablet,id=mouse1)   # default: the PS/2 mouse every PC emulator has

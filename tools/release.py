@@ -30,6 +30,8 @@ notes = [' '.join(x.split()) for x in re.findall(r'^- (.*?)(?=^- |\Z)', m[2], re
 S = ROOT/'build/stage'; files = {'kernel.efi': ROOT/'build/kernel.efi', 'efi/boot/bootx64.efi': ROOT/'build/bootx64.efi'}
 def tree(folder, name, skip=()): files.update({f'{name}/{p.relative_to(folder).as_posix()}': p for p in sorted(folder.rglob('*')) if p.is_file() and '__pycache__' not in p.parts and p.name not in skip})
 tree(ROOT/'src', 'src'); tree(ROOT/'assets/fonts', 'fonts'); tree(ROOT/'assets/firmware/mediatek', 'firmware'); tree(ROOT/'programs', 'programs')
+files['firmware/nvidia/driver.snv'] = ROOT/'nvidia/driver.snv'; files['firmware/nvidia/COPYING'] = ROOT/'linux/gpu/COPYING'; assert only or files['firmware/nvidia/driver.snv'].exists(), 'nvidia/driver.snv is missing: tools/nvidia-driver.sh'
+if not files['firmware/nvidia/driver.snv'].exists(): del files['firmware/nvidia/driver.snv'], files['firmware/nvidia/COPYING']
 for n in ('kernel', 'kernel-steam', 'kernel-nvidia', 'gpu.img', 'test.img', 'README', 'silden.config', 'steam.config', 'pass.config', 'nvidia.config', 'silden.patch', 'packages.txt', 'tools-packages.txt', 'steam-packages.txt', 'games-packages.txt', 'cage.patch', 'cage.LICENSE'): files['linux/' + n] = ROOT/'linux'/n
 b = bytearray(b'SILDENPACK1\n')
 for n, p in files.items(): d = p.read_bytes(); e = n.encode(); assert len(e) < 300 and len(n.encode()) == len(n), n; b += struct.pack('<II', len(e), len(d)) + e + d

@@ -54,6 +54,7 @@ static void kernel_main(void) {
     back = session_resumed(); if (back) { ed_session(0); printf(T_OK "Welcome back." T_TEXT " Everything is as you left it.\n"); session_done(); }
     BS->SetWatchdogTimer(0, 0, 0, 0);                        /* we got this far; the boot manager armed it */
     if (!sys.safemode) { void linux_boot(void), boot_wait(void), swap_begin(void); swap_begin(); { void micstub_init(void); micstub_init(); } bt_boot(); linux_boot(); if (!back) boot_wait(); }
+    { int nv_auto(void); if (nv_auto()) splash_draw(); }
     { void user_boot(void); user_boot(); }
     splash_step(100, "ready");
     if (!sys.installer && src_diff(0)) printf(T_GW "/src has changes that are not in a snapshot." T_TEXT " " T_HI "diff" T_TEXT " shows them, " T_HI "build" T_TEXT " keeps them.\n");

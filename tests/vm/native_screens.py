@@ -8,7 +8,7 @@ SLOW = not os.access('/dev/kvm', os.W_OK); T = lambda t: t * 8 if SLOW else t; O
 def fresh():
     subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); subprocess.run(['cp', str(B/'sildenOS.iso'), str(B/'usb.img')], check=True)
     E = f"{B/'usb.img'}@@{int(re.search(r'First sector: (\d+)', subprocess.run(['sgdisk', '-i', '2', str(B/'usb.img')], capture_output=True, text=True).stdout)[1]) * 512}"
-    subprocess.run(['mmd', '-i', E, '::/system/nvidia'], capture_output=True); subprocess.run(['mcopy', '-o', '-i', E, str(ROOT/'nvidia/driver.snv'), '::/system/nvidia/driver.snv'], check=True); (B/'put').write_bytes(b'installer=off\n'); subprocess.run(['mcopy', '-o', '-i', E, str(B/'put'), '::/system/installer.cfg'], check=True)
+    subprocess.run(['mmd', '-i', E, '::/system/firmware/nvidia'], capture_output=True); subprocess.run(['mcopy', '-o', '-i', E, str(ROOT/'nvidia/driver.snv'), '::/system/firmware/nvidia/driver.snv'], check=True); (B/'put').write_bytes(b'installer=off\n'); subprocess.run(['mcopy', '-o', '-i', E, str(B/'put'), '::/system/installer.cfg'], check=True)
 def start(res='1920x1080'): v = VM('usb', '--full', '--mem', '4000', '--kbd', 'ps2', '--res', res, *OPT); v.wait('READY', T(250)); v.wait('$ ', T(60)); v.run('keymap us', '$ '); return v
 clean = lambda s: re.sub('\x01.|\x1b\\[[0-9;]*m', '', s)
 def since(v, m): return clean(v.text()[m:])

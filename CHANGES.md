@@ -1,5 +1,14 @@
 # What is new
 
+## 2.22
+- **NVIDIA's driver comes with sildenOS now**, and only does something when a card with the chip GB203 (RTX 5080, RTX 5070 Ti) is in the PC. It is built from NVIDIA's open source (MIT and GPL). Two programs that the card itself runs belong to NVIDIA and still come with `steam install nvidia`.
+- **The card's screens light up by themselves when the PC starts**, before the login page. Keep a picture once with `gpu native screens` and Y, and from then on it is so. `gpu native auto off` stops that.
+- **When something goes wrong, it does not go wrong twice.** If the PC stops while the card is being started, or within 20 seconds after it, or the card gets too hot, the next start leaves the card alone and says so. Safe mode never touches it.
+- **All monitors can be plugged into the card, with none at the motherboard.** sildenOS takes the card over from the firmware then. When the card's screens have to end, what is open is saved and the PC starts anew, because there is no other screen. A monitor that is switched off is waited for, however long that takes. Tried in virtual PCs with pretended cards and with a card that the firmware really drew on; not yet with a real NVIDIA card.
+- **5120x1440 at 240 Hz over DisplayPort works on a real RTX 5080:** 240.85 pictures a second counted, 31 degrees, 32 W. Two monitors at once on a real card have not been tried yet.
+- The two processor cores that look after the card sleep while there is nothing to do, on processors from AMD. Until now both were always fully busy.
+- `update` and `tools install` work while the card shows sildenOS.
+
 ## 2.21
 - **A monitor that hangs upside down: `monitor turn 2`**, or Start+Shift+M, Turned. Each monitor is turned by itself, and that is remembered for it, wherever it is plugged in. On a desktop PC Start+T turns the monitor that the keys are on. Until now only the first screen could be turned. The login page and the boot menu are turned as well.
 - **The first real picture from sildenOS' own NVIDIA driver:** an RTX 5080 showed the desktop over HDMI, 1920x1080 at 144 Hz, for two minutes, and was given back properly.
