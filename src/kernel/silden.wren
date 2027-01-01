@@ -825,14 +825,14 @@ class Screens {
   static shows { state_[0] }                         // "beside", "both", "only" (the monitor), "laptop"
   static side { state_[1] }                          // the first monitor is "right", "left", "above" or "below" of the laptop
   static first { state_[2] }                         // which one is the main screen
-  static turned { state_[3] }
-  static split { state_[4] }                         // each has something of its own
+  static split { state_[3] }                         // each has something of its own
   foreign static show(what)
   foreign static place(i, side, j)                   // screen i goes to that side of screen j
   foreign static push(i, side)                       // one step to that side, past what is there
   foreign static main(i)
   foreign static save()
-  foreign static turn()
+  foreign static turned(i)                           // it is upside down
+  foreign static turn(i)                             // upside down, or back
   foreign static swap()
   foreign static modes                               // [[width, height], ...]
   foreign static resolution(w, h)

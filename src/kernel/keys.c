@@ -10,7 +10,7 @@ static const struct { const char *name, *keys, *what; int scope; } acts[] = {
     { "left window", "Start+Left", "the window to the left gets the keys" }, { "right window", "Start+Right", "the window to the right" }, { "upper window", "Start+Up", "the window above" }, { "lower window", "Start+Down", "the window below" },
     { "move left", "Start+Shift+Left", "takes the window to the left" }, { "move right", "Start+Shift+Right", "takes it to the right" }, { "move up", "Start+Shift+Up", "takes it up" }, { "move down", "Start+Shift+Down", "takes it down" }, { "whole screen", "Start+F", "this window alone, and back" },
     { "screens", "Start+Shift+M", "the window for the screens" }, { "monitor", "Start+M", "what the monitor shows: the next choice" }, { "other screen", "Start+Tab", "the keys go to the other screen" },
-    { "swap screens", "Start+O", "changes what is on the two screens over" }, { "turn", "Start+T", "the laptop's screen upside down, and back" },
+    { "swap screens", "Start+O", "changes what is on the two screens over" }, { "turn", "Start+T", "the laptop's screen, or this monitor, upside down, and back" },
     { "screenshot", "Start+S, Print", "a picture of the screen" }, { "screenshot part", "Start+Shift+S, Shift+Print", "a picture of a part of it" }, { "draw", "Start+Shift+D", "draws on the screen" },
     { "wallpaper", "Start+Shift+W", "the next wallpaper" }, { "theme", "F12", "the next theme" }, { "bigger", "Ctrl+Plus", "bigger text" }, { "smaller", "Ctrl+Minus", "smaller text" }, { "normal size", "Ctrl+0", "text that fits the screen" },
     { "louder", "VolumeUp", "louder" }, { "quieter", "VolumeDown", "quieter" }, { "mute", "Mute", "sound off and on" },

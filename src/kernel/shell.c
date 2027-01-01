@@ -93,7 +93,7 @@ static int desktop_key(Key k) {
     if (c == 'h') { win_toggle("shortcuts"); return 1; }
     if (c == 'm') { int ndisp_many(void); const char *const say[] = { "The same on every screen", "Only on the laptop", ndisp_many() ? "Only on the monitors" : "Only on the monitor", "The screens are beside each other: something of its own on each" }; int r; if (k.shift || k.ch == 'M') { win_toggle("screens"); return 1; } r = monitor_use(-1); if (r > 0) set_status(C_TEXT, "%s. Start+M: the next choice", say[monitor_show]); else set_status(C_GW, r ? "That screen does not take a picture" : "There is one screen. For a monitor plugged in just now: monitor find"); return 1; }
     if (c == 'o' || c == 9) { if (!side_on) { set_status(C_GW, "That is for screens beside each other: Start+M, or Start+Shift+M for the window"); return 1; } if (c == 9) { void pointer_center(void); side_focus(-1); pointer_center(); } else side_exchange(-1); return 1; }
-    if (c == 't') { void screen_turn(int on); extern int screen_turned; screen_turn(-1); set_status(C_TEXT, screen_turned ? "The laptop's screen is turned upside down. Start+T turns it back" : "The laptop's screen is the usual way up"); return 1; }
+    if (c == 't') { void screen_turn(int on), screen_up_say(int i, char *o, int n); int screen_up(int i); static char s[140]; screen_turn(-1); screen_up_say(-1, s, 100); if (screen_up(-1)) strcat(s, ". Start+T turns it back"); set_status(C_TEXT, "%s", s); return 1; }
     if (c == 'c') { win_toggle("calendar"); return 1; }
     if (c == 'k') { win_toggle("bluetooth"); return 1; }
     if (c == 'w' && (k.shift || k.ch == 'W')) { if (!sys.safemode && !sys.installer) wall_next(1); return 1; }
@@ -385,7 +385,7 @@ void shell_init(void) {
         { "build", "save your changes in /src as the next snapshot (update1, update2, ...), rebuilding the kernel if needed", c_build }, { "update", "is there a new version of sildenOS on the internet? Then install it", c_update }, { "modules", "list loaded live files", c_modules }, { "unload", "remove a live file until next start", c_unload },
         { "snap", "list snapshots; snap delete <name>", c_snap }, { "rollback", "go back to a snapshot (default: the one before this)", c_rollback }, { "install", "install sildenOS on an internal disk (erases it)", cmd_install }, { "reboot", "restart", c_reboot }, { "restart", "the same as reboot", c_reboot }, { "poweroff", "turn the machine off", c_reboot },
         { "windows", "the windows on every workspace, and where they are", tiles_command },
-        { "monitor", "a second screen: monitor window, or both | beside | only | laptop, and monitor find for one plugged in just now (Start+M). monitor turn: the laptop's screen upside down (Start+T)", c_monitor },
+        { "monitor", "a second screen: monitor window, or both | beside | only | laptop, and monitor find for one plugged in just now (Start+M). monitor turn: a screen upside down (Start+T)", c_monitor },
         { "claude", "Claude Code on this PC: claude connect makes it one you can choose on claude.ai/code", c_claude },
         { "gpu", "the NVIDIA card for Steam: gpu check only looks whether this PC is ready", c_gpu },
         { "steam", "Steam and its games; the first time it is fetched from Valve", c_steam },

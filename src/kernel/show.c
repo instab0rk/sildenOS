@@ -45,8 +45,12 @@ static EFI_STATUS c_set(void *g, u32 m) { int i = card_at(g); if (i < 0 || m >= 
 static EFI_STATUS c_blt(void *g, u32 *b, int op, u64 sx, u64 sy, u64 dx, u64 dy, u64 w, u64 h, u64 delta) { return 1ULL << 63 | 3; }
 static void size_in(Card_ *c, int w, int h) { int k; if (w < 800 || h < 600 || w > c->nw || h > c->nh || index_of(c, w, h) >= 0 || c->n == SIZES) return; for (k = c->n++; k && (i64)c->size[k - 1].w * c->size[k - 1].h < (i64)w * h; k--) c->size[k] = c->size[k - 1]; c->size[k].w = w; c->size[k].h = h; }
 /* a screen that has just come */
+static void tell(const Screen *s) {      /* all that it says of itself, without its serial number: for finding out why a size is missing */
+    char o[140]; int i, k, n, big = 0; for (i = 1; i < s->nway; i++) if ((i64)s->way[i].w * s->way[i].h * 1000 + s->way[i].mhz / 1000 > (i64)s->way[big].w * s->way[big].h * 1000 + s->way[big].mhz / 1000) big = i; if (s->nway) klog("cards: %s: %d modes, the largest %dx%d at %d.%d a second\n", s->plug, s->nway, s->way[big].w, s->way[big].h, tenth(s->way[big].mhz) / 10, tenth(s->way[big].mhz) % 10);
+    for (i = 0; i < s->size && i < (int)sizeof s->ed; i += 32) { for (n = k = 0; k < 32 && i + k < s->size; k++) { int at = i + k, d = at >= 54 && at < 126 ? 54 + (at - 54) / 18 * 18 : 0; n += sprintf(o + n, (at >= 12 && at < 16) || (d && !s->ed[d] && !s->ed[d + 1] && s->ed[d + 3] == 0xFF && at > d + 4) ? "--" : "%02x", s->ed[at]); } klog("cards: %s %3d %s\n", s->plug, i, o); }
+}
 static int learn(int i) {
-    static const u16 usual[][2] = { { 3840, 2160 }, { 3440, 1440 }, { 3840, 1600 }, { 3840, 1080 }, { 2560, 1440 }, { 2560, 1080 }, { 1920, 1200 }, { 1920, 1080 }, { 1600, 900 }, { 1280, 720 } }; Card_ *c = &cards[i]; Screen *s = &S.s[i]; int k; memset(c, 0, sizeof *c); c->times = s->times; if (!card_native_of(s->ed, s->size, s->way, s->nway, &c->nw, &c->nh)) return 0;
+    static const u16 usual[][2] = { { 3840, 2160 }, { 3440, 1440 }, { 3840, 1600 }, { 3840, 1080 }, { 2560, 1440 }, { 2560, 1080 }, { 1920, 1200 }, { 1920, 1080 }, { 1600, 900 }, { 1280, 720 } }; Card_ *c = &cards[i]; Screen *s = &S.s[i]; int k; memset(c, 0, sizeof *c); c->times = s->times; if (!card_native_of(s->ed, s->size, s->way, s->nway, &c->nw, &c->nh)) return 0; tell(s);
     size_in(c, c->nw, c->nh); if (!c->n) c->size[0].w = c->nw, c->size[0].h = c->nh, c->n = 1; for (k = 0; k < s->nway; k++) size_in(c, s->way[k].w, s->way[k].h); for (k = 0; k < (int)(sizeof usual / sizeof *usual); k++) size_in(c, usual[k][0], usual[k][1]);
     memcpy(c->ed, s->ed, sizeof c->ed); c->e.Size = s->size; c->e.Edid = c->ed; c->i.HRes = c->nw; c->i.VRes = c->nh; c->i.PixelFormat = 1; c->m.Mode = ~0u; c->m.MaxMode = c->n; c->m.Info = &c->i; c->m.InfoSize = sizeof c->i; c->g.QueryMode = c_query; c->g.SetMode = c_set; c->g.Blt = c_blt; *(void **)&c->g.Mode = &c->m; return 1;
 }
@@ -57,13 +61,23 @@ static int gather(void) {
     for (i = 0; i < S.n; i++) { if (cards[i].n && (new_[i] || !S.s[i].there)) klog("cards: %s was unplugged\n", S.s[i].plug), lose(i); if (!S.s[i].there || (new_[i] && !learn(i))) continue; for (k = n++; k && (i64)cards[id[k - 1]].nw * cards[id[k - 1]].nh < (i64)cards[i].nw * cards[i].nh; k--) id[k] = id[k - 1]; id[k] = i; }
     if (n > MOST) n = MOST; for (k = 0; k < n; k++) g[k] = &cards[id[k]].g, e[k] = &cards[id[k]].e; return n ? screens_take(g, e, n) : 0;
 }
+/* A large monitor that wakes up goes away for a moment, and comes back saying more about itself (a Samsung LC49G95T on a real RTX 5080: gone 0.7 s after its first picture). So the last one may be gone for a while.
+ * lost: since when there is none, 0: there is one. times: how often that was since then, for one that never stays */
+enum { BACK = 12000 }; static u64 lost, tried, since; static int times, ending; int cards_lost(void) { return taken && lost; }
 /* from nv.c, when the driver runs and has said what is there. 0: nothing could be lit */
-int cards_begin(char *why, int wn) { int i, any = 0; for (i = 0; i < S.n; i++) any += S.s[i].there && S.s[i].nway; if (!any) { snprintf(why, wn, "no screen is plugged into the graphics card, or it says nothing"); return 0; } taken = 1; if (gather()) return 1; taken = 0; S.gone = 1; snprintf(why, wn, "the card lights none of its screens%s%s", S.why[0] ? ": " : "", S.why); return 0; }
+int cards_begin(char *why, int wn) { int i, any = 0; for (i = 0; i < S.n; i++) any += S.s[i].there && S.s[i].nway; if (!any) { snprintf(why, wn, "no screen is plugged into the graphics card, or it says nothing"); return 0; } taken = 1; lost = tried = since = 0; times = ending = 0; if (gather()) return 1; taken = 0; S.gone = 1; snprintf(why, wn, "the card lights none of its screens%s%s", S.why[0] ? ": " : "", S.why); return 0; }
 int cards_on(void) { return taken; } int cards_plugged(void) { int i, n = 0; for (i = 0; i < S.n; i++) n += S.s[i].there; return n; }
 /* the firmware's screens again. The driver may do away with the pictures from now on */
 void cards_end(void) { int i; if (taken) { taken = 0; screens_back(); if (nv_real()) for (i = 0; i < SCREENS; i++) if (cards[i].m.FbSize) wc_range(cards[i].m.FbBase, cards[i].m.FbSize, 0); klog("cards: the firmware's screens have the picture again\n"); } S.gone = 1; card_mhz = 60000; }
 /* main loop: did somebody plug something in or out? */
-void cards_tick(void) { int i = card_at(screen_gop()); if (!taken) return; if (i >= 0) { int hz = cards[i].hz * 100, k = (hz + 144499) / 144500; card_mhz = hz / (k < 1 ? 1 : k); } if (screen_hold || S.news == seen || S.news & 1) return; if (!gather()) nv_stop("no screen is left on the graphics card"); else set_status(C_TEXT, "The screens on the graphics card have changed: Start+Shift+M arranges them"); redraw(); }
+static void changed(void) {
+    u64 t = ticks_ms(); if (S.news & 1 || (S.news == seen && (!lost || t - tried < 1000))) { if (lost && t - lost > BACK) goto end; return; } tried = t;
+    if (gather()) { if (lost) klog("cards: back after %d ms\n", (int)(t - lost)); lost = 0; set_status(C_TEXT, "The screens on the graphics card have changed: Start+Shift+M arranges them"); redraw(); return; }
+    if (!lost) { lost = t; if (t - since > 60000) since = t, times = 0; if (++times > 4) { nv_stop("the screen on the graphics card goes away again and again"); return; } klog("cards: no screen is left. Waiting for one to come back\n"); return; }
+    if (t - lost <= BACK) return;
+end: if (!ending) ending = 1, nv_stop("no screen is left on the graphics card");
+}
+void cards_tick(void) { int i = card_at(screen_gop()); if (!taken) return; if (i >= 0) { int hz = cards[i].hz * 100, k = (hz + 144499) / 144500; card_mhz = hz / (k < 1 ? 1 : k); } if (!screen_hold) changed(); }
 /* how often a second they really begin anew */
 int cards_rate(void) { int i, any = 0; for (i = 0; i < S.n; i++) if (cards[i].lit) { any = 1; if (wish(S_RATE, i, 0, 0, 0, 0, 0, 0, 0) > 0) printf("%-8s %4d x %-4d at %d.%d Hz as chosen, %d.%02d pictures a second counted\n", S.s[i].plug, cards[i].i.HRes, cards[i].i.VRes, cards[i].hz / 10, cards[i].hz % 10, S.s[i].rate / 1000, S.s[i].rate / 10 % 100); else printf(T_BAD "%-8s %s" T_TEXT "\n", S.s[i].plug, S.why); } return any; }
 int cards_play(int which, int on) { return wish(S_PLAY, which, on, 0, 0, 0, 0, 0, 0) > 0; }

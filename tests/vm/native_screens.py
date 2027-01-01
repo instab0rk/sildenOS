@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sildenOS on the graphics card's own connectors (src/kernel/show.c, nvidia/show.c), without a card: in place of NVIDIA's display driver a pretended one with two screens, 5120x1440 at 240 Hz on DisplayPort and 1920x1080 at
 144 Hz on HDMI. The guard, the cores and the way of every wish are the real ones; the pretended driver refuses what the real one would. What the screens would show is painted small into QEMU's picture, and read out of the memory in full.
-Needs nvidia/driver.snv (nvidia/build.sh). tests/vm/native_screens.py [first] [sizes] [window] [plug] [wrong] [speed]"""
+Needs nvidia/driver.snv (nvidia/build.sh). tests/vm/native_screens.py [first] [sizes] [window] [plug] [nap] [wrong] [speed]"""
 from ffdisk import *
 from PIL import Image
 SLOW = not os.access('/dev/kvm', os.W_OK); T = lambda t: t * 8 if SLOW else t; OPT = ['--cpu', 'max'] if SLOW else []; part = lambda n: len(sys.argv) < 2 or n in sys.argv
@@ -59,6 +59,10 @@ if part('plug'):
     fresh(); v = start(); m, t = on(v); keep(v, m); m = len(v.text()); v.run('gpu native screens unplug 3'); t = until(v, m, r'on 1 of the graphics'); time.sleep(T(1)); alive(v); shot(v, 'ns_one'); ok('the HDMI screen is unplugged: everything is on the other one')
     m = len(v.text()); v.run('gpu native screens plug 3'); t = until(v, m, r'on 2 of the graphics'); assert 'HDMI 1 shows 1920 x 1080 at 143' in t, t; time.sleep(T(1)); alive(v); ok('plugged in again: it is there as before')
     m = len(v.text()); v.run('gpu native screens unplug 1'); t = until(v, m, r'on 1 of the graphics'); alive(v); m = len(v.text()); v.run('gpu native screens unplug 3'); t = until(v, m, r'nvidia: the card was given back'); assert 'no screen is left' in t, t; none_left(t); alive(v); assert lit(shot(v, 'ns_none')) > 100; ok('the last one is unplugged: the firmware\'s screen'); v.quit()
+if part('nap'):                                                     # as a large monitor on a real card did: lit, and 0.7 s later it is gone
+    fresh(); v = start(); m = len(v.text()); v.run('gpu native screens test nap', 'Is it good like this', T(60)); a = shows(v)['DP 1']; assert (a['W'], a['H']) == (2560, 1440), a; t = until(v, m, r'cards: back after', 30); time.sleep(1); t = since(v, m); a = shows(v)['DP 1']; assert (a['W'], a['H'], a['hz']) == (5120, 1440, 240) and 'Waiting for one' in t and 'the largest 5120x1440 at 240.0' in t, t
+    assert re.search(r'cards: DP 1   0 00ffffffffffff00\w{8}--------', t), t; time.sleep(8); assert 'given back' not in since(v, m); keep(v, m); alive(v); picture(v, 'DP 1', 'ns_nap'); none_left(off(v)); ok('a monitor that is half asleep goes away for 3 seconds: it is waited for, and comes back in its full size')
+    m = len(v.text()); v.run('gpu native screens test gone', 'Is it good like this', T(60)); t = until(v, m, r'nvidia: the card was given back', 90); assert 'again and again' in t and t.count('Waiting for one') == 4, t; none_left(t); alive(v); assert lit(shot(v, 'ns_gone')) > 100; ok('one that never stays: after 5 times it ends'); v.quit()
 if part('wrong'):
     fresh(); v = start(); m, t = on(v, 'narrow'); a = shows(v)['DP 1']; assert a['hz'] == 143, a; ok('240 Hz is refused: the next lower rate'); v.key('n'); until(v, m, 'nvidia: the card was given back')
     m, t = on(v, 'rigid'); keep(v, m); v.run('monitor size 1 1920x1080', 'Is it good like this', T(60)); a = shows(v)['DP 1']; assert (a['x'], a['ow']) == (1600, 1920), a; ok('a card that does not enlarge: the picture at its real size in the middle'); v.key('n'); time.sleep(T(1)); off(v)
