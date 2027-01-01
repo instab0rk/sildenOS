@@ -1,5 +1,11 @@
 # What is new
 
+## 2.18
+- **Every window of a program is one of sildenOS' own windows now.** Steam, its friends list and the news, a second window of Firefox: each has a frame with its own title, and can be moved, resized, sent to another workspace and closed like any other. Until now they lay on top of each other in one tab, and Steam's were in a black desktop of their own.
+- A new window comes beside the one of its program, and gets the keys only when that one had them. Small windows that belong to another one, such as a question, stay in the middle of it.
+- Start+Q closes only the window that has the keys, when the program has more than one. With the last one everything is as before: the program goes on out of sight.
+- For Steam's graphics a new file is fetched once (75 MB).
+
 ## 2.17
 - **Swap space that grows and shrinks by itself: `swap auto`.** It takes no room while there is enough memory, borrows 256 MB more of the disk whenever programs need it, and gives it back after a minute without need. Nothing is partitioned, and no file is made: STDfs lends free room and the disk never notices, also not after a power cut. When the disk gets full, your files go first. It is off until you switch it on, here or in SETTINGS.
 - When the memory and the swap space are both full, the program that uses the most ends, and not the one that happened to ask last. A message says which.
