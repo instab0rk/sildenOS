@@ -1,5 +1,5 @@
 /* Between the windows of the programs (lxsock.c, on the helpers) and their tabs (fox.c, main core). Every tab has a desk: its own picture, keys and clipboard. 0 is Firefox's, 1 Discord's,
- * 2 is free. Which one a program belongs to is said in its job (lx.h) */
+ * 2 Steam's, with the games. Which one a program belongs to is said in its job (lx.h) */
 #ifndef FOX_H
 #define FOX_H
 enum { FE_KEY = 1, FE_MOVE, FE_BUTTON, FE_WHEEL, FE_FINGER, FE_FOCUS, FE_LEAVE, FE_SIZE, FE_CLOSE, FE_CLIP }; enum { FOXEV = 1024, DESKS = 3 };

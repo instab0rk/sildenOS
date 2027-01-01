@@ -46,7 +46,7 @@ typedef struct Thr {
     volatile u64 busy, since; u64 seen, before; int load, runs;
     jmp_buf jb; volatile int req; int (*rfn)(void *); void *rarg; int rret; void *rptr; size_t rsize;
     int nout; char out[1024]; EFI_EVENT ev; u64 idt[64]; struct { u16 lim; u16 b[4]; } r, old;
-    u64 vec, rip, addr; volatile int ping, pong; volatile u64 told;
+    u64 vec, rip, addr, by[8]; volatile int ping, pong; volatile u64 told;
 } Thr;
 static Thr *thr; static int nt, started, use_hlt, smt = 1, off, shift, main_load; static u32 main_apic, main_core; static u8 *stacks; static u64 stacks_n, main_cr[5], main_pat;
 static Task task[MAXTASK]; static volatile int qlock, hlock, nreq, nqueued; static int howner; static u32 order; static char why[120];
@@ -180,6 +180,7 @@ int smp_exception(u64 vec, u64 *rip, u64 *rsp) {                             /* 
         if (t->nokill || !t->runs || !t->job || !t->job->kill) return 1;     /* later, in kill_point() */
     }
     t->vec = vec; t->rip = *rip; t->addr = vec == 14 ? cr2_() : 0;
+    { u64 a = *rsp & ~7ULL; int i, n = 0; memset(t->by, 0, sizeof t->by); for (i = 0; i < 400 && n < 8; i++) { u64 v, q = a + i * 8; if ((!i || !(q & 4095)) && !mapped(q)) break; v = *(u64 *)q; if (code_call(v)) t->by[n++] = v; } }      /* who called */
     if (!t->runs) { klog("EXCEPTION %d on idle thread %d at %llx\n", (int)vec, (int)(t - thr) + 1, *rip); t->state = STUCK; cli_(); for (;;) idle_hlt(t); }
     *rip = (u64)ap_land; *rsp = (t->jb->r[8] - 1024 & ~(u64)15) - 8;                /* below everything that is still needed */
     return 1;
@@ -193,6 +194,7 @@ static void run_job(Thr *t, Task *k) {
     else {
         t->runs = 0; t->nokill = 1; heap_drop(); fpu_();
         klog("thread %d: task stopped, exception %d at %llx address %llx\n", (int)(t - thr) + 1, (int)t->vec, t->rip, t->addr);
+        { char b[500], c[80]; int i, n; code_name(t->rip, c, sizeof c); n = snprintf(b, sizeof b, "%s, from", c); for (i = 0; i < 8 && t->by[i]; i++) if (code_name(t->by[i], c, sizeof c) && n < 400) n += snprintf(b + n, sizeof b - n, " %s", c); klog("  in %s\n", b); }
         if (t->vec != 2 && !k->kill) {
             t->nout = 0; printf("\n" T_BAD "CRASH on processor thread %d: %s" T_TEXT "\n" T_SUB "  at %p%s", (int)(t - thr) + 1, exc_name((int)t->vec), (void *)t->rip, t->vec == 14 ? "" : "\n" T_TEXT);
             if (t->vec == 14) printf(", tried to use address %p\n" T_TEXT, (void *)t->addr);

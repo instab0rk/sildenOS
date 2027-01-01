@@ -36,12 +36,13 @@ void bb(const char *f, ...) {
     va_list ap; int k; va_start(ap, f); k = vsnprintf(box_ + nbox, sizeof box_ - nbox, f, ap); va_end(ap);
     if (k > 0 && nbox + k < (int)sizeof box_) nbox += k; else box_[nbox] = 0;
 }
+/* a place in a program with a call just before it: on a stack that is most likely who called */
+int code_call(u64 v) { char t[60]; u8 *c = (u8 *)v; return code_name(v, t, sizeof t) && mapped(v - 7) && mapped(v - 1) && (c[-5] == 0xe8 || c[-2] == 0xff || c[-3] == 0xff || c[-4] == 0xff || c[-6] == 0xff || c[-7] == 0xff); }
 void blackbox_begin(void) { nbox = 0; box_[0] = 0; }
 void blackbox_where(u64 rip, u64 rsp) {                                                  /* where it was, and who called: what looks like a return address on the stack */
     char t[60]; int i, k = 0; code_name(rip, t, sizeof t); bb("at     %s\n", t); bb("from  ");
-    for (i = 0; i < 160 && k < 12; i++) { u64 a = rsp + i * 8, v; u8 *c; if ((!i || !(a & 4095)) && !mapped(a)) break; v = *(u64 *)a;
-        if (!code_name(v, t, sizeof t) || !mapped(v - 7)) continue; c = (u8 *)v;
-        if (c[-5] != 0xe8 && c[-2] != 0xff && c[-3] != 0xff && c[-4] != 0xff && c[-6] != 0xff && c[-7] != 0xff) continue;             /* no call just before it */
+    for (i = 0; i < 160 && k < 12; i++) { u64 a = rsp + i * 8, v; if ((!i || !(a & 4095)) && !mapped(a)) break; v = *(u64 *)a;
+        if (!code_call(v)) continue; code_name(v, t, sizeof t);
         bb(" %s", t); if (++k % 4 == 0) bb("\n      "); }
     bb("\n");
 }

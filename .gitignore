@@ -2,6 +2,8 @@
 /linux/system.img
 /linux/system.img.new
 /linux/tools.img
+/linux/games.img
+/linux/games.img.new
 /linux/steam.img
 /linux/steam.img.new
 /linux/tools.img.new

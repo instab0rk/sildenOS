@@ -620,6 +620,22 @@ How it works: `src/kernel/vm.c` starts a small virtual PC with a Linux of its ow
 packages from Ubuntu, listed in `linux/steam-packages.txt`). Steam and the games are in `/home/.steam/disk.img`, which looks like 128 GB to Steam and grows with what is in it. Steam sees nothing of `/home`.
 `linux/steam/games` notices when Steam starts a game and when it has a window, `linux/steam/progress` reads in its log how far its first start is (test: `tests/vm/steamslow.py`), `linux/steam/library` enters the libraries on other drives, and `linux/steam/init` puts the layer for changes over them (overlayfs). `update` brings a newer image when there is one; after an upgrade from a USB stick, type `steam install` once more. When the firmware refuses to write the 310 MB to its own partition, the image goes to `/home/.steam/linux.img` instead (`tests/vm/steamput.py`). Test: `tests/vm/steam.py`.
 
+### Steam without the virtual PC (new, only to try it out)
+
+| | |
+|---|---|
+| `steam direct` | runs Valve's client as Firefox and Discord run: as a program of sildenOS, in the STEAM tab. The first time it fetches the client's two first parts from Valve (7 MB, checksums compared), and these fetch the rest, about 500 MB. Before that it fetches the graphics that Steam needs (`/system/linux/games.img`, 77 MB, made by `linux/games.sh`) from the release; `update` keeps them up to date |
+| `steam direct install` | the same, and looks first whether there are newer graphics |
+| `steam direct remove` | deletes it, its games and its sign-in (`/home/.games/steam`). `steam close` and `steam report` work as above |
+
+The first start takes a few minutes, and Steam's window closes and opens again on the way. It needs no virtualization, so it also runs on Intel processors.
+
+It shares nothing with the Steam in the virtual PC, which stays what `steam` starts; only one of them runs at a time. Everything is drawn by the processor. What was tried is the client up to its window for signing in, and small
+Windows programs with Wine (32 and 64 bits, Direct3D 11 and 12), not a game out of Steam's library. Programs of Linux with 32 bits do not run, and neither do games whose copy protection or cheat protection needs more of Linux than there is; nothing is done to get around these.
+
+How it works: `lx.c` and `lxipc.c` answer the client's calls to Linux, `wl.c` has a desk of its own for it (number 2), and between `wl.c` and the client, which knows only X11, are labwc and Xwayland from `games.img`. The client asks for a container, which needs
+namespaces; it is told that it is in one already, and gets Valve's own libraries straight from its folder. It sees `/home/.games` and nothing else of `/home`, and neither the processes of Firefox and Discord nor their shared memory. Tests: `tests/host/apart_test.sh` for that, `tests/vm/steamdirect.py`, `tests/linux/ipc.c`, `fifo.c`, `seg32.c`, and all of it at once with `tests/host/lx_host`.
+
 ### An NVIDIA card for Steam (new, still being tried)
 
 For a desktop with an AMD processor whose own graphics shows sildenOS, and an NVIDIA card (RTX 20 or newer) beside it. sildenOS cannot use the card itself; it gives it to Steam's Linux, behind the processor's IOMMU, which keeps the card away

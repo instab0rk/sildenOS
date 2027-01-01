@@ -4,7 +4,8 @@
 long long js_wall_ms(void);
 static JSValue jsil, jhook; static const char *jpath, *jdir;
 static void *jc(void *o, size_t c, size_t n) { void *p = lang_alloc(0, c * n); if (p) memset(p, 0, c * n); return p; } static void *jm(void *o, size_t n) { return lang_alloc(0, n); } static void jf(void *o, void *p) { lang_alloc(p, 0); } static void *jr(void *o, void *p, size_t n) { return lang_alloc(p, n); } static size_t js(const void *p) { return lang_size((void *)p); }
-static int64_t wall(void *o) { return js_wall_ms(); } static int64_t mono(void *o) { return (int64_t)ticks_us() * 1000; } static int zone(void *o, int64_t ms) { return 0; }
+static int64_t wall(void *o) { return js_wall_ms() * 1000000; }      /* nanoseconds, all of them */
+ static int64_t mono(void *o) { return (int64_t)ticks_us() * 1000; } static int zone(void *o, int64_t ms) { return 0; }
 static JSValue make(JSContext *c, Val *v) {
     if (v->t == V_BOOL) return JS_NewBool(c, v->n != 0); if (v->t == V_NUM) return JS_NewNumber(c, v->n); if (v->t == V_STR) return JS_NewStringLen(c, v->s, v->len);
     if (v->t == V_LIST) { JSValue a = JS_NewArray(c); size_t i; for (i = 0; i < v->len; i++) JS_SetPropertyUint32(c, a, (uint32_t)i, make(c, &v->l[i])); return a; } return JS_NULL;

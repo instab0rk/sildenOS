@@ -2,7 +2,7 @@
 """Makes the files of a release, for GitHub and for "update" inside sildenOS (src/kernel/update.c). Run it after build.sh.
    tools/release.py <folder>            the ISO, update.txt, the pack, Linux in parts, SHA256SUMS
    tools/release.py --pack <file>       only the pack, for "update file" and tools/testlink.py
-   tools/release.py linux-id            a number for what the Linux image is made of (linux/base.sh and what it puts in);   tools-id, steam-id: the same for the tools, and for Steam's Linux
+   tools/release.py linux-id            a number for what the Linux image is made of (linux/base.sh and what it puts in);   tools-id, steam-id, games-id: the same for the tools, for Steam's Linux, and for what Steam needs without it
 The version comes from src/kernel/kernel.h, what is new from the first part of CHANGES.md."""
 import datetime, gzip, hashlib, pathlib, re, shutil, struct, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent; PART = 24 << 20
@@ -17,6 +17,8 @@ def steam_id():
     return h.hexdigest()[:16]
 if sys.argv[1:] == ['steam-id']: print(steam_id()); sys.exit()
 if sys.argv[1:] == ['linux-id']: print(linux_id()); sys.exit()
+def games_id(): return hashlib.sha256((ROOT/'linux/games.sh').read_bytes() + linux_id().encode() + hashlib.sha256((ROOT/'linux/system.img').read_bytes()).digest()).hexdigest()[:16]
+if sys.argv[1:] == ['games-id']: print(games_id()); sys.exit()
 if sys.argv[1:] == ['tools-id']: print(tools_id()); sys.exit()
 only = len(sys.argv) == 3 and sys.argv[1] == '--pack'
 if len(sys.argv) != 2 and not only: sys.exit(__doc__)
@@ -28,7 +30,7 @@ notes = [' '.join(x.split()) for x in re.findall(r'^- (.*?)(?=^- |\Z)', m[2], re
 S = ROOT/'build/stage'; files = {'kernel.efi': ROOT/'build/kernel.efi', 'efi/boot/bootx64.efi': ROOT/'build/bootx64.efi'}
 def tree(folder, name, skip=()): files.update({f'{name}/{p.relative_to(folder).as_posix()}': p for p in sorted(folder.rglob('*')) if p.is_file() and '__pycache__' not in p.parts and p.name not in skip})
 tree(ROOT/'src', 'src'); tree(ROOT/'assets/fonts', 'fonts'); tree(ROOT/'assets/firmware/mediatek', 'firmware'); tree(ROOT/'programs', 'programs')
-for n in ('kernel', 'kernel-steam', 'kernel-nvidia', 'gpu.img', 'test.img', 'README', 'silden.config', 'steam.config', 'pass.config', 'nvidia.config', 'silden.patch', 'packages.txt', 'tools-packages.txt', 'steam-packages.txt', 'cage.patch', 'cage.LICENSE'): files['linux/' + n] = ROOT/'linux'/n
+for n in ('kernel', 'kernel-steam', 'kernel-nvidia', 'gpu.img', 'test.img', 'README', 'silden.config', 'steam.config', 'pass.config', 'nvidia.config', 'silden.patch', 'packages.txt', 'tools-packages.txt', 'steam-packages.txt', 'games-packages.txt', 'cage.patch', 'cage.LICENSE'): files['linux/' + n] = ROOT/'linux'/n
 b = bytearray(b'SILDENPACK1\n')
 for n, p in files.items(): d = p.read_bytes(); e = n.encode(); assert len(e) < 300 and len(n.encode()) == len(n), n; b += struct.pack('<II', len(e), len(d)) + e + d
 b += struct.pack('<II', 0, 0); pack = gzip.compress(bytes(b), 9, mtime=0); assert len(pack) < 60 << 20
@@ -40,6 +42,7 @@ img = (ROOT/'linux/system.img').read_bytes(); t += [f'linux={sha(img)}', f'linux
 t += ['part=' + add(f'sildenOS-{V}-linux.{i + 1}', img[o:o + PART]) for i, o in enumerate(range(0, len(img), PART))]; assert len(img) <= 16 * PART
 img = (ROOT/'linux/tools.img').read_bytes(); t += [f'tools={sha(img)}', f'toolssource={tools_id()}'] + ['toolpart=' + add(f'sildenOS-{V}-tools.{i + 1}', img[o:o + PART]) for i, o in enumerate(range(0, len(img), PART))]; assert len(img) <= 16 * PART
 img = (ROOT/'linux/steam.img').read_bytes(); t += [f'steam={sha(img)}', f'steamsource={steam_id()}'] + ['steampart=' + add(f'sildenOS-{V}-steam.{i + 1:02}', img[o:o + PART]) for i, o in enumerate(range(0, len(img), PART))]; assert len(img) <= 32 * PART
+img = (ROOT/'linux/games.img').read_bytes(); t += [f'games={sha(img)}', f'gamessource={games_id()}'] + ['gamepart=' + add(f'sildenOS-{V}-games.{i + 1}', img[o:o + PART]) for i, o in enumerate(range(0, len(img), PART))]; assert len(img) <= 16 * PART
 plain = lambda s: re.sub(r'\*\*|`', '', s)[:250]
 t += ['note=' + plain(n) for n in notes]; add('update.txt', ('\n'.join(t) + '\n').encode())
 shutil.copy(ROOT/'build/sildenOS.iso', out/f'sildenOS-{V}.iso'); names.append(f'sildenOS-{V}.iso'); shutil.copy(ROOT/'tools/write-usb.sh', out/'write-usb.sh'); names.append('write-usb.sh')

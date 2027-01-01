@@ -50,8 +50,10 @@ int main(int c, char **v) {
 }
 ''')
 subprocess.run(['gcc', '-O1', '-w', '-static', '-pthread', '-o', str(D/'hello'), str(D/'hello.c'), '-lm'], check=True); subprocess.run(['gcc', '-O1', '-w', '-static', '-o', str(D/'passed'), str(ROOT/'tests/linux/passed.c')], check=True); subprocess.run(['gcc', '-O1', '-w', '-pthread', '-o', str(D/'hellod'), str(D/'hello.c'), '-lm'], check=True)
+subprocess.run(['gcc', '-O1', '-w', '-static', '-mno-red-zone', '-pthread', '-o', str(D/'seg32'), str(ROOT/'tests/linux/seg32.c')], check=True)
+MORE = 'ipc', 'fifo', 'passed'; [subprocess.run(['gcc', '-O1', '-w', '-static', '-pthread', '-o', str(D/n), str(ROOT/f'tests/linux/{n}.c'), '-lrt'], check=True) for n in MORE]
 subprocess.run(['mmd', '-D', 's', '-i', disk(), '::/home'], capture_output=True); subprocess.run(['mmd', '-D', 's', '-i', disk(), '::/system/linux'], capture_output=True)
-subprocess.run(['mcopy', '-o', '-i', disk(), str(D/'hello'), str(D/'hellod'), str(D/'passed'), '::/home/'], check=True)
+subprocess.run(['mcopy', '-o', '-i', disk(), str(D/'hello'), str(D/'hellod'), str(D/'seg32'), *[str(D/n) for n in MORE], '::/home/'], check=True)
 v = VM('disk', '--mem', '2000'); v.wait('READY', 300); v.wait('$ ', 60); v.run('keymap us', '$ ', 120)
 def check(cmd, *want, t=90):
     a = time.time(); m = len(v.text()); v.run(cmd, want[-1], t); v.wait('$ ', 60)
@@ -65,6 +67,9 @@ check('run /home/hellod', 'hello from', *every)
 for i in range(4): check('run /home/hellod', 'hello from', 'waits: 0 wrong', 'timers: 40', 'ended with 42')      # again and again: nothing may be left over from the time before
 check('run /home/passed', '28800 of 28800', '2000 of 2000')      # ends of connections: closed in every order, and sent through themselves
 check('run /home/hellod cancel', 'cancelled 20 of 20')      # a thread that waits is ended by another one: Firefox does so when it ends
+check('run /home/seg32', 'cs 33 ss 2b', '0 wrong, signals in 32-bit code: yes', 'after fork: 0', 'not ours: -22', 'ended ended ended', 'segments done', t=300)      # 32-bit code with segments of its own, as Wine needs it
+# as they end on Linux: System V's memory, semaphores and messages, timers, processes and signals as files; pipes with names; connections in connections
+check('run /home/ipc', 'signals as a file: 11 1 128 1 128 1', 'named: 1 0', 'ipc done', t=200); check('run /home/fifo /tmp', 'broken off: 4', '3 2 0', t=200); check('run /home/passed', '28800 of 28800', '2000 of 2000', t=300)
 check('lx ls -la /home', 'made.txt')
 check("lx bash -c 'for i in 1 2 3; do echo n$i; done | sort -r | tr n N; ls /usr/bin | wc -l'", 'N3', 'N2', 'N1')
 v.run('lx', '$ ', 90); v.shot('lx_shell'); v.run('echo $((6*7)) > /home/x.txt; cat /home/x.txt', '\n42', 30); v.run('sleep 100', None); time.sleep(2); v.key('ctrl', 'c'); v.run('echo still $?', 'still 130', 30); v.run('exit', '$ ', 30); print('  ok   its shell', flush=True)
