@@ -519,6 +519,8 @@ Every folder in `/home/programs` with a `main.wren` is a program, or with a `mai
 name or ID. `K` stops the chosen program, Enter opens it. 100% is one thread. A thread that Linux has, but sleeps on, does not count. sildenOS has no processes like Linux: programs and live files take turns on
 the main core, "background" is work given to another thread, and Firefox is one line with all the threads of its Linux.
 
+**Who comes first.** When Firefox, Discord, Steam and programs in terminals want more than the processor has, the window that has the keys is served before the others; those still get a part, so nothing stands still. So it matters which window you work in: Steam updates itself more slowly while you type in Firefox. Tests: `tests/vm/lxfirst.py`, and `tests/vm/lxmany.py` for a program that writes thousands of files.
+
 **NETWORK_TOOL** is the PowerShell tool of the same name, written anew in Wren: a map of the network, every device with maker, name, services and
 open ports, answer times, the path to a server, Wi-Fi signal and channels, a speed test, outages minute by minute, security checks with a grade
 (false router, open Telnet, name servers that lie, ports the router has opened ...), and tools (port scan, router, SNMP, health check, who owns an address,
@@ -1091,7 +1093,7 @@ With NVIDIA's driver inside sildenOS (see "NVIDIA's driver inside sildenOS" abov
 | `gpu native screens rate` | counts how many pictures a second each screen really gets |
 | `gpu native screens test` | the same with a card and two screens that are only pretended (5120x1440 at 240 Hz and 1920x1080 at 144 Hz), painted small at the lower edge. `test hot`, `test crash` and others go wrong on purpose |
 
-**By themselves, when the PC starts.** After you have kept a picture once (`gpu native screens`, then Y), the card's screens light up at every start, just before the login page. Without such a card in the PC nothing of it happens, and the driver is not loaded. Before it begins, sildenOS makes a note of it (`/system/nvidia/auto.cfg`).
+**By themselves, when the PC starts.** After you have kept a picture once (`gpu native screens`, then Y), the card's screens light up at every start, just before the login page. Without such a card in the PC nothing of it happens, the driver is not loaded, and the log says so (`log nvidia`). With one, 15 MB of memory below 2 GB are kept for the driver from the start on. Before it begins, sildenOS makes a note of it (`/system/nvidia/auto.cfg`).
 When the PC stops during that, or within 20 seconds after it, or when the card is ended because something was wrong, the next start leaves the card alone and says so; `gpu native auto on` tries it again. So when you see nothing at all after a start: hold the power button within those 20 seconds, and switch the PC on again. Safe mode (S at the start) never touches the card.
 
 **All monitors at the card.** None is needed at the motherboard. The firmware draws on the card then until sildenOS takes it over. There is no other screen to go back to in that case: when the card's screens end, for whatever reason, what is open is saved as for `sleep`, and the PC starts anew and leaves the card alone once. If the card was not given back properly, the PC is switched off instead.
@@ -1137,7 +1139,7 @@ The one with the bright frame has the keys. There are nine workspaces, and the t
 | Start+arrows, or a click | another window gets the keys. The wheel turns the one under the pointer, whoever has them |
 | Start+Shift+arrows | the window changes places with the one beside it |
 | Start and the left mouse button | the same: drag the window onto another one, also on the other screen |
-| Start and the right mouse button | moves the nearest edge of the window: wider, narrower, higher, lower |
+| Start and the right mouse button | moves the nearest edge of the window: wider, narrower, higher, lower. What is in it follows all the time, also Firefox, Discord and the windows of Steam |
 | Start+F | this window alone on the whole screen, and back. Meanwhile Start+arrows show the others one by one |
 | Start+1 to 9 | that workspace |
 | Start+Shift+1 to 9 | sends the window to that workspace; you stay where you are |

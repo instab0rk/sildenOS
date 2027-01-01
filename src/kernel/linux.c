@@ -166,7 +166,7 @@ static void button(Rect v, int y, const char *s, int k) { int w = (int)strlen(s)
 /* pic_at: its first picture. Until it has settled it misses it when the screen changes its size */
 static void draw_(Rect v) {
     int w, h, y = v.y + v.h / 3; char why[300], t[200];
-    if (web_on() && web_screen(&w, &h) && seen_it) { canvas_seat(seat_, v); if (!tiles_grabbed() && ticks_ms() - pic_at > 4000) if (w != (v.w * sys.fw & ~7) || h != v.h * sys.fh) web_resize(0, v.w * sys.fw, v.h * sys.fh); return; }
+    if (web_on() && web_screen(&w, &h) && seen_it) { canvas_seat(seat_, v); if (ticks_ms() - pic_at > 4000) if (w != (v.w * sys.fw & ~7) || h != v.h * sys.fh) web_resize(0, v.w * sys.fw, v.h * sys.fh); return; }
     fill(v, ' ', C_TEXT, C_BACK);
     if (web_on()) {
         if (installing) { int bw = v.w < 90 ? v.w - 10 : 72, x = v.x + (v.w - bw) / 2, i; center(v, y, C_HI, seat_ == STEAM_ ? "INSTALLING STEAM" : seat_ ? "INSTALLING DISCORD" : "INSTALLING FIREFOX"); for (i = 0; i < bw; i++) put(x + i, y + 3, i < bw * percent / 100 ? 0x2588 : 0x2591, i < bw * percent / 100 ? C_TEXT : C_LINE, C_BACK); snprintf(t, sizeof t, "%d%%  %s", percent, doing); center(v, y + 5, C_TEXT, t); snprintf(t, sizeof t, "It goes on while you use other tabs. %s opens here when it is done.", NAME); center(v, y + 7, C_SUB, t); }
@@ -187,7 +187,7 @@ static void ldraw(Rect v) { int w = web_seat(0); draw_(v); web_seat(w); } static
 static void set_mode(int firefox);
 /* ---- the other windows of a program ---- */
 static void key_(Key k); static void vkey(Key k) { int w = web_seat((int)(u64)sys.tabs[sys.tab].ctx % SEATS); key_(k); web_seat(w); }
-static void vdraw(Rect v) { int id = (int)(u64)sys.tabs[sys.tab].ctx, was = web_seat(id % SEATS), y, w, h; if (web_on() && seen_it && web_view(id / SEATS, &y, &w, &h)) { canvas_seat(id, v); if (!tiles_grabbed() && (w != v.w * sys.fw || h != v.h * sys.fh)) web_resize(id / SEATS, v.w * sys.fw, v.h * sys.fh); } else fill(v, ' ', C_TEXT, C_BACK); web_seat(was); }
+static void vdraw(Rect v) { int id = (int)(u64)sys.tabs[sys.tab].ctx, was = web_seat(id % SEATS), y, w, h; if (web_on() && seen_it && web_view(id / SEATS, &y, &w, &h)) { canvas_seat(id, v); if ((w != v.w * sys.fw || h != v.h * sys.fh)) web_resize(id / SEATS, v.w * sys.fw, v.h * sys.fh); } else fill(v, ' ', C_TEXT, C_BACK); web_seat(was); }
 static void drop_one(int i) { if (i < 1) return; if (sys.tab == i) sys.tab = 0; else if (sys.tab > i && sys.tab != DESK2) sys.tab--; memmove(&sys.tabs[i], &sys.tabs[i + 1], (sys.ntabs - i - 1) * sizeof(Tab)); sys.ntabs--; }
 static int is_on(int v) { int y, w, h; return web_on() && web_view(v, &y, &w, &h); } static int others(int but) { int v, n = 0; for (v = 0; v < VIEWS; v++) n += v != but && is_on(v); return n; }
 static void views_look(void) {
@@ -226,7 +226,7 @@ int web_title(char *o, int n), web_windows(void); void tiles_away(const char *na
 static int d_main; static void hidden_look(void) { static u64 since, asked; static int away; u64 t = ticks_ms(); if (web_windows()) { since = asked = 0; away = 0; return; } if (!d_main || !seen_it || bye) return; if (!since) since = t; if (t - since < 2000) return; if (!away) { away = 1; tiles_away(name_()); set_status(C_TEXT, "Discord goes on out of sight. discord brings it back, discord close ends it"); redraw(); } else if (there_() && t - asked > 8000) asked = t, web_say("show\n"); }
 static void title_look(void) { static int was; char t[80]; int n; if (!web_title(t, sizeof t)) return; if (t[0]) d_main = !strstr(t, "Updater"); n = t[0] == '(' ? atoi(t + 1) : 0; if (n > was && !(there_() && seen_it)) notify(C_HI, "", "Discord", n == 1 ? "A new message for you" : "%d new messages for you", n); was = n; }
 static void tick_(void) {
-    int y0, y1, run = web_on(), here = front() == seat_, shown = there_(); web_size_tick(); views_look(); if (here && run) tell(); if (seat_ == STEAM_ ? !steam_on : seat_ ? !discord_on : !firefox_ && !run) return; if (seat_ == STEAM_) quit_tick(); else if (!seat_) note_tick(); if (shown) wake(); else if (!seat_) rest_tick();      /* Steam goes on out of sight: it may be fetching a game. Discord as well: somebody may call */
+    int y0, y1, run = web_on(), here = front() == seat_, shown = there_(), web_late(void); web_size_tick(); if (web_late()) redraw(); views_look(); if (here && run) tell(); if (seat_ == STEAM_ ? !steam_on : seat_ ? !discord_on : !firefox_ && !run) return; if (seat_ == STEAM_) quit_tick(); else if (!seat_) note_tick(); if (shown) wake(); else if (!seat_) rest_tick();      /* Steam goes on out of sight: it may be fetching a game. Discord as well: somebody may call */
     if (bye && (!run || ticks_ms() - bye > (seat_ == STEAM_ ? gpu_on() ? 80000 : 25000 : 14000))) { if (run) seat_halt(), run = 0; bye = 0; set_status(C_TEXT, "%s is closed", NAME); if (again) { again = 0; begin(0); run = web_on(); t_was = 0; } redraw(); }
     if (web_still()) { if (t_there) all_up(), buttons = 0; t_there = 0; return; }
     if (t_there && !here && run && !bye) { all_up(); if (buttons) press(0), web_input(1, 0, 0, 0); } if (here && !t_there && run) none_held(); t_there = here; if (here && run) held_check();
@@ -253,7 +253,7 @@ int web_seat(int k) {
 #undef X
     seat_ = k; return was;
 }
-void linux_tick(void) { int k, w = seat_; for (k = 0; k < SEATS; k++) web_seat(k), tick_(); web_seat(w); }
+void linux_tick(void) { int k = front(), w = seat_; void lx_keys(int desk); lx_keys(k >= 0 ? k ? 3 - k : 0 : !locked && !tile_front() ? -1 : -2); for (k = 0; k < SEATS; k++) web_seat(k), tick_(); web_seat(w); }
 void linux_clipped(void) { int w = web_seat(steam_on && !steam_direct); clip_linux = clip_count; web_seat(w); }      /* the virtual machine has copied something */
 static void drop_tab(DrawFn d) { int i; for (i = 0; i < sys.ntabs; i++) if (sys.tabs[i].draw == d) { if (sys.tab == i) sys.tab = 0; else if (sys.tab > i && sys.tab != DESK2) sys.tab--; memmove(&sys.tabs[i], &sys.tabs[i + 1], (sys.ntabs - i - 1) * sizeof(Tab)); sys.ntabs--; break; } }
 /* ---- which browser ---- */

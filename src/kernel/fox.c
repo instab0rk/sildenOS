@@ -24,7 +24,7 @@ const App app_[APPS] = { { "Firefox", "firefox", "/home/.firefox", "/home/.firef
 #define NR(k) ((k) == 2 ? 1 : (k) == 1 ? 2 : 0)
 #define HAS(k) ((k) != 1 || steam_direct)
 #define APP (app_[AT])
-static struct Now { int runs, installing, rests, asked; u64 off, kill; char ended[200], first[400], more[6][400]; u32 drawn; int nmore, x, y, moved, zooms; u64 since, sized[VIEWS]; } now__[APPS];      /* more: addresses that wait until Firefox has a window and the one before is through */
+static struct Now { int runs, installing, rests, asked; u64 off, kill; char ended[200], first[400], more[6][400]; u32 drawn; int nmore, x, y, moved, zooms; u64 since, sized[VIEWS], late; } now__[APPS];      /* more: addresses that wait until Firefox has a window and the one before is through */
 #define NOW (now__[AT])
 #define up NOW.runs
 #define installing_ NOW.installing
@@ -213,7 +213,10 @@ int web_screen(int *w, int *h) { return fx() ? fx_screen(w, h) : vm_() && vm_scr
 u32 *fox_row(int y) { return now__[0].runs ? row_(0, y) : VM_FOR ? 0 : vm_row(y); } u32 *seat_row(int id, int y, int *w) { int k = id % 3, v = id / 3, h; if (k == 1 && !steam_direct) return v || !steam_on || !vm_screen(w, &h) ? 0 : vm_row(y); return vrow_(k ? 3 - k : 0, v, y, w); }      /* for screen.c, on any thread */
 void fm_shown(void); void web_painted(int seen) { if (fx()) { if (!AT) fm_shown(); } else if (vm_()) vm_painted(seen); } void web_link(int on) { if (fx()) lx_wake(); else if (vm_()) vm_link(on); }
 void web_size_tick(void) { if (!seat_) { snd_main(1); sound_job(); lx_idle(); } if (fx()) fx_tick(); else if (vm_()) vm_size_tick(); }
-void web_resize(int v, int w, int h) { if (!fx()) { if (vm_() && !v) vm_resize(w, h); return; } if (ticks_ms() - NOW.sized[v] < 200) return; NOW.sized[v] = ticks_ms(); if (!v) DESK->w = w, DESK->h = h; ev(FE_SIZE, w, h, v, 0); }
+int fox_wide(void) { int w = 0, h; FoxPic *p = fox_[0].pic; if (now__[0].runs) return p ? p->v[0].w : 0; return VM_FOR || !vm_screen(&w, &h) ? 0 : w; }
+/* While the mouse holds the edge of a window, its program follows all the time; the one in the virtual machine only when it is let go. What comes too early is asked for again (web_late) */
+int tiles_grabbed(void); int web_late(void) { if (!NOW.late || ticks_ms() < NOW.late) return 0; NOW.late = 0; return 1; }
+void web_resize(int v, int w, int h) { u64 t = ticks_ms(), by = tiles_grabbed() ? 80 : 200; FoxPic *p; if (!fx()) { if (vm_() && !v && !tiles_grabbed()) vm_resize(w, h); return; } if ((p = DESK->pic) && p->v[v].w == w && p->v[v].h == h) return; if (t - NOW.sized[v] < by) { NOW.late = NOW.sized[v] + by; return; } NOW.sized[v] = t; if (!v) DESK->w = w, DESK->h = h; ev(FE_SIZE, w, h, v, 0); }
 /* the windows of a program (wl.h: views). whole: the picture with all of them. front: this one gets the keys; first: the first one has gone, and this one takes its place */
 int web_view(int v, int *y, int *w, int *h) { FoxPic *p = DESK->pic; *y = *w = *h = 0; if (!fx()) return !v && web_screen(w, h); if (!p) return 0; *y = p->v[v].y; *w = p->v[v].w; *h = p->v[v].h; return p->v[v].on; }
 void web_whole(int *w, int *h) { FoxPic *p = DESK->pic; if (fx() && p) *w = p->w, *h = p->h; else web_screen(w, h); }

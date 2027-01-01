@@ -1,5 +1,12 @@
 # What is new
 
+## 2.23
+- **The screens on an NVIDIA card did not start when other programs had been running for a while:** "there are no 15 MB of memory below 2 GB". The driver's place in memory is now kept from the moment the PC starts, when there is such a card.
+- **They did not come by themselves at the start of a fast PC:** the card was looked for before the PC's tables had been read, so it was not found, and nothing said so. The tables are read first now, and the log says it when there is no such card.
+- **Windows follow the mouse while you resize them** (Start and the right button): Firefox, Discord and the windows of Steam take on the new size all the time, not only when the button is let go. Firefox's old picture is no longer repeated beside itself.
+- **The window you work in comes first.** Firefox hardly reacted while Steam updated itself: both had to wait for the processor for the same time. Now the window that has the keys is served before the others, which still get a part.
+- **The PC no longer stands still while a program writes many files.** When Firefox wanted to read a file that was still on its way to the disk, everything before it was written first, and meanwhile neither keys nor the screen were looked after: up to half a minute in a virtual PC, for example while Steam updated itself. Such a file is now read from memory, the main core never works on it for more than some milliseconds at once, new files need fewer steps, and with much memory more of them may wait. Where /home is not on STDfs but on the old FAT partition, a program itself can still wait for some seconds.
+
 ## 2.22
 - **NVIDIA's driver comes with sildenOS now**, and only does something when a card with the chip GB203 (RTX 5080, RTX 5070 Ti) is in the PC. It is built from NVIDIA's open source (MIT and GPL). Two programs that the card itself runs belong to NVIDIA and still come with `steam install nvidia`.
 - **The card's screens light up by themselves when the PC starts**, before the login page. Keep a picture once with `gpu native screens` and Y, and from then on it is so. `gpu native auto off` stops that.

@@ -792,7 +792,7 @@ static void glyph(u32 *d, int w, const Cell *a, int y0) {
 #define NCV 18      /* three programs, and up to six windows of each (fox.h: VIEWS). Window v of program k is k + 3 * v */
 #define SIGN(k) ((k) < SEATS ? CV - (k) : 0xF8D0 + (k))
 #define SEATS 3                                                       /* CV is the page or Firefox; the signs below it belong to the other programs with windows of their own: CV - 1 Steam, CV - 2 Discord (seats, linux.c). All can be on the screen at once */
-static Rect cvrs[NCV]; static int cv_ons[NCV], cv_pic; u32 *seat_row(int k, int y, int *w); u32 *page_row(int y); u32 *pic_row(int y); void page_over(u32 *d, int x0, int y, int n);
+static Rect cvrs[NCV]; static int cv_ons[NCV], cv_pic; u32 *seat_row(int k, int y, int *w); u32 *page_row(int y); u32 *pic_row(int y); int page_wide(void), pic_wide(void); void page_over(u32 *d, int x0, int y, int n);
 #define cvr cvrs[0]
 #define cv_on cv_ons[0]
 static int seat_sign(int ch) { return ch <= CV - 1 && ch > CV - SEATS ? CV - ch : ch >= 0xF8D0 + SEATS && ch < 0xF8D0 + NCV ? ch - 0xF8D0 : 0; }
@@ -861,7 +861,7 @@ static void cells(u32 *d, int w, const Cell *a, int x, int n, int y, int y0) {
         }
         if (a[i].ch != CV) { glyph(d + i * fw, w, a + i, y0); j = i + 1; continue; }
         for (j = i + 1; j < n && a[j].ch == CV; j++);
-        for (r = 0; r < fh; r++) { int py_ = (y - cvr.y) * fh + r, px_ = (x + i - cvr.x) * fw, k = (j - i) * fw; u32 *s = cv_on && px_ >= 0 ? cv_pic ? pic_row(py_) : page_row(py_) : 0, *q = d + r * w + i * fw; if (s) { copy8(q, s + px_, k >> 1); if (k & 1) q[k - 1] = s[px_ + k - 1]; if (!cv_pic) page_over(q, px_, py_, k); } else { int c = themes[cur].c[C_BACK]; while (k--) *q++ = c; } }
+        for (r = 0; r < fh; r++) { int py_ = (y - cvr.y) * fh + r, px_ = (x + i - cvr.x) * fw, k = (j - i) * fw; u32 *s = cv_on && px_ >= 0 ? cv_pic ? pic_row(py_) : page_row(py_) : 0, *q = d + r * w + i * fw; if (s) { int m = (cv_pic ? pic_wide() : page_wide()) - px_, c = themes[cur].c[C_BACK]; if (m > k) m = k; if (m < 0) m = 0; copy8(q, s + px_, m >> 1); if (m & 1) q[m - 1] = s[px_ + m - 1]; for (; m < k; m++) q[m] = c; if (!cv_pic) page_over(q, px_, py_, k); } else { int c = themes[cur].c[C_BACK]; while (k--) *q++ = c; } }
     }
 }
 static int pane_row(int y) { return pane && y >= sa.r.y && y < sa.r.y + sa.r.h; }

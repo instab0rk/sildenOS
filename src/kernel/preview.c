@@ -8,7 +8,7 @@ static struct { char key[700]; u8 *d; size_t n; int w, h, iw, ih; u32 *px, back;
 
 int is_picture(const char *n) { static const char *const k[] = { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".svg", 0 }; const char *d = strrchr(n, '.'); int i; for (i = 0; d && k[i]; i++) if (!stricmp(d, k[i])) return 1; return 0; }
 static int work(void *a) { return image_fit(J.d, (int)J.n, J.w, J.h, J.back, J.px, &J.iw, &J.ih); }
-u32 *pic_row(int y) { return P.px && y >= 0 && y < P.h ? P.px + (size_t)y * P.w : 0; }
+int pic_wide(void) { return P.w; } u32 *pic_row(int y) { return P.px && y >= 0 && y < P.h ? P.px + (size_t)y * P.w : 0; }
 /* puts the picture into the cells r, and says how large it really is; "" while it is on its way, 0 when it is none that can be shown.
  * stamp: changes when the file does */
 const char *pic_show(Rect r, const char *path, const char *stamp) {

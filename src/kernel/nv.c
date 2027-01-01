@@ -48,16 +48,24 @@ static const Api api = { API_VERSION, a_mem, a_unmem, a_pages, a_unpages, a_ns, 
 
 int screens_leave(u32 which), screens_blind(void);
 /* ---- files ---- */
+/* The place for it is taken before anything else starts, when such a card is in the PC: an hour later Firefox and others have all that lies so low (seen on the first PC with an RTX 5080). Asked of the firmware, for ACPI is not there yet */
+static struct { void *at; u64 size; } low_;
+static int card_early(void) {
+    EFI_GUID g = {0x4cf5b200,0x68b8,0x4ca5,{0x9e,0xec,0xb2,0x3e,0x3f,0x50,0x02,0x9a}}; EFI_HANDLE *h; u64 n = 0, i; int r = 0; if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) return 0;
+    for (i = 0; i < n && !r; i++) { struct { void *a[6]; EFI_STATUS (*Read)(void *, int, u32, u64, void *); } *p = proto(h[i], g); u32 id = 0; if (p && !EFI_ERR(p->Read(p, 2, 0, 1, &id))) r = (id & 0xffff) == 0x10de && id >> 24 == 0x2C; } BS->FreePool(h); return r; }
+void nv_early(void) {
+    u32 h[7]; u64 n = sizeof h; EFI_FILE *f; int ok; if (sys.safemode || sys.installer || exists(DRIVER) != 1 || (!card_early() && exists("/system/nvidia/auto.cfg") != 1) || !(f = file_open(DRIVER, 0))) return; ok = !EFI_ERR(f->Read(f, &n, h)) && n == sizeof h && !memcmp(h, "SNV1", 4) && h[3] <= 64 << 20; f->Close(f); if (!ok) return;
+    low_.size = h[3]; low_.at = code_low(low_.size); klog("nvidia: %d KB for the driver are kept at %llx\n", (int)(low_.size >> 10), (u64)low_.at); }
 /* The driver into memory, at N.at */
 static int load(char *why, int wn) {
     size_t n; u8 *f, *raw; u32 *h, *r, base, len, size, places, i, w = 0; u64 at; set_date(); if (N.at) return 1; if (!(f = (u8 *)read_file(DRIVER, &n))) { snprintf(why, wn, DRIVER " is not there"); return 0; }
     h = (u32 *)f; if (n < 28 || memcmp(f, "SNV1", 4)) { free(f); snprintf(why, wn, DRIVER " is not a driver"); return 0; } base = h[1]; len = h[2]; size = h[3]; places = h[4];
     if (len > size || size > 64 << 20 || places > 1 << 22 || h[5] >= len || h[6] != len + places * 4 || !(raw = malloc(h[6]))) { free(f); snprintf(why, wn, DRIVER " is damaged, or there is not enough memory"); return 0; }
     if (zstd_unpack(f + 28, n - 28, raw, h[6]) != h[6]) { free(raw); free(f); snprintf(why, wn, DRIVER " is damaged"); return 0; }
-    if (!(N.at = code_low(size))) { free(raw); free(f); snprintf(why, wn, "there are no %d MB of memory below 2 GB", (int)(size >> 20)); return 0; }
+    if (low_.at && low_.size >= size) N.at = low_.at; else if (!(N.at = code_low(size))) { free(raw); free(f); snprintf(why, wn, "there are no %d MB of memory below 2 GB", (int)(size >> 20)); return 0; }
     N.size = size; at = (u64)N.at; memcpy(N.at, raw, len); memset(N.at + len, 0, size - len); r = (u32 *)(raw + len);
     for (i = 0; i < places; i++) { w += r[i] >> 1; if (w > len - (r[i] & 1 ? 8 : 4)) break; if (r[i] & 1) *(u64 *)(N.at + w) += at - base; else *(u32 *)(N.at + w) += (u32)(at - base); }
-    { const Drv *(*entry)(const Api *) = (const Drv *(*)(const Api *))(N.at + h[5]); free(raw); free(f); if (i < places || !(N.d = entry(&api)) || N.d->version != API_VERSION) { page_free(N.at, N.size); memset(&N, 0, sizeof N); snprintf(why, wn, DRIVER " is of another version than this sildenOS"); return 0; } }
+    { const Drv *(*entry)(const Api *) = (const Drv *(*)(const Api *))(N.at + h[5]); free(raw); free(f); if (i < places || !(N.d = entry(&api)) || N.d->version != API_VERSION) { if (N.at != low_.at) page_free(N.at, N.size); memset(&N, 0, sizeof N); snprintf(why, wn, DRIVER " is of another version than this sildenOS"); return 0; } }
     klog("nvidia: %d KB at %llx, %d places corrected, its clock is at %u\n", (int)(N.size >> 10), at, (int)places, a_date()); return 1;
 }
 /* NVIDIA's file into memory, only when it is exactly the one that belongs to the driver. They come from Steam's disk: steam install nvidia (gpu.c), linux/gpu/install */
@@ -191,7 +199,7 @@ static int automatic(const char *x) {
 }
 /* when the PC starts, before the login page. 1: they are on */
 int nv_auto(void) {
-    char why[300] = "", *t; int lit; extern int vm_running(void); if (sys.safemode || sys.installer || sys.readonly) return 0; if ((t = read_file(AUTO, 0))) { char *p = strstr(t, "pretend="); if (p) { snprintf(pretend, sizeof pretend, "%s", p + 8); if ((p = strpbrk(pretend, "\r\n"))) *p = 0; } free(t); } if (auto_is("off") || (!pretend[0] && !pass_card(0x10de, 0x2C))) return 0;
+    char why[300] = "", *t; int lit; extern int vm_running(void); if (sys.safemode || sys.installer || sys.readonly) return 0; if ((t = read_file(AUTO, 0))) { char *p = strstr(t, "pretend="); if (p) { snprintf(pretend, sizeof pretend, "%s", p + 8); if ((p = strpbrk(pretend, "\r\n"))) *p = 0; } free(t); } if (auto_is("off")) return 0; if (!(pretend[0] ? pass_card(0x1234, 0x11) : pass_card(0x10de, 0x2C))) { if (exists(AUTO) == 1) klog("nvidia: not started: there is no such card in this PC\n"); return 0; }      /* pretended: the card of the virtual PC has to be found in the same way */
     if (exists(AUTO) != 1) { if (exists(DRIVER) == 1 && nv_there() && pass_wanted(0)) printf("This PC's NVIDIA card can show sildenOS on its own connectors: " T_HI "gpu native screens" T_TEXT " tries it. " T_HI "gpu native auto off" T_TEXT " stops this line.\n"); return 0; }
     if (auto_is("once")) { auto_note("on"); return 0; } if (auto_is("trying")) auto_note("failed"), notify(C_GW, "", "Graphics card", "The PC stopped while its screens were being started, so they stay off. gpu native auto on tries again"); if (auto_is("failed")) { klog("nvidia: the screens on the card stay off, the last time something went wrong\n"); printf(T_GW "The screens on the graphics card stay off, because the last time something went wrong." T_TEXT " " T_HI "log last" T_TEXT " shows it, " T_HI "gpu native auto on" T_TEXT " tries it again at the next start.\n"); return 0; }
     if (!pretend[0]) { if (gpu_lost_before()) snprintf(why, sizeof why, "the last time the card was not given back properly: gpu native screens asks about it"); else if (!pass_wanted(0) || pass_vendor(0x10de) != 1 || pass_chip() >> 24 != 0x2C) snprintf(why, sizeof why, "the card is not allowed: gpu allow"); else if (!nv_there()) snprintf(why, sizeof why, "NVIDIA's two files are not there: steam install nvidia"); else if (pass_own_check()) snprintf(why, sizeof why, "this PC is not ready for it: gpu check"); }
