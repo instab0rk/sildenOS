@@ -2,6 +2,7 @@
 
 ## 2.16
 - **`steam` is the Steam that runs directly on sildenOS now**, as Firefox and Discord do, without a virtual PC. It is fetched from Valve the first time, and you sign in once more. Tried so far: up to its window for signing in. Not tried: signing in, and a game. Everything is drawn by the processor until sildenOS' own way with the NVIDIA card is ready.
+- The first start needs no restart any more after the graphics were fetched: Firefox that only waits in the background makes room by itself.
 - **The Steam in the virtual PC is not developed any further.** Nothing of it is deleted: `steam old` still starts it with its games, and `steam old remove` takes it away. It goes for good when NVIDIA's files can be fetched without it.
 
 ## 2.15
