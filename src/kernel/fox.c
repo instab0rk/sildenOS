@@ -6,7 +6,7 @@
  * downloads (lxfs.c), of the PC nothing. A small dbus-daemon runs beside it: through that a second "firefox <address>" finds the first one.
  *
  * Discord is a second program of that kind, in a tab of its own: their own one for Linux, with a folder of its own, /home/.discord. AT says whose turn it is: 0 Firefox, 1 Discord, 2 Steam; it follows
- * from the seat (web_seat() in linux.c). And Steam is a third, when it is started with "steam direct": it
+ * from the seat (web_seat() in linux.c). And Steam is a third, unless it was started with "steam old": it
  * lives in /home/.games, and its windows are X11's, so labwc and Xwayland (linux/games.sh) stand between them and wl.c. PulseAudio mixes the sound of all. It is a job of its own, so that it stays when one of them goes. */
 #include "lx.h"
 #undef ENOENT

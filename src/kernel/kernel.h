@@ -4,7 +4,7 @@
 #include "efi.h"
 #include "silden.h"
 #define OS_NAME "sildenOS"
-#define OS_VERSION "2.15"
+#define OS_VERSION "2.16"
 
 extern Sys sys;
 void net_tick(void); int c_net(int, char **); int c_firewall(int, char **); int c_testlink(int, char **); int c_ping(int, char **); int c_dns(int, char **); int c_get(int, char **);

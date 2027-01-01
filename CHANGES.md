@@ -1,5 +1,10 @@
 # What is new
 
+## 2.16
+- **`steam` is the Steam that runs directly on sildenOS now**, as Firefox and Discord do, without a virtual PC. It is fetched from Valve the first time, and you sign in once more. Tried so far: up to its window for signing in. Not tried: signing in, and a game. Everything is drawn by the processor until sildenOS' own way with the NVIDIA card is ready.
+- The first start needs no restart any more after the graphics were fetched: Firefox that only waits in the background makes room by itself.
+- **The Steam in the virtual PC is not developed any further.** Nothing of it is deleted: `steam old` still starts it with its games, and `steam old remove` takes it away. It goes for good when NVIDIA's files can be fetched without it.
+
 ## 2.15
 Before sildenOS' own way with an NVIDIA card (`gpu native`) meets a real one, its code was read through twice, independently, for what could harm the card or the PC. What that found is put right here. **All of it was tested with pretended cards only, and the driver file is still not part of the release.**
 - **Ctrl+C during `gpu native look` left the card without anybody looking after it**, and the PC would have started anew by itself a minute later. Now it ends the look properly, and when the command itself crashes the card is given back all the same.

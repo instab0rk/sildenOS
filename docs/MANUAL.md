@@ -594,14 +594,38 @@ It is not a part of sildenOS: the PC fetches it from Discord when you ask for it
   `tests/host/lx_host.sh` (the same layer as a program there) with `tests/host/lx_calls.c`, which has to say the same on Linux and on sildenOS.
 
 ## Steam
+
+Steam runs as Firefox and Discord do: Valve's own client, directly on sildenOS, in the STEAM tab. It needs no virtualization, so it also runs on Intel processors.
+
 | | |
 |---|---|
-| `steam install` | fetches the Linux that Steam runs in, from the release on GitHub (about 310 MB, checksum compared). Needs an AMD processor with virtualization switched on in the firmware |
-| `steam` | opens Steam in the STEAM tab, or comes back to it. The first time it fetches Steam from Valve (about 500 MB) and unpacks it, which can take several minutes; the tab shows how far it is. Firefox can stay open beside it, except after `browser how vm`: then both need the virtual machine, and it asks |
+| `steam` | opens Steam, or comes back to it. The first time it fetches the client's two first parts from Valve (7 MB, checksums compared), and these fetch the rest, about 500 MB. Before that it fetches the graphics that Steam needs (`/system/linux/games.img`, 77 MB, made by `linux/games.sh`) from the release; `update` keeps them up to date |
+| `steam install` | only fetches these graphics, or newer ones |
 | `steam close` | ends Steam. Start+Q only puts it out of sight, and downloads go on |
 | `steam report` | how it runs |
-| `steam trace` | as `steam`, for a game that does not start: Proton writes down what it does. After the game has ended, `log why:` shows what went wrong. Games run slower this way |
-| `steam remove` | deletes it from this PC, and asks separately whether the games go too |
+| `steam remove` | deletes it, its games and its sign-in (`/home/.games/steam`) |
+| `steam install nvidia` | NVIDIA's own files for the graphics card, see below |
+
+The first start takes a few minutes, and Steam's window closes and opens again on the way.
+
+**This is new.** What was tried is the client up to its window for signing in, and small Windows programs with Wine (32 and 64 bits, Direct3D 11 and 12), not a game out of Steam's library. Everything is drawn by the processor so far: light games may work, large ones are too slow.
+Programs of Linux with 32 bits do not run, and neither do games whose copy protection or cheat protection needs more of Linux than there is; nothing is done to get around these. Games on a Windows drive (`drives add`) are not seen here yet.
+
+How it works: `lx.c` and `lxipc.c` answer the client's calls to Linux, `wl.c` has a desk of its own for it (number 2), and between `wl.c` and the client, which knows only X11, are labwc and Xwayland from `games.img`. The client asks for a container, which needs
+namespaces; it is told that it is in one already, and gets Valve's own libraries straight from its folder. It sees `/home/.games` and nothing else of `/home`, and neither the processes of Firefox and Discord nor their shared memory. Tests: `tests/host/apart_test.sh` for that, `tests/vm/steamdirect.py`, `tests/linux/ipc.c`, `fifo.c`, `seg32.c`, and all of it at once with `tests/host/lx_host`.
+
+### The old Steam in a virtual PC
+
+Until 2.15 `steam` started this one. It is not developed any further and will be removed. It is still there because the download of NVIDIA's files and `gpu look` need its Linux, and for who has games in it. It shares nothing with the new one: games and sign-in are not taken over. Only one of them runs at a time.
+
+| | |
+|---|---|
+| `steam old install` | fetches the Linux that Steam runs in, from the release on GitHub (about 310 MB, checksum compared). Needs an AMD processor with virtualization switched on in the firmware |
+| `steam old` | opens Steam in the STEAM tab, or comes back to it. The first time it fetches Steam from Valve (about 500 MB) and unpacks it, which can take several minutes; the tab shows how far it is. Firefox can stay open beside it, except after `browser how vm`: then both need the virtual machine, and it asks |
+| `steam close` | ends Steam. Start+Q only puts it out of sight, and downloads go on |
+| `steam report` | how it runs |
+| `steam old trace` | as `steam old`, for a game that does not start: Proton writes down what it does. After the game has ended, `log why:` shows what went wrong. Games run slower this way |
+| `steam old remove` | deletes it from this PC, and asks separately whether the games go too |
 
 In a game:
 
@@ -618,28 +642,12 @@ Games whose cheat protection refuses Linux, such as Valorant, do not run.
 
 How it works: `src/kernel/vm.c` starts a small virtual PC with a Linux of its own (`/system/linux/kernel-steam`, `linux/steam.config`) and the image that `linux/steam.sh` makes (`/system/linux/steam.img`,
 packages from Ubuntu, listed in `linux/steam-packages.txt`). Steam and the games are in `/home/.steam/disk.img`, which looks like 128 GB to Steam and grows with what is in it. Steam sees nothing of `/home`.
-`linux/steam/games` notices when Steam starts a game and when it has a window, `linux/steam/progress` reads in its log how far its first start is (test: `tests/vm/steamslow.py`), `linux/steam/library` enters the libraries on other drives, and `linux/steam/init` puts the layer for changes over them (overlayfs). `update` brings a newer image when there is one; after an upgrade from a USB stick, type `steam install` once more. When the firmware refuses to write the 310 MB to its own partition, the image goes to `/home/.steam/linux.img` instead (`tests/vm/steamput.py`). Test: `tests/vm/steam.py`.
-
-### Steam without the virtual PC (new, only to try it out)
-
-| | |
-|---|---|
-| `steam direct` | runs Valve's client as Firefox and Discord run: as a program of sildenOS, in the STEAM tab. The first time it fetches the client's two first parts from Valve (7 MB, checksums compared), and these fetch the rest, about 500 MB. Before that it fetches the graphics that Steam needs (`/system/linux/games.img`, 77 MB, made by `linux/games.sh`) from the release; `update` keeps them up to date |
-| `steam direct install` | the same, and looks first whether there are newer graphics |
-| `steam direct remove` | deletes it, its games and its sign-in (`/home/.games/steam`). `steam close` and `steam report` work as above |
-
-The first start takes a few minutes, and Steam's window closes and opens again on the way. It needs no virtualization, so it also runs on Intel processors.
-
-It shares nothing with the Steam in the virtual PC, which stays what `steam` starts; only one of them runs at a time. Everything is drawn by the processor. What was tried is the client up to its window for signing in, and small
-Windows programs with Wine (32 and 64 bits, Direct3D 11 and 12), not a game out of Steam's library. Programs of Linux with 32 bits do not run, and neither do games whose copy protection or cheat protection needs more of Linux than there is; nothing is done to get around these.
-
-How it works: `lx.c` and `lxipc.c` answer the client's calls to Linux, `wl.c` has a desk of its own for it (number 2), and between `wl.c` and the client, which knows only X11, are labwc and Xwayland from `games.img`. The client asks for a container, which needs
-namespaces; it is told that it is in one already, and gets Valve's own libraries straight from its folder. It sees `/home/.games` and nothing else of `/home`, and neither the processes of Firefox and Discord nor their shared memory. Tests: `tests/host/apart_test.sh` for that, `tests/vm/steamdirect.py`, `tests/linux/ipc.c`, `fifo.c`, `seg32.c`, and all of it at once with `tests/host/lx_host`.
+`linux/steam/games` notices when Steam starts a game and when it has a window, `linux/steam/progress` reads in its log how far its first start is (test: `tests/vm/steamslow.py`), `linux/steam/library` enters the libraries on other drives, and `linux/steam/init` puts the layer for changes over them (overlayfs). `update` brings a newer image when there is one; after an upgrade from a USB stick, type `steam old install` once more. When the firmware refuses to write the 310 MB to its own partition, the image goes to `/home/.steam/linux.img` instead (`tests/vm/steamput.py`). Test: `tests/vm/steam.py`.
 
 ### An NVIDIA card for Steam (new, still being tried)
 
 For a desktop with an AMD processor whose own graphics shows sildenOS, and an NVIDIA card (RTX 20 or newer) beside it. sildenOS cannot use the card itself; it gives it to Steam's Linux, behind the processor's IOMMU, which keeps the card away
-from the rest of the memory. **So far it was tried with an RTX 5080 for pictures (`steam test`, further down), and otherwise with pretended cards.** Nothing of this runs until you allow it.
+from the rest of the memory. **So far it was tried with an RTX 5080 for pictures (`steam old test`, further down), and otherwise with pretended cards.** Nothing of this runs until you allow it.
 
 | | |
 |---|---|
@@ -672,7 +680,7 @@ Take an hour, stay beside the PC, and do not skip a step. **The stop rule stands
 1. **The plug.** Switch the PC off and pull the power cord. Look at the card's own power plug, at the card and at the power supply: pushed in all the way, no gap, not bent close to the plug, nothing brown or melted. No guard can see this plug, and none can see the temperature of the memory chips.
 2. **The cable of the monitor.** No monitor may be connected to the NVIDIA card. The monitor belongs to the connector of the processor's own graphics, on the board.
 3. **Quiet.** Switch on. Save your work, close Steam and Firefox, and let no update and no copying run. Whoever wants help from Claude Code: `claude connect` in a second terminal, then it can read the log during all steps, and after a restart what came before it.
-4. **Try the guard without the card.** Steam's Linux has to be there (`steam install`). Type these one after the other: `gpu test ok`, `gpu test hot`, `gpu test hang`, `gpu test silent`, `gpu test crash`, `gpu test core`, `gpu test blind`. Each has to end by itself or with Esc after "The load was ended". When a countdown of 30 seconds comes, let it run out: for a pretended card the PC stays on.
+4. **Try the guard without the card.** The Linux of the old Steam has to be there (`steam old install`). Type these one after the other: `gpu test ok`, `gpu test hot`, `gpu test hang`, `gpu test silent`, `gpu test crash`, `gpu test core`, `gpu test blind`. Each has to end by itself or with Esc after "The load was ended". When a countdown of 30 seconds comes, let it run out: for a pretended card the PC stays on.
 5. **The two that end the PC.** `gpu test silent really` has to switch the PC off after about a minute. Switch it on again. `gpu test freeze` makes sildenOS hang on purpose, and the PC has to restart by itself within a minute. **If one of the two does not happen, stop here:** then sildenOS could not switch this PC off in an emergency.
 6. **Is the PC ready?** `gpu check` has to say "This PC is ready". What it misses, it names. `steam install nvidia` fetches NVIDIA's files.
 7. **Allow it.** `gpu allow`, without `steam`. Read the lines it shows: `device=` must be the NVIDIA card. Then `y`.
@@ -680,7 +688,7 @@ Take an hour, stay beside the PC, and do not skip a step. **The stop rule stands
    the line above the numbers says that sildenOS looks at the card's own sensor too. The end is only good when `log` has "the driver has let go of the card" and "the guard ends".
 9. **The second look.** Once more `gpu look 60`, without a restart. It shows whether the card can be started again after a proper end. If it is refused now, the stop rule holds.
 10. **The limits.** `log` has lines that begin with `card:`: the temperature at which the card slows down and switches itself off, and its least and greatest power. Keep them.
-11. **Another day: Steam.** Switch the PC on, `gpu allow steam`, `steam`. First a small, old game for five minutes, with the values in the top bar in sight. Below 70 degrees all is well. Close Steam with `steam close` and wait for "Steam is closed". Only then longer, and only then something heavier.
+11. **Another day: Steam.** Switch the PC on, `gpu allow steam`, `steam old`. First a small, old game for five minutes, with the values in the top bar in sight. Below 70 degrees all is well. Close Steam with `steam close` and wait for "Steam is closed". Only then longer, and only then something heavier.
 
 After each step that went wrong, the first question is not how to get past it, but why it happened. `gpu forbid` ends the trial at any time.
 
@@ -688,7 +696,7 @@ Steam's Linux takes its memory at once when it gets the card: half of the PC's a
 
 The monitor on the card stays dark. If the firmware shows a picture there, the card is not free: pull that cable before the PC is switched on. Files: `src/kernel/gpu.c`, `src/kernel/pass.c`, `linux/gpu/`, `linux/README`. Tests: `tests/vm/gpu.py`, and `tests/linux/gpu_end.py`, where a stand-in for the driver has to let go of the card.
 
-**Pictures of an NVIDIA card (tried with an RTX 5080: `steam test`, 60 pictures a second):** no screen is plugged into a card that Steam's Linux gets for itself, so its pictures have to be copied to ours. `linux/steam/pictures.c`, a layer between the game and the driver, does that for everything
+**Pictures of an NVIDIA card (tried with an RTX 5080: `steam old test`, 60 pictures a second):** no screen is plugged into a card that Steam's Linux gets for itself, so its pictures have to be copied to ours. `linux/steam/pictures.c`, a layer between the game and the driver, does that for everything
 that draws with Vulkan, which is also what Direct3D becomes in Proton: the card copies each finished picture into memory that it shares with the X server. Where the driver refuses that memory, the processor copies too. It is on by itself when NVIDIA's driver is loaded; without a card nothing changes.
 At most 60 pictures a second. OpenGL is still drawn by the processor, and NVIDIA's frame generation, Reflex and HDR are not there. A line in `/system/linux/linux.cfg` chooses: `append=pictures=copy` and `append=pictures=plain` are slower and ask less of the driver, `append=pictures=off` is NVIDIA's own way,
 and `append=pictures=1` takes the layer without a card too. OpenGL is still drawn by the processor with the card, Vulkan (and with it DirectX through Proton) by the card. Tests: `tests/host/pictures_test.sh` (also with `32`), `tests/vm/steam.py pictures`, and

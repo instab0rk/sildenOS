@@ -3,7 +3,7 @@
  * Every release on GitHub has, beside the ISO, a small text (update.txt) that says which version it is, what is new, and which files belong
  * to it with their sizes and SHA-256 sums; one file with sildenOS itself (the "pack": kernel, boot manager, source, fonts, firmware, programs);
  * the Linux behind the WEB tab in parts, which are only fetched when it is another one than on this disk; and in the same way the tools for
- * programmers (git, gcc, Python ...: "tools") and the Linux that Steam runs in ("steam install"), only for who has installed them.
+ * programmers (git, gcc, Python ...: "tools") and the Linux that Steam runs in ("steam old install"), only for who has installed them.
  * tools/release.py makes them.
  *
  * Everything is fetched and checked first. Only then something changes: the new version becomes the next snapshot, as "upgrade" from a stick
@@ -75,7 +75,7 @@ static void keep_programs(void) { Entry *e; int n = list_dir("/home/programs", &
 static void boot_manager(Pack *p) {                                             /* the old one is kept beside it, and comes back if the new one cannot be read back */
     size_t on, m; char *o = read_file("/efi/boot/bootx64.efi", &on), *q; Item *i = find(p, "efi/boot/bootx64.efi"); if (o && i && (i->n != on || memcmp(i->d, o, on)) && write_file("/efi/boot/bootx64.old", o, on)) { int good = write_file("/efi/boot/bootx64.efi", i->d, i->n); q = read_file("/efi/boot/bootx64.efi", &m); if (!good || !q || m != i->n || memcmp(q, i->d, m)) write_file("/efi/boot/bootx64.efi", o, on); free(q); } free(o);
 }
-/* the images, 0 Linux, 1 the tools, 2 and 3 Steam's Linux, 4 what Steam needs without a virtual machine (steam direct): a new one gets its name only when it is complete and right. "ok" is in between, for a power cut at the wrong moment (update_boot) */
+/* the images, 0 Linux, 1 the tools, 2 and 3 Steam's Linux, 4 what Steam needs without a virtual machine: a new one gets its name only when it is complete and right. "ok" is in between, for a power cut at the wrong moment (update_boot) */
 static const struct { const char *img, *id, *new_, *ok, *idok, *what, *sum; const Part *part; const int *n; } im_[] = { { IMG, ID, "/system/linux/system.new", "/system/linux/system.ok", "/system/linux/id.ok", "Linux for Firefox", R.linux_, R.part, &R.nparts }, { TOOLS, TOOLS_ID, "/system/linux/tools.new", "/system/linux/tools.ok", "/system/linux/toolsid.ok", "the tools", R.tools, R.tool, &R.ntools },
     { STEAM, "/system/linux/steam.id", "/system/linux/steam.new", "/system/linux/steam.ok", "/system/linux/steamid.ok", "Linux for Steam", R.steam, R.steamp, &R.nsteam },
     { "/home/.steam/linux.img", "/home/.steam/linux.id", "/home/.steam/linux.new", "/home/.steam/linux.ok", "/home/.steam/linuxid.ok", "Linux for Steam", R.steam, R.steamp, &R.nsteam },
@@ -150,24 +150,26 @@ int gpu_busy(void); int c_tools(int c, char **v) {
     fs_stat(); set_status(C_OK, "The tools are ready"); printf(T_OK "The tools are ready." T_TEXT " Try " T_HI "git clone https://github.com/instab0rk/sildenOS" T_TEXT " in /home/projects. " T_HI "tools" T_TEXT " lists them.\n"); return 0;
 no: set_status(C_TEXT, "Ready"); printf(T_BAD "The tools were not installed: %s." T_TEXT "\n", why); return 1;
 }
-/* what "steam direct" needs besides Firefox' Linux (linux/games.sh). It was made to lie over exactly that one. 1: it is there */
+/* what "steam" needs besides Firefox' Linux (linux/games.sh). It was made to lie over exactly that one. 1: it is there */
 int games_get(void) {
     char u[400], why[200] = "", *a; Http r; int ok, all, there = exists(GAMES) == 1; u64 need;
     if (exists(IMG) != 1) { printf("It needs the programs that come with Firefox: type " T_HI "firefox install" T_TEXT ".\n"); return 0; }
     cfg(); snprintf(u, sizeof u, "%s/download/v%s/update.txt", from, OS_VERSION); if (!fetch(u, &r, "Looking for the graphics", 0, 0, why)) goto no; ok = understand(r.data); http_free(&r); if (!ok || !R.ngames || strlen(R.games) != 64) { strcpy(why, "this version has none"); goto no; }
     if (there && !img_other(4)) { set_status(C_TEXT, "Ready"); return 1; }
+    if (exists(im_[4].ok) == 1) { int web_still(void), web_awake(void); if (web_still() && !web_awake()) web_goodbye(), web_halt(); if (image_swap(4)) { set_status(C_TEXT, "Ready"); return 1; } }      /* fetched before, when something was in the way */
     if ((a = read_file(ID, 0))) { snprintf(u, 65, "%s", a); free(a); } else if (!file_sum(IMG, u)) u[0] = 0; if (strcmp(u, R.linux_)) { strcpy(why, "the Linux for Firefox on this disk is another one than that of this version; update first"); goto no; }
     all = img_size(4); fs_stat(); need = (u64)all + ((u64)40 << 20); if (sys.disk_free < need) { snprintf(why, sizeof why, "%d MB are needed, %d MB are free", (int)(need >> 20), (int)(sys.disk_free >> 20)); goto no; }
     printf("  fetching the graphics for Steam, %d MB ...\n", (all + (1 << 19)) >> 20); flush(); if (!image_get(4, 0, all, why)) goto no;
-    if (!image_put(4)) { if (exists(im_[4].ok) == 1) { set_status(C_TEXT, "Ready"); printf("Close Firefox, Discord and the programs in other terminals, and restart: then it is put in place.\n"); return 0; } strcpy(why, "the disk cannot be written"); goto no; }
+    { int web_still(void), web_awake(void); if (web_still() && !web_awake()) web_goodbye(), web_halt(); }      /* Firefox that waits in the background, to open quickly */
+    if (!image_put(4)) { if (exists(im_[4].ok) == 1) { set_status(C_TEXT, "Ready"); printf("It is fetched. Close Firefox, Discord and the programs in other terminals, then type " T_HI "steam" T_TEXT " again.\n"); return 0; } strcpy(why, "the disk cannot be written"); goto no; }
     fs_stat(); set_status(C_TEXT, "Ready"); return 1;
 no: set_status(C_TEXT, "Ready"); printf(T_BAD "The graphics for Steam were not installed: %s." T_TEXT "\n", why); return 0;
 }
-/* ---- "steam install" (linux.c): the Linux that Steam runs in, made by linux/steam.sh. Its kernel comes with sildenOS ---- */
+/* ---- "steam old install" (linux.c): the Linux that Steam runs in, made by linux/steam.sh. Its kernel comes with sildenOS ---- */
 int steam_get(void) {
     char u[400], why[200] = ""; Http r; int ok, all, at = exists(im_[3].img) == 1 ? 3 : 2, there = exists(im_[at].img) == 1; u64 need, ht, hf; int home_space(u64 *, u64 *);
     cfg(); snprintf(u, sizeof u, "%s/download/v%s/update.txt", from, OS_VERSION); if (!fetch(u, &r, "Looking for Steam's Linux", 0, 0, why)) goto no; ok = understand(r.data); http_free(&r); if (!ok || !R.nsteam || strlen(R.steam) != 64) { strcpy(why, "this version has none"); goto no; }
-    if (there && !img_other(at)) { set_status(C_TEXT, "Ready"); printf(T_OK "It is installed, and up to date." T_TEXT " Type " T_HI "steam" T_TEXT " to open it.\n"); return 1; }
+    if (there && !img_other(at)) { set_status(C_TEXT, "Ready"); printf(T_OK "It is installed, and up to date." T_TEXT " " T_HI "steam old" T_TEXT " opens it.\n"); return 1; }
     all = img_size(2); fs_stat(); need = (u64)all + ((u64)40 << 20); if (at == 2 && sys.disk_free < need) { snprintf(why, sizeof why, "%d MB are needed, %d MB are free", (int)(need >> 20), (int)(sys.disk_free >> 20)); goto no; }
     printf("  fetching %d MB ...\n", (all + (1 << 19)) >> 20); flush();
     if (!image_get(at, 0, all, why)) { if (!refused_ || at == 3 || !home_space(&ht, &hf) || hf < need) goto no; printf(T_GW "  %s" T_TEXT ", so it is put on /home. Once more ...\n", why); flush(); at = 3; if (!image_get(at, 0, all, why)) goto no; }

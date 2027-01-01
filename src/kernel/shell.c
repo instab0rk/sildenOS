@@ -388,7 +388,7 @@ void shell_init(void) {
         { "monitor", "a second screen: monitor window, or both | beside | only | laptop, and monitor find for one plugged in just now (Start+M). monitor turn: the laptop's screen upside down (Start+T)", c_monitor },
         { "claude", "Claude Code on this PC: claude connect makes it one you can choose on claude.ai/code", c_claude },
         { "gpu", "the NVIDIA card for Steam: gpu check only looks whether this PC is ready", c_gpu },
-        { "steam", "Steam and its games: steam install, then steam", c_steam },
+        { "steam", "Steam and its games; the first time it is fetched from Valve", c_steam },
         { "discord", "Discord's own program for Linux, in a tab of its own", c_discord },
         { "tools", "git, gcc, Python and more, to build programs with: tools install", c_tools },
         { "lx", "a program for Linux, without Linux: lx <command>, or only lx for its shell", c_lx },
