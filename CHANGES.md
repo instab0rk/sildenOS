@@ -1,5 +1,10 @@
 # What is new
 
+## 2.19
+- **Steam finds the games on your Windows drive.** `drives` shows its number, `drives add <number>` adds it, and from its next start on Steam has the libraries on it. The drive is only read: what Steam and the games change goes to the disk of sildenOS. Steam sees the folders with its games and nothing else of the drive. Tried with a pretended Steam and a real NTFS drive in a virtual PC; not with an account and a real game.
+- Programs for Linux are told how much room there really is on the disk. Until now it was always 32 GB, so Steam would not have installed a larger game.
+- Put right in the files of such programs: a folder could be moved into itself and was lost then; `cp` left out files that had just got another name ("replaced while being copied"); and changing the owner or the time of a link changed what it leads to.
+
 ## 2.18
 - **Every window of a program is one of sildenOS' own windows now.** Steam, its friends list and the news, a second window of Firefox: each has a frame with its own title, and can be moved, resized, sent to another workspace and closed like any other. Until now they lay on top of each other in one tab, and Steam's were in a black desktop of their own.
 - A new window comes beside the one of its program, and gets the keys only when that one had them. Small windows that belong to another one, such as a question, stay in the middle of it.
