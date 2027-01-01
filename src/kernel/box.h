@@ -6,7 +6,7 @@
 #include "sqfs.h"
 typedef struct { u64 rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r13, r14, r15, why, err, rip, cs, rflags, rsp, ss; } Cx;      /* why: the number of an exception or interrupt, 128: a call as 32-bit programs make them (int 0x80), 256: a call. cs: 0x33, or 0x23 while it runs 32-bit code; the numbers of the segments are those of Linux, because programs know them by heart */
 /* something that can be opened and has contents: a file of the image, one of /home, or one in memory */
-typedef struct Node { struct Node *next; int refs, kind, dirty, gone; char *path; SqNode sq; u64 *pg, npg, size, no; i64 mtime; u32 mode; int seals, mapped; u64 kept; u8 *db; u64 ndb, nd; } Node;      /* pg: its contents in pages of 4 KB, each brought in when somebody wants it. db: a bit for each that was changed, nd: how many; mapped: a program writes to it directly, so nobody knows which */
+typedef struct Node { struct Node *next; int refs, kind, dirty, gone; char *path; SqNode sq; u64 *pg, npg, size, no; i64 mtime; u32 mode; int seals, mapped; u64 kept; u8 *db; u64 ndb, nd; char *low; } Node;      /* pg: its contents in pages of 4 KB, each brought in when somebody wants it. db: a bit for each that was changed, nd: how many; mapped: a program writes to it directly, so nobody knows which. low: what it is read from, on another drive, and not from path */
 enum { N_IMG = 1, N_HOME, N_MEM };
 typedef struct { u64 s, e, off; int prot, flags; Node *node; } Vma;          /* flags: 1 shared, 2 grows down (a stack) */
 typedef struct Mm { int refs; u64 *top; Vma *v; int nv, cap; u64 brk0, brk, pages, next; struct Mm *nx; } Mm;
@@ -35,6 +35,7 @@ typedef struct File { int refs, kind, flags, sub; u64 pos; Node *node; Pipe *p, 
 enum { F_NODE = 1, F_DIR, F_TTY, F_PIPE, F_NULL, F_ZERO, F_RANDOM, F_FULL, F_TEXT, F_EVENT, F_EPOLL, F_TIMER, F_SOCK, F_SOUND, F_MIC, F_WATCH, F_PROCESS, F_SIGNAL };
 enum { L_NONE, L_IMG, L_HOME, L_MEM, L_DEV, L_PROC };
 typedef struct { int where, type, up; char path[1024]; SqNode sq; Node *node; u64 size, no; i64 mtime; u32 mode; } Loc;      /* type as in SqNode, 0: not there. up: the folder it would be in is there */
+enum { LX_MOUNTS = 12 }; void lx_mounts(const char *at, const char *from), games_drives(void);      /* Steam's games on other drives (gamelib.c) */
 int lxfs_start(char *why, int n); void lxfs_end(void); int lx_find(Loc *l, const char *path, int follow); i64 lx_open(const char *path, int flags, int mode, File **o); void lx_close(File *f); File *file_new(int kind); int lx_list(File *f);
 i64 lx_hard(const char *a, const char *b), lx_mkdir(const char *p), lx_unlink(const char *p, int dir), lx_rename(const char *a, const char *b, int no), lx_symlink(const char *to, const char *p), lx_sync(Node *n), lx_size(Node *n, u64 size); Node *mem_node(void); void node_touch(Node *n, u64 at, u64 len); i64 lx_sock(const char *p, u64 *no), lx_fifo(const char *p, int mode); int lx_link(const Loc *l, char *o, int cap); void lx_mode(const char *p, int mode);
 u64 node_page(Node *n, u64 i, int make); i64 node_read(Node *n, u64 at, void *b, u64 len), node_write(Node *n, u64 at, const void *b, u64 len); void node_put(Node *n); u64 lx_free(u64 *all); void lx_random(void *b, u64 n); extern i64 lx_wall0; u64 lx_ns(void); extern int lx_ntalk;

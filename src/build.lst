@@ -31,6 +31,7 @@ kernel/box.c
 kernel/swap.c
 kernel/pager.c
 kernel/lxfs.c
+kernel/gamelib.c
 kernel/lx.c
 kernel/claude.c
 kernel/lxsock.c

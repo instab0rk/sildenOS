@@ -160,7 +160,7 @@ static int fx_begin(int w, int h, const char *extra, char *why, int n) {
     char *t = read_file("/system/linux/linux.cfg", 0); int inst = strstr(extra, "install=1") != 0; ended[0] = 0; if (up) return 1; test_cfg(t, AT == 2 ? "steam_from=" : AT ? "discord_from=" : "from=", from_, sizeof from_); test_cfg(t, "sums=", sums_, sizeof sums_); test_cfg(t, AT == 2 ? "steam=" : "discord=", more__, sizeof more__); free(t); snprintf(e_from, sizeof e_from, "FROM=%s", from_); snprintf(e_sums, sizeof e_sums, "SUMS=%s", sums_); snprintf(e_more, sizeof e_more, "MORE=%s", more__);
     if (AT == 2 && exists("/system/linux/games.img") != 1) { snprintf(why, n, "/system/linux/games.img is not on this disk"); return 0; }
     if (exists("/system/linux/system.img") != 1) { snprintf(why, n, "/system/linux/system.img is not on this disk: start from the USB stick and type upgrade"); return 0; } if (!box_able(why, n)) return 0; if (sys.readonly) { snprintf(why, n, "This disk is read-only, so there is no place for %s", APP.name); return 0; }
-    make_dir(APP.home); DESK->w = w; DESK->h = h; DESK->sw = sys.xres; DESK->sh = sys.yres; frozen = 0; asked_off = 0; off_at = off_kill = 0; drawn0 = DESK->drawn; installing_ = inst && exists(APP.there) != 1; up = 1; ev(FE_SIZE, w, h, 0, 0); linux_said("up");
+    make_dir(APP.home); if (AT == 2 && !inst) games_drives(); DESK->w = w; DESK->h = h; DESK->sw = sys.xres; DESK->sh = sys.yres; frozen = 0; asked_off = 0; off_at = off_kill = 0; drawn0 = DESK->drawn; installing_ = inst && exists(APP.there) != 1; up = 1; ev(FE_SIZE, w, h, 0, 0); linux_said("up");
     if (!run_()) { snprintf(why, n, "%s", ended); up = 0; return 0; } sound_job(); if (!installing_) first_[0] = 0; return 1;
 }
 u32 theme_rgb(int c); extern u32 wl_back;
