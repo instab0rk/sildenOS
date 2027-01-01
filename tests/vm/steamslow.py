@@ -12,8 +12,8 @@ def amber(n):                                                              # how
     v.shot(n); return Image.open(B/(n + '.png')).convert('RGB')
 v = VM('disk', '--mem', '5000', '--kbd', 'ps2', *OPT); v.wait('READY', T(250)); v.wait('$ ', T(60)); v.run('keymap us', '$ ')
 if 'offline' in sys.argv:
-    v.run('steam'); v.wait('Fetching Steam from Valve', T(60)); v.wait('@failed Steam could not be fetched. curl: (', T(200)); v.wait('switched itself off', T(60)); time.sleep(2); v.shot('ss_off'); t = clean(v.text()); assert 'notify: Steam: Steam could not be fetched' in t; ok('it cannot be fetched: said, with the reason'); v.quit(); print('ALL PASSED'); sys.exit()
-v.run('steam slow'); v.wait('20 Steam is being fetched', T(60)) if 0 else v.wait('@progress 50 Steam is being fetched from Valve: 252 of 504 MB', T(100)); time.sleep(2); amber('ss_half')
+    v.run('steam old'); v.wait('Fetching Steam from Valve', T(60)); v.wait('@failed Steam could not be fetched. curl: (', T(200)); v.wait('switched itself off', T(60)); time.sleep(2); v.shot('ss_off'); t = clean(v.text()); assert 'notify: Steam: Steam could not be fetched' in t; ok('it cannot be fetched: said, with the reason'); v.quit(); print('ALL PASSED'); sys.exit()
+v.run('steam old slow'); v.wait('20 Steam is being fetched', T(60)) if 0 else v.wait('@progress 50 Steam is being fetched from Valve: 252 of 504 MB', T(100)); time.sleep(2); amber('ss_half')
 v.wait('steam: Error: something pretended', T(20)); v.wait('Steam is being unpacked', T(20)); time.sleep(2); amber('ss_unpack')
 v.wait('@window 1', T(30)); time.sleep(3); amber('ss_window1'); v.wait('@window 0', T(30)); time.sleep(2); amber('ss_between'); v.wait('@window 1', T(30)); time.sleep(3); amber('ss_window2')
 a, b, c = (Image.open(B/f'ss_{n}.png').convert('RGB') for n in ('half', 'window1', 'between')); mid = lambda i: i.crop((i.width // 4, i.height // 4, i.width * 3 // 4, i.height * 3 // 4)); n = lambda i: sum(1 for p in mid(i).getdata() if p[0] > 200 and 90 < p[1] < 200 and p[2] < 60)

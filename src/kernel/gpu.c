@@ -99,7 +99,7 @@ int nv_tick(void), nv_held(void); void gpu_tick(void) {
 }
 /* one of the ways without a picture: look, test, install. Until it ends or somebody stops it */
 static int run(const char *mode, int pass, int secs, char *why, int n) {
-    u64 t0, off = 0, bar = 0; u32 seen = 0; int st = 0, copied; if (vm_running()) { snprintf(why, n, "Steam or Firefox has the virtual machine just now. Close it first"); return 0; } if (!vm_able(why, n)) return 0; if (!steam_there()) { snprintf(why, n, "Steam is not installed: type steam install"); return 0; }
+    u64 t0, off = 0, bar = 0; u32 seen = 0; int st = 0, copied; if (vm_running()) { snprintf(why, n, "Steam or Firefox has the virtual machine just now. Close it first"); return 0; } if (!vm_able(why, n)) return 0; if (!steam_there()) { snprintf(why, n, "this needs the virtual PC's Linux: type steam old install"); return 0; }
     if (sys.installer || sys.readonly) { snprintf(why, n, "this needs an installed sildenOS"); return 0; } if (strcmp(mode, "install") && !gpu_ready(why, n)) return 0; if (!gpu_there()) return gpu_ready(why, n);
     refused[0] = got[0] = 0; fetched = all_ = done_ = 0; copied = 0; ++*nobreak; if (!vm_card(mode, pass, why, n)) { gpu_never(); --*nobreak; return 0; } t0 = ticks_ms();
     while (vm_running()) {
