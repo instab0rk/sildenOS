@@ -63,7 +63,7 @@ static int in(Rect r, int x, int y) { return x >= r.x && y >= r.y && x < r.x + r
 static int editor(void) { return !strcmp(sys.tabs[sys.tab].name, "EDITOR"); }
 static char *selected(void) { char *t; return on ? grid_text() : canvas_shown() && sys.tab == tab_find("WEB") ? page_selected() : (t = sys.tab == 0 ? term_selected() : editor() ? ed_selected() : 0) ? t : 0; }
 static void open_menu(void) {
-    char *t = selected(); pop_copy = t && *t; free(t); pop_paste = *clipboard() != 0;
+    char *t = selected(); pop_copy = t && *t; free(t); pop_paste = *clipboard() || pic_;
     if (!pop_copy && !pop_paste) return;
     pop = 1; pop_x = sys.mx; pop_y = sys.my;
 }
@@ -91,7 +91,7 @@ int select_key(Key k) {
     if (k.key == K_COPY) { pop = 0; copy(); return 1; }
     if (k.key == K_PASTE || c == 'v') {
         Key p; pop = 0; memset(&p, 0, sizeof p); p.key = K_PASTE; on = 0;
-        if (sys.tab == 0 && (!clip || !*clip)) { set_status(C_SUB, "Nothing to paste: highlight something and press Ctrl+C first"); return 1; }
+        if (sys.tab == 0 && (!clip || !*clip) && !pic_) { set_status(C_SUB, "Nothing to paste: highlight something and press Ctrl+C first"); return 1; }
         if (sys.tab == 0) term_paste(); else tab_key(&sys.tabs[sys.tab], p);
         return 1;
     }
