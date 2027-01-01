@@ -346,12 +346,14 @@ const char *stdfs_facts(EFI_FILE *root, u64 *o) { Stv *v = ((Hd *)root)->v; o[0]
 
 /* ---- room lent to swap.c. Pieces of 1 MB that are free on the drive, now and in every state that a start could find, are kept out of what take() gives. The drive never hears of it: nothing about them
  * is written into the map or the tree. So reading and writing them needs neither, no commit goes on around them, no copy is made of them, and after a power cut they are simply free, whatever is in them ---- */
-/* up to want pieces, as long as so many bytes stay free. How many there are now */
+/* up to want pieces, with those that are lent already, as long as so many bytes stay free. How many there are now */
 u32 stdfs_lend(EFI_FILE *root, u32 want, u64 leave) {
-    Stv *v = ((Hd *)root)->v; u64 c, w, n = v->nmap * 32768 / LEND; if (v->over || v->bad || v->ro || v->nlent || !want || !(v->lent = malloc((u64)want * 8))) return v->nlent; leave = leave / B + spare(v);
+    Stv *v = ((Hd *)root)->v; u64 c, w, n = v->nmap * 32768 / LEND, *l; if (v->over || v->bad || v->ro || want <= v->nlent || !(l = realloc(v->lent, (u64)want * 8))) return v->nlent; v->lent = l; leave = leave / B + spare(v);
     for (c = v->hint / LEND, w = 0; w < n && v->nlent < want && v->nfree >= leave + LEND; w++, c++) { const u64 *m, *b; if (c >= n) c = 0; m = (u64 *)v->map + c * 4; b = (u64 *)v->busy + c * 4; if (m[0] | m[1] | m[2] | m[3] | b[0] | b[1] | b[2] | b[3] || c * LEND < v->first || (c + 1) * LEND > v->blocks - HEADS) continue; bits(v->busy, c * LEND, LEND, 1); v->nfree -= LEND; v->lent[v->nlent++] = c * LEND; }
     if (!v->nlent) free(v->lent), v->lent = 0; return v->nlent;
 }
+/* only the first n stay lent, the others are free room again */
+void stdfs_lend_less(EFI_FILE *root, u32 n) { Stv *v = ((Hd *)root)->v; while (v->nlent > n) bits(v->busy, v->lent[--v->nlent], LEND, 0), v->nfree += LEND; }
 void stdfs_lend_end(EFI_FILE *root) { Stv *v = ((Hd *)root)->v; u32 i; for (i = 0; i < v->nlent; i++) bits(v->busy, v->lent[i], LEND, 0); v->nfree += (u64)v->nlent * LEND; v->nlent = 0; free(v->lent); v->lent = 0; }
 /* n blocks from block at of a piece on. Nobody waits for the drive to finish: what is in there is worth nothing after a start */
 int stdfs_lent_io(EFI_FILE *root, u32 piece, u32 at, u32 n, void *p, int wr) { Stv *v = ((Hd *)root)->v; u64 a; if (v->over || piece >= v->nlent || at + n > LEND || at + n < at || !aligned(v, p) || v->b->Media->MediaId != v->mid) return 0; a = v->base + (v->lent[piece] + at) * (B / v->ss); return !EFI_ERR(wr ? v->b->Write(v->b, v->mid, a, (u64)n * B, p) : v->b->Read(v->b, v->mid, a, (u64)n * B, p)); }

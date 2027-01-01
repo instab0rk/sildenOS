@@ -1,4 +1,5 @@
-/* Swap space: when memory gets short, what has not been used for a while goes to the disk. "swap 8" makes 8 GB of it.
+/* Swap space: when memory gets short, what has not been used for a while goes to the disk. "swap 8" makes 8 GB of it, "swap auto" as much as is needed at the
+ * moment: nothing at first, 256 MB more whenever it gets full, and back to the files what was not needed for a minute (pager_move) or when the disk gets full.
  *
  * Where it is: in the partition with /home (STDfs), but not as a file. A file there is never written over in one place; every change goes to a new one, and the index and the map with it, which takes
  * memory just when there is none. So STDfs lends pieces of 1 MB that are free (stdfs_lend): swap.c writes to them directly, the file system never hears of it, and nothing on the disk says that they are
@@ -11,11 +12,11 @@
  * half of the space is its. sildenOS itself stays in memory. */
 #include "swap.h"
 #include "../vendor/bearssl/bearssl.h"
-u32 stdfs_lend(EFI_FILE *root, u32 want, u64 leave); void stdfs_lend_end(EFI_FILE *root); int stdfs_lent_io(EFI_FILE *root, u32 piece, u32 at, u32 n, void *p, int wr); const char *stdfs_facts(EFI_FILE *root, u64 *o); u32 stdfs_sum(const void *page);
+u32 stdfs_lend(EFI_FILE *root, u32 want, u64 leave); void stdfs_lend_less(EFI_FILE *root, u32 n); void stdfs_lend_end(EFI_FILE *root); int stdfs_lent_io(EFI_FILE *root, u32 piece, u32 at, u32 n, void *p, int wr); const char *stdfs_facts(EFI_FILE *root, u64 *o); u32 stdfs_sum(const void *page);
 void random_bytes(void *p, int n); void aes_key(void *a, const u8 k[16]); void cpuid_(u32 leaf, u32 *out); void notify(int col, const char *cmd, const char *title, const char *f, ...); extern EFI_FILE *home_root;
 #define CFG "/system/swap.cfg"
-enum { MB = 1 << 20, MOST = 64 };
-Swap sw; static EFI_FILE *on_; static int want_gb;                           /* want_gb: what the setting says, 0: off */
+enum { MB = 1 << 20, MOST = 64, AUTO = 1000, STEP = 256 };      /* STEP: pieces, by which it grows */
+Swap sw; static EFI_FILE *on_; static int want_gb;                           /* want_gb: what the setting says, 0: off, AUTO: as it is needed */
 
 /* ---- the key ---- */
 /* For processors with instructions for it, a page at once: rcx: the round keys (aligned), and behind them 256 blocks that are 0 but for a counter in the last byte; rdx: from; r8: to; r9: the first
@@ -49,11 +50,15 @@ static u64 leave_(void) { u64 o[8], l; stdfs_facts(home_root, o); l = o[0] / 20;
 static int open_(int gb, int less, char *why, int nw) {
     u64 o[8], l, z; u32 want = (u32)gb * 1024, got; char a[24], b[24]; *why = 0;
     if (sys.installer || sys.safemode) { snprintf(why, nw, "There is no swap space from the USB stick or in safe mode"); return 0; } if (!home_root) { snprintf(why, nw, "The swap space needs /home on STDfs: stdfs setup makes that"); return 0; }
-    stdfs_facts(home_root, o); l = leave_(); if (o[7]) { snprintf(why, nw, "/home can only be read"); return 0; }
-    if (o[1] < l + (u64)want * MB && !less) { gb_(a, l); if (o[1] < l + 1024ULL * MB) snprintf(why, nw, "The disk is too full: %s have to stay free for your files", a); else gb_(b, (o[1] - l) >> 30 << 30), snprintf(why, nw, "There is room for %s at most, so that %s stay free for your files", b, a); return 0; }
-    memset(&sw, 0, sizeof sw); got = stdfs_lend(home_root, want, l); if (!got || (got < want && !less)) { stdfs_lend_end(home_root); snprintf(why, nw, "There is not enough free room in one piece on the disk"); return 0; } on_ = home_root; sw.n = sw.lim = got; z = (u64)got * PIECE_SLOTS;
+    stdfs_facts(home_root, o); l = leave_(); if (gb == AUTO) { u64 g = (sys.mem_total + (1ULL << 30) - 1) >> 30; want = (u32)(g < 4 ? 4 : g > MOST ? MOST : g) * 1024; if (want > o[0] / MB) want = (u32)(o[0] / MB); } if (o[7]) { snprintf(why, nw, "/home can only be read"); return 0; }
+    if (gb != AUTO && o[1] < l + (u64)want * MB && !less) { gb_(a, l); if (o[1] < l + 1024ULL * MB) snprintf(why, nw, "The disk is too full: %s have to stay free for your files", a); else gb_(b, (o[1] - l) >> 30 << 30), snprintf(why, nw, "There is room for %s at most, so that %s stay free for your files", b, a); return 0; }
+    memset(&sw, 0, sizeof sw); got = gb == AUTO ? want : stdfs_lend(home_root, want, l); if (!got || (got < want && !less)) { stdfs_lend_end(home_root); snprintf(why, nw, "There is not enough free room in one piece on the disk"); return 0; } on_ = home_root; sw.n = sw.lim = sw.have = sw.most = got; if (gb == AUTO) sw.lim = sw.have = 0; z = (u64)got * PIECE_SLOTS;
     sw.refs = page_alloc(z * 2); sw.gen = page_alloc(z * 4); sw.sum = page_alloc(z * 4); if (!sw.refs || !sw.gen || !sw.sum || !key_new() || !pager_start()) { tables_free(); pager_free(); stdfs_lend_end(on_); on_ = 0; sw.n = 0; snprintf(why, nw, "There is not enough memory to begin with"); return 0; }
-    memset(sw.refs, 0, z * 2); memset(sw.gen, 0, z * 4); memset(sw.sum, 0, z * 4); mem_look(); sw.on = 1; gb_(a, (u64)got * MB); klog("swap: %s, encrypted%s\n", a, fast_ ? " with the processor's AES" : ""); if (got < want) snprintf(why, nw, "The disk has only room for %s", a); return 1;
+    memset(sw.refs, 0, z * 2); memset(sw.gen, 0, z * 4); memset(sw.sum, 0, z * 4); mem_look(); sw.grows = gb == AUTO; sw.on = 1; gb_(a, (u64)got * MB); klog("swap: %s%s, encrypted%s\n", gb == AUTO ? "as much as is needed, at most " : "", a, fast_ ? " with the processor's AES" : ""); if (got < want) snprintf(why, nw, "The disk has only room for %s", a); return 1;
+}
+/* more of the disk. Called while a program waits for a page, so it is quick: a few bits in a map that is in memory */
+int swap_grow(void *x) {
+    u32 had = sw.have, want; (void)x; if (!sw.on || !sw.grows || sw.bad || !on_) return 0; pager_still(); if (sw.used + STEP * PIECE_SLOTS / 2 < sw.have * PIECE_SLOTS) return 1; want = had + STEP > sw.n ? sw.n : had + STEP; if (want > had) sw.lim = sw.have = stdfs_lend(on_, want, leave_()); if (sw.have == had) sw.stuck = 1; return sw.have > had;
 }
 static void shut_(void) { if (!sw.n) return; sw.on = 0; pager_free(); tables_free(); if (on_) stdfs_lend_end(on_); on_ = 0; memset(&sw, 0, sizeof sw); }
 static int close_(char *why, int nw) {
@@ -61,22 +66,30 @@ static int close_(char *why, int nw) {
 }
 /* STDfs goes away, and the room with it. Only the installer and "stdfs" do that, when no program runs */
 void swap_lost(void) { if (sw.n) { if (sw.used || sw.vmbusy) klog("swap: it is lost, with %d pages in it\n", (int)sw.used); on_ = 0; sw.bad = 1; sw.on = 0; } }
-static void save(void) { char b[40]; int n = sprintf(b, "gb=%d\n", want_gb); if (!sys.readonly && !write_file(CFG, b, n)) printf(T_GW "It could not be saved for the next start." T_TEXT "\n"); }
+static void save(void) { char b[40]; int n = want_gb == AUTO ? sprintf(b, "gb=auto\n") : sprintf(b, "gb=%d\n", want_gb); if (!sys.readonly && !write_file(CFG, b, n)) printf(T_GW "It could not be saved for the next start." T_TEXT "\n"); }
 void swap_begin(void) {
-    char *t = read_file(CFG, 0), v[20], why[160]; if (t && cfg_get(t, "gb", v, 20)) want_gb = atoi(v); free(t); if (want_gb < 1 || want_gb > MOST) want_gb = 0; if (!want_gb || sys.installer || sys.safemode) return;
+    char *t = read_file(CFG, 0), v[20], why[160]; if (t && cfg_get(t, "gb", v, 20)) want_gb = !strcmp(v, "auto") ? AUTO : atoi(v); free(t); if (want_gb < 1 || (want_gb > MOST && want_gb != AUTO)) want_gb = 0; if (!want_gb || sys.installer || sys.safemode) return;
     if (!open_(want_gb, 1, why, sizeof why)) klog("swap: %s\n", why); else if (why[0]) klog("swap: %s\n", why);
 }
-const char *swap_get(void) { static char b[24]; if (!want_gb) return "off"; sprintf(b, "%d", want_gb); return b; }      /* for SETTINGS */
+const char *swap_get(void) { static char b[24]; if (!want_gb) return "off"; if (want_gb == AUTO) return "auto"; sprintf(b, "%d", want_gb); return b; }      /* for SETTINGS */
+/* "swap auto": gives room back. Not while memory is short: a minute after the last page went out. At once when files have less room than they should */
+static void fit_(u64 t) {
+    static u64 quiet, tried, next, n; static int done; static u32 had; u64 o[8], l, k; int r; u64 b = ticks_ms(); while ((r = pager_move()) == 1 && ticks_ms() - b < 4); if (r == 1) return;
+    if (r) { char a[24], c[24]; done = 1; gb_(a, (u64)had * MB); gb_(c, (u64)sw.have * MB); if (r == 3) ; else if (r == 2) klog("swap: %s on the disk now, it was %s\n", c, a); else klog("swap: it could not be made smaller now\n"); n = pager_n[0]; }
+    if (t < next) return; next = t + 1000; sw.stuck = 0; if (!sw.on || !sw.grows || sw.bad || !on_) return; stdfs_facts(on_, o); l = leave_(); k = sw.have + (o[1] > l ? (o[1] - l) / MB : 0); sw.most = k > sw.n ? sw.n : (u32)k;
+    if (n != pager_n[0]) n = pager_n[0], quiet = t, done = 0; if (!sw.have) return; k = sw.have - (sw.used + PIECE_SLOTS - 1) / PIECE_SLOTS; had = sw.have;
+    if (o[1] < l ? t - tried >= 5000 && (!done || k) : t - quiet >= 60000 && t - tried >= 10000 && (!done || k >= 32)) tried = t, pager_fit(o[1] < l);
+}
 /* main, now and then */
 void swap_tick(void) {
-    static u64 at; static int told; u64 t = ticks_ms(); const char *w; if (t - at < 1000) return; at = t; mem_look(); if ((w = mem_short(1))) notify(C_BAD, "", "The memory is full", sw.on ? "%s was ended: the memory and the swap space are full" : "%s was ended. Swap space would help: type swap 8", w);
+    static u64 at; static int told; u64 t = ticks_ms(); const char *w; if (sw.on && sw.grows) fit_(t); if (t - at < 1000) return; at = t; mem_look(); if ((w = mem_short(1))) notify(C_BAD, "", "The memory is full", sw.on ? "%s was ended: the memory and the swap space are full" : "%s was ended. Swap space would help: type swap auto", w);
     if (sw.bad && !told) told = 1, notify(C_BAD, "", "Swap space", "The disk does not take what is written there. No more memory goes to it");
 }
 
 /* ---- the disk for Steam's Linux (main) ---- */
 static u32 vm0; static u8 *bounce;
 u64 swap_vm_open(void) {                                                      /* half of it, from the end, if programs have nothing there */
-    u32 k, p; if (!sw.on || sw.bad || sw.vmbusy) return 0; if (!bounce && !(bounce = page_alloc(MB))) return 0; for (k = 0; k < sw.n / 2; k++) { u16 *r = sw.refs + (u64)(sw.n - 1 - k) * PIECE_SLOTS; for (p = 0; p < PIECE_SLOTS && !r[p]; p++); if (p < PIECE_SLOTS) break; }
+    u32 k, p; if (!sw.on || sw.bad || sw.vmbusy || sw.grows) return 0; if (!bounce && !(bounce = page_alloc(MB))) return 0; for (k = 0; k < sw.n / 2; k++) { u16 *r = sw.refs + (u64)(sw.n - 1 - k) * PIECE_SLOTS; for (p = 0; p < PIECE_SLOTS && !r[p]; p++); if (p < PIECE_SLOTS) break; }
     if (k < 64) return 0; vm0 = sw.lim = sw.n - k; sw.vm = k; sw.vmbusy = 1; return (u64)k * MB;
 }
 static u32 vm_nr, vm_nw; static u64 vm_t; void swap_vm_took(u64 t) { vm_t += t; }
@@ -92,14 +105,14 @@ int swap_vm_rw(u64 p, u8 *b, u64 n, int write) {
 
 /* ---- the command ---- */
 static int c_swap(int c, char **v) {
-    char why[200], a[24], b[24], d[24]; int gb; u64 o[8]; why[0] = 0;
+    char why[200], a[64], b[24], d[24]; int gb; u64 o[8]; why[0] = 0;
     if (c > 1 && !strcmp(v[1], "off")) { if (sys.installer) { printf("Not from the USB stick.\n"); return 1; } want_gb = 0; save(); if (!close_(why, sizeof why)) { printf(T_GW "It stays on until the next start. " T_TEXT "%s\n", why); return 0; } printf("The swap space is off, and its room on the disk is free again.\n"); return 0; }
-    if (c > 1) { char *e; gb = (int)strtoul(v[1], &e, 10); if (gb < 1 || gb > MOST || (*e && stricmp(e, "gb")) || c > 3 || (c == 3 && stricmp(v[2], "gb"))) { printf("usage: swap [<GB> | off]\n  swap 8    8 GB of the disk for what does not fit into the memory\n  swap off  none\n"); return 1; }
-        if (sw.on && sw.n == (u32)gb * 1024) { want_gb = gb; save(); printf("The swap space has %d GB already.\n", gb); return 0; }
+    if (c > 1) { char *e; gb = !strcmp(v[1], "auto") && c == 2 ? AUTO : (int)strtoul(v[1], &e, 10); if (gb != AUTO) if (gb < 1 || gb > MOST || (*e && stricmp(e, "gb")) || c > 3 || (c == 3 && stricmp(v[2], "gb"))) { printf("usage: swap [auto | <GB> | off]\n  swap auto  as much of the disk as is needed, and none when nothing is\n  swap 8    8 GB of the disk for what does not fit into the memory\n  swap off  none\n"); return 1; }
+        if (sw.on && sw.grows && gb == AUTO) { want_gb = gb; save(); printf("The swap space grows and shrinks by itself already.\n"); return 0; } if (sw.on && !sw.grows && sw.n == (u32)gb * 1024) { want_gb = gb; save(); printf("The swap space has %d GB already.\n", gb); return 0; }
         if (sw.on && !close_(why, sizeof why)) { want_gb = gb; save(); printf(T_GW "It gets its new size at the next start. " T_TEXT "%s\n", why); return 0; } if (!open_(gb, 0, why, sizeof why)) { int was = want_gb; char w2[160]; if (was && was != gb) open_(was, 1, w2, sizeof w2); printf(T_BAD "%s" T_TEXT "\n", why); return 1; }
-        want_gb = gb; save(); printf(T_OK "%d GB of swap space." T_TEXT " It is used only when the memory gets short, by Firefox and other programs for Linux, and by Steam. What is written there is encrypted.\n", gb); return 0; }
-    mem_look(); gb_(a, sys.mem_total); gb_(b, mem_left()); printf(T_SUB "memory    " T_TEXT "%s, %s free\n", a, b); if (!sw.on) { if (want_gb) printf(T_SUB "swap      " T_BAD "%d GB are wanted, but it is not on" T_TEXT ": see log\n", want_gb); else printf(T_SUB "swap      " T_TEXT "off. " T_HI "swap 8" T_TEXT " makes 8 GB on the disk, for what does not fit into the memory\n"); return 0; }
-    gb_(a, (u64)sw.n * MB); gb_(b, (u64)sw.used * 4096); printf(T_SUB "swap      " T_TEXT "%s on the disk, encrypted%s\n" T_SUB "used by   " T_TEXT "Firefox and other programs: %s", a, sw.bad ? T_BAD ", but the disk does not take it" T_TEXT : "", b); if (sw.vmbusy) { u64 i, n = 0; for (i = (u64)sw.lim * PIECE_SLOTS; i < (u64)sw.n * PIECE_SLOTS; i++) n += sw.refs[i]; gb_(a, (u64)sw.vm * MB); gb_(b, n * 4096); printf(", Steam: up to %s of its %s", b, a); }
-    gb_(a, (sw.out + sw.vmout) * 4096); gb_(b, (sw.in + sw.vmin) * 4096); printf("\n" T_SUB "since on  " T_TEXT "%s written, %s read\n", a, b); if ((u32)want_gb * 1024 > sw.n) printf(T_GW "%d GB are wanted, but the disk has no room for more." T_TEXT "\n", want_gb); if (home_root) { stdfs_facts(home_root, o); gb_(d, o[1]); printf(T_SUB "/home     " T_TEXT "%s free\n", d); } return 0;
+        want_gb = gb; save(); if (gb == AUTO) { gb_(a, (u64)sw.n * MB); printf(T_OK "The swap space grows and shrinks by itself." T_TEXT " It takes nothing of the disk until the memory gets short, then up to %s, and gives that back later. What is written there is encrypted.\n", a); return 0; } printf(T_OK "%d GB of swap space." T_TEXT " It is used only when the memory gets short, by Firefox and other programs for Linux, and by Steam. What is written there is encrypted.\n", gb); return 0; }
+    mem_look(); gb_(a, sys.mem_total); gb_(b, mem_left()); printf(T_SUB "memory    " T_TEXT "%s, %s free\n", a, b); if (!sw.on) { if (want_gb) printf(T_SUB "swap      " T_BAD "%s is wanted, but it is not on" T_TEXT ": see log\n", swap_get()); else printf(T_SUB "swap      " T_TEXT "off. " T_HI "swap auto" T_TEXT " uses the disk for what does not fit into the memory, as much as is needed\n"); return 0; }
+    gb_(a, (u64)sw.have * MB); gb_(b, (u64)sw.used * 4096); if (sw.grows) { gb_(d, (u64)sw.most * MB); strcat(a, " on the disk now, up to "); strcat(a, d); } else strcat(a, " on the disk"); printf(T_SUB "swap      " T_TEXT "%s, encrypted%s\n" T_SUB "used by   " T_TEXT "Firefox and other programs: %s", a, sw.bad ? T_BAD ", but the disk does not take it" T_TEXT : "", b); if (sw.vmbusy) { u64 i, n = 0; for (i = (u64)sw.lim * PIECE_SLOTS; i < (u64)sw.n * PIECE_SLOTS; i++) n += sw.refs[i]; gb_(a, (u64)sw.vm * MB); gb_(b, n * 4096); printf(", Steam: up to %s of its %s", b, a); }
+    gb_(a, (sw.out + sw.vmout) * 4096); gb_(b, (sw.in + sw.vmin) * 4096); printf("\n" T_SUB "since on  " T_TEXT "%s written, %s read\n", a, b); if (want_gb != AUTO && (u32)want_gb * 1024 > sw.n) printf(T_GW "%d GB are wanted, but the disk has no room for more." T_TEXT "\n", want_gb); if (home_root) { stdfs_facts(home_root, o); gb_(d, o[1]); printf(T_SUB "/home     " T_TEXT "%s free\n", d); } return 0;
 }
-void swap_cmds(void) { add_command("swap", "room on the disk for what does not fit into the memory: swap [<GB> | off]", c_swap); }
+void swap_cmds(void) { add_command("swap", "room on the disk for what does not fit into the memory: swap [auto | <GB> | off]", c_swap); }
