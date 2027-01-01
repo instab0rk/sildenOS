@@ -56,5 +56,5 @@ out: laihost_pci_writed(0, b, d, f, 4, cmd & 0xffff); if (page) BS->FreePages(pa
 }
 void sound_line(int b, int d, int f, int ask_it) {                    /* from hardware.c, for every device of the class "multimedia" */
     u32 id = laihost_pci_readd(0, b, d, f, 0), s = laihost_pci_readd(0, b, d, f, 0x2C), c = laihost_pci_readd(0, b, d, f, 8); int hda = c >> 16 == 0x0403; if (c >> 24 != 4) return;
-    printf(T_SUB "%-12s" T_TEXT "%s  %04x:%04x, %04x:%04x, revision %02x%s\n", "sound", hda ? "HD Audio" : id == 0x15E21022 ? "AMD audio processor" : "another kind", id & 0xffff, id >> 16, s & 0xffff, s >> 16, c & 255, ""); if (hda && ask_it) { int audio_aside(void), was = audio_aside(); void audio_again(int was); controller(b, d, f); audio_again(was); }
+    printf(T_SUB "%-12s" T_TEXT "%s  %04x:%04x, %04x:%04x, revision %02x%s\n", "sound", hda ? "HD Audio" : id == 0x15E21022 ? "AMD audio processor" : "another kind", id & 0xffff, id >> 16, s & 0xffff, s >> 16, c & 255, ""); int pass_has(int bdf); if (hda && ask_it && !pass_has(b << 8 | d << 3 | f)) { int audio_aside(void), was = audio_aside(); void audio_again(int was); controller(b, d, f); audio_again(was); }
 }

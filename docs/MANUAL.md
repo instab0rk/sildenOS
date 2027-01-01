@@ -639,7 +639,7 @@ namespaces; it is told that it is in one already, and gets Valve's own libraries
 ### An NVIDIA card for Steam (new, still being tried)
 
 For a desktop with an AMD processor whose own graphics shows sildenOS, and an NVIDIA card (RTX 20 or newer) beside it. sildenOS cannot use the card itself; it gives it to Steam's Linux, behind the processor's IOMMU, which keeps the card away
-from the rest of the memory. **It has only been tried with pretended cards so far.** Nothing of this runs until you allow it.
+from the rest of the memory. **So far it was tried with an RTX 5080 for pictures (`steam test`, further down), and otherwise with pretended cards.** Nothing of this runs until you allow it.
 
 | | |
 |---|---|
@@ -713,7 +713,8 @@ sildenOS compares their checksums before each use. The card must be allowed (`gp
 
 **The guard** is on a processor core of its own, begins before the driver, and never asks the driver for anything. It ends the look at the limit of `temp=` (75 degrees), at 150 W, when no temperature came for 3 seconds, or when sildenOS itself does not go on for 10 seconds. When the driver does not end within 8 seconds,
 crashes, or the card gets 10 degrees above the limit, the guard cuts the card off: it may ask for no memory any more, and its table is empty. The PC is switched off after 30 seconds then (`gpu stay` stops that), because nobody looks after the card. Before the card's own processor runs, no temperature can be read from these cards.
-So the start may only take 10 seconds, then the end is asked for, and after 15 the card is cut off.
+So the start may only take 10 seconds, then the end is asked for, and after 15 the card is cut off. When the card gives no values for its power, the look says so and only watches the temperature; screens on the card are ended after 10 seconds without them.
+When sildenOS hangs for good, the firmware's clock restarts the PC after a minute, and the guard does so after 90 seconds if that does not come. Ctrl+C and Esc end the look properly. `gpu native test broken`, `alone` and `freeze` try the last ways out.
 
 **What it cannot do:** lower the power limit. The open driver only reads it; NVIDIA's own program for that needs a Linux. The card is without any load during the look, and the 150 W are watched.
 

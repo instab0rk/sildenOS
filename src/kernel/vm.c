@@ -63,7 +63,8 @@ static u8 *page(int n) { u8 *p; if (M.used + n > M.npages) return 0; p = M.pages
  * the unit gets memory; the main core keeps some ready, because only it may ask the firmware. When Linux says that it does not
  * need a unit any more (free page reporting, vmdev.c), it goes back to the firmware. Memory: from 0 to low, and from 4 GB on. */
 #define UNIT 0x200000ULL
-static u64 *npt_leaf(u64 a) { u64 *t = M.npt; int s; for (s = 39; s > 21; s -= 9) { u64 *e = &t[a >> s & 511]; if (!*e) *e = (u64)page(1) | 7; t = (u64 *)(*e & 0xFFFFFFFFFF000ULL); } return &t[a >> 21 & 511]; }
+void vm_cut(const char *why);
+static u64 *npt_leaf(u64 a) { u64 *t = M.npt; int s; for (s = 39; s > 21; s -= 9) { u64 *e = &t[a >> s & 511]; if (!*e) { u8 *p = page(1); static u64 none; if (!p) { vm_cut("that Linux has used up the room for its page tables"); return &none; } *e = (u64)p | 7; } t = (u64 *)(*e & 0xFFFFFFFFFF000ULL); } return &t[a >> 21 & 511]; }
 static int unit_of(u64 a) { if (a < M.low) return (int)(a / UNIT); if (a >= 1ull << 32 && a - (1ull << 32) < M.high) return (int)((a - (1ull << 32) + M.low) / UNIT); return -1; }
 static u64 *old_; static u32 nold;                                             /* memory of a Linux that has ended, kept for the next one */
 #ifdef NOJOIN                                                          /* a firmware that never joins them, for tests: they are lost */
@@ -305,7 +306,7 @@ static void vm_forget(void) {
 int disk_cache_drop(void); u64 disk_cached(void);
 int vm_spare_free(void) { if (thread_id()) return 0; if (!nold) return disk_cache_drop(); page_free((void *)old_[--nold], UNIT); return 1; }                  /* page_alloc() found nothing: 1 when there is a little more now */
 u64 vm_spare(void) { return nold * UNIT + disk_cached(); }
-static void vm_free(void) { pass_end(); vm_forget(); if (M.pages) page_free(M.pages, M.npages * 4096); free(M.ring); memset(&M, 0, sizeof M); }
+static void vm_free(void) { int had = pass_on == 1; pass_end(); if (had && pass_own_shy()) { klog("linux: its memory is not used again: the IOMMU does not answer, and nobody knows what the device still does\n"); free(M.unit); M.unit = 0; M.npool = 0; } vm_forget(); if (M.pages) page_free(M.pages, M.npages * 4096); free(M.ring); memset(&M, 0, sizeof M); }
 static int vm_memory(u64 mb) {
     u64 total = (mb & ~1ULL) << 20; M.low = total > 3ull << 30 ? 3ull << 30 : total; M.high = total - M.low; M.nunit = (u32)(total / UNIT); if (!(M.unit = calloc(M.nunit, 8))) return 0; if (pass_on == 1 || gpu_on()) gather(M.nunit + POOL);
     M.npages = 64 + MAXV * 8 + total / (512 * UNIT) + 16 + (pass_on == 1 ? 256 : 0); M.pages = page_alloc((M.npages + 1) * 4096); if (!M.pages) return 0; memset(M.pages, 0, M.npages * 4096); M.npt = (u64 *)page(1); refill(POOL); return M.npool == POOL;

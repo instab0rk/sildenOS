@@ -7,7 +7,7 @@
 #else
 #define MS __attribute__((ms_abi))
 #endif
-enum { API_VERSION = 3 };
+enum { API_VERSION = 4 };
 /* The card's own screens. Both sides see one Show: nvidia/show.c lights them, src/kernel/show.c says which and draws on them. sildenOS writes a wish (what ... oh) and then counts ask up; the driver does it between its other
  * work, writes ok and why, and lets got follow. All the rest is written by the driver alone: news is counted up before and after the list of screens changes, so it is odd while that happens, and times with each time that a screen comes.
  *  S_SET   screen which: a picture of w x h, shown in the mode way (its size is the raster's) at x, y, as large as ow x oh there; everything around it is black. at then says where its pixels are (BGRX, one row every pitch bytes)
@@ -23,7 +23,7 @@ typedef struct { volatile int ready, n, gone, ok; volatile unsigned news, ask, g
 typedef struct { int bdf; unsigned id, sub; unsigned long long window[6], size[6]; int seconds; char play[12]; Show *show; } Card;
 /* What the driver's core lets the others see: everything here is written by it alone, in the order value, then time. The guard (nv.c) reads it on another core and never asks the driver for anything */
 enum { N_IDLE, N_CORE, N_PROBE, N_START, N_RUN, N_END, N_DONE };
-typedef struct { volatile int step, temp, watt, most, touched, clean; volatile unsigned count; volatile unsigned long long at; char name[64], why[160]; int left; } Seen;      /* watt: -1 = not known; touched: the card was started; clean: its driver has ended it properly; at: ns of the last temperature; left: bytes that did not come back */
+typedef struct { volatile int step, temp, watt, most, touched, clean, fatal; volatile unsigned count; volatile unsigned long long at; char name[64], why[160]; int left; } Seen;      /* watt: -1 = not known, or not written for 5 s; fatal: the driver itself says that it cannot go on; touched: the card was started; clean: its driver has ended it properly; at: ns of the last temperature; left: bytes that did not come back */
 typedef struct { int version; MS void *(*mem)(unsigned long long n); MS void (*unmem)(void *p); MS void *(*pages)(unsigned long long n); MS void (*unpages)(void *p, unsigned long long n); MS unsigned long long (*ns)(void); MS void (*delay)(unsigned long long us);
     MS void (*say)(const char *line); MS void (*random)(void *p, int n); MS unsigned (*date)(void); MS int (*thread)(void); MS int (*cores)(void);
     /* for a card. cfg: settings of a PCI device, 1, 2 or 4 bytes; 0 = refused. dma: the card may (on: 1 read, 2 write, 3 both) or may no longer (0) reach n pages of 4 KB from there; 0 = that did not work. reach: can this core read and write there?

@@ -153,7 +153,7 @@ static int start_one(int b, int d, int f) {
 /* a controller without speakers, such as the one for HDMI, must not go on reading the memory that the next one gets */
 static void let_go(void) { u64 t; if (!io || R32(GCTL) == 0xffffffff) return; R8(CORBCTL) = 0; R8(RIRBCTL) = 0; for (t = ticks_ms(); (R8(CORBCTL) & 2 || R8(RIRBCTL) & 2) && ticks_ms() - t < 20; ) BS->Stall(20); R32(GCTL) = R32(GCTL) & ~1u; until(GCTL, 1, 0, 50); if (!until(GCTL, 1, 0, 1)) return; mem_back(); }      /* it stands still: the memory may go */
 static void look_up(void);
-static int is_hda(int b, int d, int f) { u32 id = laihost_pci_readd(0, b, d, f, 0); return id && id != 0xffffffff && laihost_pci_readd(0, b, d, f, 8) >> 16 == 0x0403; }
+int pass_has(int bdf); static int is_hda(int b, int d, int f) { if (pass_has(b << 8 | d << 3 | f)) return 0; u32 id = laihost_pci_readd(0, b, d, f, 0); return id && id != 0xffffffff && laihost_pci_readd(0, b, d, f, 8) >> 16 == 0x0403; }
 static int each(int (*with)(int, int, int)) {                       /* all controllers for HD Audio, until with() says 1 */
     int b, d, f, r; for (b = 0; b < 32; b++) for (d = 0; d < 32; d++) for (f = 0; f < 8; f++) { u32 id = laihost_pci_readd(0, b, d, f, 0); if (id == 0xffffffff || !id) { if (!f) break; continue; } if (is_hda(b, d, f) && (r = with(b, d, f))) return r > 0; if (!f && !(laihost_pci_readd(0, b, d, 0, 0x0C) >> 16 & 0x80)) break; } return 0;
 }

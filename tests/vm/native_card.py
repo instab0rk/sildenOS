@@ -33,11 +33,14 @@ if part('guard'):
     put(CFG, AT); v = start(IOMMU + EDU)
     t = test(v, 'hot'); assert re.search(r'the end is asked for: 7[5-9] degrees', t) and 'CUT OFF' not in t and 'was given back' in t, t; ok('75 degrees: ended properly')
     t = test(v, 'power'); assert '300 W without any load' in t and 'was given back' in t, t; ok('300 W without load: ended properly')
+    m = len(v.text()); v.run('gpu native test ok'); v.wait('Esc ends it', T(20)); v.key('ctrl', 'c'); v.wait('nvidia: the card was given back', T(60)); time.sleep(1); t = clean(v.text()[m:]); assert 'you said so' in t and 'The card was given back' in t, t; alive(v); ok('Ctrl+C ends it properly too')
+    t = test(v, 'alone'); assert 'the command that looked after it has crashed' in t and 'the card was given back' in t and 'CUT OFF' not in t, t; alive(v); ok('the command itself crashes: the card is given back all the same')
     t = test(v, 'silent'); assert 'no temperature for 3 seconds' in t and 'CUT OFF' not in t and 'was given back' in t, t; ok('no values for 3 seconds: ended properly')
     t = test(v, 'busy'); assert 'sildenOS itself does not go on' in t and 'CUT OFF' not in t and 'was given back' in t, t; ok('the main core is busy for 14 seconds: the guard asks for the end by itself')
     t = test(v, 'guard'); assert 'the guard itself stands still' in t and 'was NOT given back' in t, t; ok('the guard stands still: the main core cuts the card off')
     t = test(v, 'still'); assert 'no temperature for 3 seconds' in t and 'does not end' in t and 'reaches nothing any more' in t and 'was NOT given back' in t, t; ok('the driver stands still: cut off, and its core is taken back'); alive(v)
     t = test(v, 'crash'); assert 'CRASH on processor' in t and 'has crashed' in t and 'was NOT given back' in t, t; alive(v); ok('the driver crashes: cut off, and sildenOS goes on')
+    t = test(v, 'broken'); assert 'says that it cannot go on' in t and 'was NOT given back' in t, t; alive(v); ok('the driver itself gives up: cut off at once')
     t = test(v, 'stuck'); assert 'the start takes too long' in t and 'does not come to an end' in t and 'was NOT given back' in t, t; ok('the start does not end: cut off after 15 seconds')
     t = test(v, 'keep'); assert 'does not let go' in t and 'was NOT given back' in t, t; ok('the end does not come: cut off')
     t = test(v, 'fire'); assert 'degrees' in t and 'CUT OFF' in t, t; ok('it gets hotter and the driver does not end: cut off')
@@ -47,6 +50,10 @@ if part('lost'):
     v = start(IOMMU + EDU); t = test(v, 'still really'); assert 'was NOT given back' in t, t; v.wait('switched off in 30', T(20)) if 'switched off in 30' not in clean(v.text()) else 0; v.run('gpu stay', 'The PC stays on', T(20)); t = out(v, 'gpu native look'); assert 'not given back properly' in t and '(y/n)' not in t, t; t = out(v, 'gpu look'); assert 'not given back properly' in t, t
     v.run('reboot now'); v.p.wait(T(120)); assert 'switched off instead of restarted' in clean(v.text())[-3000:]; ok('the same as with a real card: a countdown, no more use of it, and a restart switches the PC off')
     v = start(IOMMU + EDU); v.run('gpu native look', '(y/n)', T(30)); v.run('n', 'Do that first', T(30)); ok('and the next start asks whether the PC was really off'); v.quit(); gone('/system/linux/gpu.used')
+if part('freeze'):
+    put(CFG, AT); v = start(IOMMU + EDU); m = v.text().count('READY'); v.run('gpu native test freeze'); v.wait('the main core hangs', T(30)); t0 = time.time()
+    while v.text().count('READY') == m and time.time() - t0 < T(120): time.sleep(1)
+    assert v.text().count('READY') > m, clean(v.text()[-1500:]); ok(f'sildenOS hangs for good: the guard starts the PC anew ({time.time() - t0:.0f} s)'); v.quit()
 if part('attach') and 'FW' in os.environ:
     put(CFG, IN); [put('/system/nvidia/' + n, open(os.environ['FW'] + '/' + n, 'rb').read()) for n in ('gsp_ga10x.bin', 'ucodes_ga10x.bin')]; v = start(IOMMU + INSLOT); t = out(v, 'gpu native test attach', 'nvidia: the card was', 100); time.sleep(1); t = clean(v.text()[v.text().rfind('gpu native test attach'):]); show(t); assert "NVIDIA's driver does not know the device 1234:11e8" in t and 'it was never started' in t and '0 bytes of the driver did not come back' in t, t; alive(v); ok("the real way with NVIDIA's files: the driver looks at the device, does not know it, and it is given back"); v.quit()
 print('ALL PASSED')
