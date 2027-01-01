@@ -12,7 +12,7 @@
  * without the lock; main reads and wakes a helper, and the thread touches the page again. Only in the middle of a call that cannot be left, the helper itself waits for main, as it does for files. */
 #include "lx.h"
 #include "swap.h"
-enum { NOUT = 12, NIN = 32, WIN = 16, RUN = 8, RES = 640, GOAL = 1536, PACK = 256 }; enum { B_FREE, B_ASKED, B_BUSY, B_DONE, B_BAD };      /* RES: so many pages have to be free (2.5 MB), GOAL: so many are made. RUN: so many windows are read at once */
+enum { NOUT = 12, NIN = 32, WIN = 16, RUN = 8, RES = 640, GOAL = 1536, PACK = 256 }; enum { B_FREE, B_ASKED, B_BUSY, B_DONE, B_BAD }; enum { AHEAD = 8192 };      /* AHEAD: with so few slots left, the swap space grows */      /* RES: so many pages have to be free (2.5 MB), GOAL: so many are made. RUN: so many windows are read at once */
 typedef struct { volatile int state; u32 seq, n, slot[PACK]; u8 *d; } Out;
 typedef struct { volatile int state; u32 seq, base, gen[WIN]; u64 at; u8 *d; } In;      /* base: the first slot. gen: what was on the disk when it was asked; 0: nothing worth reading */
 static Out out_[NOUT]; static In in_[NIN + 1]; static u8 *where_; static u32 seq_, next_; static Mm *hm; static u64 ha; volatile int pager_work, pager_here; int pager_wait; static u8 *mem_, *run_; static u32 last_[4], nlast_; static u64 rest_; static int dry_; u32 pager_n[8];      /* where_: which out buffer has the newest state of a slot. The last in_ is for reading at once. next_: where to look for a free slot. hm, ha: the hand. last_: the windows that were asked for last, to see who reads one after the other */
@@ -29,7 +29,7 @@ int pager_start(void) {
 void pager_free(void) { if (where_) page_free(where_, (u64)sw.n * PIECE_SLOTS); where_ = 0; if (mem_) page_free(mem_, (NOUT * PACK + (NIN + 1 + RUN) * WIN) * 4096); mem_ = 0; }
 
 /* ---- slots ---- */
-static u32 slot_new(void) { u32 n = sw.lim * PIECE_SLOTS, i; if (sw.used >= n) return ~0u; for (i = 0; i < n; i++) { u32 s = next_ + i; if (s >= n) s -= n; if (s < n && !sw.refs[s]) { next_ = s + 1 == n ? 0 : s + 1; sw.refs[s] = 1; sw.used++; return s; } } return ~0u; }
+static u32 slot_new(void) { u32 n = sw.lim * PIECE_SLOTS, i; if (sw.used >= n) return ~0u; if (next_ >= n) next_ = 0; for (i = 0; i < n; i++) { u32 s = next_ + i; if (s >= n) s -= n; if (s < n && !sw.refs[s]) { next_ = s + 1 == n ? 0 : s + 1; sw.refs[s] = 1; sw.used++; return s; } } return ~0u; }
 void pager_drop(u32 s) { if (sw.refs && sw.refs[s] && !--sw.refs[s]) sw.used--; }
 void pager_share(u32 s) { sw.refs[s]++; }
 
@@ -75,19 +75,21 @@ static u32 pager_out(u32 want, u32 most) {
         }
         if (n) { mm_out(m);                                                   /* nobody runs in there any more, and who comes back finds the new tables */
             for (i = 0; i < n; i++) { u64 *q = pick[i], p = *q & ADDR; u32 s = pg_slot(p); if (*q & 0x20) continue; if (s && *q & 0x40) pg_slot_set(p, 0), pager_drop(s - 1), s = 0;      /* changed since it came back */
-                if (s) { pg_slot_set(p, 0); *q = SWAPPED(s - 1); pg_free(p); got++; pager_n[1]++; continue; } if (!filed[i] && blank((void *)p)) { *q = 0; pg_free(p); got++; pager_n[2]++; continue; }
-                if (cur_o < 0 && (cur_o = out_get()) < 0) { full = 1; break; } if ((s = slot_new()) == ~0u) { full = 1; pager_n[6]++; break; }
-                { Out *o = &out_[cur_o]; swap_seal(s, (void *)p, o->d + (u64)o->n * 4096); o->slot[o->n++] = s; where_[s] = (u8)(cur_o + 1); *q = SWAPPED(s); pg_free(p); got++; pager_n[0]++; if (o->n == PACK) o->seq = ++seq_, o->state = B_ASKED, ask_main(), cur_o = -1; } } }
+                if (s) { pg_slot_set(p, 0); *q = SWAPPED(s - 1); pg_free(p); m->pages -= m->pages != 0; got++; pager_n[1]++; continue; } if (!filed[i] && blank((void *)p)) { *q = 0; pg_free(p); m->pages -= m->pages != 0; got++; pager_n[2]++; continue; }
+                if (cur_o < 0 && (cur_o = out_get()) < 0) { full = 1; break; } if (sw.grows && !sw.stuck && sw.used + AHEAD > sw.lim * PIECE_SLOTS) on_main(swap_grow, 0); if ((s = slot_new()) == ~0u) { full = 1; pager_n[6]++; break; }
+                { Out *o = &out_[cur_o]; swap_seal(s, (void *)p, o->d + (u64)o->n * 4096); o->slot[o->n++] = s; where_[s] = (u8)(cur_o + 1); *q = SWAPPED(s); pg_free(p); m->pages -= m->pages != 0; got++; pager_n[0]++; if (o->n == PACK) o->seq = ++seq_, o->state = B_ASKED, ask_main(), cur_o = -1; } } }
         if (ha >= UTOP) { hm = m->nx; ha = 0; if (!hm) laps++; }
     }
     if (cur_o >= 0) { Out *o = &out_[cur_o]; if (o->n) o->seq = ++seq_, o->state = B_ASKED, ask_main(); else o->state = B_FREE; } dry_ = full || laps >= 3; return got;
 }
-void pager_gone(Mm *m) { if (hm == m) hm = m->nx, ha = 0; }
+static struct { int st, laps, tight; u32 to, at, low; u32 *now; u64 size, a; Mm *m; } mv; static u8 *mb_;
+void pager_gone(Mm *m) { if (hm == m) hm = m->nx, ha = 0; if (mv.m == m) mv.m = m->nx, mv.a = 0; }
 void pager_need(void) {
-    u32 have = pg_left(), got; if (have >= RES) return; if (mem_left() > low_() + (68ULL << 20) || pg_spare()) { pg_more(); return; } if (!sw.on || sw.bad || !sw.lim || (rest_ && now_ns() < rest_)) return; rest_ = 0;
+    u32 have = pg_left(), got; if (have >= RES) return; if (mem_left() > low_() + (68ULL << 20) || pg_spare()) { pg_more(); return; } if (!sw.on || sw.bad || (!sw.lim && !sw.grows) || (rest_ && now_ns() < rest_)) return; rest_ = 0;
     { u64 t = rdtsc_(); got = pager_out(GOAL - have, have > RES / 2 ? 1 << 15 : ~0u); pager_n[3] += got; t = (rdtsc_() - t) * 1000 / tsc_ms(); if (t > pager_n[7]) pager_n[7] = (u32)t; if (dry_ && got < 64) rest_ = now_ns() + 50000000; }      /* nothing more to be had, or the swap space is full: not again at every call. The firmware gives the rest */
 }
-void pager_reset(void) { int i; if (!sw.on) return; on_main(do_flush, 0); for (i = 0; i < NOUT; i++) if (out_[i].state != B_BAD) out_free(i); for (i = 0; i <= NIN; i++) while (in_[i].state == B_ASKED || in_[i].state == B_BUSY) pause_(); hm = 0; ha = rest_ = 0; memset(sw.refs, 0, (u64)sw.lim * PIECE_SLOTS * 2); sw.used = 0; pager_here = 0; }      /* a new world begins, perhaps after a crash: nothing of the last one is left */
+static int do_still(void *x) { pager_still(); return 1; }
+void pager_reset(void) { int i; if (!sw.on) return; on_main(do_still, 0); on_main(do_flush, 0); for (i = 0; i < NOUT; i++) if (out_[i].state != B_BAD) out_free(i); for (i = 0; i <= NIN; i++) while (in_[i].state == B_ASKED || in_[i].state == B_BUSY) pause_(); hm = 0; ha = rest_ = 0; memset(sw.refs, 0, (u64)(sw.vmbusy ? sw.lim : sw.n) * PIECE_SLOTS * 2); sw.used = 0; pager_here = 0; }      /* a new world begins, perhaps after a crash: nothing of the last one is left */
 
 /* ---- in ---- */
 /* where slot s can be read from now: an out buffer that has it still, or an in buffer. 0: nowhere */
@@ -123,14 +125,45 @@ u64 pager_key; int pager_in(Mm *m, Vma *v, u64 a, u64 *t) {
 
 /* ---- main: all of it back into memory, before the swap space is closed. In slices, so that programs go on meanwhile ---- */
 int pager_back(char *why, int n) {
-    int laps, k = 0, bad = 0; lx_lock(); if (sw.used && (u64)sw.used * 4096 + (low_() >> 1) > mem_left() + pg_spare() + (u64)pg_left() * 4096) { snprintf(why, n, "%d MB of Firefox and other programs are in there, and the memory has no room for them. Close some and try again", (int)(sw.used >> 8)); lx_unlock(); return 0; }
-    sw.lim = 0;                                                               /* from now on nothing goes out: there is no slot */
+    int laps, k = 0, bad = 0, grows; lx_lock(); if (sw.used && (u64)sw.used * 4096 + (low_() >> 1) > mem_left() + pg_spare() + (u64)pg_left() * 4096) { snprintf(why, n, "%d MB of Firefox and other programs are in there, and the memory has no room for them. Close some and try again", (int)(sw.used >> 8)); lx_unlock(); return 0; }
+    pager_still(); grows = sw.grows; sw.grows = 0; sw.lim = 0;                /* from now on nothing goes out: there is no slot */
     for (laps = 0; laps < 4 && !bad; laps++) {                                /* more than once: a program may have started another one, or moved its memory, while the lock was open */
         for (hm = mm_first, ha = 0; hm && !bad; ) {
             Mm *m = hm; int i = mm_after(m, ha); Vma *v; u64 *t; if (i >= m->nv) { hm = m->nx; ha = 0; continue; } v = &m->v[i]; if (ha < v->s) ha = v->s; if (v->flags & 1 || !(t = leaf(m, &ha, v->e))) { ha = v->e; continue; }
             do { u64 *q = &t[ha >> 12 & 511], p = *q & ADDR; u32 s; u8 *f; ha += 4096; if (*q & 1) { if ((s = pg_slot(p))) pg_slot_set(p, 0), pager_drop(s - 1); continue; } if (!IS_SWAPPED(*q)) continue; s = SLOT_OF(*q);
                 if (!(f = here_(s))) { In *b = &in_[NIN]; in_for(b, s); if (do_read(b)) f = b->d + (u64)(s % WIN) * 4096; } if (!f || bring(m, v, q, s, f, 0) <= 0) bad = 1; else k++; } while (!bad && ha < v->e && ha >> 12 & 511);
             if (k >= 512) { k = 0; lx_unlock(); smp_serve(); lx_lock(); } } if (!sw.used) break; }
-    if (!bad) pg_slots_clear(); if (bad || sw.used) { sw.lim = sw.n; snprintf(why, n, "Not everything could be read back; see log"); lx_unlock(); return 0; }
+    if (!bad) pg_slots_clear(); if (bad || sw.used) { sw.lim = sw.have; sw.grows = grows; snprintf(why, n, "Not everything could be read back; see log"); lx_unlock(); return 0; }
     do_flush(0); hm = 0; ha = 0; sw.on = 0; lx_unlock(); return 1;
+}
+
+/* ---- "swap auto": room that is not needed any more goes back to the files (main, a little at a time; nobody waits for it) ----
+ * Pieces can only be given back from the end. So what still lies there moves to free slots further down: first all that the end holds is copied, then the page tables that point there are changed. In
+ * between nothing can go wrong: what is in a slot does not change as long as somebody has it, and no new one is given out there (sw.lim). The lock is open between two steps; a program that starts another
+ * one meanwhile leaves more that points there, so it goes around until nothing does. When memory gets short again, swap_grow stops it and nothing was lost.
+ * mv.st: 1: pages that are in memory and kept their slot as well let go of it; 2: copying; 3: the page tables. now: 1 more than the slot where each one at the end went */
+static void mv_lap(void) { mv.m = mm_first; mv.a = 0; }
+static u32 slot_low(void) { u32 n = mv.to * PIECE_SLOTS, i, at; for (i = 0; i < n; i++) { at = mv.low; mv.low = at + 1 < n ? at + 1 : 0; if (!sw.refs[at]) { sw.refs[at] = 1; sw.used++; where_[at] = 0; return at; } } return ~0u; }
+void pager_still(void) { u64 i; if (!mv.st) return; if (mv.now) { for (i = 0; i < mv.size / 4; i++) if (mv.now[i]) pager_drop(mv.now[i] - 1); page_free(mv.now, mv.size); } sw.lim = sw.have; memset(&mv, 0, sizeof mv); }
+int pager_fit(int tight) { if (mv.st || !sw.on || sw.bad || !sw.have) return 0; if (!mb_ && !(mb_ = page_alloc(2 * PIECE_SLOTS * 4096 + 4096))) return 0; lx_lock(); if (!mv.st) { mv.st = 1; mv.tight = tight; mv_lap(); } lx_unlock(); return 1; }
+/* some of the page tables. 1: that was the last of them */
+static int mv_walk(void) {
+    int k, i; for (k = 0; k < 32; k++) { Mm *m = mv.m; Vma *v; u64 *t; if (!m) return 1; if ((i = mm_after(m, mv.a)) >= m->nv) { mv.m = m->nx; mv.a = 0; continue; } v = &m->v[i]; if (mv.a < v->s) mv.a = v->s; if (v->flags & 1 || !(t = leaf(m, &mv.a, v->e))) { mv.a = v->e; continue; }
+        do { u64 *q = &t[mv.a >> 12 & 511], p = *q & ADDR; u32 s, d; mv.a += 4096; if (*q & 1) { if ((s = pg_slot(p))) pg_slot_set(p, 0), pager_drop(s - 1); continue; } if (mv.st != 3 || !IS_SWAPPED(*q) || (s = SLOT_OF(*q)) < mv.to * PIECE_SLOTS) continue;
+            if ((d = mv.now[s - mv.to * PIECE_SLOTS])) *q = SWAPPED(d - 1), sw.refs[d - 1]++, pager_drop(s); } while (mv.a < v->e && mv.a >> 12 & 511); }
+    return 0;
+}
+/* one piece of the end. 0: that did not work */
+static int mv_copy(u32 piece) {
+    u32 b = piece * PIECE_SLOTS, i, k, n = 0, to[PIECE_SLOTS]; u8 *in = mb_, *out = mb_ + PIECE_SLOTS * 4096, *one = out + PIECE_SLOTS * 4096; do_flush(0); if (sw.bad || !swap_io(b, PIECE_SLOTS, in, 0)) return 0; sw.in += PIECE_SLOTS;
+    for (i = 0; i < PIECE_SLOTS; i++) { u32 s = b + i, d; if (!sw.refs[s]) continue; if (!swap_unseal(s, in + i * 4096, one)) { klog("swap: slot %u cannot be moved\n", s); return 0; } if ((d = slot_low()) == ~0u) return 0; mv.now[s - mv.to * PIECE_SLOTS] = d + 1; swap_seal(d, one, out + n * 4096); to[n++] = d; }
+    for (i = 0; i < n; i = k) { for (k = i + 1; k < n && to[k] == to[k - 1] + 1 && to[k] % PIECE_SLOTS; k++); if (!swap_io(to[i], k - i, out + i * 4096, 1)) { sw.bad = 1; return 0; } sw.out += k - i; } memset(one, 0, 4096); return 1;
+}
+/* 0: nothing (more) to do; -1: it did not work, all is as before; 1: more to come; 2: done, room was given back; 3: it is as small as it can be */
+int pager_move(void) {
+    void stdfs_lend_less(EFI_FILE *root, u32 n); extern EFI_FILE *home_root; u32 i, n; int r = 1; if (!mv.st) return 0; lx_lock(); if (!mv.st) { lx_unlock(); return 0; }      /* stopped while it waited for the lock */
+    if (mv.st == 1) { if (mv_walk()) { n = (sw.used + PIECE_SLOTS - 1) / PIECE_SLOTS; if (!mv.tight) n = (n + 15) & ~15u; if (n >= sw.have) { pager_still(); r = 3; } else { mv.to = n; mv.size = (u64)(sw.have - n) * PIECE_SLOTS * 4; if (!(mv.now = page_alloc(mv.size))) { pager_still(); r = -1; } else { memset(mv.now, 0, mv.size); sw.lim = n; mv.st = 2; mv.at = 0; } } } }
+    else if (mv.st == 2) { for (;;) { u32 p = mv.to + mv.at; if (p >= sw.have) { mv.st = 3; mv_lap(); break; } for (i = 0; i < PIECE_SLOTS && !sw.refs[p * PIECE_SLOTS + i]; i++); if (i == PIECE_SLOTS) { mv.at++; continue; } if (!mv_copy(p)) { pager_still(); r = -1; } else mv.at++; break; } }
+    else if (mv_walk()) { u64 e = (u64)sw.have * PIECE_SLOTS, j; for (j = (u64)mv.to * PIECE_SLOTS; j < e && !sw.refs[j]; j++); if (j < e) { if (++mv.laps > 8) { pager_still(); r = -1; } else mv_lap(); } else { n = mv.to; do_flush(0); pager_still(); stdfs_lend_less(home_root, n); sw.have = sw.lim = n; next_ = 0; r = 2; } }
+    lx_unlock(); return r;
 }

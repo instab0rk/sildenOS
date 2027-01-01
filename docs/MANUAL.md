@@ -48,7 +48,7 @@ Without Firefox `tools/linux-image.sh` is not needed; with it, it comes before `
 A start from the USB stick or disc image (also through Ventoy) is **the installer**: only the screen, the disks and
 the keyboard (through the firmware's own driver) run. No live programs, no network, no touchpad, mouse, Wi-Fi, lid,
 battery or other firmware (ACPI) code, so nothing in the laptop's own hardware can get in the way of installing.
-Everything starts on the installed system. The image is recognised by `/system/installer`, which `install` does not
+After installing, upgrading or removing a password the menu comes back by itself, with **Restart** chosen. Everything starts on the installed system. The image is recognised by `/system/installer`, which `install` does not
 copy. The menu is `src/kernel/setup.c`.
 
 ## Editing the system from inside
@@ -970,15 +970,18 @@ What does not fit into the memory can go to the disk for a while. It is off unti
 
 | Command | |
 |---|---|
-| `swap 8` | 8 GB of the disk for it, now and after every start. 1 to 64 GB |
+| `swap auto` | as much of the disk as is needed at the moment: nothing at first, more when memory gets short, and back to your files afterwards |
+| `swap 8` | always 8 GB of the disk for it, now and after every start. 1 to 64 GB |
 | `swap` | how large it is, what uses it, and how much was written and read since the start |
 | `swap off` | brings everything back into the memory and gives the room on the disk back |
 
-- **Who uses it**: Firefox and other programs that were made for Linux (`run`, `lx`, the terminals), and Steam: when it is on at Steam's start, Steam's Linux gets a disk of its own for it, half of the room.
+- **Who uses it**: Firefox and other programs that were made for Linux (`run`, `lx`, the terminals), and Steam: when it has a fixed size at the start of the Steam in the virtual PC (`steam old`), Steam's Linux gets a disk of its own for it, half of the room. With `swap auto` that one gets none.
   sildenOS itself always stays in the memory.
 - **When**: only when the memory gets short. As long as there is enough, nothing is written, so the SSD does not wear out from it.
 - **It is slower than memory**. It is good for tabs that nobody looks at. A program that needs more than there is, all the time, gets very slow. More memory is better.
-- When both are full, the program that wants more ends, and a notification says which one. The rest goes on.
+- **`swap auto`** grows by 256 MB at a time while programs need it, up to about as much as the PC has memory. What was not needed for a minute goes back to your files. When the disk gets full, your files go first: it gives room back
+  at once as far as the memory allows.
+- When both are full, the program that uses the most memory ends, and a notification says which one. The rest goes on. That is so without swap space as well.
 - It needs `/home` on STDfs (see above). At least 2 GB, and a twentieth of a large disk, stay free for your files; `swap` says how much it can have at most. `stdfs` counts its room as used.
 
 How it works (`src/kernel/swap.c` and `src/kernel/pager.c`):
@@ -988,6 +991,8 @@ How it works (`src/kernel/swap.c` and `src/kernel/pager.c`):
 - **Encrypted** with AES-128, with a key that is made anew at each start and is never written anywhere. Each page has a sum in the memory, so that a page which comes back wrong ends its program and is never used.
 - **Which pages**: private memory that one program has for itself and has not used for a while; the processor notes what is used. Pages of nothing but zeros are given up without writing. What came back and was not
   changed is not written again. Memory that programs share, also after a fork, files and page tables stay.
+- **Growing and shrinking** (`swap auto`): STDfs lends more pieces while it runs. Before pieces go back, the pages in them that are still in use move to others: they are marked, copied by the main core, and the page tables
+  are changed only for those that nobody touched meanwhile.
 - Only the main core can use the disk. A thread that needs a page sleeps until the main core has read it, and the other threads go on. Pages go out through 12 MB of buffers.
 - `MemTotal`, `MemAvailable` and `SwapFree` in `/proc/meminfo` are true. Some of the memory (a fourteenth, at least 256 MB) stays free, so that Firefox does not begin to throw tabs away.
 - Not done: files in memory are not given back early, and memory that Firefox has already is not taken away for Steam's start.

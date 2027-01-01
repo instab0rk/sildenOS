@@ -1,5 +1,12 @@
 # What is new
 
+## 2.17
+- **Swap space that grows and shrinks by itself: `swap auto`.** It takes no room while there is enough memory, borrows 256 MB more of the disk whenever programs need it, and gives it back after a minute without need. Nothing is partitioned, and no file is made: STDfs lends free room and the disk never notices, also not after a power cut. When the disk gets full, your files go first. It is off until you switch it on, here or in SETTINGS.
+- When the memory and the swap space are both full, the program that uses the most ends, and not the one that happened to ask last. A message says which.
+- **After installing from the USB stick or the .iso the menu comes back by itself**, with Restart chosen. Before, a line waited for Enter and threw away whatever was typed, `reboot` too. What was typed there works now as well, when something went wrong.
+- `restart` does the same as `reboot`.
+- **Firefox, Discord and Steam were closed when the connection to the network went away**: "offline" begins with "off", and was taken for the word that ends them. That has been so since 1.82.
+
 ## 2.16
 - **`steam` is the Steam that runs directly on sildenOS now**, as Firefox and Discord do, without a virtual PC. It is fetched from Valve the first time, and you sign in once more. Tried so far: up to its window for signing in. Not tried: signing in, and a game. Everything is drawn by the processor until sildenOS' own way with the NVIDIA card is ready.
 - The first start needs no restart any more after the graphics were fetched: Firefox that only waits in the background makes room by itself.

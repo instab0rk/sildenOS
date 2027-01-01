@@ -124,7 +124,7 @@ class Settings {
       Item.new(5, "fan", "Fan", "fan \%", "auto|max|firmware", "auto: extra cooling when hot|max: extra cooling all the time|only the laptop itself", "The laptop runs its fan by itself; sildenOS can ask for more"),
       Item.new(5, "lid", "Closing the lid", "lid \%", "sleep|nothing", "saves everything and switches off|does nothing", "Opening it starts where you left off, if the firmware has Flip to Start on"),
       Item.new(5, "cores", "Processor threads", "cores \%", "all|cores|off", "all|one on every core|only the main core", "All is the fastest"),
-      Item.new(5, "swap", "Swap space", "swap \%", "off|4|8|16|32", "off|4 GB|8 GB|16 GB|32 GB", "Of the disk, encrypted, for what does not fit into the memory: of Firefox, programs for Linux and Steam. Another size: swap 12"),
+      Item.new(5, "swap", "Swap space", "swap \%", "off|auto|4|8|16|32", "off|automatic|4 GB|8 GB|16 GB|32 GB", "Of the disk, encrypted, for what does not fit into the memory: of Firefox, Steam and programs for Linux. automatic: as much as is needed, and nothing when nothing is"),
       Item.new(6, "wifi", "Wi-Fi", "wifi \%", "on|off", null, "On joins the saved network by itself. Switching it on can take some seconds"),
       Item.new(6, "bluetooth", "Bluetooth", "bluetooth \%", "on|off", null, "For keyboards and mice. What is paired comes back by itself"),
       Item.new(6, "bluetooth-window", "Bluetooth devices", "bluetooth window", null, null, "Enter opens the window for pairing keyboards and mice. Also Start+K"),
