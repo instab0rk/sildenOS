@@ -35,7 +35,7 @@ cp $B/kernel.efi $S/system/snap/fresh/kernel.efi
 mkdir -p $S/system/firmware && cp assets/firmware/mediatek/* $S/system/firmware/    # firmware for the Wi-Fi card and its Bluetooth part (MediaTek, redistributable)
 mkdir -p $S/system/fonts && cp assets/fonts/* $S/system/fonts/    # letters for web pages (Liberation, DejaVu) and Brotli's word list
 mkdir -p $S/system/linux && cp linux/{kernel,kernel-steam,kernel-nvidia,gpu.img,test.img,README,silden.config,steam.config,pass.config,nvidia.config,silden.patch,packages.txt,tools-packages.txt,steam-packages.txt,cage.patch,cage.LICENSE} $S/system/linux/    # a small Linux that runs beside sildenOS (GPL 2, see linux/README)
-if [[ -s linux/system.img ]]; then cp linux/system.img $S/system/linux/; sha256sum linux/system.img | cut -c1-64 | tr -d "\n" > $S/system/linux/id; ESP_MB=$((ESP_MB + $(stat -c %s linux/system.img) / 1000000 + 64)); fi    # the programs for Firefox, made by linux/base.sh
+if [[ -s linux/system.img ]]; then cp linux/system.img $S/system/linux/; sha256sum linux/system.img | cut -c1-64 | tr -d "\n" > $S/system/linux/id; ESP_MB=$((ESP_MB + $(stat -Lc %s linux/system.img) / 1000000 + 64)); fi    # the programs for Firefox, made by linux/base.sh
 printf 'Starting from this image is the installer: only the screen, disks and keyboard run.\ninstall does not copy this file.\n' > $S/system/installer
 mkdir -p $S/home/programs && cp -r programs/* $S/home/programs/
 cp -r src $S/src; cp -r src $S/system/snap/fresh/src
