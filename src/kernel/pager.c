@@ -75,9 +75,9 @@ static u32 pager_out(u32 want, u32 most) {
         }
         if (n) { mm_out(m);                                                   /* nobody runs in there any more, and who comes back finds the new tables */
             for (i = 0; i < n; i++) { u64 *q = pick[i], p = *q & ADDR; u32 s = pg_slot(p); if (*q & 0x20) continue; if (s && *q & 0x40) pg_slot_set(p, 0), pager_drop(s - 1), s = 0;      /* changed since it came back */
-                if (s) { pg_slot_set(p, 0); *q = SWAPPED(s - 1); pg_free(p); got++; pager_n[1]++; continue; } if (!filed[i] && blank((void *)p)) { *q = 0; pg_free(p); got++; pager_n[2]++; continue; }
+                if (s) { pg_slot_set(p, 0); *q = SWAPPED(s - 1); pg_free(p); m->pages -= m->pages != 0; got++; pager_n[1]++; continue; } if (!filed[i] && blank((void *)p)) { *q = 0; pg_free(p); m->pages -= m->pages != 0; got++; pager_n[2]++; continue; }
                 if (cur_o < 0 && (cur_o = out_get()) < 0) { full = 1; break; } if (sw.grows && !sw.stuck && sw.used + AHEAD > sw.lim * PIECE_SLOTS) on_main(swap_grow, 0); if ((s = slot_new()) == ~0u) { full = 1; pager_n[6]++; break; }
-                { Out *o = &out_[cur_o]; swap_seal(s, (void *)p, o->d + (u64)o->n * 4096); o->slot[o->n++] = s; where_[s] = (u8)(cur_o + 1); *q = SWAPPED(s); pg_free(p); got++; pager_n[0]++; if (o->n == PACK) o->seq = ++seq_, o->state = B_ASKED, ask_main(), cur_o = -1; } } }
+                { Out *o = &out_[cur_o]; swap_seal(s, (void *)p, o->d + (u64)o->n * 4096); o->slot[o->n++] = s; where_[s] = (u8)(cur_o + 1); *q = SWAPPED(s); pg_free(p); m->pages -= m->pages != 0; got++; pager_n[0]++; if (o->n == PACK) o->seq = ++seq_, o->state = B_ASKED, ask_main(), cur_o = -1; } } }
         if (ha >= UTOP) { hm = m->nx; ha = 0; if (!hm) laps++; }
     }
     if (cur_o >= 0) { Out *o = &out_[cur_o]; if (o->n) o->seq = ++seq_, o->state = B_ASKED, ask_main(); else o->state = B_FREE; } dry_ = full || laps >= 3; return got;

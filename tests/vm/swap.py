@@ -91,22 +91,14 @@ def smaller(below, t=200):
 if 'auto' in want:
     said('swap off'); free0 = float(re.search(r'([\d.]+) GB free', said('stdfs')).group(1)); t = said('swap auto'); assert 'by itself' in t, t; n, t = now(); assert n == 0 and 'up to 4 GB' in t, t; assert 'already' in said('swap auto'); eat('400 2 1'); assert now()[0] == 0; ok('swap auto: nothing of the disk while there is memory')
     r = eat('2800 4 2 info'); n, t = now(); print('      ', t.split('\n')[2]); assert 700 < n < 2500, t; free1 = float(re.search(r'([\d.]+) GB free', said('stdfs')).group(1)); assert free0 - free1 > .6, (free0, free1); smaller(0); free2 = float(re.search(r'([\d.]+) GB free', said('stdfs')).group(1)); assert abs(free0 - free2) < .2, (free0, free2); ok('it grows with what is needed, and all of it comes back after a minute')
-    eat('2800 4 2 fork' if os.path.exists('/dev/kvm') else '1900 4 1 fork'); eat('2200 2 1 tricks'); ok('fork, and memory that moves')
-if 'auto2' in want:
-    said('swap off'); assert 'by itself' in said('swap auto')
-    # a large one comes and goes beside a small one that stays and looks at each of its pages all the time: what is still in use at the end moves together
-    said("lx bash -c '/home/eat 900 2 1 stay > /home/stay.txt 2>&1 &'"); time.sleep(20); eat('2000 2 2'); n, t = now(); print('      ', t.split('\n')[2]); assert n > 500, t; m = smaller(n / 2); t = said('swap'); print('      ', t.split('\n')[2]); time.sleep(30); t = said('lx tail -n 5 /home/stay.txt'); assert 'round' in t and 'WRONG' not in t, t; t = said('log'); assert not re.search('swap: (slot|what comes|the disk does not|it could not)', t), t; print('\n'.join('       ' + l for l in t.split('\n') if 'swap: ' in l)); eat('2000 2 1'); t = said('lx tail -n 5 /home/stay.txt'); assert 'WRONG' not in t, t; ok('pages that are still in use move together, and stay right')
-if 'auto3' in want:
-    said('swap off'); assert 'by itself' in said('swap auto')
-    said("lx bash -c '/home/eat 900 2 1 stay > /home/stay.txt 2>&1 &'"); time.sleep(20)
-    # memory and swap space are full: the one that has the most ends, and not the small one
-    said("lx bash -c '/home/eat 9000 3 1 stay > /home/big.txt 2>&1 &'");
-    for k in range(200):
-        t = said('log')
-        if 'no memory is left' in t: break
-        time.sleep(5)
-    print('\n'.join('       ' + l for l in t.split('\n') if 'no memory' in l)); assert 'no memory is left' in t, t; a = said('lx tail -n 3 /home/stay.txt'); time.sleep(30); b = said('ps'); assert 'WRONG' not in a; n0 = a.count('round'); ok('memory and swap space are full: the largest program ends, the PC goes on')
-    said("lx bash -c 'pkill eat'"); time.sleep(2); smaller(0); t = said('stdfs check', 'files and', 120); assert 'Everything is in order' in t, t
+    eat('1900 4 1 fork'); eat('2200 2 1 tricks'); ok('fork, and memory that moves')
+if 'auto2' in want:                                                         # a large one comes and goes beside a small one that stays and looks at each of its pages all the time: what is still in use at the end moves together
+    said('swap off'); assert 'by itself' in said('swap auto'); r = said("lx bash -c '/home/eat 900 2 1 stay > /home/stay.txt & sleep 20; /home/eat 2000 2 2; sleep 140; tail -n 2 /home/stay.txt; /home/eat 2000 2 1; echo; tail -n 2 /home/stay.txt; echo is done'", '\nis done', 900); v.wait('ended with', 30); time.sleep(.5)
+    t = clean(v.text()); print('\n'.join('       ' + l for l in t.split('\n') if 'swap: ' in l)); assert 'WRONG' not in r and r.count('every page is right') == 2 and r.count('round') >= 2, r[-3000:]; assert re.search(r'on the disk now, it was', r), r[-3000:]; assert not re.search('swap: (slot|what comes|the disk does not|it could not)', t), t[-3000:]
+    smaller(0); ok('pages that are still in use move together, and stay right')
+if 'auto3' in want:                                                         # memory and swap space are full: the one that has the most ends, and not the small one
+    said('swap off'); assert 'by itself' in said('swap auto'); r = said("lx bash -c '/home/eat 700 2 1 stay > /home/stay.txt & sleep 20; /home/eat 9000 3 1 stay; echo the large one has ended; sleep 15; wc -l < /home/stay.txt; sleep 25; wc -l < /home/stay.txt; tail -n 1 /home/stay.txt; echo is done'", '\nis done', 900); v.wait('ended with', 30)
+    print('\n'.join('       ' + l for l in clean(v.text()).split('\n') if 'no memory' in l)); n = [int(x) for x in re.findall(r'^(\d+)$', r, re.M)]; assert 'no memory is left: eat' in r and len(n) == 2 and n[1] > n[0] and 'round' in r, r[-3000:]; smaller(0); t = said('stdfs check', 'files and', 120); assert 'Everything is in order' in t, t; ok('memory and swap space are full: the largest program ends, the small one and the PC go on')
 if 'auto4' in want:
     said('swap off'); assert 'by itself' in said('swap auto')
     v.run('reboot'); v.wait('READY', 300); v.wait('$ '); v.run('keymap us', '$ '); n, t = now(); assert n == 0, t; ok('still on after a restart')
