@@ -31,12 +31,16 @@ def key(k, name): global m; m = len(clean(v.text())); v.key(k); until(f'{name} k
 star = lambda: re.search(r'\*(\S+(?: \d(?= ))?)', tiles())[1]
 m0 = m; print('       the keys are with', star()); first = star(); names = {'STEAM': 'ONE', 'STEAM 2': 'TWO', 'STEAM 3': 'THREE'}; order = ['a', 'b', 'c']; before = tiles()
 key('a', names[first]); ok('keys go to the newest one')
-for d, k in (('left', 'b'), ('left', 'c'), ('right', 'd')):
-    v.key('meta_l', d); time.sleep(1.5); v.shot('pw_' + k); m = m0; now_ = star(); key(k, names[now_]); print('       Start+' + d, '->', now_)
+for d, k in (('left', 'b'), ('right', 'c'), ('up', 'd')):
+    v.key('meta_l', d); time.sleep(1.5); m = m0; now_ = star(); print('       Start+' + d, '->', now_); key(k, names[now_])
 ok('Start and an arrow: the keys go to that window')
+def click(x, y): v.cmd('input-send-event', events=[{'type': 'abs', 'data': {'axis': a, 'value': int(p * 32767 / n)}} for a, p, n in (('x', x, 1920), ('y', y, 1080))]); time.sleep(.3); [(v.cmd('input-send-event', events=[{'type': 'btn', 'data': {'down': d, 'button': 'left'}}]), time.sleep(.2)) for d in (True, False)]
+m = m0
+for n_ in ('STEAM', 'STEAM 3', 'STEAM 2'): m = m0; x, y, w, h = at(n_ if n_ != 'STEAM' else 'STEAM(?= -?\\d+,)'); m = len(clean(v.text())); click(x * 10 + w * 5, y * 20 + h * 10); until(names[n_] + ' button 1', 20); m = m0; assert star() == n_, tiles()
+ok('a click goes to the window under it, and gives it the keys')
 m = m0; who = star(); m = len(clean(v.text())); v.key('meta_l', 'q'); until(names[who] + ' is closed', 30); until('has gone' if who != 'STEAM' else 'is the first one now', 30); time.sleep(2); v.shot('pw2'); m = m0; t = tiles(); print('      ', t); assert t.count('STEAM') == 2, t; ok('Start+Q closes only the one with the keys')
 # the first one goes: the other takes its place, and its keys still arrive
 m = len(clean(v.text())); v.key('meta_l', '1') ; time.sleep(1); m = m0
-if 'ONE is closed' not in now(): v.run('', None); m = len(clean(v.text())); v.key('meta_l', 'ret'); time.sleep(2); v.run("lx pkill -f 'name Steam '", None); until('ONE is closed', 60); until('is the first one now', 30); time.sleep(2); m = m0; t = tiles(); print('      ', t); assert t.count('STEAM') == 1 and 'STEAM ' in t, t
+if 'ONE is closed' not in now(): v.run('', None); m = len(clean(v.text())); v.key('meta_l', 'ret'); time.sleep(2); v.run("lx pkill -f 'name Steam -geometry'", None); until('ONE is closed', 60); until('is the first one now', 30); time.sleep(2); m = m0; t = tiles(); print('      ', t); assert t.count('STEAM') == 1 and 'STEAM ' in t, t
 v.shot('pw1'); ok('when the first one goes, the other takes its place')
 v.run('steam close', None); until('steam: ended (0)', 60); time.sleep(2); t = tiles(); assert 'STEAM' not in t, t; ok('steam close: all of them go'); v.quit(); print('ALL PASSED')
