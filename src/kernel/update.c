@@ -156,10 +156,12 @@ int games_get(void) {
     if (exists(IMG) != 1) { printf("It needs the programs that come with Firefox: type " T_HI "firefox install" T_TEXT ".\n"); return 0; }
     cfg(); snprintf(u, sizeof u, "%s/download/v%s/update.txt", from, OS_VERSION); if (!fetch(u, &r, "Looking for the graphics", 0, 0, why)) goto no; ok = understand(r.data); http_free(&r); if (!ok || !R.ngames || strlen(R.games) != 64) { strcpy(why, "this version has none"); goto no; }
     if (there && !img_other(4)) { set_status(C_TEXT, "Ready"); return 1; }
+    if (exists(im_[4].ok) == 1) { int web_still(void), web_awake(void); if (web_still() && !web_awake()) web_goodbye(), web_halt(); if (image_swap(4)) { set_status(C_TEXT, "Ready"); return 1; } }      /* fetched before, when something was in the way */
     if ((a = read_file(ID, 0))) { snprintf(u, 65, "%s", a); free(a); } else if (!file_sum(IMG, u)) u[0] = 0; if (strcmp(u, R.linux_)) { strcpy(why, "the Linux for Firefox on this disk is another one than that of this version; update first"); goto no; }
     all = img_size(4); fs_stat(); need = (u64)all + ((u64)40 << 20); if (sys.disk_free < need) { snprintf(why, sizeof why, "%d MB are needed, %d MB are free", (int)(need >> 20), (int)(sys.disk_free >> 20)); goto no; }
     printf("  fetching the graphics for Steam, %d MB ...\n", (all + (1 << 19)) >> 20); flush(); if (!image_get(4, 0, all, why)) goto no;
-    if (!image_put(4)) { if (exists(im_[4].ok) == 1) { set_status(C_TEXT, "Ready"); printf("Close Firefox, Discord and the programs in other terminals, and restart: then it is put in place.\n"); return 0; } strcpy(why, "the disk cannot be written"); goto no; }
+    { int web_still(void), web_awake(void); if (web_still() && !web_awake()) web_goodbye(), web_halt(); }      /* Firefox that waits in the background, to open quickly */
+    if (!image_put(4)) { if (exists(im_[4].ok) == 1) { set_status(C_TEXT, "Ready"); printf("It is fetched. Close Firefox, Discord and the programs in other terminals, then type " T_HI "steam" T_TEXT " again.\n"); return 0; } strcpy(why, "the disk cannot be written"); goto no; }
     fs_stat(); set_status(C_TEXT, "Ready"); return 1;
 no: set_status(C_TEXT, "Ready"); printf(T_BAD "The graphics for Steam were not installed: %s." T_TEXT "\n", why); return 0;
 }

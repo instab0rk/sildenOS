@@ -40,6 +40,7 @@ put('/system/update.cfg', b'from=http://10.0.2.100/release\nnotify=off\nlast=0\n
 v = VM('disk', '--mem', '4400', '--net', 'off'); v.wait('READY', 120); v.wait('NET online', 60); v.run('keymap us', '$ ')
 def refused(what, why): global m; m = len(clean(v.text())); v.run('steam', None); until(lambda: said('were not installed'), 200, what); time.sleep(1); assert said(why), clean(v.text())[m:]; ok(what)
 release('1' * 64); refused('not over another Linux than it was made for', 'is another one'); release(sha((ROOT/'linux/system.img').read_bytes())); (F/'g.1').write_bytes(b'x' + parts[1][1:]); refused('a damaged part is not taken', ''); release(sha((ROOT/'linux/system.img').read_bytes()))
+m = len(clean(v.text())); v.run("lx bash -c 'echo linux was here before; sleep 200 &'", None); until(lambda: clean(v.text())[m:].count('linux was here before') > 1, 60, 'a program for Linux before it')      # so that its files are mounted already, without Steam's
 m = len(clean(v.text())); v.run('steam', None); until(lambda: said('fetching the graphics for Steam'), 60, 'fetching')
 def shots():
     v.shot('sd1'); a = np.asarray(Image.open(B/'sd1.png').convert('RGB')).astype(int)
