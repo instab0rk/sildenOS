@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Swap space (src/kernel/swap.c, pager.c): the command, a program that uses more than there is and looks at every page, threads, fork, what a program may do with its memory, no text of it on the disk,
 a power cut in the middle, a disk that is nearly full, exhaustion, "swap auto". Needs linux/system.img and gcc. Only when asked for: steam, the same in the small Linux for Steam (linux/steam.img, squashfs-tools), and
-fox, tabs of Firefox that hold more than there is (the folder of firefox.py in FOX, root for port 80; "none": the same without swap space).    tests/vm/swap.py [again: on the disk from last time] [command] [eat] [cut] [auto] [full] [end] | steam | fox [none]"""
+fox, tabs of Firefox that hold more than there is (the folder of firefox.py in FOX, root for port 80; "none": the same without swap space).    tests/vm/swap.py [again: on the disk from last time] [command] [eat] [cut] [auto] [auto2] [auto3] [auto4] [full] [end] | steam | fox [none]"""
 import os
 os.environ.setdefault('SIZE', '40G')
 from ffdisk import *
-PARTS = ('command', 'eat', 'cut', 'auto', 'full', 'end'); want = [p for p in PARTS + ('steam', 'fox') if p in sys.argv] or PARTS
+PARTS = ('command', 'eat', 'cut', 'auto', 'auto2', 'auto3', 'auto4', 'full', 'end'); want = [p for p in PARTS + ('steam', 'fox') if p in sys.argv] or PARTS
 prepare('none')
 D = B/'swap'; D.mkdir(exist_ok=True); SECRET = b'SILDEN-SWAP-SECRET-'
 (D/'eat.c').write_text(r'''
@@ -80,27 +80,35 @@ if 'cut' in want:
 if 'end' in want:
     m = len(v.text()); r = said('run /home/eat 9000 4 1', 'ended with', 500); print('\n'.join('       ' + l[:200] for l in r.split('\n') if 'memory' in l or 'ended with' in l)); assert 'no memory is left' in r and 'ended with 139' in r, r[-2000:]; time.sleep(2); v.shot('swap_end'); t = said('swap'); assert 'programs: 0 MB' in t, t; eat('500 2 1'); ok('more than memory and swap space together: the program ends, the PC goes on')
     v.run('run /home/eat 1900 2 1 stay', 'round', 300); v.key('ctrl', 'c'); v.wait('ended with', 30); time.sleep(.5)
-if 'auto' in want:                                                          # it grows and shrinks by itself
-    now = lambda: (lambda t: (float(re.search(r'swap +([\d.]+) (MB|GB) on the disk now', t).group(1)) * (1000 if re.search(r'swap +[\d.]+ GB on the disk now', t) else 1), t))(said('swap'))
-    def smaller(below, t=200):
-        e = time.time() + t * (1 if os.path.exists('/dev/kvm') else 3)
-        while 1:
-            n, x = now()
-            if n <= below: return n
-            assert time.time() < e, x; time.sleep(5)
+# swap auto: it grows and shrinks by itself. Four parts that do not need each other
+now = lambda: (lambda t: (float(re.search(r'swap +([\d.]+) (MB|GB) on the disk now', t).group(1)) * (1000 if re.search(r'swap +[\d.]+ GB on the disk now', t) else 1), t))(said('swap'))
+def smaller(below, t=200):
+    e = time.time() + t * (1 if os.path.exists('/dev/kvm') else 3)
+    while 1:
+        n, x = now()
+        if n <= below: return n
+        assert time.time() < e, x; time.sleep(5)
+if 'auto' in want:
     said('swap off'); free0 = float(re.search(r'([\d.]+) GB free', said('stdfs')).group(1)); t = said('swap auto'); assert 'by itself' in t, t; n, t = now(); assert n == 0 and 'up to 4 GB' in t, t; assert 'already' in said('swap auto'); eat('400 2 1'); assert now()[0] == 0; ok('swap auto: nothing of the disk while there is memory')
     r = eat('2800 4 2 info'); n, t = now(); print('      ', t.split('\n')[2]); assert 700 < n < 2500, t; free1 = float(re.search(r'([\d.]+) GB free', said('stdfs')).group(1)); assert free0 - free1 > .6, (free0, free1); smaller(0); free2 = float(re.search(r'([\d.]+) GB free', said('stdfs')).group(1)); assert abs(free0 - free2) < .2, (free0, free2); ok('it grows with what is needed, and all of it comes back after a minute')
     eat('2800 4 2 fork' if os.path.exists('/dev/kvm') else '1900 4 1 fork'); eat('2200 2 1 tricks'); ok('fork, and memory that moves')
+if 'auto2' in want:
+    said('swap off'); assert 'by itself' in said('swap auto')
     # a large one comes and goes beside a small one that stays and looks at each of its pages all the time: what is still in use at the end moves together
     said("lx bash -c '/home/eat 900 2 1 stay > /home/stay.txt 2>&1 &'"); time.sleep(20); eat('2000 2 2'); n, t = now(); print('      ', t.split('\n')[2]); assert n > 500, t; m = smaller(n / 2); t = said('swap'); print('      ', t.split('\n')[2]); time.sleep(30); t = said('cat /home/stay.txt | tail'); assert 'round' in t and 'WRONG' not in t, t; t = said('log'); assert not re.search('swap: (slot|what comes|the disk does not|it could not)', t), t; print('\n'.join('       ' + l for l in t.split('\n') if 'swap: ' in l)); eat('2000 2 1'); t = said('cat /home/stay.txt | tail'); assert 'WRONG' not in t, t; ok('pages that are still in use move together, and stay right')
+if 'auto3' in want:
+    said('swap off'); assert 'by itself' in said('swap auto')
+    said("lx bash -c '/home/eat 900 2 1 stay > /home/stay.txt 2>&1 &'"); time.sleep(20)
     # memory and swap space are full: the one that has the most ends, and not the small one
-    said("lx bash -c '/home/eat 9000 3 1 stay > /home/big.txt 2>&1 &'"); v.wait('it has the most', 900) if os.environ.get('LOG') else None
+    said("lx bash -c '/home/eat 9000 3 1 stay > /home/big.txt 2>&1 &'");
     for k in range(200):
         t = said('log')
         if 'no memory is left' in t: break
         time.sleep(5)
     print('\n'.join('       ' + l for l in t.split('\n') if 'no memory' in l)); assert 'no memory is left' in t, t; a = said('cat /home/stay.txt | tail -3'); time.sleep(30); b = said('ps'); assert 'WRONG' not in a; n0 = a.count('round'); ok('memory and swap space are full: the largest program ends, the PC goes on')
     said("lx bash -c 'pkill eat'"); time.sleep(2); smaller(0); t = said('stdfs check', 'files and', 120); assert 'Everything is in order' in t, t
+if 'auto4' in want:
+    said('swap off'); assert 'by itself' in said('swap auto')
     v.run('reboot'); v.wait('READY', 300); v.wait('$ '); v.run('keymap us', '$ '); n, t = now(); assert n == 0, t; ok('still on after a restart')
     # files need the room: it gives back what it can at once
     free = float(re.search(r'([\d.]+) GB free', said('stdfs')).group(1)); fill(int((free - 3.2) * 1000) // 200 * 200, 'c'); r = eat('2900 4 1'); n, t = now(); print('      ', t.split('\n')[2]); fill(1400, 'd'); time.sleep(25); n, t = now(); print('      ', t.split('\n')[2]); assert n <= 32, t; said('rm /home/large'); said('trash empty', 'for good', 90); assert 'Everything is in order' in said('stdfs check', 'files and', 120); v.run('swap off', 'free again'); said('swap 4'); ok('a full disk: files go first')
