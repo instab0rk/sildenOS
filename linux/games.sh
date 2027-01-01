@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Makes linux/games.img: what Steam and Wine need besides what Firefox needs: an X server (Xwayland), drawing with OpenGL and Vulkan (Mesa, also by the processor alone), Python for Proton's
 # script. It lies over system.img (src/kernel/lxfs.c), so only what is not in there, or is different, is in it. Nothing of Valve's is in it, nor Wine: Steam brings those itself.
-# From Ubuntu 24.04's packages, with their versions in linux/games-packages.txt; libwayland, for Wine 11, from Debian 13. Needs root, mmdebstrap, squashfs-tools and system.img.
+# From Ubuntu 24.04's packages, with their versions in linux/games-packages.txt; libwayland, for Wine 11, from Debian 13. Needs root, mmdebstrap, squashfs-tools and system.img,
+# and cargo, clang, libxcb1-dev and libxcb-cursor-dev for xwayland-satellite (https://github.com/Supreeeme/xwayland-satellite, MPL-2.0, unchanged): it gives each window of a program for X11 a window of its own in sildenOS.
 set -euo pipefail
 cd "$(dirname "$0")"; say() { printf '\e[33m==>\e[0m %s\n' "$*"; }
 [[ $EUID == 0 ]] || { echo "needs root"; exit 1; }; [[ -s system.img ]] || { echo "needs linux/system.img: tools/linux-image.sh"; exit 1; }
 W=$(mktemp -d "${TMPDIR:-/var/tmp}/silden-base.XXXXXX"); R=$W/root; trap '[[ $W == */silden-base.* ]] && rm -rf --one-file-system "$W"' EXIT
 export DEBIAN_FRONTEND=noninteractive; M=http://archive.ubuntu.com/ubuntu; eval "$(grep -E '^P\+?=' base.sh)"      # the same packages as in there, and:
-P+=,xwayland,xkb-data,x11-xkb-utils,libgl1,libglx-mesa0,libegl1,libegl-mesa0,libgles2,libgl1-mesa-dri,libgbm1,mesa-vulkan-drivers,libvulkan1,python3,libsdl2-2.0-0,libopenal1,libudev1,xz-utils,unzip,file,libcups2t64,libnss3,libgnutls30t64,libpulse0,libfreetype6,libfontconfig1,lsof,labwc,x11-utils
+P+=,xwayland,xkb-data,x11-xkb-utils,libgl1,libglx-mesa0,libegl1,libegl-mesa0,libgles2,libgl1-mesa-dri,libgbm1,mesa-vulkan-drivers,libvulkan1,python3,libsdl2-2.0-0,libopenal1,libudev1,xz-utils,unzip,file,libcups2t64,libnss3,libgnutls30t64,libpulse0,libfreetype6,libfontconfig1,lsof,libxcb-cursor0,x11-utils
 say "unpacking the packages"
 mmdebstrap --mode=root --variant=extract --extract-hook='ls "$1"/var/cache/apt/archives/*.deb | sed "s,.*/,,; s,%3a,:," > '"$PWD"'/games-packages.txt' --include=$P noble "$R" "deb $M noble main universe" "deb $M noble-updates main universe" "deb $M noble-security main universe" >"$W/log" 2>&1 || { tail -20 "$W/log"; exit 1; }
 # Wine 11 asks for a newer libwayland than Ubuntu 24.04 has (1.23). It needs nothing but the C library
@@ -17,6 +18,11 @@ d1607e1db1a7c5378a2e5c6ae7b20f64dc6acf134f953d84a7f5204b74339f33 libwayland-clie
 7c5c3429028b39b9432792db08cb218c43891df439ebc648b83ebee676a80ec5 libwayland-egl1_1.23.1-3_amd64.deb
 L
 rm -f "$R"/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.22.0 "$R"/usr/lib/x86_64-linux-gnu/libwayland-cursor.so.0.22.0 "$R"/usr/lib/x86_64-linux-gnu/libwayland-egl.so.1.22.0
+say "building xwayland-satellite"
+C=b07912ded57dfbddfc1621cfafddcf88b4912f07; mkdir "$W/s"; curl -fsSL -o "$W/s.tgz" "https://codeload.github.com/Supreeeme/xwayland-satellite/tar.gz/$C"; echo "929a38bfe7b76b5021badebd7d015e78404c1dc66cb677a9e6bced92e2e810f8  $W/s.tgz" | sha256sum -c --quiet
+tar xf "$W/s.tgz" -C "$W/s" --strip-components=1; chmod 755 "$W"; [[ -z ${SUDO_USER:-} ]] || chown -R "$SUDO_USER" "$W/s"      # not as root when somebody else has asked: cargo is theirs
+${SUDO_USER:+sudo -u "$SUDO_USER" -H} bash -c 'export PATH="$HOME/.cargo/bin:$PATH"; cd "$1" && cargo build --release --locked' - "$W/s" >"$W/log" 2>&1 || { tail -20 "$W/log"; exit 1; }
+install -Dm755 "$W/s/target/release/xwayland-satellite" "$R/usr/bin/xwayland-satellite"; strip "$R/usr/bin/xwayland-satellite"; echo "xwayland-satellite $C" >> games-packages.txt
 say "setting it up"
 unsquashfs -q -n -d "$W/base" system.img >/dev/null
 python3 - "$R" "$W/base" <<'P'

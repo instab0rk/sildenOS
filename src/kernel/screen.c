@@ -763,23 +763,25 @@ static void glyph(u32 *d, int w, const Cell *a, int y0) {
  * Its cells hold the sign CV; flush() takes their pixels from page_row(). Whatever is drawn on top of it with letters, such as
  * a menu, simply replaces the sign in its cells. */
 #define CV 0xFFFE
+#define NCV 18      /* three programs, and up to six windows of each (fox.h: VIEWS). Window v of program k is k + 3 * v */
+#define SIGN(k) ((k) < SEATS ? CV - (k) : 0xF8D0 + (k))
 #define SEATS 3                                                       /* CV is the page or Firefox; the signs below it belong to the other programs with windows of their own: CV - 1 Steam, CV - 2 Discord (seats, linux.c). All can be on the screen at once */
-static Rect cvrs[SEATS]; static int cv_ons[SEATS], cv_pic; u32 *seat_row(int k, int y); u32 *page_row(int y); u32 *pic_row(int y); void page_over(u32 *d, int x0, int y, int n);
+static Rect cvrs[NCV]; static int cv_ons[NCV], cv_pic; u32 *seat_row(int k, int y, int *w); u32 *page_row(int y); u32 *pic_row(int y); void page_over(u32 *d, int x0, int y, int n);
 #define cvr cvrs[0]
 #define cv_on cv_ons[0]
-static int seat_sign(int ch) { return ch <= CV - 1 && ch > CV - SEATS; }
+static int seat_sign(int ch) { return ch <= CV - 1 && ch > CV - SEATS ? CV - ch : ch >= 0xF8D0 + SEATS && ch < 0xF8D0 + NCV ? ch - 0xF8D0 : 0; }
 void canvas_set(Rect r) { cvr = r; cv_on = 1; cv_pic = 0; fill(r, CV, C_TEXT, C_BACK); }
 void canvas_pic(Rect r) { canvas_set(r); cv_pic = 1; }              /* a picture in FILES (preview.c), which is not a page: nothing in it can be clicked */
 int canvas_at(int x, int y) { return cv_on && !cv_pic && x >= cvr.x && x < cvr.x + cvr.w && y >= cvr.y && y < cvr.y + cvr.h && cell_at(x, y) == CV; }
-void canvas_seat(int k, Rect r) { if (!k) { canvas_set(r); return; } cvrs[k] = r; cv_ons[k] = 1; fill(r, CV - k, C_TEXT, C_BACK); }
-int canvas_seat_at(int k, int x, int y) { Rect r = cvrs[k]; if (!k) return canvas_at(x, y); return cv_ons[k] && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h && cell_at(x, y) == CV - k; }
+void canvas_seat(int k, Rect r) { if (!k) { canvas_set(r); return; } cvrs[k] = r; cv_ons[k] = 1; fill(r, SIGN(k), C_TEXT, C_BACK); }
+int canvas_seat_at(int k, int x, int y) { Rect r = cvrs[k]; if (!k) return canvas_at(x, y); return cv_ons[k] && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h && cell_at(x, y) == SIGN(k); }
 void canvas_seat_place(int k, int *x, int *y) { *x = cvrs[k].x * sys.fw; *y = cvrs[k].y * sys.fh; }
-int canvas_over(int x, int y) { int k; for (k = 0; k < SEATS; k++) if (canvas_seat_at(k, x, y)) return 1; return 0; }
+int canvas_over(int x, int y) { int k; for (k = 0; k < NCV; k++) if (canvas_seat_at(k, x, y)) return 1; return 0; }
 int canvas_shown(void) { int x, y; if (!cv_on || cv_pic) return 0; for (y = cvr.y; y < cvr.y + cvr.h; y += cvr.h > 1 ? cvr.h - 1 : 1) for (x = cvr.x; x < cvr.x + cvr.w; x += cvr.w > 1 ? cvr.w - 1 : 1) if (cell_at(x, y) == CV) return 1; return 0; }
 void canvas_place(int *x, int *y) { *x = cvr.x * sys.fw; *y = cvr.y * sys.fh; }                     /* its left upper corner, in the pixels of the grid */
 /* its rows y0 to y1 have new pixels */
 static void dirty_(int k, int y0, int y1) {
-    int x, y, sign = CV - k; Rect r; if (side_on && !in_other) { int i; in_other = 1; for (i = 0; i < nrest; i++) side_swap(i), dirty_(k, y0, y1), side_swap(i); in_other = 0; } if (!cv_ons[k] || !shown) return; r = cvrs[k];
+    int x, y, sign = SIGN(k); Rect r; if (side_on && !in_other) { int i; in_other = 1; for (i = 0; i < nrest; i++) side_swap(i), dirty_(k, y0, y1), side_swap(i); in_other = 0; } if (!cv_ons[k] || !shown) return; r = cvrs[k];
     for (y = r.y + y0 / sys.fh; y <= r.y + (y1 - 1) / sys.fh && y < r.y + r.h && y < sys.rows; y++) if (y >= 0) for (x = r.x; x < r.x + r.w && x < sys.cols; x++) if (scr[y * sys.cols + x].ch == sign) *(u32 *)(shown + y * sys.cols + x) = 0xffffffff; }
 void canvas_dirty(int y0, int y1) { dirty_(0, y0, y1); } void canvas_seat_dirty(int k, int y0, int y1) { dirty_(k, y0, y1); }
 /* ---- the wallpaper (wall.c), as large as the screen: behind the terminals, where a cell has the ordinary background ---- */
@@ -829,7 +831,7 @@ static void cells(u32 *d, int w, const Cell *a, int x, int n, int y, int y0) {
         }
         if (back && a[i].bg == C_BACK && a[i].ch != CV && !seat_sign(a[i].ch) && (how = tiles_wall(x + i, y))) { glyph_wall(d + i * fw, w, a + i, x + i, y, y0, how); j = i + 1; continue; }
         if (seat_sign(a[i].ch)) {
-            int s_ = CV - a[i].ch; for (j = i + 1; j < n && a[j].ch == a[i].ch; j++); for (r = 0; r < fh; r++) { int px_ = (x + i - cvrs[s_].x) * fw, k = (j - i) * fw; u32 *s = cv_ons[s_] && px_ >= 0 ? seat_row(s_, (y - cvrs[s_].y) * fh + r) : 0, *q = d + r * w + i * fw; if (s) { copy8(q, s + px_, k >> 1); if (k & 1) q[k - 1] = s[px_ + k - 1]; } else { int c = themes[cur].c[C_BACK]; while (k--) *q++ = c; } } continue;
+            int s_ = seat_sign(a[i].ch); for (j = i + 1; j < n && a[j].ch == a[i].ch; j++); for (r = 0; r < fh; r++) { int px_ = (x + i - cvrs[s_].x) * fw, k = (j - i) * fw; int wide = 0, m, c; u32 *s = cv_ons[s_] && px_ >= 0 ? seat_row(s_, (y - cvrs[s_].y) * fh + r, &wide) : 0, *q = d + r * w + i * fw; m = !s ? 0 : wide - px_ < k ? wide - px_ : k; if (m < 0) m = 0; if (m) { copy8(q, s + px_, m >> 1); if (m & 1) q[m - 1] = s[px_ + m - 1]; } for (c = themes[cur].c[C_BACK]; m < k; m++) q[m] = c; } continue;
         }
         if (a[i].ch != CV) { glyph(d + i * fw, w, a + i, y0); j = i + 1; continue; }
         for (j = i + 1; j < n && a[j].ch == CV; j++);
@@ -876,7 +878,7 @@ static void pane_show(void) {
 #ifdef BOOTMGR
 static void side_make(void) {} void side_end(void) {} static void keep_known(void) {}
 #else
-typedef struct { int lead, xres, yres, cols, rows, fw, fh, tab, fc; Rect view; Cell *scr, *shown; u32 *line; int ox, oy, bpr, mag; const u8 *font; char sa[sizeof sa], pr[sizeof pr]; Cell *pc; u32 *pmem; int pane; Rect cvrs[SEATS]; int cv_ons[SEATS], cv_pic, ax, ay, ak, aon; u32 *wall_px; int wall_w, wall_h, wall_n, wall_was; } Rest; static Rest rests[NDISP - 1]; static int nrest;
+typedef struct { int lead, xres, yres, cols, rows, fw, fh, tab, fc; Rect view; Cell *scr, *shown; u32 *line; int ox, oy, bpr, mag; const u8 *font; char sa[sizeof sa], pr[sizeof pr]; Cell *pc; u32 *pmem; int pane; Rect cvrs[NCV]; int cv_ons[NCV], cv_pic, ax, ay, ak, aon; u32 *wall_px; int wall_w, wall_h, wall_n, wall_was; } Rest; static Rest rests[NDISP - 1]; static int nrest;
 void hotspot_swap(int k), select_clear(void), tiles_swap(int k), tiles_apply(void), tiles_more(void), tiles_one(int keep), tiles_exchange(int k); int tiles_now(void); static int fc_now;
 static void sw(void *a, void *b, int n) { u8 *p = a, *q = b, t; if (!((n | (int)(u64)a | (int)(u64)b) & 3)) { u32 *x = a, *y = b, u; for (n >>= 2; n--; x++, y++) u = *x, *x = *y, *y = u; return; } while (n--) t = *p, *p++ = *q, *q++ = t; }
 static int slot_of(int k) { int i; for (i = 0; i < nrest; i++) if (rests[i].lead == k) return i; return -1; }
@@ -1090,7 +1092,7 @@ static void sl_mix(void *a, int row) {
         if (sl_dir > 0) sl_copy(o, p + k, slw - k), sl_copy(o + slw - k, q, k); else sl_copy(o, q + slw - k, k), sl_copy(o + k, p, slw - k); }
 }
 /* the grid as a picture. Firefox's rows come one after the other through a single buffer (vm_row), so they are for one thread only */
-static void sl_draw(u32 *to) { int y; if ((canvas_shown() && firefox_tab()) || cv_ons[1] || cv_ons[2]) for (y = 0; y < sys.rows; y++) sl_row(to, y); else { letters_ready(); parallel(sl_row, to, sys.rows); } }
+static void sl_draw(u32 *to) { int y, k, any = 0; for (k = 1; k < NCV; k++) any |= cv_ons[k]; if ((canvas_shown() && firefox_tab()) || any) for (y = 0; y < sys.rows; y++) sl_row(to, y); else { letters_ready(); parallel(sl_row, to, sys.rows); } }
 /* for shot.c: the whole grid as a picture, sys.cols * sys.fw wide; and one line of it */
 int screen_picture(u32 *to) { int w = slw; if (screen_hold || zp || !scr) return 0; slw = sys.cols * sys.fw; sl_draw(to); slw = w; return 1; }
 void screen_line(u32 *to, int y) { int w = sys.cols * sys.fw; cells(to, w, scr + y * sys.cols, 0, sys.cols, y, y * sys.fh); }

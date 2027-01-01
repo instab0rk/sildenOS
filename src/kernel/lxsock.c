@@ -185,17 +185,18 @@ i64 sk_call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e, u64 g) {
 
 /* ---- with the main core: keys, the picture, the clipboard ---- */
 #include "fox.h"
-FoxDesk fox_[DESKS]; static FoxPic pics[DESKS][2]; volatile int fox_lock; static u64 beat[DESKS]; static u32 *old_[DESKS][2]; int xchg_(volatile int *p, int v); void pause_(void); void kbd_keymap(char *o, int n);
+FoxDesk fox_[DESKS]; static FoxPic pics[DESKS][4]; static int npic[DESKS]; volatile int fox_lock; static u64 beat[DESKS]; int xchg_(volatile int *p, int v); void pause_(void); void kbd_keymap(char *o, int n); extern int card_mhz;
 #define FD (&fox_[wl_on])
 void wlx_copied(const char *mime, const void *d, u32 n) { FoxClip *o = &FD->out; u8 *p; if (o->n || !(p = malloc(n + 1))) return; memcpy(p, d, n); p[n] = 0; snprintf(o->mime, sizeof o->mime, "%s", mime); o->d = p; o->n = n; lx_work++; }
-static void show(void) { FoxPic *q = pics[wl_on], *p = FD->pic == q ? q + 1 : q; p->px = wl_pic; p->w = wl_w; p->h = wl_h; FD->pic = p; }
-/* the old picture stays a while when the size changes: the main core may be reading it */
-extern int card_mhz; static void size_(int w, int h) { u32 *o = wl_pic, *k = malloc((size_t)wl_w * wl_h * 4), **old = old_[wl_on]; int ow = wl_w, oh = wl_h; FoxPic *q = pics[wl_on]; if (!k || (w == wl_w && h == wl_h)) { free(k); return; } memcpy(k, o, (size_t)ow * oh * 4); q[0].px = q[1].px = k; q[0].w = q[1].w = ow; q[0].h = q[1].h = oh; free(old[1]); old[1] = old[0]; old[0] = k; wl_rate(card_mhz); wl_resize(w, h); show(); }
+/* The main core reads the picture while it changes its size, or a window comes or goes. So the old one stays for half a second, and where the windows are in it is said together with it */
+static struct { u32 *p; u64 at; } olds[32]; static void olds_go(u64 now) { int i; for (i = 0; i < 32; i++) if (olds[i].p && now >= olds[i].at) free(olds[i].p), olds[i].p = 0; }
+void wlx_old(u32 *p) { int i, k = 0; u64 t = now_ns(); olds_go(t); for (i = 0; i < 32; i++) { if (!olds[i].p) { k = i; break; } if (olds[i].at < olds[k].at) k = i; } free(olds[k].p); olds[k].p = p; olds[k].at = t + 500000000; }
+static void show(void) { FoxPic *p; int i, same = 1; if ((p = FD->pic) && p->px == wl_pic) { for (i = 0; i < WL_VIEWS; i++) same &= p->v[i].on == wl_views[wl_on][i].on; if (same) return; } p = &pics[wl_on][++npic[wl_on] & 3]; p->px = wl_pic; p->w = wl_w; p->h = wl_h; for (i = 0; i < WL_VIEWS; i++) { WlView *v = &wl_views[wl_on][i]; p->v[i].on = v->on; p->v[i].y = v->y; p->v[i].w = v->w; p->v[i].h = v->h; } FD->pic = p; lx_work++; }
 /* somebody wants pictures there: from now on programs can connect */
-char *kbd_keymap_all(int norwegian); int kbd_layout_no(void); static void desk_up(void) { char km[300], *all = 0; if (wl_up[wl_on] || !FD->w) return; kbd_keymap(km, sizeof km); if (wl_on) all = kbd_keymap_all(kbd_layout_no()); wl_start(FD->w, FD->h, card_mhz, all ? all : km); free(all); wl_up[wl_on] = 1; show(); FD->er = FD->ew; }
+char *kbd_keymap_all(int norwegian); int kbd_layout_no(void); static void desk_up(void) { char km[300], *all = 0; if (wl_up[wl_on] || !FD->w) return; kbd_keymap(km, sizeof km); if (wl_on) all = kbd_keymap_all(kbd_layout_no()); wl_start(FD->w, FD->h, card_mhz, all ? all : km); wl_screen(FD->sw, FD->sh); free(all); wl_up[wl_on] = 1; show(); FD->er = FD->ew; }
 void sk_start(void) { int d; memset(wl_up, 0, sizeof wl_up); if (lx_sock("/run/user/1000/wayland-0", &wl_no)) wl_no = 0; if (wl_no) for (d = 0; d < DESKS; d++) wl_use(d), desk_up(); wl_use(0); }
 void sk_end(void) { int i; for (i = 0; i < 32; i++) if (wls[i].c) { wl_gone(wls[i].c); wls[i].c = 0; chan_put(wls[i].in, 1); chan_put(wls[i].out, 0); } for (i = 0; i < DESKS; i++) fox_[i].pic = 0, fox_[i].windows = 0; wl_stop(); memset(wl_up, 0, sizeof wl_up); for (i = 0; i < NNET; i++) if (nets[i]) nets[i]->want = W_CLOSE; named = 0; }
-static void event(FoxEv *v) { switch (v->what) { case FE_KEY: wl_key(v->a, v->b); break; case FE_MOVE: wl_motion(v->a, v->b); break; case FE_BUTTON: wl_button(v->a, v->b); break; case FE_WHEEL: wl_wheel(0, v->a, v->b); break; case FE_FINGER: wl_finger(v->a, v->b, v->c, v->d); break; case FE_FOCUS: wl_focus(v->a); break; case FE_LEAVE: wl_leave(); break; case FE_SIZE: size_(v->a, v->b); break; case FE_CLOSE: wl_close_top(); break; case FE_CLIP: { FoxClip *c = &FD->in; if (c->n) wl_copy(c->mime, c->d, c->n), free(c->d), c->d = 0, c->n = 0; break; } } }
+static void event(FoxEv *v) { switch (v->what) { case FE_KEY: wl_key(v->a, v->b); break; case FE_MOVE: wl_motion(v->a, v->b); break; case FE_BUTTON: wl_button(v->a, v->b); break; case FE_WHEEL: wl_wheel(0, v->a, v->b); break; case FE_FINGER: wl_finger(v->a, v->b, v->c, v->d); break; case FE_FOCUS: wl_focus(v->a); break; case FE_LEAVE: wl_leave(); break; case FE_SIZE: wl_rate(card_mhz); wl_resize(v->c, v->a, v->b); break; case FE_CLOSE: wl_close_top(v->a); break; case FE_FRONT: wl_front(v->a); break; case FE_FIRST: wl_first(v->a); break; case FE_CLIP: { FoxClip *c = &FD->in; if (c->n) wl_copy(c->mime, c->d, c->n), free(c->d), c->d = 0, c->n = 0; break; } } }
 /* how evenly the pictures come, for "browser report" (all under the lock but fm_shown): how long after the one before, how long Firefox needs from the moment it may draw, and how long until it is on the screen */
 static u32 fm_n, fm_gap[6], fm_ndraw; static u64 fm_last, fm_long, fm_ask, fm_draw, fm_drawtop; volatile u64 fm_at; volatile u32 fm_shows; volatile u64 fm_show, fm_showtop;
 static void fm_news(void) { u64 t = now_ns(), g = (t - fm_last) / 1000000; if (fm_last && g < 1000) { fm_gap[g < 12 ? 0 : g < 21 ? 1 : g < 29 ? 2 : g < 45 ? 3 : g < 70 ? 4 : 5]++; if (t - fm_last > fm_long) fm_long = t - fm_last; } fm_last = t; fm_n++; if (fm_ask) { g = t - fm_ask; fm_ask = 0; if (g < 1000000000) { fm_draw += g; fm_ndraw++; if (g > fm_drawtop) fm_drawtop = g; } } if (!fm_at) fm_at = t; }
@@ -209,11 +210,12 @@ void sk_chores(u64 now, u64 *next) { static int in; if (in) { u64 t = now + 1000
 static void sk_chores_(u64 now, u64 *next) {
     static u32 seen; extern u32 lx_gen(void); int y0, y1, any = 0, d; const char *t; nl_news(); if (!wl_no) return;
     for (d = 0; d < DESKS; d++) { wl_use(d); desk_up(); if (wl_up[d]) while (FD->er != FD->ew) { event(&FD->ev[FD->er % FOXEV]); FD->er++; any = 1; } } if (lx_gen() != seen || any) { wl_pump(); seen = lx_gen(); }
-    for (d = 0; d < DESKS; d++) {
-        FoxDesk *f = &fox_[d]; if (!wl_up[d]) continue; wl_use(d);
+    olds_go(now); for (d = 0; d < DESKS; d++) {
+        FoxDesk *f = &fox_[d]; int i; if (!wl_up[d]) continue; wl_use(d); show();
         if (now >= beat[d]) { u64 per = (u64)(f->every > 0 ? f->every : 16667) * 1000; beat[d] = now - beat[d] < per ? beat[d] + per : now + per; if (wl_tick()) { if (!d && !fm_ask) fm_ask = now_ns(); wl_pump(); wl_use(d); seen = lx_gen(); } } if (f->windows != wl_windows()) f->windows = wl_windows(), lx_work++; if (f->windows && (!*next || beat[d] < *next)) *next = beat[d];
         if (strcmp(t = wl_title(), f->title)) { while (xchg_(&fox_lock, 1)) pause_(); snprintf(f->title, sizeof f->title, "%s", t); f->titles++; xchg_(&fox_lock, 0); lx_work++; }
-        if (wl_news(&y0, &y1)) { while (xchg_(&fox_lock, 1)) pause_(); if (f->y0 >= f->y1) f->y0 = y0, f->y1 = y1; else { if (y0 < f->y0) f->y0 = y0; if (y1 > f->y1) f->y1 = y1; } f->drawn++; if (!d) fm_news(); xchg_(&fox_lock, 0); lx_work++; }
+        for (i = 0; i < WL_VIEWS; i++) if (strcmp(wl_views[d][i].title, f->names[i])) { while (xchg_(&fox_lock, 1)) pause_(); snprintf(f->names[i], 80, "%s", wl_views[d][i].title); f->titles++; xchg_(&fox_lock, 0); lx_work++; }
+        show(); if (wl_news(&y0, &y1)) { while (xchg_(&fox_lock, 1)) pause_(); if (f->y0 >= f->y1) f->y0 = y0, f->y1 = y1; else { if (y0 < f->y0) f->y0 = y0; if (y1 > f->y1) f->y1 = y1; } f->drawn++; if (!d) fm_news(); xchg_(&fox_lock, 0); lx_work++; }
     }
     wl_use(0);
 }

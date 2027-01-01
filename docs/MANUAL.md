@@ -606,13 +606,13 @@ Steam runs as Firefox and Discord do: Valve's own client, directly on sildenOS, 
 | `steam remove` | deletes it, its games and its sign-in (`/home/.games/steam`) |
 | `steam install nvidia` | NVIDIA's own files for the graphics card, see below |
 
-The first start takes a few minutes, and Steam's window closes and opens again on the way.
+The first start takes a few minutes, and Steam's window closes and opens again on the way. Its friends list, the news and everything else that it opens are windows of their own, see [Windows](#windows-of-programs).
 
 **This is new.** What was tried is the client up to its window for signing in, and small Windows programs with Wine (32 and 64 bits, Direct3D 11 and 12), not a game out of Steam's library. Everything is drawn by the processor so far: light games may work, large ones are too slow.
 Programs of Linux with 32 bits do not run, and neither do games whose copy protection or cheat protection needs more of Linux than there is; nothing is done to get around these. Games on a Windows drive (`drives add`) are not seen here yet.
 
-How it works: `lx.c` and `lxipc.c` answer the client's calls to Linux, `wl.c` has a desk of its own for it (number 2), and between `wl.c` and the client, which knows only X11, are labwc and Xwayland from `games.img`. The client asks for a container, which needs
-namespaces; it is told that it is in one already, and gets Valve's own libraries straight from its folder. It sees `/home/.games` and nothing else of `/home`, and neither the processes of Firefox and Discord nor their shared memory. Tests: `tests/host/apart_test.sh` for that, `tests/vm/steamdirect.py`, `tests/linux/ipc.c`, `fifo.c`, `seg32.c`, and all of it at once with `tests/host/lx_host`.
+How it works: `lx.c` and `lxipc.c` answer the client's calls to Linux, `wl.c` has a desk of its own for it (number 2), and between `wl.c` and the client, which knows only X11, are [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) and Xwayland from `games.img`: the first makes a window of its own out of each window for X11. The client asks for a container, which needs
+namespaces; it is told that it is in one already, and gets Valve's own libraries straight from its folder. It sees `/home/.games` and nothing else of `/home`, and neither the processes of Firefox and Discord nor their shared memory. Tests: `tests/host/apart_test.sh` for that, `tests/vm/steamdirect.py`, `tests/vm/programwindows.py`, `tests/linux/ipc.c`, `fifo.c`, `seg32.c`, and all of it at once with `tests/host/lx_host`.
 
 ### The old Steam in a virtual PC
 
@@ -1132,7 +1132,14 @@ The one with the bright frame has the keys. There are nine workspaces, and the t
 
 A tile is at least 30 characters wide and 6 lines high. When there is no room for one more, it opens on another workspace, and the last line says which. A program that is open already is
 not opened twice: the keys go to it, wherever it is. `windows` lists what is on every workspace. The widths and heights hold until the number of windows changes, and come back after sleep like
-everything else. LIVE STATS at the right are there while a program is alone. All of it is `src/kernel/tiles.c`; tests: `tests/vm/tiles.py`, `tests/vm/workspaces.py`, `tests/vm/desktop.py`. Other keys for them: `config`.
+everything else.
+
+<a id="windows-of-programs"></a>**Firefox, Steam and Discord** can have several windows, and each is one of sildenOS' own. The first is called `WEB`, `STEAM` or `DISCORD`, the others `STEAM 2` and so on in `windows` and in the log; the frame shows what the window calls itself. A new one comes
+beside the first one of its program, and gets the keys when that had them. Start+Q closes the one with the keys; when it is the last one, the program goes on out of sight. When the first one is closed, another takes its place. Up to six have a
+place of their own, and further ones come on top in the first. What belongs to a window, such as a question or a menu, is drawn in that window. How: `wl.c` puts all windows of a program together to one picture, one below the other, and each
+tile shows its part of it (`WlView` in `wl.h`, `linux.c`, `tiles_put` in `tiles.c`). Tests: `tests/vm/programwindows.py`, `tests/host/wl_fuzz.c`.
+
+LIVE STATS at the right are there while a program is alone. All of it is `src/kernel/tiles.c`; tests: `tests/vm/tiles.py`, `tests/vm/workspaces.py`, `tests/vm/desktop.py`. Other keys for them: `config`.
 
 **Search** (`src/live/search.wren`): type parts of a name, in any order; words may also be in the path (`holiday list`). Arrow keys choose, Enter opens, Esc closes.
 Programs and places come first, then `/home`, then `/src`. The list of files is made anew in the background each time the window opens. Text opens
@@ -1400,5 +1407,5 @@ servers), `tests/host/inflate_test.py`, `tests/host/cookie_test.c`, `tests/host/
 
 ## Licences
 
-Included: the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/vendor/js/LICENSE`), MicroPython (MIT, `src/vendor/micropython/LICENSE`; in it re1.5, BSD-3-Clause, `lib/re1.5/LICENSE`, and Brad Conte's SHA-256, public domain), Lua (MIT, `src/vendor/lua/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/vendor/js/libm/LICENSE.md`), JetBrains Mono (SIL OFL, `assets/fonts/LICENSE-JetBrainsMono.txt`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `assets/fonts/`, stb_image and stb_truetype (public domain), minimp3 (CC0), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `assets/fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/vendor/tcc/COPYING`), BearSSL (MIT, `src/vendor/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/vendor/wren/LICENSE.txt`), LAI (MIT, `src/vendor/lai/LICENSE.txt`), code ported from Linux mt76
+Included: xwayland-satellite (MPL 2.0, unchanged, in `games.img`; `linux/games.sh` says which version and where its source is), the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/vendor/js/LICENSE`), MicroPython (MIT, `src/vendor/micropython/LICENSE`; in it re1.5, BSD-3-Clause, `lib/re1.5/LICENSE`, and Brad Conte's SHA-256, public domain), Lua (MIT, `src/vendor/lua/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/vendor/js/libm/LICENSE.md`), JetBrains Mono (SIL OFL, `assets/fonts/LICENSE-JetBrainsMono.txt`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `assets/fonts/`, stb_image and stb_truetype (public domain), minimp3 (CC0), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `assets/fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/vendor/tcc/COPYING`), BearSSL (MIT, `src/vendor/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/vendor/wren/LICENSE.txt`), LAI (MIT, `src/vendor/lai/LICENSE.txt`), code ported from Linux mt76
 (BSD-3-Clause-Clear, MediaTek Inc.), loading the Bluetooth chip's program follows btmtk (ISC, MediaTek Inc.) and the MediaTek MT7961 and MT7902 firmware for Wi-Fi and Bluetooth (`assets/firmware/mediatek/LICENSE-mediatek.txt`).

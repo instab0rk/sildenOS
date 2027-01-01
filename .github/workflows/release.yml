@@ -22,7 +22,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc mtools xorriso gdisk mmdebstrap squashfs-tools qemu-system-x86 ovmf
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc mtools xorriso gdisk mmdebstrap squashfs-tools qemu-system-x86 ovmf clang libxcb1-dev libxcb-cursor-dev
       - name: Linux for Firefox
         run: tools/linux-image.sh
       - name: Build

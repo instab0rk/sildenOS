@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Steam without a virtual machine (steam: src/kernel/linux.c, fox.c, linux/games.sh): installed from a server here that has Valve's list and its first two parts, then Steam's own window about its
-update, through labwc and Xwayland. The virtual PC has no internet, so that Steam's servers are not reached: the rest is seen with tests/host/lx_host. Needs linux/games.img, and much time.
+update, through xwayland-satellite and Xwayland. The virtual PC has no internet, so that Steam's servers are not reached: the rest is seen with tests/host/lx_host. Needs linux/games.img, and much time.
    tests/vm/steamdirect.py <folder>        with steam_client_steamrt64 and the two files steam_steamrt_steamrt64.zip.*, sdl3_steamrt_steamrt64.zip.* from Valve, which are never put into the repository"""
 import functools, hashlib, http.server, re, shutil, sys, threading
 folder = sys.argv.pop(1)

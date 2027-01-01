@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # linux/system.img, linux/tools.img, linux/steam.img and linux/games.img are too large for the repository. This gets them: from the last release when they are made of the same things, otherwise they are built
-# (linux/base.sh, linux/tools.sh, linux/steam.sh, linux/games.sh; needs root, mmdebstrap and squashfs-tools).
+# (linux/base.sh, linux/tools.sh, linux/steam.sh, linux/games.sh; needs root, mmdebstrap and squashfs-tools; the last one also cargo, clang, libxcb1-dev and libxcb-cursor-dev).
 set -euo pipefail
 cd "$(dirname "$0")/.."; U=${1:-https://github.com/instab0rk/sildenOS/releases}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; curl -fsSL --retry 3 -o "$T/u" "$U/latest/download/update.txt" || : > "$T/u"; v=$(sed -n 's/^version=//p' "$T/u")

@@ -132,7 +132,7 @@ static void y_sleep(WrenVM *vm) { sleep_ms(NUM(1)); } static void y_intr(WrenVM 
 int firefox_tab(void); static void y_firefox(WrenVM *vm) { ret_bool(vm, firefox_tab()); }
 static void y_tab(WrenVM *vm) { ret_str(vm, sys.tabs[sys.tab].name); }
 static void y_tiles(WrenVM *vm) { ret_num(vm, tiles_count()); } static void y_space(WrenVM *vm) { ret_num(vm, tiles_state(NUM(1) - 1)); }
-static void y_tabs(WrenVM *vm) { const char *n[12]; int i; for (i = 0; i < sys.ntabs; i++) n[i] = sys.tabs[i].name; ret_list_str(vm, n, sys.ntabs); }
+static void y_tabs(WrenVM *vm) { const char *n[28]; int i; for (i = 0; i < sys.ntabs; i++) n[i] = sys.tabs[i].name; ret_list_str(vm, n, sys.ntabs); }
 static void y_gotab(WrenVM *vm) { go_tab(STR(1)); } static void y_edit(WrenVM *vm) { ret_bool(vm, open_in_editor(STR(1))); }
 static void y_themes(WrenVM *vm) { const char *n[40]; int i, k = theme_count(); for (i = 0; i < k && i < 40; i++) n[i] = theme_name(i); ret_list_str(vm, n, i); }
 static void y_settheme(WrenVM *vm) { int ok = set_theme(STR(1)); if (ok) settings_save(); ret_bool(vm, ok); }

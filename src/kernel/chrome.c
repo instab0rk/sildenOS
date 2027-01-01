@@ -1,5 +1,6 @@
 /* The built-in interface: used in safe mode, and whenever /src/live/ui.wren is missing or stops with an error. */
 #include "silden.h"
+const char *linux_window(const char *tab, int most);
 extern char user_name[]; extern int notify_new;
 
 static void bar(int x, int y, int w, int pct) {
@@ -61,7 +62,7 @@ static void chrome(void) {
       for (i = 0; x && i < 9; i++) if (tiles_state(i) > 0 && x < at - 4) { text(x, 0, tiles_state(i) == 2 ? C_BACK : C_TEXT, tiles_state(i) == 2 ? C_HI : C_NODE, " %d ", i + 1); hotspot(rect(x, 0, 3, 1), K_SPACE1 + i); x += 3; }
       if (x > 24 + (int)strlen(user_name)) ; else text(1, 0, C_TEXT, C_NODE, "%.*s", x - 2 > 0 ? x - 2 : 0, user_name); }
     r = rect(0, 1, W - side, H - 2);
-    if (s->tab && !many) box(r, C_LINE, C_BACK, s->tabs[s->tab].name), s->view = rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+    if (s->tab && !many) box(r, C_LINE, C_BACK, linux_window(s->tabs[s->tab].name, r.w - 6)), s->view = rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
     else s->view = r;                                              /* the desktop: every terminal draws its own frame (term.c) */
     if (side && !s->tabs[s->tab].panel) stats(rect(W - side, 1, side, H - 2));
     fill(rect(0, H - 1, W, 1), ' ', C_TEXT, C_NODE);
