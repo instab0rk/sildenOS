@@ -16,5 +16,8 @@ for s in S:
         at[w - base] = t == 1
 last = 0; r = bytearray()
 for w in sorted(at): d = w - last; last = w; r += struct.pack('<I', d * 2 + at[w])
-raw = bytes(img) + bytes(-len(img) % 4) + bytes(r); z = subprocess.run(['zstd', '-19', '--ultra', '--long=27', '-T0', '--no-check', '-c'], input=raw, capture_output=True, check=True).stdout if len(sys.argv) < 4 else subprocess.run(['zstd', '-3', '--no-check', '-c'], input=raw, capture_output=True, check=True).stdout
+raw = bytes(img) + bytes(-len(img) % 4) + bytes(r); quick = len(sys.argv) > 3
+try:                                                                          # Python 3.14 brings it along; otherwise the program zstd
+    from compression import zstd; P = zstd.CompressionParameter; z = zstd.compress(raw, options={P.compression_level: 3} if quick else {P.compression_level: 19, P.enable_long_distance_matching: 1, P.window_log: 27})
+except ImportError: z = subprocess.run(['zstd', '-3', '--no-check', '-c'] if quick else ['zstd', '-19', '--ultra', '--long=27', '-T0', '--no-check', '-c'], input=raw, capture_output=True, check=True).stdout
 open(sys.argv[2], 'wb').write(b'SNV1' + struct.pack('<IIIIII', base, len(img) + -len(img) % 4, (end - base + 4095) & ~4095, len(at), entry - base, len(raw)) + z); print(f'{sys.argv[2]}: {len(z) >> 10} KB, {end - base >> 10} KB in memory, {len(at)} places to correct')
