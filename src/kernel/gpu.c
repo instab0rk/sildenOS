@@ -25,8 +25,13 @@ int gpu_fault(const char *n) { return gpu_on() && !strcmp(how_, n); }          /
 int gpu_left(void) { return gpu_on() && S.loaded && !S.released; }             /* the driver was on the card, and nobody has said that it let go */
 int gpu_dirty(void) { return spoiled || nv_card() || ((G.real || really) && gpu_on() && gpu_left()); }      /* for the end of the PC (cpu.c): only without electricity does the card begin anew */
 int gpu_bar(char *o, int n) {                                     /* for the top bar; what colour, or 0: nothing to show */
-    if (G.state == OFF) return 0; if (G.state == ALONE) snprintf(o, n, "GPU  no values"); else if (G.state == REFUSED || !G.n) snprintf(o, n, "GPU  ..."); else snprintf(o, n, "GPU %d\xc2\xb0""C %d%% %dW", G.t, G.f, G.p);
+    if (G.state == OFF) { int t = gpu_temp(); if (t < 0) return 0; snprintf(o, n, "GPU %2d\xc2\xb0""C", t); return t >= 88 ? C_BAD : t >= 80 ? C_GW : C_TEXT; } if (G.state == ALONE) snprintf(o, n, "GPU  no values"); else if (G.state == REFUSED || !G.n) snprintf(o, n, "GPU  ..."); else snprintf(o, n, "GPU %d\xc2\xb0""C %d%% %dW", G.t, G.f, G.p);
     return G.state >= ENDING || G.t >= G.limit ? C_BAD : G.t >= G.limit - 8 ? C_GW : C_TEXT; }
+int nv_kind(void), nv_facts(char *o, int n);
+/* for SILDSCOPE: the name, and degrees, watts, percent at work, percent of the fan, -1: not known. 0: there is no NVIDIA card */
+int gpu_facts(char *o, int n, int *v) {
+    int i; for (i = 0; i < 4; i++) v[i] = -1; if (sys.safemode || sys.installer) return 0; snprintf(o, n, "NVIDIA"); if (G.state != OFF) { if (G.name[0]) snprintf(o, n, "%s", G.name); if (G.n && G.state != ALONE && G.state != REFUSED) v[0] = G.t, v[1] = G.p, v[2] = G.use, v[3] = G.f; return 1; }
+    if (!nv_kind()) return 0; v[0] = gpu_temp(); v[1] = nv_facts(o, n); return 1; }
 int nv_held(void); void nv_beat(void); int gpu_busy(void) {
     if (nv_held()) { printf("The graphics card is in use just now. First: " T_HI "gpu native screens off" T_TEXT "\n"); return 1; } if (!gpu_on()) return 0; if (G.state == ALONE) { int left = 30 - (int)((ticks_ms() - G.at) / 1000); if (left < 1) left = 1; if (G.real || really) printf(T_BAD "The PC is switched off in %d seconds." T_TEXT " " T_HI "gpu stay" T_TEXT " stops that.\n", left); else printf("The last test still counts down: %d seconds. Try again then.\n", left); return 1; }
     printf("The graphics card is in use just now. Close Steam first: " T_HI "steam close" T_TEXT "\n"); return 1; }      /* before something that keeps the main core busy for minutes */

@@ -34,6 +34,7 @@ kernel/lxfs.c
 kernel/gamelib.c
 kernel/lx.c
 kernel/claude.c
+kernel/ask.c
 kernel/lxsock.c
 kernel/lxwatch.c
 kernel/lxipc.c
@@ -68,6 +69,8 @@ kernel/inflate.c
 kernel/cookies.c
 kernel/http.c
 kernel/preview.c
+kernel/termpic.c
+kernel/hello.c
 kernel/page.c
 web/dom.c
 web/css.c

@@ -1,4 +1,4 @@
-// The sildenOS interface: top bar, LIVE_STATS and the status line. The first tab is the desktop: only terminals, as tiles.
+// The sildenOS interface: top bar, with what sildenOS has to say in it, and LIVE_STATS. The first tab is the desktop: only terminals, as tiles.
 // The search window (Start+Space) comes on top of it: search.wren.
 // Save this file and the screen changes at once. If it stops with an error, the built-in one takes over.
 import "silden" for Screen, Sys, Color, Rect, Text, Tabs, Interface, Keys
@@ -31,7 +31,7 @@ class UI {
     }
     var heat = Sys.temperature                           // null without a sensor
     if (heat != null) part(5, heat >= 90 ? Color.bad : (heat >= 70 ? Color.gw : Color.text), Text.right("%(heat)", 3) + "°C", "heat")
-    var card = Sys.card                                  // null, or an NVIDIA card is in use for Steam (gpu.c): how hot, 0 to 2, and temperature, fan and power
+    var card = Sys.card                                  // null, or the NVIDIA card: how hot, 0 to 2, and its temperature (gpu.c); while Steam has it, fan and power too
     if (card != null) part(card[1].count, [Color.text, Color.gw, Color.bad][card[0]], card[1], "heat")
     if (cols >= 110) {
       var mem = Sys.memTotal > 0 ? (Sys.memUsed * 100 / Sys.memTotal).floor : 0
@@ -47,6 +47,11 @@ class UI {
     if (mic > 0) part(3, mic == 1 ? Color.bad : Color.gw, "MIC", "quick")
     var test = Sys.testLink                              // another PC may use this one (testlink.c): 1 on, 2 it does so now
     if (test > 0) part(9, test == 2 ? Color.hi : Color.gw, "TEST LINK", "network")
+    var claude = Fiber.new { Sys.claudeActive }.try()    // Claude Code is at work; in the color of its message box. try: a kernel before 2.25 does not know it
+    if (claude is Num && claude > 0) {
+      var words = cols < 110 ? "Claude" : "Claude active - " + ["local", "remote", "local, remote"][claude - 1]
+      part(words.count, Color.gw, words, "bar")
+    }
     var link = Sys.link
     var name = Text.cut(link[1], cols < 110 ? 14 : 30)
     var bars = link[2] >= 0                              // Wi-Fi: how strong the signal is
@@ -54,10 +59,11 @@ class UI {
     if (bars) {
       for (i in 0..3) Screen.put(_end + name.count + 1 + i, 0, "▂▄▆▇"[i * 3], link[2] > i * 25 ? Color.ok : Color.line, Color.node)
     }
+    var x = 0                                            // where the free part of the bar begins; 0: there is none
     if (_end > 24 + Sys.user.count) {                    // a small screen has only room for the name
       Screen.text(1, 0, Color.hi, Color.node, "sildenOS " + Color.ink(Color.sub) + "//" + Color.ink(Color.text) + " %(Sys.user)@sildenOS")
       // the workspaces that are in use; a click goes there
-      var x = 23 + Sys.user.count
+      x = 23 + Sys.user.count
       for (i in 1..9) {
         var state = Sys.workspace(i)
         if (state > 0 && x < _end - 4) {
@@ -70,20 +76,25 @@ class UI {
       Screen.text(1, 0, Color.text, Color.node, Text.cut(Sys.user, (_end - 2).max(1)))
     }
 
+    // what sildenOS has to say: between the workspaces and the rest. What is new and too long for that covers the name and the workspaces for some seconds
+    var said = Sys.statusText
+    var age = Sys.statusAge
+    var warns = Sys.statusColor == Color.bad || Sys.statusColor == Color.gw
+    if (said != "" && said != "Ready" && age < (warns ? 60000 : 12000)) {
+      var from = x > 0 ? x + 1 : 1
+      if (_end - 4 - from < said.count && age < 8000) from = 1
+      var room = _end - 4 - from
+      if (room > 7) {
+        Screen.fill(from, 0, room, 1, " ", Color.text, Color.node)
+        Screen.text(from, 0, Sys.statusColor, Color.node, Text.cut(said, room))
+      }
+    }
+
     // the frame the active tab draws in
-    var main = Rect.new(0, 1, cols - side, rows - 2)
+    var main = Rect.new(0, 1, cols - side, rows - 1)
     if (!desktop) Screen.box(main, Color.line, active)
     Screen.view = desktop ? main : main.inner            // on the desktop every terminal has a frame of its own
-    if (side > 0 && Tabs.panel == 0) stats(Rect.new(cols - side, 1, side, rows - 2))   // a program may have something of its own there
-
-    // status line with a blinking cursor
-    Screen.fill(0, rows - 1, cols, 1, " ", Color.text, Color.node)
-    var last = Screen.text(1, rows - 1, Sys.statusColor, Color.node, Text.cut(Sys.statusText, cols - 72))
-    if (Sys.cursorShown) Screen.put(last + 1, rows - 1, "_", Color.text, Color.node)
-    var hint = Fn.new {|name, what| Keys.of(name) == "none" ? "" : "%(Keys.of(name)) %(what)" }
-    var keys = (desktop ? [hint.call("search", "search"), hint.call("terminal", "new terminal"), hint.call("close", "close"), hint.call("shortcuts", "keys")] : [hint.call("search", "search"), hint.call("desktop", "terminals"), hint.call("close", "close"), hint.call("shortcuts", "keys")]).where {|k| k != "" }.join("  ")
-    Screen.text(cols - 1 - keys.count, rows - 1, Color.sub, Color.node, keys)
-    Screen.hotspot(cols - 1 - keys.count, rows - 1, 18, 1, "search")    // a click does the same as the keys
+    if (side > 0 && Tabs.panel == 0) stats(Rect.new(cols - side, 1, side, rows - 1))   // a program may have something of its own there
   }
 
   // one part of the top bar, w wide, to the left of the one before

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Going from one workspace to another: Start+Ctrl+Shift+arrows, the keys for keyboards without Start, the numbers in the top bar; the pictures slide. What is on them: tiles.py."""
+"""Going from one workspace to another: Start+Ctrl+Alt+arrows, the keys for keyboards without Start, the numbers in the top bar; the pictures slide. What is on them: tiles.py."""
 import re, sys
 from PIL import Image, ImageChops
 from vm import *
@@ -8,10 +8,10 @@ def ok(s): print('  ok  ', s, flush=True)
 v = VM('usb', '--full', '--kbd', 'ps2', '--mouse', 'usb'); v.wait('READY', 120); v.wait('$ '); v.run('keymap us', '$ ')
 clean = lambda s: re.sub('\x01.', '', s)
 def go(*k): m = len(v.text()); v.key(*k); time.sleep(.6); return ''.join(re.findall(r'workspace: (\d)', clean(v.text()[m:]))[-1:])
-S = ('meta_l', 'ctrl', 'shift')
+S = ('meta_l', 'ctrl', 'alt')
 assert go(*S, 'right') == '2' and go(*S, 'right') == '1' and go(*S, 'left') == '2'; v.shot('ws_empty'); ok('one in use and an empty one')
 v.key('f2'); time.sleep(.5); assert [go(*S, 'right') for _ in range(3)] == ['3', '1', '2']; ok('a program there: one more')
-assert [go('ctrl', 'pgdn'), go('ctrl', 'pgdn'), go('ctrl', 'pgup'), go('ctrl', 'shift', 'right'), go('ctrl', 'shift', 'left')] == ['3', '1', '3', '1', '3']; ok('without the Start key')
+assert [go('ctrl', 'pgdn'), go('ctrl', 'pgdn'), go('ctrl', 'pgup')] == ['3', '1', '3']; ok('without the Start key')
 assert [go(*S, 'down'), go(*S, 'up'), go('meta_l', '7'), go('meta_l', '1')] == ['1', '3', '7', '1']; ok('up and down, and by number')
 m = len(v.text()); v.run('video', 'video fast'); t = clean(v.text()[m:]); n = re.search(r'workspaces +(\d+) pictures, ([\d.]+) ms', t); assert n and int(n[1]) >= 2, t; print(n[0]); ok('the pictures slide')
 def pic(n): v.shot(n); return Image.open(B/f'{n}.png').convert('RGB').crop((0, 20, 1920, 1060))

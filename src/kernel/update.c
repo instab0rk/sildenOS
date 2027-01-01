@@ -117,6 +117,7 @@ static int install(const char *file) {                                          
     for (n = R.pack.size, k = 0; k < IMAGES; k++) if (new_[k]) { if (!image_get(k, n, all, why)) goto no; n += img_size(k); }
 here:
     /* from here on things change */
+    { void ask_settle(void); ask_settle(); }
     printf("  checked. Writing it ...\n"); flush(); if ((new_[0] || new_[1] || new_[2] || new_[4]) && web_running()) { web_goodbye(); web_halt(); } (*nobreak)++; sys.safemode = 0;
     n = snap_list(&l); for (i = 0; i < n; i++) if (!strncmp(l[i].name, "update", 6) && atoi(l[i].name + 6) > max) max = atoi(l[i].name + 6); if (n >= 0) free(l); snprintf(name, sizeof name, "update%d", max + 1); snprintf(note, sizeof note, "version %s%s", R.version, file ? ", from a file" : ""); snprintf(dir, sizeof dir, "/home/before-upgrade");
     remove_path(dir); ok = exists("/src") != 2 || copy_tree("/src", dir, 1); if (!ok) strcpy(why, "the disk is full"); else { Item *k = find(&p, "kernel.efi"); ok = write_file("/system/kernel.new", k->d, k->n) && remove_path("/src") && unpack(&p, "src/", "/src/") && snap_create(name, note, "/system/kernel.new", 0);

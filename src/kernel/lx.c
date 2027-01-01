@@ -205,6 +205,7 @@ static i64 wr(File *f, u64 a, u64 n, i64 at) {
     switch (f->kind) {
     case F_NODE: { u64 p = at >= 0 ? (u64)at : f->flags & 0x400 ? f->node->size : f->pos; if (f->node->seals & 24) return -EPERM; if (f->node->seals & 4 && p + n > f->node->size) return -EPERM; while (done < n) { u64 q; k = PG - ((p + done) & (PG - 1)); if (k > n - done) k = n - done; if (p + done + k > 1ULL << 38) return done ? (i64)done : -27; if (!(q = node_page(f->node, (p + done) / PG, 1))) return done ? (i64)done : -28; if (!uget(cur->m, (u8 *)q + ((p + done) & (PG - 1)), a + done, k)) return done ? (i64)done : -EFAULT; done += k; if (p + done > f->node->size) f->node->size = p + done; } node_touch(f->node, p, done); f->node->dirty = 1; f->a = 1; if (f->path) wt_tell(f->path, 2, 0, 0); f->node->mtime = lx_wall0 / 1000 + now_ns() / 1000000000; if (at < 0) f->pos = p + done; return (i64)done; }
     case F_NULL: case F_ZERO: case F_RANDOM: return (i64)n; case F_FULL: return -28;
+    case F_ASK: { int r, ask_active(int j, const char *s, int n), ask_put(const char *s, int n); if (n > sizeof b) return -22; if (!uget(cur->m, b, a, n)) return -EFAULT; r = !strcmp(f->path, "/proc/sildenos/active") ? ask_active(cur->job, (char *)b, (int)n) : ask_put((char *)b, (int)n); return r < 0 ? r : (i64)n; }
     case F_TTY: while (done < n && T.ow - T.or_ < OUT) { u32 w = T.ow % OUT; k = OUT - (T.ow - T.or_); if (k > OUT - w) k = OUT - w; if (k > n - done) k = n - done; if (!uget(cur->m, T.out + w, a + done, k)) return done ? (i64)done : -EFAULT; T.ow += (u32)k; done += k; } return done ? (i64)done : WAITS(f);
     case F_SOUND: return snd_write(f, a, n);
     case F_PIPE: if ((f->sub & 3) == 1) return -EBADF; if (!f->p->readers) { sig_to(cur, 13); return -EPIPE; } k = f->p->cap - f->p->n; if (!k || (n <= 4096 && k < n)) return WAITS(f); return pipe_put(f->p, a, n);
@@ -230,7 +231,7 @@ static i64 dents(File *f, u64 a, u64 n) { u64 o = 0; int r; if (f->kind != F_DIR
 static Th *proc_th(const char *p, const char **rest) { int n = 0; const char *q; Th *t; p += 5; if (*p != '/') return 0; p++; if (!strncmp(p, "self", 4) && (!p[4] || p[4] == '/')) t = th_of(cur->pid), q = p + 4; else if (!strncmp(p, "thread-self", 11)) t = cur, q = p + 11; else { for (q = p; *q >= '0' && *q <= '9'; q++) n = n * 10 + *q - '0'; if (q == p || (*q && *q != '/')) return 0; t = th_seen(n); } if (*q == '/') q++; *rest = q; return t; }
 static const char *const pfiles[] = { "cpuinfo", "filesystems", "loadavg", "meminfo", "mounts", "stat", "uptime", "version", "sys/kernel/osrelease", "sys/kernel/pid_max", "sys/vm/overcommit_memory", "sys/kernel/random/boot_id", "sys/fs/pipe-max-size", "sys/kernel/overflowuid", "sys/kernel/overflowgid", "sys/vm/max_map_count", "sys/fs/inotify/max_user_watches", "net/tcp", "net/udp", 0 };
 /* sildenOS' own log, only for reading, and not for Firefox (view): so Claude Code on this PC can see what went wrong */
-static const char *const sfiles[] = { "log", "last", "crash", "wifi", 0 }; static int may_log(void) { return cur && !job[cur->job].view; } char *log_copy(const char *w), *wifi_logged(void);
+static const char *const sfiles[] = { "log", "last", "crash", "wifi", "answer", "ask", "active", 0 }; static int may_log(void) { return cur && !job[cur->job].view; } int ask_put(const char *s, int n); char *ask_answer(void); int ask_may(int asks) { return may_log() && (!asks || job[cur->job].claude); }      /* ask.c */ char *log_copy(const char *w), *wifi_logged(void);
  static const char *const tfiles[] = { "cmdline", "comm", "environ", "maps", "smaps", "mounts", "mountinfo", "stat", "statm", "status", "cgroup", "oom_score_adj", 0 };
 static int is_in(const char *const *l, const char *s) { int i; for (i = 0; l[i]; i++) if (!strcmp(l[i], s)) return 1; return 0; }
 int procfs_type(const char *p) { const char *r; Th *t; if (!strncmp(p, "/proc/sildenos", 14) && (!p[14] || p[14] == '/')) return !may_log() ? 0 : !p[14] ? 1 : is_in(sfiles, p + 15) ? 2 : 0; if (!strcmp(p, "/proc") || !strcmp(p, "/proc/sys") || !strcmp(p, "/proc/sys/kernel") || !strcmp(p, "/proc/sys/vm") || !strcmp(p, "/proc/sys/fs") || !strcmp(p, "/proc/sys/fs/inotify") || !strcmp(p, "/proc/net") || !strcmp(p, "/proc/sys/kernel/random")) return 1; if (!strcmp(p, "/proc/self") || !strcmp(p, "/proc/thread-self")) return 3; if ((t = proc_th(p, &r))) { if (!*r || !strcmp(r, "fd") || !strcmp(r, "task") || !strcmp(r, "fdinfo")) return 1; if (!strcmp(r, "exe") || !strcmp(r, "cwd") || !strcmp(r, "root")) return 3; if (!strncmp(r, "fd/", 3)) { int n = atoi(r + 3); Th *q = t->fd ? t : cur; return q->fd && n >= 0 && n < q->fd->n && q->fd->f[n] ? 3 : 0; } if (!strncmp(r, "task/", 5)) { Th *k = th_of(atoi(r + 5)); const char *q = strchr(r + 5, '/'); return !k || k->pid != t->pid || k->state == 3 ? 0 : q ? is_in(tfiles, q + 1) ? 2 : 0 : 1; } return is_in(tfiles, r) ? 2 : 0; } return is_in(pfiles, p + 6) ? 2 : 0; }
@@ -239,7 +240,7 @@ int procfs_list(const char *p, Ent **e) { int n = 0, i, k; const char *r; Th *t;
 /* memory as it is: what is free, all, the swap space, and what is free of that. pager.c keeps some of it free, so that Firefox does not think it has to throw its tabs away as long as there is swap space */
 static u64 lx_mem(u64 *all, u64 *s, u64 *sf) { int k = sw.on && !sw.bad; *all = sys.mem_total; *s = k ? (u64)(sw.grows ? sw.most : sw.lim) << 20 : 0; *sf = k && *s > (u64)sw.used * 4096 ? *s - (u64)sw.used * 4096 : 0; return mem_left() + (u64)pg_left() * 4096 + pg_spare(); }
 char *procfs_text(const char *p, int *len) {
-    if (!strncmp(p, "/proc/sildenos/", 15)) { char *l = p[15] == 'w' ? wifi_logged() : log_copy(p + 15); *len = l ? (int)strlen(l) : 0; return l; }
+    if (!strncmp(p, "/proc/sildenos/", 15)) { char *l = p[15] == 'w' ? wifi_logged() : !strcmp(p + 15, "answer") ? ask_answer() : log_copy(p + 15); *len = l ? (int)strlen(l) : 0; return l; }
     int cap = 65536, n = 0, i; char *b; const char *r = 0; Th *t = proc_th(p, &r); u64 up = now_ns(); if (t && t->m && !strcmp(r, "maps")) cap = t->m->nv * 220 + 1024; if (!(b = malloc(cap))) return 0;
 #define P(...) n += snprintf(b + n, cap - n, __VA_ARGS__)
     if (t) { u64 vm = 0; if (!strncmp(r, "task/", 5)) { Th *k = th_of(atoi(r + 5)); if (k && k->pid == t->pid) t = k; r += 5; while (*r && *r != '/') r++; if (*r) r++; } if (t->m) for (i = 0; i < t->m->nv; i++) vm += t->m->v[i].e - t->m->v[i].s;
@@ -338,7 +339,7 @@ static i64 lx_ioctl(int fd, u32 q, u64 a) {
     switch (q) {
     case 0x5401: { struct { u32 f[4]; u8 line, cc[19]; } t; memset(&t, 0, sizeof t); t.f[0] = T.iflag; t.f[1] = T.oflag; t.f[2] = T.cflag; t.f[3] = T.lflag; memcpy(t.cc, T.cc, 19); return PUT(a, t) ? 0 : -EFAULT; }
     case 0x5402: case 0x5403: case 0x5404: { struct { u32 f[4]; u8 line, cc[19]; } t; if (!GET(t, a)) return -EFAULT; T.iflag = t.f[0]; T.oflag = t.f[1]; T.cflag = t.f[2]; memcpy(T.cc, t.cc, 19); T.lflag = t.f[3]; if (q == 0x5404) T.ir = T.iw; return 0; }
-    case 0x5413: { u16 w[4]; w[0] = (u16)T.rows; w[1] = (u16)T.cols; w[2] = w[3] = 0; return PUT(a, w) ? 0 : -EFAULT; } case 0x5414: return 0;
+    case 0x5413: { u16 w[4]; w[0] = (u16)T.rows; w[1] = (u16)T.cols; w[2] = (u16)(T.cols * sys.fw); w[3] = (u16)(T.rows * sys.fh); return PUT(a, w) ? 0 : -EFAULT; } case 0x5414: return 0;
     case 0x540F: x = T.fgpg; return PUT(a, x) ? 0 : -EFAULT; case 0x5410: if (!GET(x, a)) return -EFAULT; T.fgpg = x; return 0; case 0x540E: T.fgpg = cur->pgid; return 0; case 0x5429: x = cur->sid; return PUT(a, x) ? 0 : -EFAULT; case 0x5409: case 0x540A: case 0x5425: return 0; case 0x540B: T.ir = T.iw; return 0;
     } return -ENOTTY;
 }
@@ -524,7 +525,7 @@ int lx_line(int j, char *o, int cap) { Job *q = &job[j]; u32 r = q->or_; int n =
 /* A program that is typed at a prompt gets a job of its own, from TJ on, and the terminal keeps it: lx_run() is back at once, the shell goes on in the other terminals,
  * lx_terms() shows from getkey() what the programs write, each in its terminal, and lx_key() takes what is typed there. Everything else (a line that goes on after the
  * program, a command that needs what it wrote) waits for it in lx_run(), as job 0. */
-static struct { int on, id, cc, nseq, nedit, appk, paste, svc; u64 t, hup; u8 seq[64]; char edit[2048]; } ui[NJOB]; static int uj; int cmd_tail;      /* id: of its terminal. hup: when that was closed. uj: whose turn it is below. cmd_tail: nothing comes after this command (shell.c) */
+static struct { int on, id, cc, nseq, nedit, appk, paste, svc, marks; u32 pen; u64 t, hup; u8 seq[64]; char edit[2048], *gfx; size_t ngfx, cgfx; } ui[NJOB]; static int uj; int cmd_tail;      /* id: of its terminal. hup: when that was closed. uj: whose turn it is below. cmd_tail: nothing comes after this command (shell.c) */
 #define T0 (job[uj])
 #define seq (ui[uj].seq)
 #define nseq (ui[uj].nseq)
@@ -535,6 +536,20 @@ void term_cursor(int on), term_edit(int what, int a, int b), term_where(int *y, 
 static int utf8_put(char *b, int c) { if (c < 128) { b[0] = (char)c; return 1; } if (c < 2048) { b[0] = (char)(0xC0 | c >> 6); b[1] = (char)(0x80 | (c & 63)); return 2; } b[0] = (char)(0xE0 | c >> 12); b[1] = (char)(0x80 | (c >> 6 & 63)); b[2] = (char)(0x80 | (c & 63)); return 3; }
 static void typed(const char *s, int n) { while (n-- && T0.iw - T0.ir < IN) { T0.in[T0.iw % IN] = (u8)*s++; T0.iw++; } }
 static void vt_mode(int n, int on) { if (n == 1) ui[uj].appk = on; else if (n == 2004) ui[uj].paste = on; }
+#include "termpic.h"
+#define marks_ (ui[uj].marks)
+#define pen_ (ui[uj].pen)
+#define VT_NAME "\033P>|kitty(sildenOS " OS_VERSION ")\033\\"      /* programs ask only terminals with a name that they know whether they can show pictures */
+/* ESC _ G: a picture for the terminal, which may be long. Other sequences of this kind are left out */
+static u64 gfx_who(void) { return ui[uj].t << 8 | uj; } static void gfx_cell(void) { void term_pic(int code); term_pic(pic_code(gfx_who(), pen_)); } void term_pic_at(int n, int v);
+static void gfx_byte(int c) { size_t n = ui[uj].ngfx; if (n > 48 << 20) return; if (n + 2 > ui[uj].cgfx) { char *b = realloc(ui[uj].gfx, n * 2 + 4096); if (!b) return; ui[uj].gfx = b; ui[uj].cgfx = n * 2 + 4096; } ui[uj].gfx[ui[uj].ngfx++] = (char)c; }
+/* for the terminal (termpic.c), on the main core: all of a file, as the program in job j sees it. It has to be an ordinary one. 0: no */
+static u8 *lx_whole(int j, const char *path, size_t most, size_t *n) {
+    Th *was; File *f = 0; u8 *b = 0; int i; i64 k, at = 0; lx_lock(); was = cur; for (i = 0; i < nth && !(th[i] && th[i]->job == j); i++); if (i < nth) { cur = th[i];
+        if (!lx_open(path, 0, 0, &f) && f && f->kind == F_NODE && f->node->size && f->node->size <= most && (b = malloc(f->node->size + 1))) { *n = f->node->size; while (at < (i64)*n && (k = node_read(f->node, at, b + at, *n - at)) > 0) at += k; if (at != (i64)*n) free(b), b = 0; } lx_close(f); cur = was; } lx_unlock(); return b; }
+static u8 *gfx_file(const char *p, size_t most, size_t *n) { return lx_whole(uj, p, most, n); }
+static void gfx_end(void) { char o[200], *b = ui[uj].gfx; size_t n = ui[uj].ngfx; int k; if (b && n > 1 && b[0] == 'G') { n--; if (b[n - 1] == 27) n--; if (n && (k = pic_says(gfx_who(), b + 1, n - 1, gfx_file, o, sizeof o)) > 0) typed(o, k), lx_wake(); } ui[uj].ngfx = 0; if (ui[uj].cgfx > 1 << 20) { free(b); ui[uj].gfx = 0; ui[uj].cgfx = 0; } }
+static void vt_pixels(int what, int *a, int *b) { *a = what == 16 ? sys.fw : what == 14 ? T0.cols * sys.fw : what == 18 ? T0.cols : 0; *b = what == 16 ? sys.fh : what == 14 ? T0.rows * sys.fh : T0.rows; }
 #include "vtseq.h"
 static void echo(const char *s, int n) { if (T0.lflag & 8) con_write(s, n); }
 static void key(Key k) {
@@ -543,7 +558,7 @@ static void key(Key k) {
     if (T0.lflag & 2) {                                                       /* a whole line at a time, which can be corrected until Enter */
         if (c == T0.cc[2]) { if (nedit) { do nedit--; while (nedit && (edit[nedit] & 0xC0) == 0x80); if (T0.lflag & 8) con_write("\b \b", 3); } return; } if (c == T0.cc[3]) { while (nedit) { do nedit--; while (nedit && (edit[nedit] & 0xC0) == 0x80); if (T0.lflag & 8) con_write("\b \b", 3); } return; } if (c == T0.cc[4]) { if (nedit) typed(edit, nedit), nedit = 0; else T0.eof++; return; }
         if (c == '\n' || c == '\r') { edit[nedit++] = '\n'; echo("\n", 1); typed(edit, nedit); nedit = 0; return; } if ((c >= 32 || c == 9) && nedit < 2000) { n = utf8_put(b, c); memcpy(edit + nedit, b, n); nedit += n; echo(b, n); } return; }
-    if (k.key) { for (i = 0; i < 10; i++) if (ks[i].k == k.key) { char t[12]; int m = 1 + (k.shift ? 1 : 0) + (k.alt ? 2 : 0) + (k.ctrl ? 4 : 0); if (m > 1 && i < 6) typed(t, snprintf(t, sizeof t, "\033[1;%d%c", m, ks[i].s[2])); else if (ui[uj].appk && i < 6) typed(t, snprintf(t, sizeof t, "\033O%c", ks[i].s[2])); else typed(ks[i].s, (int)strlen(ks[i].s)); } return; } if (!c) return; if (c == 9 && k.shift) { typed("\033[Z", 3); return; } if (k.alt) typed("\033", 1); n = utf8_put(b, c); typed(b, n); if (T0.lflag & 8) echo(b, n);
+    if (k.key) { for (i = 0; i < 10; i++) if (ks[i].k == k.key) { char t[12]; int m = 1 + (k.shift ? 1 : 0) + (k.alt ? 2 : 0) + (k.ctrl ? 4 : 0); if (m > 1 && i < 6) typed(t, snprintf(t, sizeof t, "\033[1;%d%c", m, ks[i].s[2])); else if (ui[uj].appk && i < 6) typed(t, snprintf(t, sizeof t, "\033O%c", ks[i].s[2])); else typed(ks[i].s, (int)strlen(ks[i].s)); } return; } if (!c) return; if (c == '\r' && k.shift && T0.claude) { typed("\033\r", 2); return; }      /* a new line in Claude Code's message, as Alt+Enter */ if (c == 9 && k.shift) { typed("\033[Z", 3); return; } if (k.alt) typed("\033", 1); n = utf8_put(b, c); typed(b, n); if (T0.lflag & 8) echo(b, n);
 }
 int utf8_next(const char **s); static int typing;                                                           /* a program has the terminal */
 /* the clipboard goes to the program, as if it was typed; the end of the last line is left for you to press */
@@ -551,8 +566,9 @@ int lx_paste(const char *s) { int n; uj = typing ? 0 : term_job(); if (!typing &
 /* a program for Linux (1), or a script that names one in its first line (2)? By how the file begins */
 int is_elf(const char *path) { EFI_FILE *f = file_open(path, 0); u8 b[8]; u64 n = 8; int r = 0; if (f) { r = !EFI_ERR(f->Read(f, &n, b)) ? n == 8 && !memcmp(b, "\177ELF", 4) ? 1 : n > 2 && b[0] == '#' && b[1] == '!' ? 2 : 0 : 0; f->Close(f); } return r; }
 /* path: as the program sees it (lxfs.c) */
+int lx_claude;      /* claude.c: what starts now is Claude Code, in a terminal */
 static int begin_(const char *path, int argc, char **argv) {
-    int w, h, j = uj; memset(&T0, 0, sizeof T0); memset(&ui[j], 0, sizeof ui[j]); w = term_width(term_current(), &h); T0.path = strdup(path); T0.argc = argc; T0.argv = argv; snprintf(T0.cwd, sizeof T0.cwd, "%s", sys.cwd); T0.cols = w; T0.rows = h; T0.iflag = 0x500; T0.oflag = 5; T0.cflag = 0xBF; T0.lflag = 0x8A3B;
+    int w, h, j = uj; memset(&T0, 0, sizeof T0); T0.claude = lx_claude; memset(&ui[j], 0, sizeof ui[j]); w = term_width(term_current(), &h); T0.path = strdup(path); T0.argc = argc; T0.argv = argv; snprintf(T0.cwd, sizeof T0.cwd, "%s", sys.cwd); T0.cols = w; T0.rows = h; T0.iflag = 0x500; T0.oflag = 5; T0.cflag = 0xBF; T0.lflag = 0x8A3B;
     T0.cc[0] = 3; T0.cc[1] = 28; T0.cc[2] = 127; T0.cc[3] = 21; T0.cc[4] = 4; T0.cc[6] = 1; T0.cc[10] = 26; ui[j].t = ticks_ms(); if (job_start(j)) return 1; uj = j; strcpy(T0.why, "no processor thread is free"); T0.state = J_DONE; return 0;
 }
 /* A service (claude.c): it goes on without a terminal. claude_saw() gets what it writes, claude_over() how it ended */
@@ -615,6 +631,7 @@ void lx_terms_end(void) { u64 t = ticks_ms(); int j, hard = 0; if (!lx_terms_on(
 int c_lx(int c, char **v) { char p[300]; static char *sh[] = { "bash", 0 }; if (c > 1 && !strcmp(v[1], "-t")) { trace_ = 1; c--; v++; } else trace_ = 0; if (exists("/system/linux/system.img") != 1) { printf("The programs come with Firefox: type " T_HI "firefox install" T_TEXT ".\n"); return 1; } if (c < 2) return lx_run("/bin/bash", 1, sh); if (strchr(v[1], '/')) abs_path(p, v[1]); else snprintf(p, sizeof p, "/usr/bin/%s", v[1]); { Loc l; Th *was; lx_lock(); was = cur; cur = 0;      /* nobody's question: cur may be a thread that is long gone */ if (!strchr(v[1], 0x2F) && lx_find(&l, p, 1)) { char s[300]; snprintf(s, sizeof s, "/usr/sbin/%s", v[1]); if (!lx_find(&l, s, 1)) strcpy(p, s); } cur = was; lx_unlock(); } return lx_run(p, c - 1, v + 1); }
 u32 lx_gen(void) { return evgen + lx_ext; } void lx_trace(int on) { trace_ = on; }
 /* main, for lists of what runs */
+int lx_serves(void *fn) { return fn == (void *)helper; }      /* a thread that runs the programs for Linux */
 int lx_load(int desk, u64 *ms) { static u64 at[4], was[4]; static int pct[4]; u64 n = ticks_ms(), sum = 0; int i, d = desk & 3; lx_lock(); for (i = 0; i < nth; i++) if (th[i] && th[i]->job && th[i]->job < TJ && th[i]->job != J_SOUND && job[th[i]->job].desk == d) sum += th[i]->ns; lx_unlock(); *ms = sum / 1000000; if (sum < was[d]) was[d] = sum; if (n - at[d] >= 1000) { if (at[d]) pct[d] = (int)((sum - was[d]) / 1000 / (n - at[d])); at[d] = n; was[d] = sum; } return pct[d]; }      /* in thousandths of one thread */
 /* MB of memory: all that programs have, shared out by what each has in its page tables, since much of it belongs to several of them */
 int lx_memory(int desk) { u64 all = 1, mine = 0; int i; lx_lock(); for (i = 0; i < nth; i++) if (th[i] && th[i]->tid == th[i]->pid && th[i]->state != 3 && th[i]->m) { all += th[i]->m->pages; if (th[i]->job && th[i]->job < TJ && th[i]->job != J_SOUND && job[th[i]->job].desk == desk) mine += th[i]->m->pages; } lx_unlock(); return (int)(((pg_used() >> 8) * mine + all - 1) / all); }

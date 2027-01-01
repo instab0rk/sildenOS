@@ -657,18 +657,24 @@ void scroll_stats(void) { if (fr_n) printf(T_SUB "%-12s" T_TEXT "%d pictures, %d
 
 /* ---- character grid ---- */
 Rect rect(int x, int y, int w, int h) { Rect r; r.x = x; r.y = y; r.w = w; r.h = h; return r; }
+#ifndef BOOTMGR
+#include "termpic.h"
+#define INK_(k, no) ((k) < C_ALL || IS_PIC(ch) ? (k) : (no))      /* a cell of a picture has its row and column there */
+#else
+#define INK_(k, no) ((k) < C_ALL ? (k) : (no))
+#endif
 void put(int x, int y, int ch, int fg, int bg) {
     Cell *c;
 #ifndef BOOTMGR
     if (sa.open && x >= sa.r.x && x < sa.r.x + sa.r.w && y >= sa.r.y - 1 && y <= sa.r.y + sa.r.h) {
-        c = sa.mv + (y - sa.r.y + 1) * sa.r.w + x - sa.r.x; c->ch = ch; c->fg = fg < C_ALL ? fg : C_TEXT; c->bg = bg < C_ALL ? bg : C_BACK; if (y < sa.r.y || y == sa.r.y + sa.r.h) return;
+        c = sa.mv + (y - sa.r.y + 1) * sa.r.w + x - sa.r.x; c->ch = ch; c->fg = INK_(fg, C_TEXT); c->bg = INK_(bg, C_BACK); if (y < sa.r.y || y == sa.r.y + sa.r.h) return;
     }
 #endif
 #ifndef BOOTMGR
     if (tile_on && (x < tile_clip.x || y < tile_clip.y || x >= tile_clip.x + tile_clip.w || y >= tile_clip.y + tile_clip.h)) return;
 #endif
     if (x < 0 || y < 0 || x >= sys.cols || y >= sys.rows) return;
-    c = scr + y * sys.cols + x; c->ch = ch; c->fg = fg < C_ALL ? fg : C_TEXT; c->bg = bg < C_ALL ? bg : C_BACK;
+    c = scr + y * sys.cols + x; c->ch = ch; c->fg = INK_(fg, C_TEXT); c->bg = INK_(bg, C_BACK);
 }
 void fill(Rect r, int ch, int fg, int bg) { int x, y; for (y = r.y; y < r.y + r.h; y++) for (x = r.x; x < r.x + r.w; x++) put(x, y, ch, fg, bg); }
 int utf8_next(const char **s) {
@@ -749,7 +755,7 @@ static Cell *lit_row(int y) {
     int a, b, x; Cell *r = scr + y * sys.cols;
     if (in_other || !select_row(y, &a, &b)) return r;
     if (litn < sys.cols) { free(lit); lit = malloc((litn = sys.cols) * sizeof *lit); }
-    memcpy(lit, r, sys.cols * sizeof *lit); for (x = a < 0 ? 0 : a; x <= b && x < sys.cols; x++) if (!popup_at(x, y)) if (lit[x].ch != 0xFFFE) lit[x].fg = C_BACK, lit[x].bg = C_HI;
+    memcpy(lit, r, sys.cols * sizeof *lit); for (x = a < 0 ? 0 : a; x <= b && x < sys.cols; x++) if (!popup_at(x, y)) if (lit[x].ch != 0xFFFE && !IS_PIC(lit[x].ch)) lit[x].fg = C_BACK, lit[x].bg = C_HI;
     return lit;
 }
 #endif
@@ -771,7 +777,7 @@ static void letters_ready(void) { int i, n = sys.cols * sys.rows; if (letters_on
 static void glyph(u32 *d, int w, const Cell *a, int y0) {
     int ch = a->ch, r, fw = sys.fw, fh = sys.fh, per = fh >= 36 ? 6 : fh >= 24 ? 4 : 3; const u8 *g0 = font + (ch < 0x2800 ? gmap[ch] : 0) * (fh / mag) * bpr, *g; u32 *pal = themes[cur].c;
 #ifndef BOOTMGR
-    u8 *cov = letter(ch); if (cov) {
+    u8 *cov; if (IS_PIC(ch)) { pic_cell(d, w, ch, a->fg, a->bg); return; } cov = letter(ch); if (cov) {
         u32 lit_[64], dim_[64]; int dims = y0 == -2 || (y0 >= 0 && scan), i; for (i = 0; i < fw; i++) lit_[i] = pal[a->bg], dim_[i] = dark[a->bg];
         for (r = 0; r < fh; r++, d += w, cov += fw) { int dk = dims && (y0 == -2 || (y0 + r) % per == per - 1); soft_row(d, dk ? dim_ : lit_, cov, fw, dk ? dark[a->fg] : pal[a->fg]); } return;
     }
@@ -814,7 +820,7 @@ void canvas_dirty(int y0, int y1) { dirty_(0, y0, y1); } void canvas_seat_dirty(
 u32 *wall_px; int wall_w, wall_h; extern int locked; int wall_n; static int wall_was; static int walled(void) { return wall_px && !locked && wall_w == sys.xres && wall_h == sys.yres; }
 /* how: 1 a terminal; otherwise 2, a window: the darker picture lies behind the first one, and only that is seen inside the frame. + 4 the cell is at its left edge, 8 right, 16 top, 32 bottom */
 static void glyph_wall(u32 *d, int w, const Cell *a, int x, int y, int y0, int how) {
-    int ch = a->ch, r, i, fw = sys.fw, fh = sys.fh, per = fh >= 36 ? 6 : fh >= 24 ? 4 : 3; const u8 *g0 = font + (ch < 0x2800 ? gmap[ch] : 0) * (fh / mag) * bpr, *g; const u32 *s = wall_px + (size_t)y * fh * wall_w + x * fw; u32 ink = themes[cur].c[a->fg], mix_[64]; u8 *cov = letter(ch); size_t deep = (size_t)wall_w * wall_h; int t = letters_line(fh), cx = (fw - t) / 2, cy = (fh - t) / 2;
+    if (IS_PIC(a->ch)) { pic_cell(d, w, a->ch, a->fg, a->bg); return; } int ch = a->ch, r, i, fw = sys.fw, fh = sys.fh, per = fh >= 36 ? 6 : fh >= 24 ? 4 : 3; const u8 *g0 = font + (ch < 0x2800 ? gmap[ch] : 0) * (fh / mag) * bpr, *g; const u32 *s = wall_px + (size_t)y * fh * wall_w + x * fw; u32 ink = themes[cur].c[a->fg], mix_[64]; u8 *cov = letter(ch); size_t deep = (size_t)wall_w * wall_h; int t = letters_line(fh), cx = (fw - t) / 2, cy = (fh - t) / 2;
     if (cov || how > 1) {
         for (r = 0; r < fh; r++, d += w, s += wall_w) {
             int dk = y0 >= 0 && scan && (y0 + r) % per == per - 1; const u32 *p = s; if (how > 1 && !((how & 16 && r < cy) || (how & 32 && r >= cy + t))) { p += deep; if (how & 12) { for (i = 0; i < fw; i++) mix_[i] = (how & 4 && i < cx) || (how & 8 && i >= cx + t) ? s[i] : p[i]; p = mix_; } }
@@ -835,7 +841,7 @@ asm(".text\n.globl over_row\nover_row:\n1:\n movups (%rdx),%xmm0\n movups (%r8),
     " sub $4,%r9\n jle 2f\n mov $4,%eax\n cmp %rax,%r9\n jge 3f\n mov %r9,%rax\n mov $4,%r9\n3:\n lea (%rcx,%rax,4),%rcx\n lea (%rdx,%rax,4),%rdx\n lea (%r8,%rax,4),%r8\n jmp 1b\n2:\n ret\n");
 /* a cell for over_row(): its ordinary background lets everything through. dk: as on a dark row */
 static void glyph_clear(u32 *d, int w, const Cell *a, int dk) {
-    u32 none[64], k = dk ? dark[C_BACK] : themes[cur].c[C_BACK], ink = dk ? dark[a->fg] : themes[cur].c[a->fg]; int r, i, fw = sys.fw; u8 *cov = letter(a->ch); if (a->bg != C_BACK || !cov) { glyph(d, w, a, dk ? -2 : -1); if (a->bg == C_BACK) for (r = 0; r < sys.fh; r++, d += w) for (i = 0; i < fw; i++) if (d[i] == k) d[i] = 0xff000000; return; }
+    if (IS_PIC(a->ch)) { pic_cell(d, w, a->ch, a->fg, a->bg); return; } u32 none[64], k = dk ? dark[C_BACK] : themes[cur].c[C_BACK], ink = dk ? dark[a->fg] : themes[cur].c[a->fg]; int r, i, fw = sys.fw; u8 *cov = letter(a->ch); if (a->bg != C_BACK || !cov) { glyph(d, w, a, dk ? -2 : -1); if (a->bg == C_BACK) for (r = 0; r < sys.fh; r++, d += w) for (i = 0; i < fw; i++) if (d[i] == k) d[i] = 0xff000000; return; }
     for (i = 0; i < fw; i++) none[i] = 0xff000000; for (r = 0; r < sys.fh; r++, d += w, cov += fw) soft_row(d, none, cov, fw, ink);
 }
 /* k empty pixels wide, one letter high, in the colour bg, or over the wallpaper from s on: the same as glyph() and glyph_wall() make of a space */
@@ -855,6 +861,7 @@ static void cells(u32 *d, int w, const Cell *a, int x, int n, int y, int y0) {
             int bg = a[i].bg, wall = back && bg == C_BACK; how = wall ? tiles_wall(x + i, y) : 0; j = i; if (how < 3) for (; j < n && a[j].ch == ' ' && a[j].bg == bg && (!wall || tiles_wall(x + j, y) == how); j++);
             if (j > i) { blank(d + i * fw, w, (j - i) * fw, bg, wall ? wall_px + (size_t)(y * fh + (how == 2 ? wall_h : 0)) * wall_w + (x + i) * fw : 0, y0); continue; }
         }
+        if (IS_PIC(a[i].ch)) { glyph(d + i * fw, w, a + i, y0); j = i + 1; continue; }
         if (back && a[i].bg == C_BACK && a[i].ch != CV && !seat_sign(a[i].ch) && (how = tiles_wall(x + i, y))) { glyph_wall(d + i * fw, w, a + i, x + i, y, y0, how); j = i + 1; continue; }
         if (seat_sign(a[i].ch)) {
             int s_ = seat_sign(a[i].ch); for (j = i + 1; j < n && a[j].ch == a[i].ch; j++); for (r = 0; r < fh; r++) { int px_ = (x + i - cvrs[s_].x) * fw, k = (j - i) * fw; int wide = 0, m, c; u32 *s = cv_ons[s_] && px_ >= 0 ? seat_row(s_, (y - cvrs[s_].y) * fh + r, &wide) : 0, *q = d + r * w + i * fw; m = !s ? 0 : wide - px_ < k ? wide - px_ : k; if (m < 0) m = 0; if (m) { copy8(q, s + px_, m >> 1); if (m & 1) q[m - 1] = s[px_ + m - 1]; } for (c = themes[cur].c[C_BACK]; m < k; m++) q[m] = c; } continue;
@@ -919,7 +926,7 @@ static void side_make(void) {                                        /* the main
     int i, k, m, a, b, tab = sys.tab; char t[120]; if (side_on) return; a = snprintf(t, sizeof t, "%dx%d", sys.xres, sys.yres); side_main = lead;
     for (i = 0; (k = nth_(i)) >= 0 && nrest < NDISP - 1; i++) {
         Disp *d = &disp[k]; Rest *r = &rests[nrest]; if (k == lead || (monitor_show == 2 && k == own_disp())) continue; tiles_more(); m = d->want.w ? mode_of(d->g, d->want.w, d->want.h) : -1; if (m >= 0 && m != (int)d->g->Mode->Mode) set_mode(d->g, m); size_now(k, &m, &b);
-        memset(r, 0, sizeof *r); r->lead = k; r->wall_n = -1; in_other = 1; side_swap(nrest); sys.xres = m; sys.yres = b; set_font(font_choice); sys.view = rect(0, 1, sys.cols, sys.rows - 2); r->fc = font_choice; side_swap(nrest); in_other = 0; nrest++; a += snprintf(t + a, sizeof t - a, " and %dx%d", m, b); }
+        memset(r, 0, sizeof *r); r->lead = k; r->wall_n = -1; in_other = 1; side_swap(nrest); sys.xres = m; sys.yres = b; set_font(font_choice); sys.view = rect(0, 1, sys.cols, sys.rows - 1); r->fc = font_choice; side_swap(nrest); in_other = 0; nrest++; a += snprintf(t + a, sizeof t - a, " and %dx%d", m, b); }
     sys.tab = tab; side_on = nrest > 0; arrange(); if (side_on) klog("monitor: beside each other, %s\n", t);
 }
 void side_end(void) {                                                /* one screen again: with what was worked on last */
@@ -1133,10 +1140,10 @@ int slide_from(void) {
 void slide_to(int dir) {
     u64 t0, t, f; int hold, last = 0, y; if (!slw || slw != sys.cols * sys.fw || slh != sys.rows * sys.fh) return; sl_draw(sl[2]); hold = web_awake(); if (hold) web_pause(1); sl_dir = dir; sl_n = 0; sl_most = 0; t0 = f = rdtsc_();
     while (!last) { int r; u32 us; t = (rdtsc_() - t0) * 1000 / tsc_ms(); last = t >= SLIDE * 1000; r = last ? 0 : 4096 - (int)(t * 4096 / (SLIDE * 1000)); sl_off = slw - (int)((i64)slw * r / 4096 * r / 4096);      /* fast at first, then slower; the last one is exactly the new picture */
-        parallel(sl_mix, 0, sys.rows - 2); blt(sl[0], 2, ox, oy + sys.fh, slw, (sys.rows - 2) * sys.fh); sl_n++; us = (u32)((rdtsc_() - f) * 1000 / tsc_ms()); f = rdtsc_(); if (us > sl_most) sl_most = us; }
+        parallel(sl_mix, 0, sys.rows - 1); blt(sl[0], 2, ox, oy + sys.fh, slw, (sys.rows - 1) * sys.fh); sl_n++; us = (u32)((rdtsc_() - f) * 1000 / tsc_ms()); f = rdtsc_(); if (us > sl_most) sl_most = us; }
     sl_us = (u32)((rdtsc_() - t0) * 1000 / tsc_ms()); if (hold) web_pause(0);
-    /* it is on the screen already: only the first and the last line are still to be drawn, and the arrow */
-    if (pane) { invalidate(); return; } for (y = 1; y < sys.rows - 1; y++) memcpy(shown + y * sys.cols, scr + y * sys.cols, sys.cols * sizeof(Cell)); arrow_dirty();
+    /* it is on the screen already: only the first line is still to be drawn, and the arrow */
+    if (pane) { invalidate(); return; } for (y = 1; y < sys.rows; y++) memcpy(shown + y * sys.cols, scr + y * sys.cols, sys.cols * sizeof(Cell)); arrow_dirty();
 }
 void slide_stats(void) { if (sl_n) printf(T_SUB "%-12s" T_TEXT "%d pictures, %d.%d ms each, at most %d.%d, when the workspace last changed\n", "workspaces", sl_n, sl_us / sl_n / 1000, sl_us / sl_n / 100 % 10, sl_most / 1000, sl_most / 100 % 10); }
 /* how many sizes up or down the one lies that is closest to scale; *exact: what that size is in scale's units. *lo, *hi: how far it goes */

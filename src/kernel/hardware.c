@@ -137,6 +137,7 @@ static int bluetooth(void *a_) {
         if (dumb) printf("\n%-12s%d more that give no answer", "", dumb); printf("\n"); }
     if (h) BS->FreePool(h); return 1;
 }
+void pc_model(char *o, int n) { model(o, n); }
 int c_hardware(int c, char **v) {
     char b[200]; int bus, d, f, i; u32 r[4]; void cpuid_(u32 leaf, u32 *out);
     model(b, sizeof b); L("PC"); printf("%s\n", b); cpuid_(1, r); L("processor"); printf("%s (%x), %d MB\n", sys.cpu, r[0], (int)(sys.mem_total >> 20)); L("firmware"); printf("%s, sildenOS %s\n", sys.firmware, OS_VERSION);

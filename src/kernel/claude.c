@@ -48,7 +48,19 @@ static const char script[] =
     "fi\n"
     "case $PWD/ in /home/*) ;; *) mkdir -p /home/projects; cd /home/projects;; esac; export TERM=xterm-256color COLORTERM=truecolor\n"
     "exec $D/claude \"$@\"\n";
-static int begin(int here) { char *a[6]; int n = 4; if (here) a[n++] = "serve", a[n++] = "here"; else a[n++] = "serve"; a[0] = "bash"; a[1] = "-c"; a[2] = (char *)script; a[3] = "claude"; said[0] = 0; job_ = 0; now_(STARTS); return (job_ = lx_service("/bin/bash", n, a, here)) != 0; }
+/* the add-on that comes with sildenOS (src/claude/silden-chat): who says what, the chats and the details beside it, pictures in the chat. It goes where Claude Code looks
+ * for add-ons of its own, once for each version: who takes it away is left without it, and one that was there before is kept */
+#define ADDON "/home/.claude/skills/silden-chat"
+static void addon(void) {
+    char from[200], p[260], *n, *o; static int done; if (done) return; done = 1; snprintf(from, sizeof from, "/system/snap/%s/src/claude/silden-chat", sys.snapshot); snprintf(p, sizeof p, "%s/.claude-plugin/plugin.json", from);
+    if (!(n = read_file(p, 0))) return; o = read_file("/system/claude-addon.cfg", 0);
+    if (!o || strcmp(o, n)) {
+        if (exists(ADDON) == 2) { char *h = read_file(ADDON "/.claude-plugin/plugin.json", 0); if (!h || strcmp(h, n)) { make_dir("/home/before-upgrade"); remove_path("/home/before-upgrade/silden-chat"); copy_path(ADDON, "/home/before-upgrade/silden-chat"); } free(h); remove_path(ADDON); }
+        make_dir("/home/.claude"); make_dir("/home/.claude/skills"); if (copy_path(from, ADDON)) { write_note("/system/claude-addon.cfg", n); klog("claude: the add-on silden-chat is in " ADDON "\n"); } else klog("claude: the add-on silden-chat could not be written\n");
+    }
+    free(n); free(o);
+}
+static int begin(int here) { addon(); char *a[6]; int n = 4; if (here) a[n++] = "serve", a[n++] = "here"; else a[n++] = "serve"; a[0] = "bash"; a[1] = "-c"; a[2] = (char *)script; a[3] = "claude"; said[0] = 0; job_ = 0; now_(STARTS); return (job_ = lx_service("/bin/bash", n, a, here)) != 0; }
 static int there(void) { return exists("/system/linux/system.img") == 1 && exists("/home/.claude-code/claude") == 1; }
 /* main, often */
 void claude_tick(void) {
@@ -61,8 +73,9 @@ void claude_rest(void) { if (job_) { next_at = ticks_ms() + 5000; tries = 0; lx_
 int claude_state(const char **w, const char **more, const char **at, int *on, int *secs) { *w = words[st]; *more = st >= AGAIN ? said : ""; *at = st == UP && url[0] ? url : "https://claude.ai/code"; *on = wanted == 1; *secs = st == UP ? (int)((ticks_ms() - since) / 1000) : 0; return st; }
 int c_claude(int c, char **v) {
     char *a[40]; int i, n = 4; extern int cmd_tail; const char *w = c > 1 ? v[1] : "";
-    if (!strcmp(w, "help")) { printf(T_HI "claude" T_TEXT "               Claude Code in this terminal, in /home/projects or the folder below /home you are in\n" T_HI "claude connect" T_TEXT "       makes this PC one that can be chosen on claude.ai/code, now and after every start\n" T_HI "claude disconnect" T_TEXT "    ends that\n" T_HI "claude status" T_TEXT "        what it does now\n" T_HI "claude window" T_TEXT "        the same as a window\n" T_HI "claude -p" T_TEXT " \"question\" one answer here\n" T_HI "claude install" T_TEXT "       fetches the newest version; the first use does that by itself\n" T_HI "claude auth logout" T_TEXT "   signs out\n" T_SUB "Claude Code is a program by Anthropic. It can read and change what is in /home, read the log of sildenOS, and needs an account there." T_TEXT "\n"); return 0; }
+    if (!strcmp(w, "help")) { printf(T_HI "claude" T_TEXT "               Claude Code in this terminal, in /home/projects or the folder below /home you are in\n" T_HI "claude connect" T_TEXT "       makes this PC one that can be chosen on claude.ai/code, now and after every start\n" T_HI "claude disconnect" T_TEXT "    ends that\n" T_HI "claude status" T_TEXT "        what it does now\n" T_HI "claude window" T_TEXT "        the same as a window\n" T_HI "claude build on" T_TEXT "      it may build sildenOS and ask for a restart (off ends that)\n" T_HI "claude -p" T_TEXT " \"question\" one answer here\n" T_HI "claude install" T_TEXT "       fetches the newest version; the first use does that by itself\n" T_HI "claude auth logout" T_TEXT "   signs out\n" T_SUB "Claude Code is a program by Anthropic. It can read and change what is in /home, read the log of sildenOS, and needs an account there." T_TEXT "\n"); return 0; }
     if (!strcmp(w, "web")) { void firefox_open(const char *what); firefox_open(st == UP && url[0] ? url : "https://claude.ai/code"); return 0; }
+    if (!strcmp(w, "build")) { int c_claude_build(const char *w); return c_claude_build(c > 2 ? v[2] : ""); }
     if (!strcmp(w, "window")) { void win_toggle(const char *name); win_toggle("claude"); return 0; }
     if (!strcmp(w, "disconnect") || (!strcmp(w, "stay") && c > 2 && !strcmp(v[2], "off"))) { keep(0); if (job_) lx_service_end(job_); st = OFF; redraw(); printf("This PC cannot be chosen on claude.ai/code any more.\n"); return 0; }
     if (!strcmp(w, "status")) { printf("%s%s" T_TEXT, st == UP ? T_OK : st >= AGAIN ? T_BAD : T_TEXT, words[st]); if (st >= AGAIN && said[0]) printf(": %s", said); if (st == UP) printf(" for %d min. %s", (int)((ticks_ms() - since) / 60000), url[0] ? url : "https://claude.ai/code"); printf("\n"); if (st == SIGNED_OUT || st == MISSING || st == OFF) printf(T_HI "claude connect" T_TEXT " connects it\n"); return 0; }
@@ -72,5 +85,5 @@ int c_claude(int c, char **v) {
         if (st == UP) { printf(T_OK "It is connected." T_TEXT " %s\n", url[0] ? url : "https://claude.ai/code"); return 0; } keep(1); if (job_) lx_service_end(job_); next_at = 0; tries = 0; printf("Then this PC can be chosen on claude.ai/code, with the folder /home/projects: whoever is signed in there as you can read and change /home from afar.\n");
         i = cmd_tail; cmd_tail = 0; if (!begin(i)) { printf("It could not be started%s%s\n", said[0] ? ": " : "", said); return 1; } return 0; }
     if (!strcmp(w, "install") && job_) claude_rest(), next_at = ticks_ms() + 600000;
-    a[0] = "bash"; a[1] = "-c"; a[2] = (char *)script; a[3] = "claude"; for (i = 1; i < c && n < 40; i++) a[n++] = v[i]; return lx_run("/bin/bash", n, a);
+    addon(); a[0] = "bash"; a[1] = "-c"; a[2] = (char *)script; a[3] = "claude"; for (i = 1; i < c && n < 40; i++) a[n++] = v[i]; { extern int lx_claude; lx_claude = 1; i = lx_run("/bin/bash", n, a); lx_claude = 0; return i; }
 }

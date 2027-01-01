@@ -110,10 +110,13 @@ static int guard(void *a) {
 }
 
 /* ---- the main core ---- */
+static int used_; int nv_used(void) { return used_; }      /* since this start the driver was on the real card. That can leave something in it which a restart does not clear (WPR2: memory that the card has locked for itself), also when it was given back: see reboot() */
 int nv_card(void) { return J.run && J.real && J.s.touched && !J.s.clean; }    /* for the end of the PC (gpu_dirty) */
 static void unload(void) { int i; for (i = 0; i < 2; i++) if (J.file[i]) { if (!J.cut && !pass_own_shy()) page_free(J.file[i], J.size[i] + 4096); J.file[i] = 0; } }
 /* One card. how 0: the real one; 1: the way that the real one goes, with another device; 2: pretended; really: as if it were real. show: where the screens are to be. First it is started (0: that did not work, and why says it), then step_ is called again and again until it says 0, then finish_ */
+int nv_locked(void);
 static int start(int how, const char *play, int secs, int really, Show *show, char *why, int wn) {
+    if (!how && nv_locked() == 1) { klog("nvidia: not begun: the card still has memory locked (WPR2)\n"); snprintf(why, wn, "the card still holds on to what an earlier driver left in it, so nothing was begun. Only without any power does it forget that: poweroff, then off at the back of the PC or the plug out, for a minute"); return 0; }
     int g; u64 t0; if (cores() < 3) { snprintf(why, wn, "this needs three cores: one for the driver, one for the guard, one for sildenOS"); return 0; } if (J.live) { snprintf(why, wn, "the driver runs already: gpu native screens"); return 0; } if (N.step == 1 || N.step == 2 || (broken && how < 2)) { snprintf(why, wn, "the driver stands still since an earlier try. Restart the PC first"); return 0; }
     memset(&J, 0, sizeof J); J.how = how; J.real = !how || really; naps_look(); J.limit = gpu_limit(); J.card = how < 2 || (pass_wanted(0) && !pass_vendor(0x10de)); if (!load(why, wn) || (how < 2 && !(fetch(0, why, wn) && fetch(1, why, wn)))) { unload(); return 0; }
     if ((g = spawn(guard, 0)) < 0) { unload(); snprintf(why, wn, "no core is free for the guard"); return 0; } for (t0 = ticks_ms(); !J.beat && ticks_ms() - t0 < 2000;) getkey(1); if (!J.beat) { J.over = 1; task_stop(g); unload(); snprintf(why, wn, "the guard does not start"); return 0; }
@@ -130,7 +133,7 @@ static int step_(void) {
 /* say: how it went, for people. 1: the card was given back. A core that does not even hear the last call (task_stop) is not waited for: then the PC goes off */
 static int finish_(char *say, int n) {
     int k, clean, fine; u64 t; ending = 1; if (J.id >= 0) { if (J.stands) task_stop(J.id); k = task_done(J.id) ? task_join(J.id) : -1000; if (k == -1000) broken = 1; } else k = 1; J.result = k; if (J.dog) BS->SetWatchdogTimer(0, 0, 0, 0); if (J.stands || !J.done) broken = 1; J.over = 1; for (t = ticks_ms(); !task_done(J.guard) && ticks_ms() - t < 2000;) BS->Stall(1000); if (task_done(J.guard)) task_join(J.guard); else task_stop(J.guard);
-    clean = !J.cut && J.done && (!J.s.touched || J.s.clean); snprintf(say, n, "%s", J.why ? J.why : ""); fine = clean || (J.how == 2 && !J.real && strcmp(J.c.play, "dirty")); pass_own_end(fine); if (J.cut || pass_own_shy()) leak += 1; J.run = J.live = 0; ending = 0; unload(); set_status(C_TEXT, "Ready");
+    if (!J.how && J.s.touched) used_ = 1; clean = !J.cut && J.done && (!J.s.touched || J.s.clean); snprintf(say, n, "%s", J.why ? J.why : ""); fine = clean || (J.how == 2 && !J.real && strcmp(J.c.play, "dirty")); pass_own_end(fine); if (J.cut || pass_own_shy()) leak += 1; J.run = J.live = 0; ending = 0; unload(); set_status(C_TEXT, "Ready");
     klog("nvidia: %s, result %d, %u values, its own limit is %d W, %d bytes of the driver did not come back, %d functions are lacking%s%s\n", clean ? "the card was given back" : "the card was NOT given back", k, J.s.count, J.s.most, J.s.left, N.d->lacking(), leak ? ", memory was given up" : "", J.s.touched ? "" : ", the card was never started");
     if (J.real) { if (clean) gpu_used(0); else gpu_lost(say[0] ? say : "NVIDIA's driver did not end the card properly"); } return clean;
 }
@@ -148,7 +151,8 @@ static int go(int how, const char *play, int secs, int really, char *why, int wn
 
 /* ---- the screens on the card's own connectors. All of the above, but behind sildenOS's back: nv_tick() comes from getkey() ---- */
 Show *cards_show(void); int cards_begin(char *why, int wn), cards_on(void), cards_plugged(void), cards_rate(void), cards_play(int which, int on); void cards_end(void), cards_tick(void), monitor_save(void); int monitor_list(void); int keep_it(int secs); static int busy_; static char last_say[160]; static int last_clean;
-int nv_shows(void) { return J.live && J.c.show && cards_on(); } int go_again(const char *why); static int asks, leaving, by_hand; int nv_asks(void) { return asks == 1; }
+int nv_facts(char *o, int n) { if (!J.live) return -1; if (J.s.name[0]) snprintf(o, n, "%s", J.s.name); return J.s.watt; }
+int nv_shows(void) { return J.live && J.c.show && cards_on(); } int nv_degrees(void) { u64 n = a_ns(), w = J.s.at; return !J.live ? -1 : J.s.count && J.s.temp >= 5 && J.s.temp <= 150 && (n < w || n - w < 10000000000ull) ? J.s.temp : -2; }      /* what the driver said in the last 10 seconds; -1: it does not run, -2: it does, and has said nothing. The card is not asked for this */ int go_again(const char *why); static int asks, leaving, by_hand; int nv_asks(void) { return asks == 1; }
 /* By itself when the PC starts. auto.cfg: "on"; "off"; "trying": it was just being started, or had been on for less than 20 seconds, when the PC stopped, so the next start leaves the card alone and says so; "failed"; "once": only the next start
  * leaves it alone. Without the file nobody has kept such a picture yet, and it is not started. A second line "pretend=..." is for tests/vm/native_auto.py */
 #define AUTO "/system/nvidia/auto.cfg"
@@ -199,6 +203,7 @@ static int automatic(const char *x) {
 }
 /* when the PC starts, before the login page. 1: they are on */
 int nv_auto(void) {
+    { int l = nv_locked(); if (l >= 0 && !sys.safemode && !sys.installer) klog("nvidia: memory that the card has locked (WPR2): %s\n", l ? "yes, so it had no time without power since a driver ran" : "none, it is ready for a driver"); }
     char why[300] = "", *t; int lit; extern int vm_running(void); if (sys.safemode || sys.installer || sys.readonly) return 0; if ((t = read_file(AUTO, 0))) { char *p = strstr(t, "pretend="); if (p) { snprintf(pretend, sizeof pretend, "%s", p + 8); if ((p = strpbrk(pretend, "\r\n"))) *p = 0; } free(t); } if (auto_is("off")) return 0; if (!(pretend[0] ? pass_card(0x1234, 0x11) : pass_card(0x10de, 0x2C))) { if (exists(AUTO) == 1) klog("nvidia: not started: there is no such card in this PC\n"); return 0; }      /* pretended: the card of the virtual PC has to be found in the same way */
     if (exists(AUTO) != 1) { if (exists(DRIVER) == 1 && nv_there() && pass_wanted(0)) printf("This PC's NVIDIA card can show sildenOS on its own connectors: " T_HI "gpu native screens" T_TEXT " tries it. " T_HI "gpu native auto off" T_TEXT " stops this line.\n"); return 0; }
     if (auto_is("once")) { auto_note("on"); return 0; } if (auto_is("trying")) auto_note("failed"), notify(C_GW, "", "Graphics card", "The PC stopped while its screens were being started, so they stay off. gpu native auto on tries again"); if (auto_is("failed")) { klog("nvidia: the screens on the card stay off, the last time something went wrong\n"); printf(T_GW "The screens on the graphics card stay off, because the last time something went wrong." T_TEXT " " T_HI "log last" T_TEXT " shows it, " T_HI "gpu native auto on" T_TEXT " tries it again at the next start.\n"); return 0; }

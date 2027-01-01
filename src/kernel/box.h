@@ -6,7 +6,7 @@
 #include "sqfs.h"
 typedef struct { u64 rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r13, r14, r15, why, err, rip, cs, rflags, rsp, ss; } Cx;      /* why: the number of an exception or interrupt, 128: a call as 32-bit programs make them (int 0x80), 256: a call. cs: 0x33, or 0x23 while it runs 32-bit code; the numbers of the segments are those of Linux, because programs know them by heart */
 /* something that can be opened and has contents: a file of the image, one of /home, or one in memory */
-typedef struct Node { struct Node *next; int refs, kind, dirty, gone; char *path; SqNode sq; u64 *pg, npg, size, no; i64 mtime; u32 mode; int seals, mapped; u64 kept; u8 *db; u64 ndb, nd; char *low; } Node;      /* pg: its contents in pages of 4 KB, each brought in when somebody wants it. db: a bit for each that was changed, nd: how many; mapped: a program writes to it directly, so nobody knows which. low: what it is read from, on another drive, and not from path */
+typedef struct Node { struct Node *next, *hn; int refs, kind, dirty, gone; char *path; SqNode sq; u64 *pg, npg, size, no; i64 mtime; u32 mode; int seals, mapped; u64 kept; u8 *db; u64 ndb, nd; char *low; } Node;      /* hn: the next one with the same place in the table of names (lxfs.c). pg: its contents in pages of 4 KB, each brought in when somebody wants it. db: a bit for each that was changed, nd: how many; mapped: a program writes to it directly, so nobody knows which. low: what it is read from, on another drive, and not from path */
 enum { N_IMG = 1, N_HOME, N_MEM };
 typedef struct { u64 s, e, off; int prot, flags; Node *node; } Vma;          /* flags: 1 shared, 2 grows down (a stack) */
 typedef struct Mm { int refs; u64 *top; Vma *v; int nv, cap; u64 brk0, brk, pages, next; struct Mm *nx; } Mm;
@@ -32,7 +32,7 @@ int ucopy(Mm *m, void *own, u64 a, u64 n, int out); int uget(Mm *m, void *own, u
 typedef struct { u8 *b; int cap, r, n, readers, writers, named; u32 moved, at, came; } Pipe;             /* a ring. named: it has a name in a folder (mkfifo) and stays when nobody has it open; came: how many writers there have been */
 typedef struct { char name[256]; u64 no; int type; } Ent;
 typedef struct File { int refs, kind, flags, sub; u64 pos; Node *node; Pipe *p, *q; char *path, *text; int ntext; Ent *ent; int nent; void *x; u64 a, b_; u32 at, no; } File;      /* at (also of a pipe): lx_poke. no: what stat and /proc/N/fd call a pipe or socket by */
-enum { F_NODE = 1, F_DIR, F_TTY, F_PIPE, F_NULL, F_ZERO, F_RANDOM, F_FULL, F_TEXT, F_EVENT, F_EPOLL, F_TIMER, F_SOCK, F_SOUND, F_MIC, F_WATCH, F_PROCESS, F_SIGNAL };
+enum { F_NODE = 1, F_DIR, F_TTY, F_PIPE, F_NULL, F_ZERO, F_RANDOM, F_FULL, F_TEXT, F_EVENT, F_EPOLL, F_TIMER, F_SOCK, F_SOUND, F_MIC, F_WATCH, F_PROCESS, F_SIGNAL, F_ASK };
 enum { L_NONE, L_IMG, L_HOME, L_MEM, L_DEV, L_PROC };
 typedef struct { int where, type, up; char path[1024]; SqNode sq; Node *node; u64 size, no; i64 mtime; u32 mode; } Loc;      /* type as in SqNode, 0: not there. up: the folder it would be in is there */
 enum { LX_MOUNTS = 12 }; void lx_mounts(const char *at, const char *from), games_drives(void);      /* Steam's games on other drives (gamelib.c) */

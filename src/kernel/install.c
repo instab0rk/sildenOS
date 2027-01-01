@@ -157,6 +157,7 @@ static int install_to(Disk *d) {
 
 static int fits(Disk *d) { if (d->self) { printf(T_BAD "sildenOS is running from that disk." T_TEXT "\n"); return 0; } if (d->bytes < (u64)256 << 20) { printf(T_BAD "That disk is too small (256 MB is the minimum)." T_TEXT "\n"); return 0; } return 1; }
 int cmd_install(int argc, char **argv) {
+    { void ask_settle(void); ask_settle(); }
     Disk *d; int i; char *a, want[40]; printf(T_HI "Install sildenOS on this machine" T_TEXT "\n\n"); cmd_disks(); if (!nd) return 1;
     printf("\n" T_BAD "The disk you choose is erased completely, including Windows, Linux and all files on it." T_TEXT "\n");
     a = read_line(T_HI "Disk number (empty = cancel): "); i = atoi(a); if (i < 1 || i > nd) { printf("Cancelled. Nothing was changed.\n"); return 1; } d = &dk[i - 1]; if (!fits(d)) return 1;
@@ -202,6 +203,7 @@ int cmd_forgot(int argc, char **argv) {
 
 /* From the USB stick: give an installed sildenOS this version as its next snapshot. Files, settings, aliases and old snapshots stay. */
 int cmd_upgrade(int argc, char **argv) {
+    { void ask_settle(void); ask_settle(); }
     EFI_GUID g = G_SFS; EFI_HANDLE *h; u64 n = 0; int i, max = 0, cnt, ok = 0, w = sys.readonly, sm = sys.safemode; EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED); EFI_FILE *to = 0, *from = root; Snap *l; char me[32], def[32], src[200], name[32], *k, *a; size_t kn;
     strcpy(me, sys.snapshot); snprintf(src, sizeof src, "/system/snap/%s/kernel.efi", me);
     if (!(k = read_file(src, &kn))) { printf(T_BAD "cannot read %s" T_TEXT "\n", src); return 1; }

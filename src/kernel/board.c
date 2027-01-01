@@ -70,10 +70,16 @@ static int nv(void) {
     int b, f; if (nv_looked) return nv_bar != 0; nv_looked = 1; for (b = 0; b < 256 && !nv_id; b++) { u32 id = laihost_pci_readd(0, b, 0, 0, 0); if ((id & 0xffff) != 0x10DE || laihost_pci_readd(0, b, 0, 0, 8) >> 24 != 3) continue; nv_id = id >> 16; if (laihost_pci_readd(0, b, 0, 0, 4) & 2) nv_bar = laihost_pci_readd(0, b, 0, 0, 0x10) & ~15u; }
     if (nv_bar && !(mapped(nv_bar) && mapped(nv_bar + 0x20460) && mapped(nv_bar + 0x616330 + 0x1800))) nv_bar = 0; if (nv_id) klog("graphics: NVIDIA %04x, registers at %x, chip %08x\n", nv_id, nv_bar, nv_bar ? *(volatile u32 *)(u64)nv_bar : 0); return nv_bar != 0;
 }
+int nv_kind(void) { nv(); return (int)nv_id; }                      /* the number of its kind, 0: no NVIDIA card */
 static u32 nr(u32 r) { return *(volatile u32 *)((u64)nv_bar + r); }
+/* Has the card still memory locked for its own processor (WPR2), from a driver that ran since it got power? Then that processor cannot be started again: NVIDIA's driver looks in the same place (kgspIsWpr2Up_GB100), but only after it has
+ * begun, and then the card is in nobody's hands. Here it is only read. Only for the generation of the RTX 50 (chip 1b.). 1: yes, 0: no, -1: it does not say */
+enum { WPR2_HI = 0x88a828 }; static int nv_locked_(void *a) { u32 v = nr(WPR2_HI); return v == ~0u || v >> 16 == 0xBADF ? -1 : v >> 4 != 0; }
+int nv_locked(void) { int r; if (!nv() || nr(0) >> 24 != 0x1B || !mapped(nv_bar + WPR2_HI)) return -1; r = guarded(nv_locked_, 0, "the graphics card"); return r == -1000 ? -1 : r; }
 static int nv_heat_(void *a) { u32 v = nr(0x20460); int t = (int)(v & 0x1FFF8) >> 8; return v >> 16 == 0xBADF || !(v & 0x20000000) || t < 5 || t > 125 ? -1 : t; }
 /* degrees, -1: it does not say */
-int gpu_temp(void) { static u64 at; u64 t = ticks_ms(); if (sys.safemode || sys.installer) return -1; if (at && t < at) return nv_heat; at = t + 2000; if (nv() && (nv_heat = guarded(nv_heat_, 0, "the graphics card")) == -1000) nv_bar = 0, nv_heat = -1; return nv_heat; }
+int gpu_temp(void) { int nv_degrees(void), d = nv_degrees(); static u64 at; u64 t = ticks_ms(); if (sys.safemode || sys.installer) return -1; if (d != -1) return d < 0 ? -1 : d;      /* new cards have no open register for it, but their driver knows */
+    if (at && t < at) return nv_heat; at = t + 2000; if (nv() && (nv_heat = guarded(nv_heat_, 0, "the graphics card")) == -1000) nv_bar = 0, nv_heat = -1; return nv_heat; }
 /* Which of its outputs draws a picture h lines high: the line that is being drawn is counted there, and so are the pictures. A fiftieth of a second of watching */
 static int nv_head(int h) { u32 most[4]; int i; u64 e = ticks_ms() + 22; memset(most, 0, sizeof most); while (ticks_ms() < e) for (i = 0; i < 4; i++) { u32 v = nr(0x616330 + i * 0x800); if (v >> 16 != 0xBADF && (v & 0xFFFF) > most[i]) most[i] = v & 0xFFFF; } for (i = 0; i < 4; i++) if ((int)most[i] >= h && (int)most[i] < h + h / 5) return i; return -1; }
 static int nv_h_; static int nv_head_(void *a) { return nv_head(nv_h_); }
