@@ -53,7 +53,7 @@ typedef struct Sys {
     int xres, yres;              /* screen size in pixels */
     int fw, fh;                  /* font cell size in pixels */
     Rect view;                   /* area the active tab may draw in; set by the chrome hook */
-    Tab tabs[12]; int ntabs, tab;
+    Tab tabs[28]; int ntabs, tab;
     char theme[16];
     char keymap[8];
     char snapshot[32];           /* the snapshot this system was booted from */
@@ -78,7 +78,7 @@ typedef struct Sys {
     int  sx, sy;                 /* with K_DRAG: the cell where the button went down */
     int  touch;                  /* 1: the last click, scroll or drag came from the touch screen */
 } Sys;
-enum { DESK2 = 11 };            /* in tab: an empty desk on a second screen */
+enum { DESK2 = 27 };            /* in tab: an empty desk on a second screen */
 Sys *os(void);
 
 /* drawing: into an off-screen grid, shown by flush() */

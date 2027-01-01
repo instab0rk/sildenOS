@@ -14,7 +14,7 @@ static struct { Win w[MOST]; int n, at, full, c, m[MOST], cw[MOST], rh[MOST]; } 
 enum { SIDES = 4 }; static int mine, rest[SIDES], nrest, seen, seen2[SIDES], sig, sig2[SIDES], said, pend;            /* mine: the workspace that this screen shows, rest: the others. seen: the workspace that this screen showed last. pend: this terminal gets the keys as soon as the shell can change over */
 int no_slide, slide_way; int slide_from(void); void slide_to(int dir); void snap_refresh(void); int is_program(void *owner); extern int tray_on; void firefox_rest(void); int program_close(void *owner), linux_tab(void), steam_tab(void);
 int term_index(int id), term_id(int i), term_focus(int i), term_current(void); void term_tile(int i, Rect r, int front, int many); void term_wheel(int i, Key k); void tab_draw_one(void); void desk_empty(Rect v);
-int tab_find(const char *n); int firefox_tab(void);
+int tab_find(const char *n); int firefox_tab(void), linux_close(void); const char *linux_window(const char *tab, int most);
 /* for screen.c, input.c and linux.c while a tile is drawn: nothing gets out of tile_clip. tile_back: it does not have the keys. tile_real: the tab that has them */
 int tile_on, tile_back, tile_real; Rect tile_clip, tile_now;
 
@@ -89,7 +89,7 @@ static void one(int i, int front, int many, Rect own) {
     if (w->term) term_tile(term_index(w->term), r, front, many);
     else {
         int t = tab_find(w->name); nw[nnw++] = r; if (t < 0) { tile_on = 0; return; } sys.tab = t; sys.view = many ? inner(w, r) : own;
-        if (many) box(rect(sys.view.x - 1, r.y, sys.view.w + 2, r.h), front ? C_TEXT : C_LINE, C_BACK, w->name); tab_draw_one();
+        if (many) box(rect(sys.view.x - 1, r.y, sys.view.w + 2, r.h), front ? C_TEXT : C_LINE, C_BACK, linux_window(w->name, r.w - 6)); tab_draw_one();
     }
     tile_on = tile_back = 0;
 }
@@ -151,11 +151,18 @@ void tiles_home(void) { Win w = of_tab(0); show(&w); }
 void tiles_close(void) {
     Win w; int t, s, i, game_quit(void); if (steam_tab() && game_quit()) return; if (!sp[mine].n) { set_status(C_SUB, "This workspace is empty"); return; } w = sp[mine].w[sp[mine].at];
     if (w.term) { if (pend) { set_status(C_GW, "Another terminal is still at work"); return; } if (!term_close()) return; }
-    else { t = tab_find(w.name); if (linux_tab()) firefox_rest(); else if (t > 0 && sys.tabs[t].owner && is_program(sys.tabs[t].owner)) program_close(sys.tabs[t].owner); }
+    else { t = tab_find(w.name); if (linux_tab()) { if (linux_close()) return; firefox_rest(); } else if (t > 0 && sys.tabs[t].owner && is_program(sys.tabs[t].owner)) program_close(sys.tabs[t].owner); }
     if (find(&w, &s, &i)) lose(s, i); apply();
 }
 /* a program has put its own window away: out of sight, its tab stays */
 void tiles_away(const char *name) { Win w; int s, i; memset(&w, 0, sizeof w); snprintf(w.name, sizeof w.name, "%s", name); if (find(&w, &s, &i)) lose(s, i), apply(); }
+/* a program has opened one more window: it comes beside the one that it has, and gets the keys when that had them */
+void tiles_put(const char *name, const char *beside, int front) {
+    Win w, b; int s, i; memset(&w, 0, sizeof w); memset(&b, 0, sizeof b); snprintf(w.name, 16, "%s", name); snprintf(b.name, 16, "%s", beside); if (find(&w, &s, &i)) return; if (!find(&b, &s, &i)) s = mine, front = 0; if (s != mine) front = 0;
+    if (!fits(s, sp[s].n + 1)) { front = 0; s = free_space(1); if (s < 0) return; set_status(C_TEXT, "One more window is on workspace %d: Start+%d", s + 1, s + 1); } if (sp[s].full) front = 0; add(s, &w, front); if (front) apply();
+}
+/* the window of this tab now belongs to that one, whose own has gone */
+void tiles_take(const char *from, const char *to) { Win a, b; int s, i; memset(&a, 0, sizeof a); memset(&b, 0, sizeof b); snprintf(a.name, 16, "%s", from); snprintf(b.name, 16, "%s", to); if (find(&b, &s, &i)) lose(s, i); if (find(&a, &s, &i)) strcpy(sp[s].w[i].name, b.name); apply(); }
 /* a click, a finger: that window gets the keys */
 int tiles_touch(int x, int y) { int i = at_cell(x, y); if (i < 0 || i == sp[mine].at) return 0; sp[mine].at = i; apply(); snap_refresh(); return 1; }
 /* the wheel turns what is under the pointer, whoever has the keys */

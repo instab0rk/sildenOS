@@ -7,7 +7,7 @@
  *
  * Discord is a second program of that kind, in a tab of its own: their own one for Linux, with a folder of its own, /home/.discord. AT says whose turn it is: 0 Firefox, 1 Discord, 2 Steam; it follows
  * from the seat (web_seat() in linux.c). And Steam is a third, unless it was started with "steam old": it
- * lives in /home/.games, and its windows are X11's, so labwc and Xwayland (linux/games.sh) stand between them and wl.c. PulseAudio mixes the sound of all. It is a job of its own, so that it stays when one of them goes. */
+ * lives in /home/.games, and its windows are X11's, so xwayland-satellite and Xwayland (linux/games.sh) stand between them and wl.c. PulseAudio mixes the sound of all. It is a job of its own, so that it stays when one of them goes. */
 #include "lx.h"
 #undef ENOENT
 #undef ERANGE
@@ -24,7 +24,7 @@ const App app_[APPS] = { { "Firefox", "firefox", "/home/.firefox", "/home/.firef
 #define NR(k) ((k) == 2 ? 1 : (k) == 1 ? 2 : 0)
 #define HAS(k) ((k) != 1 || steam_direct)
 #define APP (app_[AT])
-static struct Now { int runs, installing, rests, asked; u64 off, kill; char ended[200], first[400], more[6][400]; u32 drawn; int nmore, x, y, moved, zooms; u64 since, sized; } now__[APPS];      /* more: addresses that wait until Firefox has a window and the one before is through */
+static struct Now { int runs, installing, rests, asked; u64 off, kill; char ended[200], first[400], more[6][400]; u32 drawn; int nmore, x, y, moved, zooms; u64 since, sized[VIEWS]; } now__[APPS];      /* more: addresses that wait until Firefox has a window and the one before is through */
 #define NOW (now__[AT])
 #define up NOW.runs
 #define installing_ NOW.installing
@@ -118,21 +118,22 @@ static const char SGET[] =
     "  unzip -qo $H/get.zip -d $S 2>/tmp/serr || fail \"it cannot be unpacked: $(tail -1 /tmp/serr | cut -c1-120)\"; rm -f $H/get.zip; done\n"
     "[ -e $S/steamrt64/steam ] || fail \"there is no Steam in it\"; say 100 \"starting Steam\"\n";
 /* It asks for a container (bubblewrap with namespaces), which lx.c does not have, and starts without one when it is told that it is in one already. What it would have found in there are Valve's own
- * libraries, which are on the disk: of these it gets the ones that games.img and system.img do not have. 42: it has changed itself and wants to be started again. And the first time they only come while it runs, so that it cannot go on without them. labwc is there for X11 */
+ * libraries, which are on the disk: of these it gets the ones that games.img and system.img do not have. 42: it has changed itself and wants to be started again. And the first time they only come while it runs, so that it cannot go on without them. xwayland-satellite is there for X11: it makes a window of its own here out of each one there */
 static const char STEAM_RUN[] =
     "H=/home/.games/steam; S=$H/.local/share/Steam; [ -e $S/steamrt64/steam ] || { echo @missing; exit 0; }; v=$(tr -dc 'a-z0-9\\n' 2>/dev/null < $S/package/steam_client_steamrt64.manifest | sed -n 's/^version//p' | head -1); echo \"@version ${v:-new}\"\n"
-    "export HOME=$H XDG_CONFIG_HOME=/run/steam WLR_BACKENDS=wayland WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 LIBGL_ALWAYS_SOFTWARE=1 STEAM_STEAMRT_RECURSION_GUARD=1 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus-steam; unset GDK_BACKEND MOZ_ENABLE_WAYLAND\n"
-    "mkdir -p /run/steam/labwc /run/steam/lib /run/steam/bin; printf '<?xml version=\"1.0\"?>\\n<labwc_config><core><decoration>server</decoration></core><windowRules><windowRule identifier=\"*\"><action name=\"Maximize\"/></windowRule></windowRules></labwc_config>\\n' > /run/steam/labwc/rc.xml\n"
+    "export HOME=$H XDG_CONFIG_HOME=/run/steam LIBGL_ALWAYS_SOFTWARE=1 STEAM_STEAMRT_RECURSION_GUARD=1 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus-steam; unset GDK_BACKEND MOZ_ENABLE_WAYLAND\n"
+    "mkdir -p /run/steam/lib /run/steam/bin /tmp/.X11-unix\n"
     "printf '#!/bin/sh\\nprintf \"@open %%s\\\\n\" \"$1\" > /dev/tty\\n' > /run/steam/bin/xdg-open; chmod +x /run/steam/bin/xdg-open; export PATH=/run/steam/bin:$PATH\n"
     "cat > /run/steam/in <<'X'\n"
     "unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11; cd $S; while :; do\n"
     "rm -f /run/steam/lib/*; P=$(ls -d steamrt64/pv-runtime/steam-runtime-steamrt/steamrt3c_platform_*/files 2>/dev/null | tail -1); if [ -n \"$P\" ]; then P=$PWD/$P/lib/x86_64-linux-gnu; a=()\n"
     "for f in $P/*.so*; do case ${f##*/} in ld-*|libc.so*|libc-*|libm.so*|libm-*|libpthread*|libdl*|librt*|libresolv*|libnss_*|libutil*|libanl*|libBrokenLocale*|libmvec*|libthread_db*|libnsl*) ;; *) a+=(\"$f\");; esac; done\n"
     "ln -s \"${a[@]}\" /run/steam/lib; ldconfig -n /run/steam/lib; a=(); for f in /run/steam/lib/*; do [ -e /usr/lib/x86_64-linux-gnu/${f##*/} ] && a+=(\"$f\"); done; rm -f \"${a[@]}\"; fi; n=$(ls /run/steam/lib | wc -l); echo \"$n of Valve's libraries\"\n"
-    "LD_LIBRARY_PATH=$S/steamrt64:/run/steam/lib ./steamrt64/steam $MORE; r=$?; echo \"Steam: $r\"; [ $r = 42 ] || { [ $n = 0 ] && [ $r != 0 ] && ls -d steamrt64/pv-runtime/steam-runtime-steamrt/steamrt3c_platform_*/files >/dev/null 2>&1; } || break; done; kill $LABWC_PID\n"
+    "LD_LIBRARY_PATH=$S/steamrt64:/run/steam/lib ./steamrt64/steam $MORE; r=$?; echo \"Steam: $r\"; [ $r = 42 ] || { [ $n = 0 ] && [ $r != 0 ] && ls -d steamrt64/pv-runtime/steam-runtime-steamrt/steamrt3c_platform_*/files >/dev/null 2>&1; } || break; done\n"
     "X\n"
     "export S; dbus-daemon --session --address=$DBUS_SESSION_BUS_ADDRESS --nofork --nosyslog --nopidfile >/dev/null 2>&1 &\n"
-    "trap 'echo \"closing Steam\"; DISPLAY=:0 LD_LIBRARY_PATH=$S/steamrt64:/run/steam/lib $S/steamrt64/steam -shutdown >/dev/null 2>&1' TERM; setsid labwc -s \"/bin/bash /run/steam/in\" & p=$!; while kill -0 $p 2>/dev/null; do wait $p; r=$?; done; exit $r\n";
+    "trap 'echo \"closing Steam\"; DISPLAY=:0 LD_LIBRARY_PATH=$S/steamrt64:/run/steam/lib $S/steamrt64/steam -shutdown >/dev/null 2>&1' TERM; rm -f /tmp/.X0-lock /tmp/.X11-unix/X0; setsid xwayland-satellite :0 & x=$!; for i in {1..100}; do [ -S /tmp/.X11-unix/X0 ] && break; kill -0 $x 2>/dev/null || { echo \"@failed The part that shows Steam's windows did not start\"; exit 1; }; sleep .1; done\n"
+    "DISPLAY=:0 /bin/bash /run/steam/in & p=$!; while kill -0 $p 2>/dev/null; do wait $p; done; kill $x; wait $x; exit 0\n";
 static const char *envs_[TJ][28]; static char e_from[420], e_sums[330], e_more[420];
 static const char *const base[] = { "TMPDIR=/tmp", "GDK_BACKEND=wayland", "MOZ_ENABLE_WAYLAND=1", "NO_AT_BRIDGE=1", "GTK_USE_PORTAL=0", "MOZ_CRASHREPORTER_DISABLE=1", "MOZ_DISABLE_AUTO_SAFE_MODE=1", "LIBGL_ALWAYS_SOFTWARE=1", "PULSE_SERVER=unix:/run/user/1000/pulse/native", "GSETTINGS_BACKEND=memory", "GVFS_DISABLE_FUSE=1", "GIO_USE_VFS=local", "XDG_RUNTIME_DIR=/run/user/1000", "XDG_SESSION_TYPE=wayland", 0 };
 static const char *const homes[] = { "HOME=/home/.firefox", "HOME=/home/.discord", "HOME=/home/.games/steam", "HOME=/tmp/sound" }, *const buses[] = { "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus-discord", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus-steam", "DBUS_SESSION_BUS_ADDRESS=none:" };
@@ -159,11 +160,12 @@ static int fx_begin(int w, int h, const char *extra, char *why, int n) {
     char *t = read_file("/system/linux/linux.cfg", 0); int inst = strstr(extra, "install=1") != 0; ended[0] = 0; if (up) return 1; test_cfg(t, AT == 2 ? "steam_from=" : AT ? "discord_from=" : "from=", from_, sizeof from_); test_cfg(t, "sums=", sums_, sizeof sums_); test_cfg(t, AT == 2 ? "steam=" : "discord=", more__, sizeof more__); free(t); snprintf(e_from, sizeof e_from, "FROM=%s", from_); snprintf(e_sums, sizeof e_sums, "SUMS=%s", sums_); snprintf(e_more, sizeof e_more, "MORE=%s", more__);
     if (AT == 2 && exists("/system/linux/games.img") != 1) { snprintf(why, n, "/system/linux/games.img is not on this disk"); return 0; }
     if (exists("/system/linux/system.img") != 1) { snprintf(why, n, "/system/linux/system.img is not on this disk: start from the USB stick and type upgrade"); return 0; } if (!box_able(why, n)) return 0; if (sys.readonly) { snprintf(why, n, "This disk is read-only, so there is no place for %s", APP.name); return 0; }
-    make_dir(APP.home); DESK->w = w; DESK->h = h; frozen = 0; asked_off = 0; off_at = off_kill = 0; drawn0 = DESK->drawn; installing_ = inst && exists(APP.there) != 1; up = 1; ev(FE_SIZE, w, h, 0, 0); linux_said("up");
+    make_dir(APP.home); DESK->w = w; DESK->h = h; DESK->sw = sys.xres; DESK->sh = sys.yres; frozen = 0; asked_off = 0; off_at = off_kill = 0; drawn0 = DESK->drawn; installing_ = inst && exists(APP.there) != 1; up = 1; ev(FE_SIZE, w, h, 0, 0); linux_said("up");
     if (!run_()) { snprintf(why, n, "%s", ended); up = 0; return 0; } sound_job(); if (!installing_) first_[0] = 0; return 1;
 }
+u32 theme_rgb(int c); extern u32 wl_back;
 static void fx_tick(void) {
-    int j = installing_ ? APP.extra : APP.job, x = APP.extra; FoxClip *o = &DESK->out; if (!up) return; lines(APP.job); lines(x);
+    int j = installing_ ? APP.extra : APP.job, x = APP.extra; FoxClip *o = &DESK->out; if (!up) return; wl_back = theme_rgb(C_BACK); lines(APP.job); lines(x);
     if (o->n) { if (is_png(o->d, (int)o->n)) { set_clip_image(o->d, (int)o->n); } else { if (strcmp(o->d, clipboard())) set_clipboard(o->d); free(o->d); } clip_linux = clip_count; o->d = 0; o->n = 0; lx_wake(); }
     { u64 *since = &NOW.since; if (!nmore || job[x].state != J_RUNS) *since = 0; else if (!*since) *since = ticks_ms(); else if ((i64)(ticks_ms() - *since) > 5000) klog("firefox: an address waits for the one before\n"), job_say(x), *since = ticks_ms() + 60000; }
     if (nmore && !AT && !asked_off && !installing_ && DESK->windows && job[j].state == J_RUNS && (job[x].state == J_FREE || job[x].state == J_DONE)) { start_(x, "exec /home/.firefox/app/firefox --profile /home/.firefox/profile --new-tab \"$1\"", more_[0], linux_view()); memmove(more_, more_ + 1, sizeof more_ - sizeof *more_); nmore--; }
@@ -190,8 +192,8 @@ static void fx_input(int dev, int type, int code, int val) {
     else if (type == 0) MOVED;
 #undef MOVED
 }
-static int fx_screen(int *w, int *h) { FoxPic *p = DESK->pic; if (!up || !p || (!DESK->windows && !p->px)) { *w = *h = 0; return 0; } *w = p->w; *h = p->h; return 1; }
-static u32 *row_(int i, int y) { FoxPic *p = fox_[i].pic; return now__[i].runs && p && p->px && y >= 0 && y < p->h ? p->px + (u64)y * p->w : 0; }
+static int fx_screen(int *w, int *h) { FoxPic *p = DESK->pic; if (!up || !p || (!DESK->windows && !p->px)) { *w = *h = 0; return 0; } *w = p->v[0].w; *h = p->v[0].h; return 1; }
+static u32 *vrow_(int i, int v, int y, int *w) { FoxPic *p = fox_[i].pic; if (!now__[i].runs || !p || !p->px || (v && !p->v[v].on) || y < 0 || y >= p->v[v].h) return 0; *w = p->v[v].w; return p->px + (u64)(p->v[v].y + y) * p->w; } static u32 *row_(int i, int y) { int w; return vrow_(i, 0, y, &w); }
 static int fx_news(int *y0, int *y1) { int r = 0; FoxDesk *f = DESK; if (!up || f->y0 >= f->y1) return 0; while (xchg_(&fox_lock, 1)) pause_(); if (f->y0 < f->y1) *y0 = f->y0, *y1 = f->y1, r = 1; f->y0 = f->y1 = 0; xchg_(&fox_lock, 0); return r; }
 int web_windows(void) { return DESK->windows; }
 int web_title(char *o, int n) { static u32 seen[DESKS]; if (PC || DESK->titles == seen[AT]) return 0; while (xchg_(&fox_lock, 1)) pause_(); seen[AT] = DESK->titles; snprintf(o, n, "%s", DESK->title); xchg_(&fox_lock, 0); return 1; }      /* 1: the window in front has another title now */
@@ -208,10 +210,15 @@ int web_begin(int w, int h, const char *x, char *why, int n) { if (web_direct())
 const char *web_ended(void) { return web_direct() ? ended : linux_ended(); } void web_say(const char *s) { if (fx()) fx_say(s); else if (vm_()) vm_say(s); }
 void web_input(int dev, int t, int c, int v) { if (fx()) fx_input(dev, t, c, v); else if (vm_()) vm_input(dev, t, c, v); } void web_input_to(int k, int dev, int t, int c, int v) { int w = seat_; seat_ = k; web_input(dev, t, c, v); seat_ = w; }
 int web_screen(int *w, int *h) { return fx() ? fx_screen(w, h) : vm_() && vm_screen(w, h); } u32 *web_row(int y) { return fx() ? row_(AT, y) : vm_() ? vm_row(y) : 0; } int web_news(int *a, int *b) { return fx() ? fx_news(a, b) : vm_() && vm_news(a, b); }
-u32 *fox_row(int y) { return now__[0].runs ? row_(0, y) : VM_FOR ? 0 : vm_row(y); } u32 *seat_row(int k, int y) { return k == 2 ? row_(1, y) : steam_direct ? row_(2, y) : steam_on ? vm_row(y) : 0; }      /* for screen.c, on any thread */
+u32 *fox_row(int y) { return now__[0].runs ? row_(0, y) : VM_FOR ? 0 : vm_row(y); } u32 *seat_row(int id, int y, int *w) { int k = id % 3, v = id / 3, h; if (k == 1 && !steam_direct) return v || !steam_on || !vm_screen(w, &h) ? 0 : vm_row(y); return vrow_(k ? 3 - k : 0, v, y, w); }      /* for screen.c, on any thread */
 void fm_shown(void); void web_painted(int seen) { if (fx()) { if (!AT) fm_shown(); } else if (vm_()) vm_painted(seen); } void web_link(int on) { if (fx()) lx_wake(); else if (vm_()) vm_link(on); }
 void web_size_tick(void) { if (!seat_) { snd_main(1); sound_job(); lx_idle(); } if (fx()) fx_tick(); else if (vm_()) vm_size_tick(); }
-void web_resize(int w, int h) { if (!fx()) { if (vm_()) vm_resize(w, h); return; } if (ticks_ms() - NOW.sized < 200) return; NOW.sized = ticks_ms(); DESK->w = w; DESK->h = h; ev(FE_SIZE, w, h, 0, 0); }
+void web_resize(int v, int w, int h) { if (!fx()) { if (vm_() && !v) vm_resize(w, h); return; } if (ticks_ms() - NOW.sized[v] < 200) return; NOW.sized[v] = ticks_ms(); if (!v) DESK->w = w, DESK->h = h; ev(FE_SIZE, w, h, v, 0); }
+/* the windows of a program (wl.h: views). whole: the picture with all of them. front: this one gets the keys; first: the first one has gone, and this one takes its place */
+int web_view(int v, int *y, int *w, int *h) { FoxPic *p = DESK->pic; *y = *w = *h = 0; if (!fx()) return !v && web_screen(w, h); if (!p) return 0; *y = p->v[v].y; *w = p->v[v].w; *h = p->v[v].h; return p->v[v].on; }
+void web_whole(int *w, int *h) { FoxPic *p = DESK->pic; if (fx() && p) *w = p->w, *h = p->h; else web_screen(w, h); }
+int web_name(int v, char *o, int n) { o[0] = 0; if (!fx()) return 0; while (xchg_(&fox_lock, 1)) pause_(); snprintf(o, n, "%s", DESK->names[v]); xchg_(&fox_lock, 0); return o[0] != 0; } u32 web_names(void) { return fx() ? DESK->titles : 0; }
+void web_front(int k, int v) { int w = seat_; seat_ = k; if (fx()) ev(FE_FRONT, v, 0, 0, 0); seat_ = w; } void web_close(int v) { if (fx()) ev(FE_CLOSE, v, 0, 0, 0); } void web_first(int v) { if (fx()) ev(FE_FIRST, v, 0, 0, 0); }
 static void fx_freeze(int on) { frozen = on; DESK->every = on ? 1000000 : 16667; lx_wake(); }
 void web_freeze(int on) { if (fx()) fx_freeze(on); else if (vm_()) vm_freeze(on); }
 /* each of them, whatever seat it is */

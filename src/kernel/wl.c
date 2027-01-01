@@ -173,7 +173,7 @@ static int held_by(int v) { int i, k, n = 0; for (k = 0; k < 32; k++) if (cl[k] 
 /* where they lie, and a picture that has room for all of them */
 static void layout(void) {
     int i, w = 1, h = 0; u32 *p; Box b; for (i = 0; i < WL_VIEWS; i++) { WlView *v = &V_[i]; if (i && !v->on) continue; v->y = h; h += v->h; if (v->w > w) w = v->w; }
-    if (!wl_pic || !(p = calloc((size_t)w * h, 4))) return; wlx_old(wl_pic); wl_pic = p; wl_w = w; wl_h = h; for (i = 0; i < ntop; i++) place_dialog(top[i]); b.x = b.y = 0; b.w = w; b.h = h; compose(b);
+    if (!wl_pic || !(p = calloc((size_t)w * h + 8192, 4))) return; wlx_old(wl_pic); wl_pic = p; wl_w = w; wl_h = h; for (i = 0; i < ntop; i++) place_dialog(top[i]); b.x = b.y = 0; b.w = w; b.h = h; compose(b);
 }
 /* the one it had is free again when nobody else is in there */
 static void view_drop(Surf *s) { int v = s->view - 1; s->view = 0; if (v < 0 || held_by(v)) return; V_[v].on = 0; V_[v].title[0] = 0; if (DK(av) == v) DK(av) = 0; if (v) layout(); }
@@ -331,7 +331,7 @@ void wl_gone(Wl *c) {
     static const int first[] = { O_POPUP, O_TOPLEVEL, O_SUBSURFACE, O_XSURFACE, O_SURFACE, O_BUFFER, O_POOL, O_SOURCE, 0 }; int i, k; wl_use(c->desk); c->dead = 1; for (k = 0; first[k]; k++) for (i = 0; i < c->n; i++) if (c->o[i] && c->o[i]->kind == first[k]) end_obj(c->o[i]); for (i = 0; i < c->n; i++) if (c->o[i]) end_obj(c->o[i]); for (i = 0; i < c->sn; i++) if (c->so[i]) end_obj(c->so[i]);
     for (i = 0; i < c->nfin; i++) wlx_put(c->fin[i]); for (i = 0; i < c->nfout; i++) wlx_put(c->fout[i]); for (i = 0; i < 32; i++) if (cl[i] == c) cl[i] = 0; free(c->o); free(c->so); free(c->in); free(c->out); free(c);
 }
-void wl_start(int w, int h, int mhz, const char *keymap) { hz_ = mhz; free(keymap_); keymap_ = strdup(keymap); wl_w = w; wl_h = h; wl_pic = calloc((size_t)w * h, 4); memset(V_, 0, sizeof V_); V_[0].w = w; V_[0].h = h; DK(av) = 0; dy0 = dy1 = 0; ntop = 0; px_ = py_ = DK(ax) = -1; DK(lock) = 0; nheld = 0; active = 1; mods = 0; locked_ = 16; memset(kdown, 0, sizeof kdown); }
+void wl_start(int w, int h, int mhz, const char *keymap) { hz_ = mhz; free(keymap_); keymap_ = strdup(keymap); wl_w = w; wl_h = h; wl_pic = calloc((size_t)w * h + 8192, 4); memset(V_, 0, sizeof V_); V_[0].w = w; V_[0].h = h; DK(av) = 0; dy0 = dy1 = 0; ntop = 0; px_ = py_ = DK(ax) = -1; DK(lock) = 0; nheld = 0; active = 1; mods = 0; locked_ = 16; memset(kdown, 0, sizeof kdown); }
 void wl_stop(void) { int i, d; for (i = 0; i < 32; i++) if (cl[i]) wl_gone(cl[i]); for (d = 0; d < WL_DESKS; d++) { wl_use(d); for (i = 0; i < 8; i++) if (giving[i].o) wlx_put(giving[i].o), free(giving[i].d), giving[i].o = 0; if (taking.o) wlx_put(taking.o), free(taking.d), memset(&taking, 0, sizeof taking); free(wl_pic); wl_pic = 0; wl_w = wl_h = 0; memset(V_, 0, sizeof V_); } wl_use(0); }
 void wl_rate(int mhz) { hz_ = mhz; }                                           /* another screen, before wl_resize() tells it */
 void wl_resize(int view, int w, int h) {
@@ -346,6 +346,8 @@ int wl_windows(void) { return ntop; } const char *wl_title(void) { int i; for (i
 void wl_close_top(int v) { int i; for (i = ntop - 1; i >= 0; i--) if (top[i]->role && view_of(top[i]) == &V_[v]) { ev(top[i]->o->c, top[i]->role->id, 1, ""); return; } }
 /* which of them has the keys */
 void wl_front(int v) { int i, was = DK(av); if (v < 0 || v >= WL_VIEWS || v == was) return; DK(av) = v; for (i = 0; i < ntop; i++) if (top[i]->mapped && (view_of(top[i]) == &V_[v] || view_of(top[i]) == &V_[was])) configure(top[i]); refocus(); }
+void wl_first(int v) { int i, k; if (v < 1 || v >= WL_VIEWS || !V_[v].on || V_[0].on) return; for (k = 0; k < 32; k++) if (cl[k] && cl[k]->desk == wl_on) for (i = 0; i < cl[k]->n; i++) { Obj *o = cl[k]->o[i]; if (o && o->kind == O_TOPLEVEL && o->u.s && o->u.s->view == v + 1) o->u.s->view = 1; }
+    V_[0].on = 1; V_[0].w = V_[v].w; V_[0].h = V_[v].h; memcpy(V_[0].title, V_[v].title, sizeof V_[0].title); V_[v].on = 0; V_[v].title[0] = 0; if (DK(av) == v) DK(av) = 0; layout(); for (i = 0; i < ntop; i++) if (view_of(top[i]) == V_) configure(top[i]); refocus(); }
 void wl_screen(int w, int h) { DK(sw) = w; DK(sh) = h; }
 /* the pointer that the program wants. 0: the usual one, -1: none */
 int wl_cursor(const u32 **p, int *w, int *h, int *hx, int *hy) { if (hidden_) return -1; if (!pfocus || !cursor || !cursor->px) return 0; *p = cursor->px; *w = cursor->w; *h = cursor->h; *hx = chx; *hy = chy; return 1; }
