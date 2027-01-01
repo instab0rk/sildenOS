@@ -95,7 +95,7 @@ if 'auto' in want:
 if 'auto2' in want:
     said('swap off'); assert 'by itself' in said('swap auto')
     # a large one comes and goes beside a small one that stays and looks at each of its pages all the time: what is still in use at the end moves together
-    said("lx bash -c '/home/eat 900 2 1 stay > /home/stay.txt 2>&1 &'"); time.sleep(20); eat('2000 2 2'); n, t = now(); print('      ', t.split('\n')[2]); assert n > 500, t; m = smaller(n / 2); t = said('swap'); print('      ', t.split('\n')[2]); time.sleep(30); t = said('cat /home/stay.txt | tail'); assert 'round' in t and 'WRONG' not in t, t; t = said('log'); assert not re.search('swap: (slot|what comes|the disk does not|it could not)', t), t; print('\n'.join('       ' + l for l in t.split('\n') if 'swap: ' in l)); eat('2000 2 1'); t = said('cat /home/stay.txt | tail'); assert 'WRONG' not in t, t; ok('pages that are still in use move together, and stay right')
+    said("lx bash -c '/home/eat 900 2 1 stay > /home/stay.txt 2>&1 &'"); time.sleep(20); eat('2000 2 2'); n, t = now(); print('      ', t.split('\n')[2]); assert n > 500, t; m = smaller(n / 2); t = said('swap'); print('      ', t.split('\n')[2]); time.sleep(30); t = said('lx tail -n 5 /home/stay.txt'); assert 'round' in t and 'WRONG' not in t, t; t = said('log'); assert not re.search('swap: (slot|what comes|the disk does not|it could not)', t), t; print('\n'.join('       ' + l for l in t.split('\n') if 'swap: ' in l)); eat('2000 2 1'); t = said('lx tail -n 5 /home/stay.txt'); assert 'WRONG' not in t, t; ok('pages that are still in use move together, and stay right')
 if 'auto3' in want:
     said('swap off'); assert 'by itself' in said('swap auto')
     said("lx bash -c '/home/eat 900 2 1 stay > /home/stay.txt 2>&1 &'"); time.sleep(20)
@@ -105,13 +105,13 @@ if 'auto3' in want:
         t = said('log')
         if 'no memory is left' in t: break
         time.sleep(5)
-    print('\n'.join('       ' + l for l in t.split('\n') if 'no memory' in l)); assert 'no memory is left' in t, t; a = said('cat /home/stay.txt | tail -3'); time.sleep(30); b = said('ps'); assert 'WRONG' not in a; n0 = a.count('round'); ok('memory and swap space are full: the largest program ends, the PC goes on')
+    print('\n'.join('       ' + l for l in t.split('\n') if 'no memory' in l)); assert 'no memory is left' in t, t; a = said('lx tail -n 3 /home/stay.txt'); time.sleep(30); b = said('ps'); assert 'WRONG' not in a; n0 = a.count('round'); ok('memory and swap space are full: the largest program ends, the PC goes on')
     said("lx bash -c 'pkill eat'"); time.sleep(2); smaller(0); t = said('stdfs check', 'files and', 120); assert 'Everything is in order' in t, t
 if 'auto4' in want:
     said('swap off'); assert 'by itself' in said('swap auto')
     v.run('reboot'); v.wait('READY', 300); v.wait('$ '); v.run('keymap us', '$ '); n, t = now(); assert n == 0, t; ok('still on after a restart')
     # files need the room: it gives back what it can at once
-    free = float(re.search(r'([\d.]+) GB free', said('stdfs')).group(1)); fill(int((free - 3.2) * 1000) // 200 * 200, 'c'); r = eat('2900 4 1'); n, t = now(); print('      ', t.split('\n')[2]); fill(1400, 'd'); time.sleep(25); n, t = now(); print('      ', t.split('\n')[2]); assert n <= 32, t; said('rm /home/large'); said('trash empty', 'for good', 90); assert 'Everything is in order' in said('stdfs check', 'files and', 120); v.run('swap off', 'free again'); said('swap 4'); ok('a full disk: files go first')
+    free = float(re.search(r'([\d.]+) GB free', said('stdfs')).group(1)); fill(int((free - 3.2) * 1000) // 200 * 200, 'c'); r = eat('2400 4 1'); n, t = now(); print('      ', t.split('\n')[2]); fill(1400, 'd'); time.sleep(25); n, t = now(); print('      ', t.split('\n')[2]); assert n <= 32, t; said('rm /home/large'); said('trash empty', 'for good', 90); assert 'Everything is in order' in said('stdfs check', 'files and', 120); v.run('swap off', 'free again'); said('swap 4'); ok('a full disk: files go first')
 if 'full' in want:
     said('swap off'); t = said('stdfs'); print('      ', re.search(r'STDfs.*free', t).group(0)); free = float(re.search(r'([\d.]+) GB free', t).group(1)); n = int((free - 3.6) * 1000)
     fill(n, 'a'); time.sleep(3); t = said('swap 4'); print('      ', t.split('\n')[1]); assert 'room for 1 GB at most' in t, t; t = said('swap 1'); assert '1 GB of swap space' in t, t
