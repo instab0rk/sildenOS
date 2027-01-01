@@ -1,5 +1,16 @@
 # What is new
 
+## 2.15
+Before sildenOS' own way with an NVIDIA card (`gpu native`) meets a real one, its code was read through twice, independently, for what could harm the card or the PC. What that found is put right here. **All of it was tested with pretended cards only, and the driver file is still not part of the release.**
+- **Ctrl+C during `gpu native look` left the card without anybody looking after it**, and the PC would have started anew by itself a minute later. Now it ends the look properly, and when the command itself crashes the card is given back all the same.
+- While the driver runs, `cores` and other commands that would stop it say so and do nothing. Long copies no longer make the guard, or the firmware's clock, think that sildenOS hangs: that could have restarted the PC in the middle of writing.
+- **Values for the power that are missing or do not change any more** count as missing. The screens on the card are then switched off, and `gpu native look` says that only the temperature is watched.
+- When NVIDIA's driver itself says that it cannot go on, the card is cut off at once.
+- When sildenOS hangs for good and the firmware does not notice, the guard starts the PC anew. A processor core that does not stop any more is not waited for.
+- **sildenOS' sound reached for the card's HDMI sound while the card belonged to Steam.** It leaves devices alone that were given away.
+- After a card was cut off, nothing can write its settings any more, and other numbers on its bus reach no memory. Memory that a device may still be using is not used again when the IOMMU does not answer, also not after Steam.
+- Steam's Linux does not touch the card when sildenOS was too busy to answer its first question.
+
 ## 2.14
 - **Steam without the virtual PC, to try out:** `steam direct` runs Valve's own client directly on sildenOS, as Firefox and Discord run, also on Intel processors. Tried so far: it installs itself, and its window for signing in with the QR code comes up. **Not tried yet: signing in, and any game.** The processor does all the drawing. `steam` still starts the one in the virtual PC, and the two share nothing.
 - What Steam needs for that (an X server and graphics, 77 MB) is fetched from the release the first time, and `update` keeps it up to date.
