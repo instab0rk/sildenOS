@@ -21,8 +21,10 @@ static char *hist[200]; static int nhist;                                /* the 
 static u16 lb[1024]; static int ln, lp;                                  /* the line that is being typed */
 static struct { u16 *t; int n, p; } un[60]; static int nun, run;
 static int asked, sy, sx, hpos; static char *hsave;                      /* asked: a prompt is there, its line begins at sy, sx. hpos: where the arrow keys are in hist, hsave: the new line meanwhile */
+static int width(void), rows_(void);
+#include "vt.h"
 #define STATE X(buf) X(len) X(cont) X(cux) X(cuy) X(cy) X(cx) X(top_off) X(fg) X(in_seq) X(s_on) X(s_y0) X(s_x0) X(s_y1) X(s_x1) X(s_w) X(map_y) X(map_o) X(map_n) \
-    X(lb) X(ln) X(lp) X(un) X(nun) X(run) X(asked) X(sy) X(sx) X(hpos) X(hsave) X(sys.cwd)
+    X(lb) X(ln) X(lp) X(un) X(nun) X(run) X(asked) X(sy) X(sx) X(hpos) X(hsave) X(sys.cwd) VTSTATE
 #define MAXT 9
 int tiles_pending(void), tile_term(void), tiles_wheel(Key k); extern int tile_back;
 static struct { u8 *mem; Rect r; int id, job; } tm[MAXT]; static int nt, cur, may, ids;     /* r: the inside of its tile. id: stays the same, while the others move up when one is closed. may: a shell waits for a command, so another terminal can have the keys */
@@ -39,7 +41,7 @@ static int blank(void) {
     TC *b = page_alloc(LINES * MAXC * sizeof(TC)); u16 *l = calloc(LINES, 2); u8 *c = calloc(LINES, 1), *m = malloc(pack(0, 0));
     if (!b || !l || !c || !m) { if (b) page_free(b, LINES * MAXC * sizeof(TC)); free(l); free(c); free(m); return 0; }
     if (nt) { if (hpos >= nhist) hpos = 1 << 20; pack(tm[cur].mem, 1); } buf = b; len = l; cont = c; cur = nt++; tm[cur].mem = m; tm[cur].id = ++ids; tm[cur].job = 0; tm[cur].r = rect(0, 0, 0, 0);
-    cux = cuy = cy = cx = top_off = in_seq = s_on = map_n = ln = lp = nun = run = asked = sy = sx = 0; hsave = 0; hpos = nhist; fg = C_TEXT; return 1;
+    cux = cuy = cy = cx = top_off = in_seq = s_on = map_n = ln = lp = nun = run = asked = sy = sx = 0; hsave = 0; hpos = nhist; fg = C_TEXT; bot = vt = alt = atop = rt = rb = hid = rev = far = 0; return 1;
 }
 void term_init(void) { blank(); }
 static int width(void) { int w = tm[cur].r.w > 0 ? tm[cur].r.w : sys.view.w > 0 ? sys.view.w : 80; return w < MAXC ? w : MAXC; }
@@ -71,20 +73,8 @@ void term_into(int i) { from_.cur = cur; from_.cap = cap_on; from_.prompt = at_p
 void term_done(void) { tm[cur].job = asked = 0; }
 void term_back(void) { to(from_.cur); cap_on = from_.cap; at_prompt = from_.prompt; term_out = from_.out; behind = 0; (*nobreak)--; if (tm[cur].job) cux = cx, cuy = cy; }
 void term_wheel(int i, Key k) { int c = cur; if (i < 0 || i >= nt) return; to(i); term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); to(c); }
-static void newline(void) { cy++; cx = 0; LEN(cy) = 0; cont[cy % LINES] = 0; }
-static void wrap(void) { newline(); cont[cy % LINES] = 1; }
-static void putch(int c) {
-    TC *l; int i;
-    if (c == '\n') { newline(); return; }
-    if (c == '\r') { cx = 0; return; }
-    if (c == 8) { if (cx) cx--; return; }
-    if (c == 9) { do putch(' '); while (cx & 7); return; }
-    if (cx >= width()) wrap();
-    l = L(cy);
-    for (i = LEN(cy); i < cx; i++) l[i].ch = ' ', l[i].fg = C_TEXT;
-    l[cx].ch = c; l[cx].fg = fg; cx++;
-    if (cx > LEN(cy)) LEN(cy) = cx;
-}
+static int rows_(void) { int h; term_width(cur, &h); return h; }
+void term_where(int *y, int *x) { vt_keep(); *y = cy - vtop() + 1; *x = cx >= width() ? width() : cx + 1; }
 static u64 lastfull, drawn;
 static void draw(Rect v, int mine);
 static void refresh(void) { if (ticks_ms() - lastfull > (side_terms() ? 150 : 500)) { lastfull = ticks_ms(); redraw(); } else if (sys.tab == 0 && tile_term()) { draw(tm[cur].r, 1); tray_draw(); flush(); } last = ticks_ms(); }
@@ -107,7 +97,7 @@ void con_write(const char *s, size_t n) {
             if (in_seq) { in_seq = 0; fg = *p++ - 'a'; if (fg < 0 || fg >= C_COUNT) fg = C_TEXT; continue; }
             if (*p == 1) { in_seq = 1; p++; continue; }
             if (*p == 0) { p++; continue; }
-            { const char *s0 = p; c = utf8_next(&p); putch(c); klog("%.*s", (int)(p - s0), s0); }
+            { const char *s0 = p; c = utf8_next(&p); putch(c); if (!vt) klog("%.*s", (int)(p - s0), s0); }
         }
     }
     top_off = 0; if (behind) return;
@@ -115,27 +105,28 @@ void con_write(const char *s, size_t n) {
     check_break();
 }
 /* for programs that write as to a terminal (lx.c): the cursor, and changes inside the line */
+void term_end(void) { vt_end(); }
 void term_cursor(int on) { cur_on = on; cux = cx; cuy = cy; }
-void term_edit(int what, int n) { if (!n) n = what == 'K' || what == 'J' ? 0 : 1; if (what == 'K' && !n) { if (LEN(cy) > cx) LEN(cy) = cx; } else if (what == 'C') { cx += n; if (cx >= width()) cx = width() - 1; } else if (what == 'D') cx = cx > n ? cx - n : 0; else if (what == 'G') cx = n > width() ? width() - 1 : n - 1; else if (what == 'P' && cx < LEN(cy)) { int l = LEN(cy); if (n > l - cx) n = l - cx; memmove(L(cy) + cx, L(cy) + cx + n, (l - cx - n) * sizeof(TC)); LEN(cy) = l - n; } else if (what == 'J' && (n == 2 || n == 3)) term_clear(); }
 void capture(char **b, size_t *n) { if (b) { *b = cap_buf; *n = cap_n; cap_on = 0; } else { cap_buf = malloc(256); cap_buf[0] = 0; cap_n = 0; cap_max = 256; cap_on = 1; } }
 void capture_stop(void) { if (cap_on) { cap_on = 0; free(cap_buf); } }
 /* The buffer is wrapped for the width there was when the text came. It is wrapped again for the width there is now:
  * rows that belong together (cont) make one line, and that takes tall() rows on the screen. */
-static int first_row(void) { return cy >= LINES ? cy - LINES + 1 : 0; }
+static int first_row(void) { return END >= LINES ? END - LINES + 1 : 0; }
 static int begin(int y) { while (y > first_row() && cont[y % LINES]) y--; return y; }                              /* the row a line begins at */
-static int ended(int y) { while (y < cy && cont[(y + 1) % LINES]) y++; return y; }
+static int ended(int y) { while (y < END && cont[(y + 1) % LINES]) y++; return y; }
 static int size(int a, int b) { int n = 0; for (; a <= b; a++) n += LEN(a); return n; }
+#define CUX (vt && cux >= width() ? width() - 1 : cux)
 static int tall(int a, int b, int w) {
     int n = size(a, b);
-    if (cur_on && cuy >= a && cuy <= b) { int c = size(a, cuy - 1) + cux + 1; if (c > n) n = c; }                    /* room for the cursor at the end */
+    if (cur_on && cuy >= a && cuy <= b) { int c = size(a, cuy - 1) + CUX + 1; if (c > n) n = c; }                    /* room for the cursor at the end */
     return n ? (n + w - 1) / w : 1;
 }
 void term_scroll(int d) {
     int w = width(), h = tm[cur].r.h > 0 ? tm[cur].r.h : 25, y, a, n = 0;
     top_off += d; if (top_off < 0) top_off = 0;
-    if (d > 0) { for (y = cy; y >= first_row() && n < top_off + h; y = a - 1) n += tall(a = begin(y), y, w); if (n < top_off + h) top_off = n > h ? n - h : 0; }
+    if (d > 0) { for (y = END; y >= first_row() && n < top_off + h; y = a - 1) n += tall(a = begin(y), y, w); if (n < top_off + h) top_off = n > h ? n - h : 0; }
 }
-void term_clear(void) { memset(len, 0, LINES * 2); memset(cont, 0, LINES); s_on = 0; cy = 0; cx = 0; top_off = 0; }
+void term_clear(void) { memset(len, 0, LINES * 2); memset(cont, 0, LINES); s_on = 0; cy = 0; cx = 0; top_off = 0; bot = 0; }
 /* ---- highlighting: from one place in the buffer (row, column) to another ---- */
 static void s_order(int *ay, int *ax, int *by, int *bx) { int f = s_y0 < s_y1 || (s_y0 == s_y1 && s_x0 <= s_x1); *ay = f ? s_y0 : s_y1; *ax = f ? s_x0 : s_x1; *by = f ? s_y1 : s_y0; *bx = f ? s_x1 : s_x0; }
 static int s_in(int y, int x) { int ay, ax, by, bx; if (!s_on) return 0; s_order(&ay, &ax, &by, &bx); return (y > ay || (y == ay && x >= ax)) && (y < by || (y == by && x <= bx)); }
@@ -163,7 +154,7 @@ int term_select(Key k) {
 }
 char *term_selected(void) {
     int ay, ax, by, bx, y, x, n = 0; char *t, *o;
-    if (!s_on) return 0; s_order(&ay, &ax, &by, &bx); if (ay < first_row()) ay = first_row(), ax = 0; if (by > cy) by = cy, bx = LEN(cy);
+    if (!s_on) return 0; s_order(&ay, &ax, &by, &bx); if (ay < first_row()) ay = first_row(), ax = 0; if (by > END) by = END, bx = LEN(by);
     for (y = ay; y <= by; y++) n += LEN(y) * 3 + 1;
     o = t = malloc(n + 1);
     for (y = ay; y <= by; y++) {
@@ -175,20 +166,20 @@ char *term_selected(void) {
 int term_used(void) { return map_n; }                                                /* rows of the view that have text */
 /* mine: the current terminal, with the cursor, and the one that scrolls smoothly */
 static void draw(Rect v, int mine) {
-    int w = v.w > 0 ? v.w : 1, y, a = cy, e, n = 0, skip, x, i;
-    for (y = cy; y >= first_row() && n < v.h * 3 + top_off; y = a - 1) n += tall(a = begin(y), y, w);
+    int w = v.w > 0 ? v.w : 1, y, a = END, e, n = 0, skip, x, i;
+    for (y = END; y >= first_row() && n < v.h * 3 + top_off; y = a - 1) n += tall(a = begin(y), y, w);
     skip = n - v.h - top_off; if (skip < 0) skip = 0;
     if (!mine) fill(v, ' ', C_TEXT, C_BACK); else scroll_begin(v, (1 << 24) - top_off, (1 << 24) - top_off - skip, 1 << 24); s_w = w; map_n = 0;
-    for (y = -skip; y <= v.h && a <= cy; a = e + 1) {
+    for (y = -skip; y <= v.h && a <= END; a = e + 1) {
         int o = 0, t; e = ended(a); t = tall(a, e, w);
         for (i = 0; i < t; i++) if (y + i >= 0 && y + i < v.h && y + i < 200) map_y[y + i] = a, map_o[y + i] = i * w, map_n = y + i + 1;
         for (i = a; i <= e; i++) {
             TC *l = L(i);
-            for (x = 0; x < LEN(i); x++, o++) if (y + o / w >= -mine && y + o / w < v.h + mine) { int h = s_on && s_in(i, x); put(v.x + o % w, v.y + y + o / w, l[x].ch, h ? C_BACK : l[x].fg, h ? C_HI : C_BACK); }
+            for (x = 0; x < LEN(i); x++, o++) if (y + o / w >= -mine && y + o / w < v.h + mine) { int h = s_on && s_in(i, x); put(v.x + o % w, v.y + y + o / w, l[x].ch, h || l[x].pad ? C_BACK : l[x].fg, h ? C_HI : l[x].pad ? l[x].fg : C_BACK); }
         }
-        if (cur_on && !in_other && !tile_back && !tray_on && !top_off && cuy >= a && cuy <= e && cursor_shown()) {
-            o = size(a, cuy - 1) + cux;
-            if (y + o / w >= 0 && y + o / w < v.h) put(v.x + o % w, v.y + y + o / w, cux < LEN(cuy) ? L(cuy)[cux].ch : ' ', C_BACK, C_TEXT);
+        if (cur_on && !hid && !in_other && !tile_back && !tray_on && !top_off && cuy >= a && cuy <= e && cursor_shown()) {
+            o = size(a, cuy - 1) + CUX;
+            if (y + o / w >= 0 && y + o / w < v.h) put(v.x + o % w, v.y + y + o / w, CUX < LEN(cuy) ? L(cuy)[CUX].ch : ' ', C_BACK, C_TEXT);
         }
         y += t;
     }
@@ -259,9 +250,9 @@ again:
             if (prompt_again) goto again;
             continue;
         }
-        if (k.key == K_PGUP) { term_scroll(sys.view.h / 2); continue; }
-        if (k.key == K_PGDN) { term_scroll(-sys.view.h / 2); continue; }
-        if (k.key == K_WHEELUP || k.key == K_WHEELDOWN) { term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); continue; }
+        if (k.key == K_PGUP && !(j && alt)) { term_scroll(sys.view.h / 2); continue; }
+        if (k.key == K_PGDN && !(j && alt)) { term_scroll(-sys.view.h / 2); continue; }
+        if (k.key == K_WHEELUP || k.key == K_WHEELDOWN) { if (j && alt) { Key a; memset(&a, 0, sizeof a); a.key = k.key == K_WHEELUP ? K_UP : K_DOWN; for (i = 0; i < 3; i++) lx_key(j, a); } else term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); continue; }
         if (k.key >= K_CLICK) continue;                            /* clicks do nothing in the terminal */
         top_off = 0; if (j) { lx_key(j, k); continue; }
         if (k.ctrl && k.ch == 'z') { undo(); continue; }

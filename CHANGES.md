@@ -1,5 +1,12 @@
 # What is new
 
+## 2.24
+- **This PC stays connected to Claude Code.** `claude connect` is needed once. From then on the PC connects by itself after every start, when you have signed in, and again when the connection drops; claude.ai/code can choose it all that time. It runs in the background and the terminal is free again. `claude disconnect` ends it, `claude status` says how it is.
+- **A window for that**: `claude window`, in SETTINGS under Programs, or typed into the search.
+- **The terminal is a real one for programs made for Linux**: they can move the cursor, erase, scroll parts and have a screen of their own. So `claude` shows Claude Code itself, and what was printed again and again below itself stays in its place. Shift+Tab, Ctrl with the arrows and pasting of several lines arrive as such programs expect it. Colors become the nearest ones of the theme.
+- **Apple's Norwegian keyboard: `keymap no-mac`**, also in SETTINGS and when installing. It counts in Firefox, Discord and Steam too, from their next start on. Both Option keys write the third characters, such as `|` `[` `]` `{` `}` and the backslash.
+- Tried in virtual PCs: the connection with a stand-in for Claude Code that signs in, drops and ends like the real one, and the real one as far as its first page. Not tried: a real Apple keyboard.
+
 ## 2.23
 - **The screens on an NVIDIA card did not start when other programs had been running for a while:** "there are no 15 MB of memory below 2 GB". The driver's place in memory is now kept from the moment the PC starts, when there is such a card.
 - **They did not come by themselves at the start of a fast PC:** the card was looked for before the PC's tables had been read, so it was not found, and nothing said so. The tables are read first now, and the log says it when there is no such card.

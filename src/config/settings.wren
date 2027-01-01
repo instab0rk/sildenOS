@@ -128,7 +128,7 @@ class Settings {
       Item.new(2, "gestures", "Gestures", "mouse gestures \%", "on|off", null, "Two fingers scroll and pinch. Off: the touchpad is a simple mouse"),
       Item.new(2, "touchpad", "Touchpad", "mouse touchpad \%", "on|off", null, "sildenOS's own touchpad driver"),
       Item.new(2, "firmware-mice", "Firmware's mice", "mouse firmware \%", "on|off", null, "Mice that the PC's firmware drives, such as USB mice"),
-      Item.new(3, "layout", "Layout", "keymap \%", "no|us", "Norwegian|US", "What the keys write"),
+      Item.new(3, "layout", "Layout", "keymap \%", "no|no-mac|us", "Norwegian|Norwegian, Apple's keyboard|US", "What the keys write. Firefox, Discord and Steam take it from their next start on"),
       Item.new(3, "keyboard", "Laptop keyboard", "keyboard \%", "own|firmware", "sildenOS's own driver|the firmware's driver", "The own driver knows every key of the layout and Start. For USB: keyboard usb own or firmware, in the terminal"),
       Item.new(3, "keys", "Keys for everything", "config", null, null, "Enter opens /home/config/sildenOS.conf: other keys, these settings and colors of your own, all in one file"),
       Item.new(5, "power", "Speed", "power \%", "auto|quiet|full", "auto: quick, but cool|quiet: cool and silent, slower|full: as fast as the heat allows", "What the processor may do"),
@@ -147,6 +147,8 @@ class Settings {
       Item.new(7, "firefox-boot", "Start Firefox with the PC", "browser boot \%", "on|off", null, "It is ready sooner then, but takes memory"),
       Item.new(7, "share", "Firefox may use", "browser share \%", "home|downloads|off", "/home|only /home/downloads|none of your files", "Counts from the next start of Firefox"),
       Item.new(7, "js", "JavaScript in sildenWEB", "js \%", "on|off", null, "From the next page on. Firefox has its own settings"),
+      Item.new(7, "claude", "Claude Code connected", "claude stay \%", "on|off", null, "claude.ai/code can choose this PC, after every start too. The first time: claude connect, in the terminal"),
+      Item.new(7, "claude-window", "Claude Code", "claude window", null, null, "Enter opens its window: how it is, signing in, and opening it here"),
       Item.new(8, "lock-after", "Lock by itself", "lock after \%", "off|1|2|5|10|15|30|60", "never|after 1 minute|after 2 minutes|after 5 minutes|after 10 minutes|after 15 minutes|after 30 minutes|after an hour", "When nobody uses the PC"),
       Item.new(8, "lock-now", "Lock now", "lock", null, null, "Enter locks the PC. Also Start+L"),
       Item.new(8, "password", "Password", "user password", null, null, "Enter opens the form"),
@@ -179,7 +181,7 @@ class Settings {
         "pointer": "pointer", "speed": "pointer speed", "scroll": "scroll direction", "scroll-speed": "scroll speed", "gestures": "gestures", "touchpad": "touchpad", "firmware-mice": "firmware mice",
         "layout": "layout", "keyboard": "driver", "power": "speed", "fan": "fan", "lid": "lid", "cores": "threads", "swap": "swap",
         "wifi": "wi-fi", "bluetooth": "bluetooth", "country": "country", "firewall": "firewall", "updates": "look for updates",
-        "browser": "browser", "firefox-boot": "start with the pc", "share": "firefox files", "js": "javascript", "lock-after": "lock after"
+        "browser": "browser", "firefox-boot": "start with the pc", "share": "firefox files", "js": "javascript", "claude": "claude code", "lock-after": "lock after"
       }
     }
     return __keys

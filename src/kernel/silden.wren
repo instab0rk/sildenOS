@@ -777,6 +777,22 @@ class Search {
   foreign static files(words, most)                  // [[path, where its name begins, rank], ...]
 }
 
+// Whether claude.ai/code can choose this PC (src/kernel/claude.c)
+class Claude {
+  foreign static state_
+  static state { ClaudeState.new_(state_) }
+}
+class ClaudeState {
+  construct new_(l) { _l = l }
+  state { ["off", "waits", "starts", "signs", "up", "again", "out", "missing", "wrong"][_l[0]] }
+  up { _l[0] == 4 }
+  text { _l[1] }
+  more { _l[2] }
+  address { _l[3] }
+  wanted { _l[4] }                                   // it stays connected
+  seconds { _l[5] }                                  // since when it is connected
+}
+
 class Bluetooth {
   foreign static state_
   static state { BluetoothState.new_(state_) }

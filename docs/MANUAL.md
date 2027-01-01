@@ -206,16 +206,21 @@ Claude Code is a program by Anthropic; you need an account there. It is not part
 
 | | |
 |---|---|
-| `claude connect` | fetches it the first time (170 MB, checksum compared), signs you in, and makes this PC one that can be chosen on claude.ai/code, with the folder `/home/projects`. Ctrl+C ends that |
+| `claude connect` | fetches it the first time (170 MB, checksum compared), signs you in, and makes this PC one that can be chosen on claude.ai/code, with the folder `/home/projects`. As soon as it is connected the terminal is free again and it goes on in the background, **also after every start** |
+| `claude disconnect` | ends that, and it does not come back by itself |
+| `claude status`, `claude window` | how it is: connected and since when, or what is wrong. The window (also SETTINGS, Programs, or the search) has buttons for the rest |
+| `claude web` | opens claude.ai/code in Firefox |
+| `claude` | Claude Code itself in this terminal, with its own screen |
 | `claude -p "question"` | one answer in the terminal |
 | `claude install` | fetches the newest version |
 | `claude auth logout` | signs out |
 
 - **Signing in**: highlight the address, Ctrl+C, open it in Firefox. Copy the code from there, click on the terminal, Ctrl+V, Enter.
+- **Staying connected**: it starts once you have signed in to sildenOS and the network is there, so not before the password after a power cut; locking the PC later does not end it. When the connection drops or Claude Code ends, it is tried again, at first after seconds, later every five minutes. When you are signed out it stops, and says so. Ctrl+C before it is connected stops it. `/system/claude.cfg` remembers that it is wanted.
 - **What it can do**: read and change everything in `/home`, and run the image's Linux tools. It cannot reach `/system`, sildenOS' own commands or the screen.
 - **The log**: it can read what sildenOS says, but not change it: `/proc/sildenos/log` (this start), `last` (the one before), `crash` (the last that did not end properly) and `wifi`. So from claude.ai/code it can find out what went wrong on this PC, also after a restart. The first `claude connect` writes that into `/home/projects/CLAUDE.md`. Every program for Linux you start in a terminal can read them; Firefox and web pages cannot.
 - With `tools install` it has git, a compiler and Python too (below).
-- The PC must stay awake while it is used from afar. The program is in `/home/.claude-code`, the sign-in in `/home/.claude`. Code: `src/kernel/claude.c`; test: `tests/vm/claude.py`.
+- The PC must stay awake while it is used from afar. The program is in `/home/.claude-code`, the sign-in in `/home/.claude`. Code: `src/kernel/claude.c`; tests: `tests/vm/claude.py`, and with a stand-in for it `tests/vm/claudestay.py`.
 
 ## Programs made for Linux
 
@@ -233,7 +238,8 @@ code runs directly on the processor, and what it asks Linux for is answered by s
   libraries) is the read-only image that comes with Firefox, `/system/linux/system.img`. Without that image only programs that need no libraries work (static ones).
 - **What it cannot reach**: the memory of sildenOS, the hardware, other files. It runs at the processor's lowest level with page tables of its own, in which nothing else exists.
 - **The network** is there: programs can connect to others (TCP) and look up names. Nobody can connect to them from outside. What they do goes through sildenOS' own network and firewall.
-- **Not yet**: windows of programs other than Firefox and Discord, and full-screen programs in the terminal such as `top`.
+- **The terminal** understands what programs for Linux write to move about in it: the cursor, erasing, parts that scroll, and a screen of their own, after which the text before comes back (`vt.h`, `vtseq.h`; `tests/host/vt_test.py` compares it with another terminal). Colors become the nearest ones of the theme. The image has no descriptions of terminals (terminfo), so `TERM` is `dumb`; a program that draws without them can be told with `TERM=xterm-256color`. The mouse is not passed on, only the wheel, as arrow keys.
+- **Not yet**: windows of programs other than Firefox and Discord.
 - **Hard and symbolic links** exist only in `/tmp` and the other places in memory, and every file in `/home` counts as one that can be run. git notices that by itself.
 - **Ctrl+V** gives the clipboard to the program that runs. The last line waits for your Enter. Ctrl+C copies when something is highlighted, and stops the program otherwise.
 - **How it is made**: `box.c` (the space, and the way in and out of it), `lx.c` (processes, signals and the calls), `lxfs.c` (files), `lxsock.c` (sockets), `vdso.c` (the clock, which programs read without
@@ -1365,7 +1371,8 @@ Test: `tests/vm/settings.py`.
 ## Keys
 
 Start+Space searches: programs, files, settings, commands, a sum, or the web. Start+H shows all the keys. Start+A opens quick settings, Start+C the calendar, Start+K Bluetooth, Start+Shift+W changes the wallpaper. Start+S takes a picture of the screen, Start+Shift+D draws on it first. F1-F7 open a part of the system, Start+Ctrl+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the workspaces, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
-Norwegian layout is the default (`keymap us` for US). A laptop's built-in keyboard is read by sildenOS itself, so
+Norwegian layout is the default (`keymap us` for US). **Apple's keyboards** with Norwegian keys have `keymap no-mac` (also in SETTINGS, Keyboard, and when installing): what is printed on them is what they write, and what Option gives on a Mac too: Option+7 `|`, Option+8 and 9 `[` `]`, with Shift as well `\` `{` `}`, Option+4 `€`. Both Option keys do that, so what Alt does elsewhere does not exist with this layout, such as Alt+Left in Firefox (Ctrl+[ goes back); Command is Start. Firefox, Discord and Steam take a new layout from their next start on. It is made from Unicode's description of Apple's layout; `tests/vm/keymac.py`.
+A laptop's built-in keyboard is read by sildenOS itself, so
 every key works, including `<` `>` `|` next to left Shift. `keyboard` shows the driver; `keyboard firmware` goes back
 to the PC's own driver (US keys only), `keyboard own` returns. Safe mode and a start that stopped while switching use
 the firmware's driver.

@@ -31,7 +31,7 @@ if 'again' not in sys.argv:
 else: [put('/system/snap/fresh/' + n, subprocess.run(['mtype', '-i', str(B/'esp.img'), '::/system/snap/fresh/' + n], capture_output=True, check=True).stdout) for n in ('kernel.efi', 'meta.txt')]
 put('/system/linux/linux.cfg', b'append=from=http://10.0.2.2/get sums=http://10.0.2.2/pub/firefox/releases\n')
 if 'steam' in sys.argv: [subprocess.run(['mcopy', '-o', '-i', disk(), str(ROOT/'linux'/n), '::/system/linux/' + n], check=True) for n in ('kernel-steam', 'steam.img')]
-v = VM('disk', '--mem', '7500' if 'steam' in sys.argv else '4500', '--kbd', 'ps2'); v.wait('READY', 120); v.wait('NET online', 60); v.run('keymap us', '$ '); m = len(v.text()); v.key('f5'); time.sleep(1); shot('fd1'); t0 = time.time(); v.key('ret')
+v = VM('disk', '--mem', '7500' if 'steam' in sys.argv else '4500', '--kbd', 'ps2'); v.wait('READY', 120); v.wait('NET online', 60); v.run('keymap no-mac' if 'mac' in sys.argv else 'keymap us', '$ '); m = len(v.text()); v.key('f5'); time.sleep(1); shot('fd1'); t0 = time.time(); v.key('ret')
 if 'again' not in sys.argv:
     until(lambda: '@progress 4 ' in v.text() or 'downloading' in v.text() or '@failed' in v.text() or got, 60, 'the download starts'); time.sleep(3); shot('fd2')
     until(lambda: 'checksum right' in v.text() or 'failed' in v.text()[m:], 300, 'downloaded'); print('       downloaded and checked after %.0f s' % (time.time() - t0)); t0 = time.time()
@@ -39,10 +39,13 @@ if 'look' in sys.argv:
     for i in range(6): time.sleep(10); shot(f'look{i}')
     print(clean(v.text())[-3000:]); v.quit(); raise SystemExit
 until(lambda: 'firefox: a picture' in v.text()[m:] or 'firefox: ended' in v.text()[m:], 200, 'a picture'); assert 'firefox: ended' not in v.text()[m:], clean(v.text())[-3000:]; print('      ', re.findall('firefox: a picture.*', v.text())[-1]); ok(f'Firefox {V} runs without a virtual machine'); time.sleep(12); shot('fd3')
-def past(): v.key('f5'); time.sleep(.5); v.key('ret'); time.sleep(2); v.key('alt', '2'); time.sleep(2)      # Firefox' own welcome covers everything the first time: Continue, then the second page
+if 'mac' in sys.argv: v.key('f1'); time.sleep(1); v.run('keymap us', '$ ')      # Firefox keeps the one it began with
+def past(): v.key('f5'); time.sleep(.5); v.key('ret'); time.sleep(2); v.key(*(('ctrl', 'pgdn') if 'mac' in sys.argv else ('alt', '2'))); time.sleep(2)      # Firefox' own welcome covers everything the first time: Continue, then the second page
 v.key('f1'); time.sleep(1); v.run('web http://10.0.2.2/page', '$ '); until(lambda: blue(shot('fd4')) > .3 or past(), 90, 'the page from the terminal'); ok('web <address> opens the page')
 v.key('f1'); time.sleep(1); [(v.run('web http://10.0.2.2/quick%d' % i), time.sleep(.7), v.key('f1'), time.sleep(.5)) for i in range(3)]; until(lambda: all(any('/quick%d' % i in g for g in got) for i in range(3)), 60, 'three addresses one right after the other'); ok('addresses that come quickly are all opened'); v.run('web http://10.0.2.2/page', '$ '); time.sleep(6)
-time.sleep(2); v.type('Hei 123'); until(lambda: any('Hei%20123' in g for g in got), 30, 'typing'); ok('typing arrives'); v.key('ctrl', 'a'); time.sleep(.5); v.key('ctrl', 'c'); time.sleep(1)
+time.sleep(2); v.type('Hei 123'); until(lambda: any('Hei%20123' in g for g in got), 30, 'typing'); ok('typing arrives')
+if 'mac' in sys.argv: [v.key(*k.split('+')) for k in 'alt+8 alt_r+shift+7 grave_accent less alt+4'.split()]; until(lambda: any("%5B%5C%3C%27%E2%82%AC" in g for g in got), 20, "Apple's keys"); ok("Apple's Norwegian keys in Firefox, with both Options"); [v.key('backspace') for i in range(5)]
+v.key('ctrl', 'a'); time.sleep(.5); v.key('ctrl', 'c'); time.sleep(1)
 for i in range(10): v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': 'x', 'value': 50}}]); time.sleep(.05)
 for i in range(5):
     for d in (True, False): v.cmd('input-send-event', events=[{'type': 'btn', 'data': {'button': 'wheel-down', 'down': d}}]); time.sleep(.1)

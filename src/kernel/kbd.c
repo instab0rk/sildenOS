@@ -7,9 +7,9 @@
 
 void outb_(int port, int v); int inb_(int port);
 void key_break(void);
-int kbd_layout_no(void);
+int kbd_layout_no(void), kbd_layout_mac(void);
 /* the same for programs of lx.c, in the words of xkbcommon */
-void kbd_keymap(char *o, int n) { snprintf(o, n, "xkb_keymap { xkb_keycodes { include \"evdev+aliases(qwerty)\" }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { include \"pc+%s+inet(evdev)\" }; };", kbd_layout_no() ? "no" : "us"); }
+void kbd_keymap(char *o, int n) { snprintf(o, n, "xkb_keymap { xkb_keycodes { include \"evdev+aliases(qwerty)\" }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { include \"pc+%s+inet(evdev)\" }; };", kbd_layout_no() ? "no" : "us"); }      /* Apple's: kbd_keymap_all() in keymap.c */
 
 /* scan code set 1: Norwegian (normal, Shift, AltGr) and US (normal, Shift). 0 = no character */
 static const struct { u8 sc; u16 n, s, a, un, us; } tab[] = {
@@ -28,6 +28,11 @@ static const struct { u8 sc; u16 n, s, a, un, us; } tab[] = {
     {0x56,'<','>','|','\\','|'},
     {0x37,'*','*',0,'*','*'}, {0x4A,'-','-',0,'-','-'}, {0x4E,'+','+',0,'+','+'},
 };
+/* Apple's Norwegian keyboard (from Unicode's CLDR, nb-t-k0-osx): normal, Shift, Option, Option and Shift. Both Option keys do that. Apple's keyboards send the numbers of the keys left of 1 and left of Z the other way round */
+static const struct { u8 sc; u16 n, s, a, as; } mac[] = {
+    {0x02,'1','!',0xA9,0xA1}, {0x03,'2','"',0x2122,0xAE}, {0x04,'3','#',0xA3,0xA5}, {0x05,'4','$',0x20AC,0xA2}, {0x06,'5','%',0x221E,0x2030}, {0x07,'6','&',0xA7,0xB6}, {0x08,'7','/','|','\\'}, {0x09,'8','(','[','{'}, {0x0A,'9',')',']','}'},
+    {0x0B,'0','=',0x2248,0x2260}, {0x0C,'+','?',0xB1,0xBF}, {0x0D,0xB4,'`','`',0}, {0x12,'e','E',0xE9,0xC9}, {0x16,'u','U',0xFC,0xDC}, {0x19,'p','P',0x3C0,0x220F}, {0x1B,0xA8,'^','~',0}, {0x1F,'s','S',0xDF,0}, {0x27,0xF8,0xD8,0xF6,0xD6}, {0x28,0xE6,0xC6,0xE4,0xC4},
+    {0x29,'<','>',0x2264,0x2265}, {0x2B,'@','*','\'',0}, {0x2E,'c','C',0xE7,0xC7}, {0x15,'y','Y',0xB5,0}, {0x34,'.',':',0x2026,0}, {0x35,'-','_',0x2013,0x2014}, {0x56,'\'',0xA7,0x20AC,0} };
 /* keys without a character: scan code -> K_ value (the E0 versions are the same keys on the arrow block) */
 static int special(int sc) {
     switch (sc) {
@@ -58,7 +63,7 @@ int kbd_mute;                                                       /* devices.c
 static void scan(int b);
 static void port_scan(int b) { if (kbd_mute && b < 0x80 && !e1) { e0 = 0; if (!led) return; } scan(b); }
 static void scan(int b) {
-    int up = b & 0x80, sc = b & 0x7f, x = e0, i, sh, c = 0; Key k;
+    int up = b & 0x80, sc = b & 0x7f, x = e0, i, sh, c = 0, m, sm; Key k;
     bytes++;
     if (b == 0xFA) { if (led == 1 && !(inb_(0x64) & 2)) { outb_(0x60, (kbd_caps ? 4 : 0) | (num ? 2 : 0)); led = 2; } else led = 0; return; }
     if (b == 0xFE || b == 0xEE || b == 0x00 || b == 0xFF) return;   /* answers and errors */
@@ -97,7 +102,11 @@ static void scan(int b) {
     for (i = 0; i < (int)(sizeof tab / sizeof *tab); i++) if (tab[i].sc == sc) break;
     if (i == (int)(sizeof tab / sizeof *tab)) return;
     sh = k.shift;
-    if (kbd_layout_no()) {
+    for (sm = 0, m = -1; kbd_layout_mac() && sm < (int)(sizeof mac / sizeof *mac); sm++) if (mac[sm].sc == sc) m = sm;
+    if (m >= 0) {
+        int letter = (mac[m].n >= 'a' && mac[m].n <= 'z') || mac[m].n == 0xF8 || mac[m].n == 0xE6; if (letter && kbd_caps) sh = !sh;
+        c = sh ? mac[m].s : mac[m].n; if ((ral || lal) && (sh ? mac[m].as : mac[m].a)) c = sh ? mac[m].as : mac[m].a, k.ctrl = k.alt = 0;
+    } else if (kbd_layout_no()) {
         int letter = (tab[i].n >= 'a' && tab[i].n <= 'z') || tab[i].n == 0xE5 || tab[i].n == 0xF8 || tab[i].n == 0xE6;
         if (letter && kbd_caps) sh = !sh;
         if (ral || (k.ctrl && k.alt)) { if (tab[i].a) { c = tab[i].a; k.ctrl = k.alt = 0; } else c = tab[i].n; }
@@ -113,9 +122,10 @@ static void scan(int b) {
     }
     k.ch = c; kput(k);
 }
-/* a character that came from the firmware's keyboard driver: which key was that? 0: none. *mod: 1 Shift, 2 AltGr */
+/* a character that came from the firmware's keyboard driver: which key was that? 0: none. *mod: 1 Shift, 2 AltGr, 3 both */
 int kbd_find(int ch, int *mod) {
-    int i, no = kbd_layout_no(); *mod = 0; if (ch == '\n') return 0x1C; if (ch == 8) return 0x0E; if (ch == 9) return 0x0F;
+    int i, j, no = kbd_layout_no(), mc = kbd_layout_mac(); *mod = 0; if (ch == '\n') return 0x1C; if (ch == 8) return 0x0E; if (ch == 9) return 0x0F;
+    for (i = 0; mc && ch && i < (int)(sizeof mac / sizeof *mac); i++) for (j = 0; j < 4; j++) if ((j == 0 ? mac[i].n : j == 1 ? mac[i].s : j == 2 ? mac[i].a : mac[i].as) == ch) { *mod = j; return mac[i].sc; }
     for (i = 0; i < (int)(sizeof tab / sizeof *tab); i++) { if ((no ? tab[i].n : tab[i].un) == ch) return tab[i].sc; if ((no ? tab[i].s : tab[i].us) == ch) { *mod = 1; return tab[i].sc; } if (no && tab[i].a == ch) { *mod = 2; return tab[i].sc; } } return 0;
 }
 int kbd_ctrl(void) { return lct || rct; } int kbd_logo(void) { return lwin || rwin; }
@@ -319,7 +329,7 @@ int c_keyboard(int c, char **v) {
         if (!write_file("/system/keyboard.cfg", v[1][0] == 'o' ? "keyboard=own\n" : "keyboard=firmware\n", v[1][0] == 'o' ? 13 : 18)) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n");
     }
     printf("built-in keyboard  " T_HI "%s" T_TEXT "\n", why);
-    printf("layout             " T_HI "%s" T_TEXT "   (keymap no | us)\n", sys.keymap);
+    printf("layout             " T_HI "%s" T_TEXT "   (keymap no | no-mac | us)\n", sys.keymap);
     if (on || fed) printf("bytes read         %d\n", (int)bytes); { char b[300]; void linux_keys(char *, int); linux_keys(b, sizeof b); printf("keys for Firefox   %s\n" T_SUB "                   how many ms it was down, + until Linux took it, + until the next picture" T_TEXT "\n", b); } usbhid_show();
     printf(T_SUB "own: sildenOS reads the PS/2 keyboard itself, so every key of the layout works (also < > |).\n"
            "firmware: the PC's own driver, US keys only. For USB: keyboard usb own | firmware." T_TEXT "\n");

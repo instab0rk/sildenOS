@@ -117,6 +117,7 @@ static int fit(Surf *s) {
 /* ---- keys, pointer, fingers ---- */
 #define EACH(s, k) for (int i_ = 0; (s) && i_ < (s)->o->c->n; i_++) if ((s)->o->c->o[i_] && (s)->o->c->o[i_]->kind == (k))
 #define ID ((u32)i_)
+int wl_mac;      /* Apple's keyboard: both Option keys are AltGr */
 static void set_mods(Surf *s) { EACH(s, O_KEYBOARD) ev(s->o->c, ID, 4, "uuuuu", serial++, mods, 0, locked_, 0); }
 static void offer_sel(Wl *c);
 static void kfocus_to(Surf *s) {
@@ -154,7 +155,7 @@ void wl_button(int code, int on) {
 void wl_wheel(int across, int v120, int smooth) { Surf *s = pfocus; int v = v120 * 15 * 256 / 120; if (!s) return; EACH(s, O_POINTER) { ev(s->o->c, ID, 6, "u", smooth == 1 ? 1 : 0); if (!v120) ev(s->o->c, ID, 7, "uu", wlx_ms(), across); else { if (!smooth) ev(s->o->c, ID, 8, "uu", across, v120 / 120); ev(s->o->c, ID, 4, "uuu", wlx_ms(), across, v); } ev(s->o->c, ID, 5, ""); } }
 void wl_key(int code, int on) {
     static const struct { u8 k, m; } md[] = { { 42, 1 }, { 54, 1 }, { 29, 4 }, { 97, 4 }, { 56, 8 }, { 100, 128 }, { 125, 64 }, { 126, 64 } }; int i; u32 m = 0, was = mods, wl = locked_; if (code < 1 || code > 255 || kdown[code] == on) return; kdown[code] = on; if (kfocus) { Surf *s = kfocus; EACH(s, O_KEYBOARD) ev(s->o->c, ID, 3, "uuuu", serial++, wlx_ms(), code, on); }
-    for (i = 0; i < 8; i++) if (kdown[md[i].k]) m |= md[i].m; mods = m; if (code == 58 && on) locked_ ^= 2; if (code == 69 && on) locked_ ^= 16; if ((mods != was || locked_ != wl) && kfocus) set_mods(kfocus);
+    for (i = 0; i < 8; i++) if (kdown[md[i].k]) m |= wl_mac && md[i].k == 56 ? 128 : md[i].m; mods = m; if (code == 58 && on) locked_ ^= 2; if (code == 69 && on) locked_ ^= 16; if ((mods != was || locked_ != wl) && kfocus) set_mods(kfocus);
 }
 /* state: 1 down, 2 moved, 0 up */
 void wl_finger(int id, int st, int x, int y) { int ox, oy; Surf *s; if (id < 0 || id > 9) return; if (st == 1) { s = tfocus[id] = under(x, y, &ox, &oy); if (!s) return; refocus(); EACH(s, O_TOUCH) ev(s->o->c, ID, 0, "uuuuuu", serial++, wlx_ms(), s->o->id, id, (x - ox) * 256, (y - oy) * 256), ev(s->o->c, ID, 3, ""); return; } if (!(s = tfocus[id])) return; where_(s, &ox, &oy); EACH(s, O_TOUCH) { if (st) ev(s->o->c, ID, 2, "uuuu", wlx_ms(), id, (x - ox) * 256, (y - oy) * 256); else ev(s->o->c, ID, 1, "uuu", serial++, wlx_ms(), id); ev(s->o->c, ID, 3, ""); } if (!st) tfocus[id] = 0; }
