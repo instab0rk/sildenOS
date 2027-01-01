@@ -15,4 +15,4 @@ for n, w in (('other', 'is not a driver'), ('size', 'damaged'), ('cut', 'damaged
 ok('files that are cut or of another kind are refused')
 out('cp /system/nvidia/good /system/nvidia/driver.snv')
 for k in range(3): t = out('gpu native'); print('\n'.join('       ' + l[:180] for l in t.split('\n') if 'nvidia: ' in l or 'driver' in l), flush=True); assert "NVIDIA's driver starts and ends in sildenOS" in t and ', 0 bytes did not come back' in t and 'CRASH' not in t, t
-ok('the driver starts and ends in sildenOS, three times'); assert out('echo still here').count('still here') >= 2; v.quit(); print('ALL PASSED')
+ok('the driver starts and ends in sildenOS, three times'); d = re.search(r'its clock is at (\d+)', v.text()); assert d and abs(int(d[1]) - time.time()) < 15 * 3600, d; ok('it is told the date'); assert out('echo still here').count('still here') >= 2; v.quit(); print('ALL PASSED')

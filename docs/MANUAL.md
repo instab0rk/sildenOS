@@ -709,7 +709,7 @@ and `append=pictures=1` takes the layer without a card too. OpenGL is still draw
 ### NVIDIA's driver inside sildenOS, without a Linux (being made)
 
 The aim: a monitor on the NVIDIA card's own connectors shows sildenOS. **This is not there yet.** So far NVIDIA's core driver (their open kernel modules, version 620.73.04) runs in sildenOS itself, can take the card, read its name, temperature and power, and give it back.
-**That has only been tried with pretended cards.** Nothing of it starts by itself.
+**`gpu native look 5` has run once on a real RTX 5080 and ended properly** (32 degrees, 46 W); the screens have only been tried with pretended cards. Nothing of it starts by itself.
 
 | | |
 |---|---|
