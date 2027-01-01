@@ -42,7 +42,9 @@ void put(void *q) { u64 *p = (u64 *)q - 2; if (!q) return; if (p[1] != 0x534e56)
 u32 os_alloc_mem(void **p, u64 n) { return (*p = get(n)) ? OK : NO_MEMORY; } void os_free_mem(void *p) { put(p); } void *os_mem_copy(void *d, const void *s, u32 n) { return memcpy(d, s, n); } void *os_mem_set(void *d, u8 c, u32 n) { return memset(d, c, n); } int os_mem_cmp(const u8 *a, const u8 *b, u32 n) { return memcmp(a, b, n); }
 
 /* ---- time ---- */
-u64 os_get_monotonic_time_ns(void) { return A->ns(); } u64 os_get_monotonic_time_ns_hr(void) { return A->ns(); } u64 os_get_monotonic_tick_resolution_ns(void) { return 1; } u32 os_get_system_time(u32 *s, u32 *us) { *s = A->date(); *us = 0; return OK; }
+u64 os_get_monotonic_time_ns(void) { return A->ns(); } u64 os_get_monotonic_time_ns_hr(void) { return A->ns(); } u64 os_get_monotonic_tick_resolution_ns(void) { return 1; } 
+/* the date is asked for once and then goes on with the clock above: so it never goes back, and has parts of a second */
+u32 os_get_system_time(u32 *s, u32 *us) { static u64 since; u64 t = A->ns(), z = __atomic_load_n(&since, 5), no = 0; if (!z) { z = A->date() * 1000000000ull - t; if (!__atomic_compare_exchange_n(&since, &no, z, 0, 5, 5)) z = no; } t += z; *s = t / 1000000000; *us = t % 1000000000 / 1000; return OK; }
 u32 os_delay_us(u32 us) { u64 e = A->ns() + us * 1000ull; pause_here(); for (;;) { u64 t = A->ns(); if (t >= e) return OK; t = (e - t + 999) / 1000; A->delay(t > 200 ? 200 : t); pause_here(); } } u32 os_delay(u32 ms) { while (ms--) os_delay_us(1000); return OK; } u64 os_get_cpu_frequency(void) { return 4000000000ull; }
 
 /* ---- who asks: always sildenOS itself ---- */

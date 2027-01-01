@@ -25,7 +25,10 @@ static const struct { const char *name, *sum; u32 size; } F[2] = { { "gsp_ga10x.
 /* ---- what the driver may ask for ---- */
 static void *a_mem(u64 n) { return malloc(n); } static void a_unmem(void *p) { free(p); } static void *a_pages(u64 n) { return page_alloc(n); }
 static void a_unpages(void *p, u64 n) { if (J.run && (J.cut || pass_own_shy())) { leak += (int)(n >> 12); return; } page_free(p, n); }      /* after it was cut off nothing is given to others: better 100 MB too few than one page too many */
-static u64 a_ns(void) { u64 t = rdtsc_(), k = tsc_ms(); return t / k * 1000000 + t % k * 1000000 / k; } static void a_delay(u64 us) { udelay(us); } static void a_say(const char *s) { klog("nvidia: %s\n", s); } static u32 a_date(void) { return 0; }
+static u64 a_ns(void) { u64 t = rdtsc_(), k = tsc_ms(); return t / k * 1000000 + t % k * 1000000 / k; } static void a_delay(u64 us) { udelay(us); } static void a_say(const char *s) { klog("nvidia: %s\n", s); } static u64 since; i64 day_no(int y, int m, int d);      /* since: the date when a_ns() was 0, in seconds since 1970 */
+static u32 a_date(void) { return (u32)(since + a_ns() / 1000000000); }
+/* on the main core: only that one may ask the firmware. NVIDIA's driver sets the card's own clock by this and takes 0 for "never", so a PC whose clock was never set gets the start of 2026 */
+static void set_date(void) { Clock c = now(); i64 s = day_no(c.year, c.month, c.day) * 86400 + c.hour * 3600 + c.min * 60 + c.sec; if (c.year < 2026 || c.year > 2100) s = day_no(2026, 1, 1) * 86400; since = (u64)s - a_ns() / 1000000000; }
 static int a_cfg(int w, int b, int o, int n, u32 *v) { return J.card ? pass_own_cfg(w, b, o, n, v) : 0; } static int a_dma(u64 at, u64 n, int on) { return J.card ? pass_own_dma(at, n, on) : 1; } static const void *a_file(int i, u32 *n) { if (i < 0 || i > 1 || !J.file[i]) return 0; *n = J.size[i]; return J.file[i]; }
 static int a_reach(u64 at, u64 n) { u64 a; if (!n || at + n < at) return 0; for (a = at & ~4095ULL; a < at + n; a += 0x200000) if (!mapped(a)) return 0; return mapped(at + n - 1); } static u64 a_table(int i) { return 0; } static int a_asked(void) { return J.want; }      /* the firmware's tables: not needed so far, so the driver does not get them */
 static const Api api = { API_VERSION, a_mem, a_unmem, a_pages, a_unpages, a_ns, a_delay, a_say, random_bytes, a_date, thread_id, cores, a_cfg, a_dma, a_reach, a_file, a_table, a_asked };
@@ -33,7 +36,7 @@ static const Api api = { API_VERSION, a_mem, a_unmem, a_pages, a_unpages, a_ns, 
 /* ---- files ---- */
 /* The driver into memory, at N.at */
 static int load(char *why, int wn) {
-    size_t n; u8 *f, *raw; u32 *h, *r, base, len, size, places, i, w = 0; u64 at; if (N.at) return 1; if (!(f = (u8 *)read_file(DRIVER, &n))) { snprintf(why, wn, DRIVER " is not there"); return 0; }
+    size_t n; u8 *f, *raw; u32 *h, *r, base, len, size, places, i, w = 0; u64 at; set_date(); if (N.at) return 1; if (!(f = (u8 *)read_file(DRIVER, &n))) { snprintf(why, wn, DRIVER " is not there"); return 0; }
     h = (u32 *)f; if (n < 28 || memcmp(f, "SNV1", 4)) { free(f); snprintf(why, wn, DRIVER " is not a driver"); return 0; } base = h[1]; len = h[2]; size = h[3]; places = h[4];
     if (len > size || size > 64 << 20 || places > 1 << 22 || h[5] >= len || h[6] != len + places * 4 || !(raw = malloc(h[6]))) { free(f); snprintf(why, wn, DRIVER " is damaged, or there is not enough memory"); return 0; }
     if (zstd_unpack(f + 28, n - 28, raw, h[6]) != h[6]) { free(raw); free(f); snprintf(why, wn, DRIVER " is damaged"); return 0; }
@@ -41,7 +44,7 @@ static int load(char *why, int wn) {
     N.size = size; at = (u64)N.at; memcpy(N.at, raw, len); memset(N.at + len, 0, size - len); r = (u32 *)(raw + len);
     for (i = 0; i < places; i++) { w += r[i] >> 1; if (w > len - (r[i] & 1 ? 8 : 4)) break; if (r[i] & 1) *(u64 *)(N.at + w) += at - base; else *(u32 *)(N.at + w) += (u32)(at - base); }
     { const Drv *(*entry)(const Api *) = (const Drv *(*)(const Api *))(N.at + h[5]); free(raw); free(f); if (i < places || !(N.d = entry(&api)) || N.d->version != API_VERSION) { page_free(N.at, N.size); memset(&N, 0, sizeof N); snprintf(why, wn, DRIVER " is of another version than this sildenOS"); return 0; } }
-    klog("nvidia: %d KB at %llx, %d places corrected\n", (int)(N.size >> 10), at, (int)places); return 1;
+    klog("nvidia: %d KB at %llx, %d places corrected, its clock is at %u\n", (int)(N.size >> 10), at, (int)places, a_date()); return 1;
 }
 /* NVIDIA's file into memory, only when it is exactly the one that belongs to the driver. They come from Steam's disk: steam install nvidia (gpu.c), linux/gpu/install */
 static u8 *proper(const char *p, int i) {

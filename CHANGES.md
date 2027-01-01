@@ -1,5 +1,9 @@
 # What is new
 
+## 2.20
+- **sildenOS' own NVIDIA driver has run on a real card for the first time:** an RTX 5080, for 5 seconds with `gpu native look 5`. It gave its name, 31 to 32 degrees and 32 to 46 W, and was given back properly. No picture yet: the screens on the card have still only been tried with pretended ones.
+- NVIDIA's driver is told the date now. It always got 0, complained about that with each message to the card ("Assertion failed: ... ts_start != 0"), and could not set the card's own clock. That needs a newly built `driver.snv` for parts of a second; an older one works too.
+
 ## 2.19
 - **Steam finds the games on your Windows drive.** `drives` shows its number, `drives add <number>` adds it, and from its next start on Steam has the libraries on it. The drive is only read: what Steam and the games change goes to the disk of sildenOS. Steam sees the folders with its games and nothing else of the drive. Tried with a pretended Steam and a real NTFS drive in a virtual PC; not with an account and a real game.
 - Programs for Linux are told how much room there really is on the disk. Until now it was always 32 GB, so Steam would not have installed a larger game.
