@@ -27,8 +27,8 @@ int gpu_dirty(void) { return spoiled || nv_card() || ((G.real || really) && gpu_
 int gpu_bar(char *o, int n) {                                     /* for the top bar; what colour, or 0: nothing to show */
     if (G.state == OFF) return 0; if (G.state == ALONE) snprintf(o, n, "GPU  no values"); else if (G.state == REFUSED || !G.n) snprintf(o, n, "GPU  ..."); else snprintf(o, n, "GPU %d\xc2\xb0""C %d%% %dW", G.t, G.f, G.p);
     return G.state >= ENDING || G.t >= G.limit ? C_BAD : G.t >= G.limit - 8 ? C_GW : C_TEXT; }
-int gpu_busy(void) {
-    if (!gpu_on()) return 0; if (G.state == ALONE) { int left = 30 - (int)((ticks_ms() - G.at) / 1000); if (left < 1) left = 1; if (G.real || really) printf(T_BAD "The PC is switched off in %d seconds." T_TEXT " " T_HI "gpu stay" T_TEXT " stops that.\n", left); else printf("The last test still counts down: %d seconds. Try again then.\n", left); return 1; }
+int nv_held(void); void nv_beat(void); int gpu_busy(void) {
+    if (nv_held()) { printf("The graphics card is in use just now. First: " T_HI "gpu native screens off" T_TEXT "\n"); return 1; } if (!gpu_on()) return 0; if (G.state == ALONE) { int left = 30 - (int)((ticks_ms() - G.at) / 1000); if (left < 1) left = 1; if (G.real || really) printf(T_BAD "The PC is switched off in %d seconds." T_TEXT " " T_HI "gpu stay" T_TEXT " stops that.\n", left); else printf("The last test still counts down: %d seconds. Try again then.\n", left); return 1; }
     printf("The graphics card is in use just now. Close Steam first: " T_HI "steam close" T_TEXT "\n"); return 1; }      /* before something that keeps the main core busy for minutes */
 static int limit(void) { char *t = read_file(CFG, 0), v[12] = ""; int n = 75; if (t) { if (cfg_get(t, "temp", v, sizeof v)) n = atoi(v); free(t); } return n < 40 ? 40 : n > 80 ? 80 : n; }
 static int looks(void) { char *t = read_file(LOOKS, 0); int n = t ? atoi(t) : 0; free(t); return n; }
@@ -68,7 +68,7 @@ void gpu_aside(void) {
 }
 /* ---- the main core ---- */
 /* It goes on, even if it does not come round: from everything that takes long (check_break, copying). The firmware's clock begins anew */
-void gpu_alive(void) { u64 t; int soon; if (thread_id() || !gpu_on()) return; t = ticks_ms(); S.alive = t; soon = gpu_fault("freeze") || gpu_fault("copy"); if ((G.real || really || soon) && t - dog > 5000) dog = t, BS->SetWatchdogTimer(soon ? 20 : 180, 0x10002, 0, 0); }
+void gpu_alive(void) { u64 t; int soon; if (thread_id()) return; nv_beat(); if (!gpu_on()) return; t = ticks_ms(); S.alive = t; soon = gpu_fault("freeze") || gpu_fault("copy"); if ((G.real || really || soon) && t - dog > 5000) dog = t, BS->SetWatchdogTimer(soon ? 20 : 180, 0x10002, 0, 0); }
 static int own_heat(void) { return G.real ? gpu_temp() : gpu_fault("sensor") && G.n ? 45 + (int)G.n * 2 : -1; }
 void gpu_said(const char *s) {
     u64 t = ticks_ms(); int v[6], i; char *e;

@@ -95,7 +95,7 @@ NV_STATUS nv_acpi_dsm_method(nv_state_t *n, NvU8 *id, NvU32 rev, NvBool cp, NvU3
 #undef os_cgroup_implementation
 NvU32 os_cgroup_implementation(void) { return OS_CGROUP_IMPL_NONE; } NvBool os_is_grid_supported(void) { return NV_FALSE; } NvU32 os_get_grid_csp_support(void) { return 0; } NV_STATUS nv_emit_tracepoint_gpu_op_event(nv_state_t *n, const nv_gpu_op_event_t *e) { return NV_OK; } NV_STATUS nv_get_device_memory_config(nv_state_t *n, NvU64 *a, NvU64 *b, NvU64 *c, NvU64 *d, NvU32 *w, NvS32 *node) { return NV_ERR_NOT_SUPPORTED; } NV_STATUS nv_pci_read_gpu_pdi_from_dvsec(nv_state_t *n, NvU64 *p) { return NV_ERR_NOT_SUPPORTED; }
 NV_STATUS nv_log_error(nv_state_t *n, NvU32 number, const char *f, va_list a) { char t[300]; os_vsnprintf(t, sizeof t, f, a); say("error %u of the card: %s", number, t); return NV_OK; } int nv_dev_vprintf(struct nv_state_t *n, NV_LOG_LEVEL level, const char *f, va_list a) { os_log_error(f, a); return 0; }
-void os_dbg_breakpoint(void) { say("the driver has found a mistake"); } void os_dump_stack(void) {} void os_dbg_set_level(NvU32 l) {} void os_bug_check(NvU32 n, const char *s) { say("the driver gives up: %s (%x)", s, n); }
+void os_dbg_breakpoint(void) { say("the driver has found a mistake"); } void os_dump_stack(void) {} void os_dbg_set_level(NvU32 l) {} void os_bug_check(NvU32 n, const char *s) { say("the driver gives up: %s (%x)", s, n); if (S) S->fatal = 1; }
 
 /* ---- the way there and back ---- */
 static int no(const char *f, ...) { va_list a; va_start(a, f); os_vsnprintf(S->why, sizeof S->why, f, a); va_end(a); say("%s", S->why); return 1; }
@@ -136,7 +136,7 @@ static void power_off(void) {
     if (shared) { memset(&o, 0, sizeof o); o.op = NV01_FREE; o.params.free.hRoot = nv.rmapi.hClient; o.params.free.hObjectParent = nv.rmapi.hSubDevice; o.params.free.hObjectOld = shared; rm_kernel_rmapi_op(SP, &o); shared = 0; }
 }
 static int fresh(volatile NvU64 *t) { return *t && *t != RUSD_TIMESTAMP_WRITE_IN_PROGRESS; }
-static void show(int t) { if (page) { if (fresh(&page->instPowerUsage.lastModifiedTimestamp)) S->watt = (page->instPowerUsage.info.instGpuPower + 500) / 1000; else if (fresh(&page->avgPowerUsage.lastModifiedTimestamp)) S->watt = (page->avgPowerUsage.info.averageGpuPower + 500) / 1000; if (fresh(&page->powerLimitGpu.lastModifiedTimestamp)) S->most = page->powerLimitGpu.info.enforcedmW / 1000; }
+static void show(int t) { static NvU64 was, since; if (page) { NvU64 now = A->ns(), a = page->instPowerUsage.lastModifiedTimestamp + page->avgPowerUsage.lastModifiedTimestamp; if (a != was) was = a, since = now; if (now - since > 5000000000ull) S->watt = -1; /* an old value is none */ else if (fresh(&page->instPowerUsage.lastModifiedTimestamp)) S->watt = (page->instPowerUsage.info.instGpuPower + 500) / 1000; else if (fresh(&page->avgPowerUsage.lastModifiedTimestamp)) S->watt = (page->avgPowerUsage.info.averageGpuPower + 500) / 1000; if (fresh(&page->powerLimitGpu.lastModifiedTimestamp)) S->most = page->powerLimitGpu.info.enforcedmW / 1000; }
     if (page && fresh(&page->temperatures[RUSD_TEMPERATURE_TYPE_GPU].lastModifiedTimestamp)) { int p = page->temperatures[RUSD_TEMPERATURE_TYPE_GPU].temperature >> 8; if (p > t && p < 150) t = p; }      /* two ways to the same value: the higher one counts */
     S->temp = t; __atomic_store_n(&S->at, A->ns(), 5); __atomic_add_fetch(&S->count, 1, 5); }
 /* The same page read once more while the driver is busy for long (show.c). Only what the card has written since the last look counts, and it is as old as that look */
@@ -157,7 +157,7 @@ static int reach(void) {                                                      /*
 }
 static int play(void) {
     int i, r = 0, n = C->seconds * 4; NvU64 e; S->step = N_PROBE; if (reach()) return 1; S->step = N_START; S->touched = 1; S->clean = 0; if (playing("stuck")) for (;;) A->delay(1000); if (playing("slow")) A->delay(8000000); A->delay(300000); memcpy(S->name, "a pretended card", 17); S->most = 250; S->step = N_RUN; if (C->show) show_begin(C->show, 0x4242, 1);
-    for (i = 0; (i < n || !n) && !A->asked(); i++) { S->watt = playing("power") && i > 12 ? 300 : 20; if (!playing("silent") || i < 12) show(playing("hot") || playing("fire") ? 40 + i * 2 : 35); if (playing("still") && i > 12) for (;;) asm volatile("pause"); if (playing("crash") && i > 12) *(volatile int *)0xdead00000000ull = 1; e = A->ns() + 250000000; while (A->ns() < e && !A->asked()) show_tick(), A->delay(1000); }
+    for (i = 0; (i < n || !n) && !A->asked(); i++) { S->watt = playing("power") && i > 12 ? 300 : playing("blind") && i > 12 ? -1 : 20; if (playing("broken") && i > 12) os_bug_check(1, "a test"); if (!playing("silent") || i < 12) show(playing("hot") || playing("fire") ? 40 + i * 2 : 35); if (playing("still") && i > 12) for (;;) asm volatile("pause"); if (playing("crash") && i > 12) *(volatile int *)0xdead00000000ull = 1; e = A->ns() + 250000000; while (A->ns() < e && !A->asked()) show_tick(), A->delay(1000); }
     S->step = N_END; show_end(); if (playing("keep") || playing("fire")) for (;;) A->delay(1000); if (playing("dirty")) r = no("the pretended card was not ended properly"); else S->clean = 1; return r;
 }
 
