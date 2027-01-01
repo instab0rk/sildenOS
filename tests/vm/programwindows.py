@@ -34,10 +34,16 @@ key('a', names[first]); ok('keys go to the newest one')
 for d, k in (('left', 'b'), ('right', 'c'), ('up', 'd')):
     v.key('meta_l', d); time.sleep(1.5); m = m0; now_ = star(); print('       Start+' + d, '->', now_); key(k, names[now_])
 ok('Start and an arrow: the keys go to that window')
-def click(x, y): v.cmd('input-send-event', events=[{'type': 'abs', 'data': {'axis': a, 'value': int(p * 32767 / n)}} for a, p, n in (('x', x, 1920), ('y', y, 1080))]); time.sleep(.3); [(v.cmd('input-send-event', events=[{'type': 'btn', 'data': {'down': d, 'button': 'left'}}]), time.sleep(.2)) for d in (True, False)]
+def rel(x, y): v.cmd('input-send-event', events=[{'type': 'rel', 'data': {'axis': 'x', 'value': x}}, {'type': 'rel', 'data': {'axis': 'y', 'value': y}}]); time.sleep(.012)
+def click(px, py):                                                       # slowly, so that it is not accelerated
+    for _ in range(14): rel(-120, -120)
+    x = y = 0
+    while x + 3 <= px or y + 3 <= py: a, b = x + 3 <= px, y + 3 <= py; rel(4 * a, 4 * b); x += 3 * a; y += 3 * b
+    for d in (True, False): v.cmd('input-send-event', events=[{'type': 'btn', 'data': {'down': d, 'button': 'left'}}]); time.sleep(.15)
 m = m0
 for n_ in ('STEAM', 'STEAM 3', 'STEAM 2'): m = m0; x, y, w, h = at(n_ if n_ != 'STEAM' else 'STEAM(?= -?\\d+,)'); m = len(clean(v.text())); click(x * 10 + w * 5, y * 20 + h * 10); until(names[n_] + ' button 1', 20); m = m0; assert star() == n_, tiles()
 ok('a click goes to the window under it, and gives it the keys')
+v.cmd('set_link', name='n0', up=False); time.sleep(28); m = m0; assert 'steam: ended' not in now(), now()[-2000:]; ok('without a network it goes on')
 m = m0; who = star(); m = len(clean(v.text())); v.key('meta_l', 'q'); until(names[who] + ' is closed', 30); until('has gone' if who != 'STEAM' else 'is the first one now', 30); time.sleep(2); v.shot('pw2'); m = m0; t = tiles(); print('      ', t); assert t.count('STEAM') == 2, t; ok('Start+Q closes only the one with the keys')
 # the first one goes: the other takes its place, and its keys still arrive
 m = len(clean(v.text())); v.key('meta_l', '1') ; time.sleep(1); m = m0

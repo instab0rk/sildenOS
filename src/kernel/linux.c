@@ -80,7 +80,7 @@ static void typed(Key k) {
 /* the window of this seat that is there, -1: none */
 static int view_at(int x, int y) { int v; for (v = 0; v < VIEWS; v++) if (canvas_seat_at(seat_ + SEATS * v, x, y)) return v; return -1; }
 static void place(int x, int y) {
-    static int last[SEATS]; int cx, cy, w, h, at, v = view_at(x / sys.fw, y / sys.fh); if (v >= 0) last[seat_] = v; v = last[seat_]; canvas_seat_place(seat_ + SEATS * v, &cx, &cy); if (!web_view(v, &at, &w, &h) && v) return;
+    static int last[SEATS]; int cx, cy, w, h, at, v = view_at(x / sys.fw, y / sys.fh); if (v < 0 && !buttons && front() == seat_) v = fview(); if (v >= 0) last[seat_] = v; v = last[seat_]; canvas_seat_place(seat_ + SEATS * v, &cx, &cy); if (!web_view(v, &at, &w, &h) && v) return;
     x -= cx; y -= cy; if (x < 0) x = 0; if (y < 0) y = 0; if (x >= w) x = w - 1; if (y >= h) y = h - 1; y += at; web_whole(&w, &h); web_input(1, 3, 0, (int)((i64)x * 32767 / (w > 1 ? w - 1 : 1))); web_input(1, 3, 1, (int)((i64)y * 32767 / (h > 1 ? h - 1 : 1))); }
 enum { PINCH = 2100 };
 static void press(int b) { int i; for (i = 0; i < 3; i++) if ((b ^ buttons) >> i & 1) web_input(1, 1, 0x110 + i, b >> i & 1); buttons = b; }
