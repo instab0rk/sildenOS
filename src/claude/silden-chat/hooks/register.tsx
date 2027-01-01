@@ -54,6 +54,8 @@ export const fit = (one: Picture, room: { width: number; height: number } | unde
 // The same message, whether or not [Image #1] is written in it
 const plain = (text: string): string => text.replace(/\[Image #\d+\]/g, '').replace(/\s+/g, ' ').trim()
 const kept = (id: string): string => `sent-${id}`
+// the terminal draws a picture from a file. /tmp is memory in sildenOS: nothing of it is on the disk, and a restart empties it
+const MEMORY = '/tmp/silden-chat'
 
 // A step in words: what Claude wrote about it, otherwise the tool and what it is used on.
 const inWords = (call: Record<string, unknown>): string => {
@@ -216,9 +218,17 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'chats', description: 'Show or hide your chats: claude.ai/code and this PC (Ctrl+X, S)', immediate: true })
     await $.command.register({ name: 'details', description: 'Show or hide model, context, limits and changed files (Ctrl+X, D)', immediate: true })
-    // a chat that is opened again still has its pictures
+    // a chat that is opened again still has its pictures, until the PC restarts
     const old = await $.store.get(kept(await $.session.id()))
-    if (Array.isArray(old)) await update($, sent, now => (now.length > 0 ? now : (old as Sent[])))
+    if (Array.isArray(old)) {
+      const there: Sent[] = []
+      for (const one of old as Sent[]) {
+        const pictures: Picture[] = []
+        for (const picture of one.pictures) if (await $.fs.exists(picture.file).catch(() => false)) pictures.push(picture)
+        if (pictures.length > 0) there.push({ ...one, pictures })
+      }
+      await update($, sent, now => (now.length > 0 ? now : there))
+    }
     return next(e)
   })
 
@@ -238,7 +248,6 @@ export const register: Register = on => {
       const pictures: Picture[] = []
       const id = await $.session.id()
       const at = await $.clock.now()
-      const home = (await $.session.info()).transcriptPath.split('/').slice(0, -1).join('/')
       for (const [n, image] of images.entries()) {
         let base64 = ''
         let kind = ''
@@ -250,13 +259,15 @@ export const register: Register = on => {
           offset = part.next
         }
         const size = base64 === '' ? undefined : sizeOf(Uint8Array.fromBase64(base64.slice(0, 262144)))
-        if (size === undefined || home === '') continue
-        const file = `${home}/${id}/pictures/${at}-${n + 1}.${kind === 'image/jpeg' ? 'jpg' : 'png'}`
+        if (size === undefined) continue
+        const file = `${MEMORY}/${id}/${at}-${n + 1}.${kind === 'image/jpeg' ? 'jpg' : 'png'}`
         await $.fs.write(file, { base64 })
         pictures.push({ file, ...size })
       }
       if (pictures.length > 0) {
+        const before = await read($, sent)
         const list = await update($, sent, old => [...old, { text: e.text, pictures }].slice(-50))
+        for (const gone of before.slice(0, Math.max(0, before.length + 1 - 50))) for (const one of gone.pictures) await $.fs.remove(one.file).catch(() => undefined)
         await $.store.set(kept(id), list)
       }
     } catch (error) {

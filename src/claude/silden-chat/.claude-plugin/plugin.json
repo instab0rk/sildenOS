@@ -1,1 +1,1 @@
-{ "name": "silden-chat", "version": "0.2.0", "description": "Colors that tell you, Claude and code apart, pictures in the chat, and toggled sidebars for chats and details", "author": { "name": "sildenOS" }, "types": "./types/index.d.ts" }
+{ "name": "silden-chat", "version": "0.2.1", "description": "Colors that tell you, Claude and code apart, pictures in the chat, and toggled sidebars for chats and details", "author": { "name": "sildenOS" }, "types": "./types/index.d.ts" }

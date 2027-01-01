@@ -231,7 +231,10 @@ static i64 dents(File *f, u64 a, u64 n) { u64 o = 0; int r; if (f->kind != F_DIR
 static Th *proc_th(const char *p, const char **rest) { int n = 0; const char *q; Th *t; p += 5; if (*p != '/') return 0; p++; if (!strncmp(p, "self", 4) && (!p[4] || p[4] == '/')) t = th_of(cur->pid), q = p + 4; else if (!strncmp(p, "thread-self", 11)) t = cur, q = p + 11; else { for (q = p; *q >= '0' && *q <= '9'; q++) n = n * 10 + *q - '0'; if (q == p || (*q && *q != '/')) return 0; t = th_seen(n); } if (*q == '/') q++; *rest = q; return t; }
 static const char *const pfiles[] = { "cpuinfo", "filesystems", "loadavg", "meminfo", "mounts", "stat", "uptime", "version", "sys/kernel/osrelease", "sys/kernel/pid_max", "sys/vm/overcommit_memory", "sys/kernel/random/boot_id", "sys/fs/pipe-max-size", "sys/kernel/overflowuid", "sys/kernel/overflowgid", "sys/vm/max_map_count", "sys/fs/inotify/max_user_watches", "net/tcp", "net/udp", 0 };
 /* sildenOS' own log, only for reading, and not for Firefox (view): so Claude Code on this PC can see what went wrong */
-static const char *const sfiles[] = { "log", "last", "crash", "wifi", "answer", "ask", "active", 0 }; static int may_log(void) { return cur && !job[cur->job].view; } int ask_put(const char *s, int n); char *ask_answer(void); int ask_may(int asks) { return may_log() && (!asks || job[cur->job].claude); }      /* ask.c */ char *log_copy(const char *w), *wifi_logged(void);
+static const char *const sfiles[] = { "log", "last", "crash", "wifi", "answer", "ask", "active", "clipboard", 0 }; static int may_log(void) { return cur && !job[cur->job].view; }
+/* the picture on the clipboard, for the one program that Ctrl+V was pressed in, and only for some seconds: lx_paste_picture() */
+static struct { int job, n; u64 until; u8 *d; } lent; static char *lent_copy(int *n) { char *o; *n = 0; if (!lent.d || !cur || cur->job != lent.job || ticks_ms() > lent.until || !(o = malloc(lent.n + 1))) return 0; memcpy(o, lent.d, *n = lent.n); return o; }
+ int ask_put(const char *s, int n); char *ask_answer(void); int ask_may(int asks) { return may_log() && (!asks || job[cur->job].claude); }      /* ask.c */ char *log_copy(const char *w), *wifi_logged(void);
  static const char *const tfiles[] = { "cmdline", "comm", "environ", "maps", "smaps", "mounts", "mountinfo", "stat", "statm", "status", "cgroup", "oom_score_adj", 0 };
 static int is_in(const char *const *l, const char *s) { int i; for (i = 0; l[i]; i++) if (!strcmp(l[i], s)) return 1; return 0; }
 int procfs_type(const char *p) { const char *r; Th *t; if (!strncmp(p, "/proc/sildenos", 14) && (!p[14] || p[14] == '/')) return !may_log() ? 0 : !p[14] ? 1 : is_in(sfiles, p + 15) ? 2 : 0; if (!strcmp(p, "/proc") || !strcmp(p, "/proc/sys") || !strcmp(p, "/proc/sys/kernel") || !strcmp(p, "/proc/sys/vm") || !strcmp(p, "/proc/sys/fs") || !strcmp(p, "/proc/sys/fs/inotify") || !strcmp(p, "/proc/net") || !strcmp(p, "/proc/sys/kernel/random")) return 1; if (!strcmp(p, "/proc/self") || !strcmp(p, "/proc/thread-self")) return 3; if ((t = proc_th(p, &r))) { if (!*r || !strcmp(r, "fd") || !strcmp(r, "task") || !strcmp(r, "fdinfo")) return 1; if (!strcmp(r, "exe") || !strcmp(r, "cwd") || !strcmp(r, "root")) return 3; if (!strncmp(r, "fd/", 3)) { int n = atoi(r + 3); Th *q = t->fd ? t : cur; return q->fd && n >= 0 && n < q->fd->n && q->fd->f[n] ? 3 : 0; } if (!strncmp(r, "task/", 5)) { Th *k = th_of(atoi(r + 5)); const char *q = strchr(r + 5, '/'); return !k || k->pid != t->pid || k->state == 3 ? 0 : q ? is_in(tfiles, q + 1) ? 2 : 0 : 1; } return is_in(tfiles, r) ? 2 : 0; } return is_in(pfiles, p + 6) ? 2 : 0; }
@@ -240,6 +243,7 @@ int procfs_list(const char *p, Ent **e) { int n = 0, i, k; const char *r; Th *t;
 /* memory as it is: what is free, all, the swap space, and what is free of that. pager.c keeps some of it free, so that Firefox does not think it has to throw its tabs away as long as there is swap space */
 static u64 lx_mem(u64 *all, u64 *s, u64 *sf) { int k = sw.on && !sw.bad; *all = sys.mem_total; *s = k ? (u64)(sw.grows ? sw.most : sw.lim) << 20 : 0; *sf = k && *s > (u64)sw.used * 4096 ? *s - (u64)sw.used * 4096 : 0; return mem_left() + (u64)pg_left() * 4096 + pg_spare(); }
 char *procfs_text(const char *p, int *len) {
+    if (!strcmp(p, "/proc/sildenos/clipboard")) return lent_copy(len);
     if (!strncmp(p, "/proc/sildenos/", 15)) { char *l = p[15] == 'w' ? wifi_logged() : !strcmp(p + 15, "answer") ? ask_answer() : log_copy(p + 15); *len = l ? (int)strlen(l) : 0; return l; }
     int cap = 65536, n = 0, i; char *b; const char *r = 0; Th *t = proc_th(p, &r); u64 up = now_ns(); if (t && t->m && !strcmp(r, "maps")) cap = t->m->nv * 220 + 1024; if (!(b = malloc(cap))) return 0;
 #define P(...) n += snprintf(b + n, cap - n, __VA_ARGS__)
@@ -563,6 +567,10 @@ static void key(Key k) {
 int utf8_next(const char **s); static int typing;                                                           /* a program has the terminal */
 /* the clipboard goes to the program, as if it was typed; the end of the last line is left for you to press */
 int lx_paste(const char *s) { int n; uj = typing ? 0 : term_job(); if (!typing && !uj) return 0; n = (int)strlen(s); while (n && (s[n - 1] == '\n' || s[n - 1] == '\r')) n--; if (ui[uj].paste && n) typed("\033[200~", 6); { int br = ui[uj].paste && n; const char *e = s + n; while (s < e) { Key k; memset(&k, 0, sizeof k); k.ch = utf8_next(&s); if (k.ch == '\r' || (k.ch < 32 && k.ch != '\n' && k.ch != 9)) continue; key(k); } if (br) typed("\033[201~", 6); } lx_wake(); return 1; }
+/* a picture on the clipboard. Claude Code gets the key and asks wl-paste, which claude.c gives it and which reads /proc/sildenos/clipboard. Nothing is written to the disk.
+ * 1: done, 0: no program has this terminal, -1: this one takes only letters */
+static void lent_end(void) { lx_lock(); free(lent.d); memset(&lent, 0, sizeof lent); lx_unlock(); }
+int lx_paste_picture(const u8 *d, int n) { u8 *c; uj = typing ? 0 : term_job(); if (!typing && !uj) return 0; if (!T0.claude || !(c = malloc(n))) return -1; memcpy(c, d, n); lx_lock(); free(lent.d); lent.d = c; lent.n = n; lent.job = uj; lent.until = ticks_ms() + 20000; lx_unlock(); typed("\x16", 1); lx_wake(); return 1; }
 /* a program for Linux (1), or a script that names one in its first line (2)? By how the file begins */
 int is_elf(const char *path) { EFI_FILE *f = file_open(path, 0); u8 b[8]; u64 n = 8; int r = 0; if (f) { r = !EFI_ERR(f->Read(f, &n, b)) ? n == 8 && !memcmp(b, "\177ELF", 4) ? 1 : n > 2 && b[0] == '#' && b[1] == '!' ? 2 : 0 : 0; f->Close(f); } return r; }
 /* path: as the program sees it (lxfs.c) */
@@ -602,7 +610,7 @@ int lx_break(int j, Key k) { if (!k.ch && !k.key) return 0; if (!(k.ctrl && k.ch
 void lx_key(int j, Key k) { uj = j; key(k); lx_wake(); }
 /* main, from getkey(): what the programs in the terminals have written. 1: the one in the current terminal has ended */
 int lx_terms(void) {
-    static int in; static u64 drawn; static int fresh; int j, i, n, r = 0, was = uj; if (in) return 0; in = 1;
+    static int in; static u64 drawn; static int fresh; int j, i, n, r = 0, was = uj; if (in) return 0; in = 1; if (lent.d && ticks_ms() > lent.until) lent_end();
     for (j = TJ; j < NJOB; j++) { if (!ui[j].on) continue; uj = j; i = term_index(ui[j].id);
         if (ui[j].svc && i < 0) {                                              /* without a terminal, or its terminal was closed */
             if (ui[j].id) ui[j].id = 0; if (T0.ow != T0.or_) write_some(); if (T0.ow != T0.or_ || !job_over(j)) continue; claude_over(T0.code, T0.why); klog("programs: claude in the background ended with %d\n", T0.code); free(T0.path); T0.path = 0; T0.state = J_FREE;

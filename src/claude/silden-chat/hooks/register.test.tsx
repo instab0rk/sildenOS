@@ -169,7 +169,8 @@ test('a picture sent with a message is drawn under it, also in a chat that is op
   on('command.register', () => ({ value: undefined }) as never)
   on('session.start', () => ({ cwd: '/' }) as never)
   on('session.id', () => ({ value: 'one' }))
-  on('store.get', (_, e) => ({ value: (e as unknown as { key: string }).key === 'sent-one' ? [{ text: '[Image #1] look', pictures: [{ file: '/p/a.png', width: 542, height: 202 }] }] : undefined }) as never)
+  on('fs.exists', (_, e) => ({ value: (e as unknown as { path: string }).path === '/p/a.png' }) as never)
+  on('store.get', (_, e) => ({ value: (e as unknown as { key: string }).key === 'sent-one' ? [{ text: '[Image #1] look', pictures: [{ file: '/p/a.png', width: 542, height: 202 }] }, { text: 'gone', pictures: [{ file: '/p/gone.png', width: 5, height: 5 }] }] : undefined }) as never)
   await $.session.start({ source: 'resume', cwd: '/' } as never)
   const draw = async (text: string) => {
     const ui = await $.ui.mount({ plugin: 'silden-chat', component: 'UserMessage', requestId: text, surface: 'terminal', props: { text, origin: { kind: 'composer' }, isExpanded: false } })
@@ -180,4 +181,5 @@ test('a picture sent with a message is drawn under it, also in a chat that is op
   expect(await draw('[Image #1] look')).toBeDefined()
   expect(await draw('look')).toBeDefined()
   expect(await draw('something else')).toBeUndefined()
+  expect(await draw('gone')).toBeUndefined()
 })

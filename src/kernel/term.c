@@ -214,14 +214,9 @@ static void keep(int typing) {
 }
 static void undo(void) { if (!nun) return; nun--; ln = un[nun].n; lp = un[nun].p; memcpy(lb, un[nun].t, ln * 2); free(un[nun].t); run = 0; }
 static void undo_forget(void) { while (nun) free(un[--nun].t); run = 0; }
-/* A terminal takes letters only: a picture on the clipboard becomes a file, and its name is pasted. Claude Code makes a picture of that again. Pasted twice, it is the same file */
-static const char *clip_kept(void) {
-    extern u32 clip_count; static u32 was; static char f[80]; int n; const u8 *d = clip_image(&n); Clock c = now(); if (!d || sys.readonly) return 0; if (f[0] && was == clip_count && exists(f) == 1) return f;
-    make_dir("/home/pictures"); make_dir("/home/pictures/pasted"); snprintf(f, sizeof f, "/home/pictures/pasted/%04d-%02d-%02d-%02d%02d%02d.png", c.year, c.month, c.day, c.hour, c.min, c.sec); if (!write_file(f, d, n)) { f[0] = 0; return 0; } was = clip_count; set_status(C_OK, "The picture is saved as %s", f); return f;
-}
 /* the clipboard goes in at the cursor; its lines become commands separated by ; and nothing runs before Enter */
 void term_paste(void) {
-    const char *s = clipboard(); int c, gap = 0; if (clip_image(&c) && !(s = clip_kept())) { set_status(C_BAD, "The picture on the clipboard could not be saved, so there is no name to paste"); return; } { int lx_paste(const char *); if (lx_paste(s)) return; } keep(0); top_off = 0; if (s_on && whole == cur + 1) ln = lp = 0; term_unselect();
+    const char *s = clipboard(); int c, gap = 0; const u8 *pic = clip_image(&c); if (pic) { int lx_paste_picture(const u8 *d, int n); if (lx_paste_picture(pic, c) != 1) set_status(C_SUB, "There is a picture on the clipboard, and only letters can be pasted here"); return; } { int lx_paste(const char *); if (lx_paste(s)) return; } keep(0); top_off = 0; if (s_on && whole == cur + 1) ln = lp = 0; term_unselect();
     while (*s && ln < 1000) {
         c = utf8_next(&s); if (c == '\r') continue; if (c == '\n') { gap = 1; continue; } if (c == 9) c = ' '; if (c < 32) continue;
         if (gap && lp && ln < 998) { memmove(lb + lp + 2, lb + lp, (ln - lp) * 2); lb[lp++] = ';'; lb[lp++] = ' '; ln += 2; } gap = 0;
