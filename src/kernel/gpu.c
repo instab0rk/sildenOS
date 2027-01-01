@@ -30,6 +30,8 @@ int gpu_bar(char *o, int n) {                                     /* for the top
 int nv_held(void); void nv_beat(void); int gpu_busy(void) {
     if (nv_held()) { printf("The graphics card is in use just now. First: " T_HI "gpu native screens off" T_TEXT "\n"); return 1; } if (!gpu_on()) return 0; if (G.state == ALONE) { int left = 30 - (int)((ticks_ms() - G.at) / 1000); if (left < 1) left = 1; if (G.real || really) printf(T_BAD "The PC is switched off in %d seconds." T_TEXT " " T_HI "gpu stay" T_TEXT " stops that.\n", left); else printf("The last test still counts down: %d seconds. Try again then.\n", left); return 1; }
     printf("The graphics card is in use just now. Close Steam first: " T_HI "steam close" T_TEXT "\n"); return 1; }      /* before something that keeps the main core busy for minutes */
+/* the same for what only takes long (update, tools): screens that sildenOS has on the card stay on. The guard knows of it, and goes on looking at the temperature */
+int nv_shows(void); void nv_long(void); int gpu_hinders(void) { if (!nv_shows()) return gpu_busy(); nv_long(); return 0; }
 static int limit(void) { char *t = read_file(CFG, 0), v[12] = ""; int n = 75; if (t) { if (cfg_get(t, "temp", v, sizeof v)) n = atoi(v); free(t); } return n < 40 ? 40 : n > 80 ? 80 : n; }
 static int looks(void) { char *t = read_file(LOOKS, 0); int n = t ? atoi(t) : 0; free(t); return n; }
 int gpu_there(void) { return exists("/system/linux/kernel-nvidia") == 1 && exists("/system/linux/gpu.img") == 1; }
@@ -129,7 +131,7 @@ int gpu_may(void) {
     if (exists(USED) == 1) { char *a = read_line(T_GW "The last time the card was not given back properly." T_TEXT " Was the PC switched off since then, for 30 seconds or more? A restart is not enough. (y/n) "); if (*a != 'y' && *a != 'Y') { printf("Do that first: " T_HI "poweroff" T_TEXT "\n"); return 0; } remove_path(USED); } return 1; }
 /* sildenOS's own driver (nv.c) has the card, or has given it back, or it was not given back: then the same as with that Linux, the PC is switched off */
 int gpu_limit(void) { return limit(); } void gpu_used(int on) { if (on) write_file(USED, "1\n", 2); else remove_path(USED); }
-void gpu_lost(const char *s) { memset(&G, 0, sizeof G); G.real = 1; G.limit = limit(); alone(s); }
+int gpu_lost_before(void) { return spoiled || exists(USED) == 1; } void gpu_lost(const char *s) { memset(&G, 0, sizeof G); G.real = 1; G.limit = limit(); alone(s); }
 int c_gpu(int c, char **v) {
     static const char *const how[] = { "ok", "hot", "missing", "hang", "silent", "nolimit", "stuck", "ice", "nofan", "frozen", "forge", "crash", "garbage", "keep", "slow", "sensor", "core", "stall", "blind", "copy", "freeze" }; const char *x = c > 1 ? v[1] : ""; char why[300], cfg[400]; int i, r; enum { NHOW = sizeof how / sizeof *how };
     if (!strcmp(x, "native")) return nv_try(c, v);

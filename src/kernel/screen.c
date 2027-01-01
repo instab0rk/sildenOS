@@ -47,7 +47,7 @@ static void to_screen(GOP *g, u32 *buf, int op, int x, int y, int w, int h) {
     }
 }
 /* The firmware's screens, while the graphics card's own ones are used instead of them (screens_take): they stay as they were, and are what fb_range() and fb_pci() tell of */
-static struct { Disp d[NDISP]; int n, lead, show, side, main, on; } aside;
+static struct { Disp d[NDISP]; int n, lead, show, side, main, on; } aside; static int blind;      /* blind: the firmware has no screen left (screens_leave) */
 void fb_range(int i, u64 *base, u64 *size) { GOP *g = aside.on ? i < aside.n ? aside.d[i].g : 0 : i < ndisp ? disp[i].g : i ? 0 : gop; *base = g && g->Mode->Info->PixelFormat <= 1 ? g->Mode->FbBase : 0; *size = g ? g->Mode->FbSize : 0; }
 #ifndef BOOTMGR
 /* which PCI device the firmware's driver of that screen belongs to: it is in the screen's name. -1: it does not say */
@@ -464,19 +464,30 @@ static int card_do(int k, int w, int h, int hz, int fit) {
 GOP *screen_gop(void) { return gop; } void fb_view(u64 *at, int *w, int *h, int *pitch) { GOP_INFO *f = gop->Mode->Info; *at = f->PixelFormat <= 1 ? gop->Mode->FbBase : 0; *w = f->HRes; *h = f->VRes; *pitch = f->PixelsPerScanLine * 4; }
 static int raw_back = 0x500000;
 /* These are the screens from now on, and the firmware's are put aside: they show how to come back, and nothing else. Each is lit as it was chosen last time, else as it is made for; one that cannot be lit is left out. How many there are; 0: nothing has changed */
-int screens_take(GOP **g, EFI_EDID **e, int n) {
+int nv_asks(void); int screens_take(GOP **g, EFI_EDID **e, int n) {
     int i, k = 0, a, b, f, x, first = !aside.on, show = monitor_show; u32 black = 0; Known *q; side_end(); if (first) { memcpy(aside.d, disp, sizeof disp); aside.n = ndisp; aside.lead = lead; aside.show = monitor_show; aside.side = monitor_side; aside.main = monitor_main; aside.on = 1; }
     for (i = 0; i < n; i++) { u32 id = ed_id(e[i]->Edid); card_now(g[i], &x, &f, &a, &b, &x); q = kn(id, 0); if (g[i]->Mode->Mode == ~0u && !(q && q->w && card_use(g[i], q->w, q->h, q->hz, q->fit)) && !card_use(g[i], a, b, q && !q->w ? q->hz : 0, q ? q->fit : 0) && !card_use(g[i], a, b, 0, 0)) continue; g[k] = g[i]; e[k++] = e[i]; }
     if (!k) { if (first) aside.on = 0; if (apart()) use_mode(gop->Mode->Mode); return 0; }
-    if (first) { for (i = 0; i < ndisp; i++) if (disp[i].g->Mode->Info->PixelFormat <= 1) to_screen(disp[i].g, &black, 0, 0, 0, disp[i].g->Mode->Info->HRes, disp[i].g->Mode->Info->VRes); raw_back = 0; raw_text(1, "sildenOS is on the screens at the graphics card now."); raw_text(3, "Nothing to be seen there? Wait 15 seconds, and it is here again. Later: gpu native screens off, or switch the PC off."); raw_back = 0x500000; }
+    if (first) { for (i = 0; i < ndisp; i++) if (disp[i].g->Mode->Info->PixelFormat <= 1) to_screen(disp[i].g, &black, 0, 0, 0, disp[i].g->Mode->Info->HRes, disp[i].g->Mode->Info->VRes); raw_back = 0; raw_text(1, "sildenOS is on the screens at the graphics card now."); raw_text(3, nv_asks() ? "Nothing to be seen there? Wait 15 seconds, and it is here again. Later: gpu native screens off, or switch the PC off." : "gpu native screens off brings it back here. If nothing is to be seen there: switch the PC off within 20 seconds, then the next start leaves the card alone."); raw_back = 0x500000; }
     memset(disp, 0, sizeof disp); for (i = 0; i < k; i++) disp[i].g = g[i], disp[i].e = e[i]; ndisp = k; lead = 0; if (first) monitor_main = 0; number(); recall(); if (k == 1 && (q = kn(disp->id, 0))) disp->want.w = q->w, disp->want.h = q->h, disp->want.hz = q->hz, disp->fit = q->fit; for (i = 0; i < k; i++) if (disp[i].want.w && ((int)g[i]->Mode->Info->HRes != disp[i].want.w || (int)g[i]->Mode->Info->VRes != disp[i].want.h)) memset(&disp[i].want, 0, sizeof disp[i].want);
     if (monitor_main >= k) monitor_main = 0; monitor_show = k < 2 ? 0 : first || !show ? 3 : show; lead = lead_for(monitor_show); gop = disp[lead].g; mode_known = 1; use_mode(gop->Mode->Mode); invalidate(); redraw(); klog("cards: sildenOS is on %d of the graphics card's screens\n", k); return k;
 }
 void screens_back(void) {
     int i; u32 black = 0; if (!aside.on) return; side_end(); aside.on = 0; memcpy(disp, aside.d, sizeof disp); ndisp = aside.n; lead = aside.lead; monitor_show = aside.show; monitor_side = aside.side; monitor_main = aside.main; gop = disp[lead].g; hang(); for (i = 0; i < ndisp; i++) if (disp[i].g->Mode->Info->PixelFormat <= 1) to_screen(disp[i].g, &black, 0, 0, 0, disp[i].g->Mode->Info->HRes, disp[i].g->Mode->Info->VRes);
     mode_known = 1; use_mode(gop->Mode->Mode); invalidate(); redraw(); }
+/* Before the firmware's driver has to let go of a card (pass.c): its screens, a bit for each, are screens no more. When others are there (at the board), they go on alone. When not, sildenOS draws into ordinary memory, where
+ * nobody sees it, until the card's own screens take over; and if these end, only a new start of the PC brings a picture (nv.c) */
+static EFI_STATUS none_query(void *g, u32 m, u64 *n, GOP_INFO **f) { if (m || EFI_ERR(BS->AllocatePool(4, sizeof **f, (void **)f))) return 1ULL << 63 | 2; **f = *((GOP *)g)->Mode->Info; *n = sizeof **f; return 0; }
+static EFI_STATUS none_set(void *g, u32 m) { return m ? 1ULL << 63 | 3 : 0; } static EFI_STATUS none_blt(void *g, u32 *b, int op, u64 sx, u64 sy, u64 dx, u64 dy, u64 w, u64 h, u64 delta) { return 1ULL << 63 | 3; }
+int screens_blind(void) { return blind; }
+int screens_leave(u32 which) {
+    static OwnMode m; static GOP g; static GOP_INFO f; int i, k; u64 n; void *p; if (aside.on || !gop) return 0; for (i = k = 0; i < ndisp; i++) k += !(which >> i & 1); if (k == ndisp) return 1;
+    if (!k) { f = *gop->Mode->Info; n = (u64)f.HRes * f.VRes * 4; if (!(p = page_alloc(n))) return 0; memset(p, 0, n); side_end(); f.PixelFormat = 1; f.PixelsPerScanLine = f.HRes; memset(&m, 0, sizeof m); m.MaxMode = 1; m.Info = &f; m.InfoSize = sizeof f; m.FbBase = (u64)p; m.FbSize = n; g.QueryMode = none_query; g.SetMode = none_set; g.Blt = none_blt; *(void **)&g.Mode = &m;
+        memset(disp, 0, sizeof disp); disp[0].g = &g; ndisp = 1; blind = 1; } else { side_end(); for (i = k = 0; i < ndisp; i++) if (!(which >> i & 1)) disp[k++] = disp[i]; ndisp = k; }
+    lead = 0; monitor_show = 0; gop = disp[0].g; hang(); if (!use_mode(blind ? 0 : best_mode())) use_mode(gop->Mode->Mode); invalidate(); redraw(); klog("screens: the card's own are given up, %s\n", blind ? "and there is no other" : "the others go on"); return 1;
+}
 /* in a panic: the firmware's screen, without asking anybody for memory. Then only raw_text() works */
-int screens_panic(void) { u32 black = 0; if (!aside.on) return 0; gop = aside.d[aside.lead].g; ndisp = 1; disp[0] = aside.d[aside.lead]; disp[0].w = 0; lead = 0; aside.on = 0; ox = oy = 0; sys.xres = gop->Mode->Info->HRes; sys.yres = gop->Mode->Info->VRes; sys.cols = sys.xres / sys.fw; sys.rows = sys.yres / sys.fh; to_screen(gop, &black, 0, 0, 0, sys.xres, sys.yres); return 1; }
+int screens_panic(void) { u32 black = 0; if (!aside.on) return 0; if (blind) { ndisp = 1; disp[0] = disp[lead]; disp[0].w = 0; lead = 0; aside.on = 0; ox = oy = 0; to_screen(gop, &black, 0, 0, 0, sys.xres, sys.yres); return 1; } gop = aside.d[aside.lead].g; ndisp = 1; disp[0] = aside.d[aside.lead]; disp[0].w = 0; lead = 0; aside.on = 0; ox = oy = 0; sys.xres = gop->Mode->Info->HRes; sys.yres = gop->Mode->Info->VRes; sys.cols = sys.xres / sys.fw; sys.rows = sys.yres / sys.fh; to_screen(gop, &black, 0, 0, 0, sys.xres, sys.yres); return 1; }
 /* Something else is on the screens. Who does not say that it is good within that time gets back what was there before */
 int cards_lost(void);
 int keep_it(int secs) {
@@ -586,7 +597,7 @@ void monitor_tick(void) {
     if (t < au_next || au_fails > 3) return; if (!(d = au_there(d))) { au_next = t + 5000; return; } if (au_light(d)) set_status(C_TEXT, monitor_show == 3 ? "A monitor: it is beside the laptop as before. Start+Shift+M arranges the screens" : "A monitor. Start+M changes what it shows, Start+Shift+M arranges the screens"), redraw(); else au_next = ticks_ms() + 4000 * ++au_fails;
 }
 /* before the PC restarts or goes off: the firmware finds the line as it left it */
-void nv_bye(void); void monitor_bye(void) { nv_bye(); if (au_ok) au_good(); if (own_lit) dcn_dark(), own_lit = 0; }
+void nv_leave(void); void monitor_bye(void) { nv_leave(); if (au_ok) au_good(); if (own_lit) dcn_dark(), own_lit = 0; }
 #endif
 
 #ifndef BOOTMGR

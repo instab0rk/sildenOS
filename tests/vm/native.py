@@ -10,9 +10,9 @@ def put(n, b): (B/'put').write_bytes(b); subprocess.run(['mcopy', '-o', '-i', E,
 put('good', D); put('cut', D[:-50000]); put('bad', bytes(bad)); put('other', b'SNV2' + D[4:]); put('size', D[:8] + b'\xff' * 4 + D[12:])
 def out(c, w='$ ', t=60): m = len(v.text()); v.run(c, w, T(t)); time.sleep(1); return clean(v.text()[m:])
 v = VM('usb', '--full', '--mem', '4000', '--kbd', 'ps2', *OPT); v.wait('READY', T(250)); v.wait('$ ', T(60)); v.run('keymap us', '$ ')
-t = out('gpu native'); assert 'driver.snv is not there' in t, t; ok('without the file: said')
-for n, w in (('other', 'is not a driver'), ('size', 'damaged'), ('cut', 'damaged')): out(f'cp /system/nvidia/{n} /system/nvidia/driver.snv'); t = out('gpu native'); assert w in t and 'It is started' not in t, (n, t)
+out('rm /system/firmware/nvidia/driver.snv'); t = out('gpu native'); assert 'driver.snv is not there' in t, t; ok('without the file: said')
+for n, w in (('other', 'is not a driver'), ('size', 'damaged'), ('cut', 'damaged')): out(f'cp /system/nvidia/{n} /system/firmware/nvidia/driver.snv'); t = out('gpu native'); assert w in t and 'It is started' not in t, (n, t)
 ok('files that are cut or of another kind are refused')
-out('cp /system/nvidia/good /system/nvidia/driver.snv')
+out('cp /system/nvidia/good /system/firmware/nvidia/driver.snv')
 for k in range(3): t = out('gpu native'); print('\n'.join('       ' + l[:180] for l in t.split('\n') if 'nvidia: ' in l or 'driver' in l), flush=True); assert "NVIDIA's driver starts and ends in sildenOS" in t and ', 0 bytes did not come back' in t and 'CRASH' not in t, t
 ok('the driver starts and ends in sildenOS, three times'); d = re.search(r'its clock is at (\d+)', v.text()); assert d and abs(int(d[1]) - time.time()) < 15 * 3600, d; ok('it is told the date'); assert out('echo still here').count('still here') >= 2; v.quit(); print('ALL PASSED')

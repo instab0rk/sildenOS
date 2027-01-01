@@ -46,9 +46,9 @@ void session_done(void) {
 }
 struct hk { Hook *h; };
 static int do_hook(void *a) { Hook *h = a; h->fn(h->arg); return 0; }
-int go_sleep(const char *why) {
+static int leave(const char *why, const char *say, int type) {
     Clock c = now(); char d[40]; int i, ok = 1;
-    printf(T_HI "Going to sleep" T_TEXT " (%s) ...\n", why); redraw();
+    printf(T_HI "%s" T_TEXT " (%s) ...\n", say, why); redraw();
     if (!sys.readonly && !sys.safemode) {
         for (i = 0; i < nhooks; i++) guarded(do_hook, &hooks[i], "saving");
         tiles_save(); session_set("tab", sys.tab == DESK2 ? "TERMINAL" : sys.tabs[sys.tab].name); session_set("cwd", sys.cwd);
@@ -58,7 +58,9 @@ int go_sleep(const char *why) {
     }
     if (!ok) { printf(T_BAD "Could not save the session; not going to sleep." T_TEXT "\n"); return 0; }
     BS->Stall(400000);
-    reboot(2);
+    reboot(type);
     return 1;
 }
+int go_sleep(const char *why) { return leave(why, "Going to sleep", 2); }
+int go_again(const char *why) { return leave(why, "Everything is saved, and the PC starts anew", 0); }      /* and comes back as it was */
 int c_sleep(int c, char **v) { return !go_sleep("sleep command"); }

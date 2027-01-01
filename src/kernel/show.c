@@ -63,7 +63,7 @@ static int gather(void) {
 }
 /* A large monitor that wakes up goes away for a moment, and comes back saying more about itself (a Samsung LC49G95T on a real RTX 5080: gone 0.7 s after its first picture). So the last one may be gone for a while.
  * lost: since when there is none, 0: there is one. times: how often that was since then, for one that never stays */
-enum { BACK = 12000 }; static u64 lost, tried, since; static int times, ending; int cards_lost(void) { return taken && lost; }
+int screens_blind(void); enum { BACK = 12000 }; static u64 lost, tried, since; static int times, ending; int cards_lost(void) { return taken && lost; }
 /* from nv.c, when the driver runs and has said what is there. 0: nothing could be lit */
 int cards_begin(char *why, int wn) { int i, any = 0; for (i = 0; i < S.n; i++) any += S.s[i].there && S.s[i].nway; if (!any) { snprintf(why, wn, "no screen is plugged into the graphics card, or it says nothing"); return 0; } taken = 1; lost = tried = since = 0; times = ending = 0; if (gather()) return 1; taken = 0; S.gone = 1; snprintf(why, wn, "the card lights none of its screens%s%s", S.why[0] ? ": " : "", S.why); return 0; }
 int cards_on(void) { return taken; } int cards_plugged(void) { int i, n = 0; for (i = 0; i < S.n; i++) n += S.s[i].there; return n; }
@@ -71,10 +71,10 @@ int cards_on(void) { return taken; } int cards_plugged(void) { int i, n = 0; for
 void cards_end(void) { int i; if (taken) { taken = 0; screens_back(); if (nv_real()) for (i = 0; i < SCREENS; i++) if (cards[i].m.FbSize) wc_range(cards[i].m.FbBase, cards[i].m.FbSize, 0); klog("cards: the firmware's screens have the picture again\n"); } S.gone = 1; card_mhz = 60000; }
 /* main loop: did somebody plug something in or out? */
 static void changed(void) {
-    u64 t = ticks_ms(); if (S.news & 1 || (S.news == seen && (!lost || t - tried < 1000))) { if (lost && t - lost > BACK) goto end; return; } tried = t;
+    u64 t = ticks_ms(); if (S.news & 1 || (S.news == seen && (!lost || t - tried < 1000))) { if (lost && t - lost > BACK && !screens_blind()) goto end; return; } tried = t;
     if (gather()) { if (lost) klog("cards: back after %d ms\n", (int)(t - lost)); lost = 0; set_status(C_TEXT, "The screens on the graphics card have changed: Start+Shift+M arranges them"); redraw(); return; }
-    if (!lost) { lost = t; if (t - since > 60000) since = t, times = 0; if (++times > 4) { nv_stop("the screen on the graphics card goes away again and again"); return; } klog("cards: no screen is left. Waiting for one to come back\n"); return; }
-    if (t - lost <= BACK) return;
+    if (!lost) { lost = t; if (t - since > 60000) since = t, times = 0; if (++times > 4 && !screens_blind()) { nv_stop("the screen on the graphics card goes away again and again"); return; } klog("cards: no screen is left. Waiting for one to come back\n"); return; }
+    if (t - lost <= BACK || screens_blind()) return;      /* a monitor that somebody has switched off: there is no other, so it is waited for, however long that takes */
 end: if (!ending) ending = 1, nv_stop("no screen is left on the graphics card");
 }
 void cards_tick(void) { int i = card_at(screen_gop()); if (!taken) return; if (i >= 0) { int hz = cards[i].hz * 100, k = (hz + 144499) / 144500; card_mhz = hz / (k < 1 ? 1 : k); } if (!screen_hold) changed(); }

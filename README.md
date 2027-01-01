@@ -58,7 +58,7 @@ Any 64-bit PC with UEFI may start it. These are the ones it is made for:
 
 | Motherboard | How far |
 |---|---|
-| **Gigabyte B650E EAGLE WIFI6E** (Ryzen 7 9800X3D, GeForce RTX 5080) | Starts, and Firefox works on it. Wi-Fi, Bluetooth, temperatures, fans and two monitors are written for it and still being tried |
+| **Gigabyte B650E EAGLE WIFI6E** (Ryzen 7 9800X3D, GeForce RTX 5080) | Starts, and Firefox works on it. The graphics card shows the desktop on its own connectors (5120x1440 at 240 Hz). Wi-Fi, Bluetooth, temperatures, fans and two monitors are written for it and still being tried |
 
 Wi-Fi works with MediaTek MT7921 (also sold as AMD RZ608), up to Wi-Fi 6 on 80 MHz, and, untested, MT7902.
 
@@ -79,5 +79,6 @@ Start+Space searches, Start+Enter opens a terminal, Start+B Firefox, and Start+H
 ## Build it
 
     tools/deps.sh && tools/linux-image.sh && ./build.sh && ./run.sh      # Arch Linux; runs in QEMU
+    tools/nvidia-driver.sh                                                # before build.sh, only for a PC with an RTX 5080: NVIDIA's open driver
 
 [Manual](docs/MANUAL.md) · [What is new](CHANGES.md) · [Licences of what is included](docs/MANUAL.md#licences)

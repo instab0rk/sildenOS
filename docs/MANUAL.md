@@ -708,8 +708,8 @@ and `append=pictures=1` takes the layer without a card too. OpenGL is still draw
 
 ### NVIDIA's driver inside sildenOS, without a Linux (being made)
 
-The aim: a monitor on the NVIDIA card's own connectors shows sildenOS. **This is not there yet.** So far NVIDIA's core driver (their open kernel modules, version 620.73.04) runs in sildenOS itself, can take the card, read its name, temperature and power, and give it back.
-**`gpu native look 5` has run once on a real RTX 5080 and ended properly** (32 degrees, 46 W); and `gpu native screens` has shown the desktop on one over HDMI, 1920x1080 at 144 Hz, for two minutes. DisplayPort, two screens at once and other sizes have only been tried with pretended cards. Nothing of it starts by itself.
+The aim: a monitor on the NVIDIA card's own connectors shows sildenOS. **That works on a real RTX 5080, with one monitor at a time.** NVIDIA's core driver (their open kernel modules, version 620.73.04) runs in sildenOS itself, can take the card, read its name, temperature and power, and give it back.
+**`gpu native look 5` has run once on a real RTX 5080 and ended properly** (32 degrees, 46 W); and `gpu native screens` has shown the desktop on one over HDMI, 1920x1080 at 144 Hz, for two minutes. and 5120x1440 at 240 Hz over DisplayPort (31 degrees, 32 W). Two screens at once and other sizes have only been tried with pretended cards.
 
 | | |
 |---|---|
@@ -717,13 +717,14 @@ The aim: a monitor on the NVIDIA card's own connectors shows sildenOS. **This is
 | `gpu native test ok` | the way with a card that is only pretended, without NVIDIA's driver. `gpu native test` alone lists what can go wrong on purpose. The real card is not touched. `gpu native test still really` ends with switching off the PC, as for a real card |
 | `gpu native look [seconds]` | the real card: start, values, end. 10 seconds without a number, 60 at most. Esc ends it |
 | `gpu native screens` | the screens on the card's own connectors show sildenOS: "Screens on the NVIDIA card" below |
+| `gpu native auto on` | they do so by themselves when the PC starts. `off` stops that |
 
-It needs `/system/nvidia/driver.snv` (`nvidia/build.sh`) and two programs that the card itself runs, `gsp_ga10x.bin` and `ucodes_ga10x.bin`. They belong to NVIDIA and are not part of sildenOS: `steam install nvidia` takes them from Steam's disk to `/system/nvidia`, also when NVIDIA's files were installed before.
+The driver, `/system/firmware/nvidia/driver.snv`, comes with sildenOS (`tools/nvidia-driver.sh` builds it from NVIDIA's open source; its licence lies beside it) and is not even loaded when there is no such card. It needs two programs that the card itself runs, `gsp_ga10x.bin` and `ucodes_ga10x.bin`. They belong to NVIDIA and are not part of sildenOS: `steam install nvidia` takes them from Steam's disk to `/system/nvidia`, also when NVIDIA's files were installed before.
 sildenOS compares their checksums before each use. The card must be allowed (`gpu allow`), and all that `gpu check` asks for has to be right. So far only cards with the chip GB203 are let through (RTX 5080, RTX 5070 Ti).
 
 **What the card may reach.** The IOMMU's table for it is empty at first. Page after page is entered when the driver asks for memory for the card, and taken out again. Its interrupts are switched off: the driver looks for itself. The driver may write to the settings of its own card only, and not move its windows there.
 
-**The guard** is on a processor core of its own, begins before the driver, and never asks the driver for anything. It ends the look at the limit of `temp=` (75 degrees), at 150 W, when no temperature came for 3 seconds, or when sildenOS itself does not go on for 10 seconds. When the driver does not end within 8 seconds,
+**The guard** is on a processor core of its own, begins before the driver, and never asks the driver for anything. It ends the look at the limit of `temp=` (75 degrees), at 150 W, when no temperature came for 3 seconds, or when sildenOS itself does not go on for 10 seconds (45 while the card shows sildenOS, two and a half minutes during `update` and `tools install`). When the driver does not end within 8 seconds,
 crashes, or the card gets 10 degrees above the limit, the guard cuts the card off: it may ask for no memory any more, and its table is empty. The PC is switched off after 30 seconds then (`gpu stay` stops that), because nobody looks after the card. Before the card's own processor runs, no temperature can be read from these cards.
 So the start may only take 10 seconds, then the end is asked for, and after 15 the card is cut off. When the card gives no values for its power, the look says so and only watches the temperature; screens on the card are ended after 10 seconds without them.
 When sildenOS hangs for good, the firmware's clock restarts the PC after a minute, and the guard does so after 90 seconds if that does not come. Ctrl+C and Esc end the look properly. `gpu native test broken`, `alone` and `freeze` try the last ways out.
@@ -1080,19 +1081,26 @@ firmware has lit a screen. So on other PCs a monitor at USB-C or HDMI should be 
 
 ### Screens on the NVIDIA card
 
-With NVIDIA's driver inside sildenOS (see "NVIDIA's driver inside sildenOS" above; so far for the chip GB203) the desktop can be on the card's own DisplayPort and HDMI connectors, each screen at its real resolution and rate. On a real RTX 5080 one screen has been lit so far: HDMI, 1920x1080 at 144 Hz. Everything else has only been tried with pretended screens.
+With NVIDIA's driver inside sildenOS (see "NVIDIA's driver inside sildenOS" above; so far for the chip GB203: RTX 5080 and RTX 5070 Ti) the desktop can be on the card's own DisplayPort and HDMI connectors, each screen at its real resolution and rate. On a real RTX 5080 two screens have been lit so far, one at a time: HDMI, 1920x1080 at 144 Hz, and DisplayPort, 5120x1440 at 240 Hz. Everything else has only been tried with pretended screens.
 
 | | |
 |---|---|
 | `gpu native screens` | takes the card and lights the screens on it, after a question. Then: what it does just now |
-| `gpu native screens off` | the firmware's screens again, and the card is given back |
+| `gpu native screens off` | the firmware's screens again, and the card is given back. When the firmware has no other screen, the PC starts anew for that, after a question |
+| `gpu native auto on`, `off` | whether they come by themselves when the PC starts |
 | `gpu native screens rate` | counts how many pictures a second each screen really gets |
 | `gpu native screens test` | the same with a card and two screens that are only pretended (5120x1440 at 240 Hz and 1920x1080 at 144 Hz), painted small at the lower edge. `test hot`, `test crash` and others go wrong on purpose |
 
-**The way back.** Leave the cable at the motherboard's connector, too. That screen shows a notice while the card's screens are used. When nobody presses Y within 15 seconds, when the last screen is pulled out and not back within 12 seconds (some go away for a moment when they wake up), when the card gets too warm, or when the driver ends or crashes, the desktop is there again. Nothing starts by itself: after a restart sildenOS is on the firmware's screen, and `gpu native screens` lights the others as they were chosen last.
+**By themselves, when the PC starts.** After you have kept a picture once (`gpu native screens`, then Y), the card's screens light up at every start, just before the login page. Without such a card in the PC nothing of it happens, and the driver is not loaded. Before it begins, sildenOS makes a note of it (`/system/nvidia/auto.cfg`).
+When the PC stops during that, or within 20 seconds after it, or when the card is ended because something was wrong, the next start leaves the card alone and says so; `gpu native auto on` tries it again. So when you see nothing at all after a start: hold the power button within those 20 seconds, and switch the PC on again. Safe mode (S at the start) never touches the card.
+
+**All monitors at the card.** None is needed at the motherboard. The firmware draws on the card then until sildenOS takes it over. There is no other screen to go back to in that case: when the card's screens end, for whatever reason, what is open is saved as for `sleep`, and the PC starts anew and leaves the card alone once. If the card was not given back properly, the PC is switched off instead.
+When all monitors are switched off or pulled out, sildenOS waits for one to come back. This has been tried in virtual PCs only, so far.
+
+**The way back.** With a cable at the motherboard's connector, too, that screen shows a notice while the card's screens are used. When nobody presses Y within 15 seconds, when the last screen is pulled out and not back within 12 seconds (some go away for a moment when they wake up), when the card gets too warm, or when the driver ends or crashes, the desktop is there again. Each screen is lit as it was chosen last.
 
 **Sizes.** Each screen starts with the resolution it is made for, at its highest rate that the card accepts. `monitor size`, `monitor scale`, `res` and the Screens window change that, ask, and go back after 15 seconds without an answer. The screen's own timing stays; the card puts the smaller picture into it. 2560x1440 on a screen with 5120x1440 stands in the middle with a black bar of 1280 pixels on each side, at the full rate. What is chosen is remembered for each screen.
-While the card shows sildenOS, Steam cannot have it: Steam starts without it, or `gpu native screens off` first. A screen at the motherboard and one at the card cannot be one desktop, and screens behind a DisplayPort hub are not found yet. Files: `nvidia/show.c`, `src/kernel/show.c`. Test: `tests/vm/native_screens.py`.
+While the card shows sildenOS, Steam cannot have it: Steam starts without it, or `gpu native screens off` first. A screen at the motherboard and one at the card cannot be one desktop, and screens behind a DisplayPort hub are not found yet. Files: `nvidia/show.c`, `src/kernel/show.c`. Tests: `tests/vm/native_screens.py`, `tests/vm/native_auto.py`, `tests/vm/native_card.py lit`.
 
 ## Screen speed
 
@@ -1412,5 +1420,5 @@ servers), `tests/host/inflate_test.py`, `tests/host/cookie_test.c`, `tests/host/
 
 ## Licences
 
-Included: xwayland-satellite (MPL 2.0, unchanged, in `games.img`; `linux/games.sh` says which version and where its source is), the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/vendor/js/LICENSE`), MicroPython (MIT, `src/vendor/micropython/LICENSE`; in it re1.5, BSD-3-Clause, `lib/re1.5/LICENSE`, and Brad Conte's SHA-256, public domain), Lua (MIT, `src/vendor/lua/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/vendor/js/libm/LICENSE.md`), JetBrains Mono (SIL OFL, `assets/fonts/LICENSE-JetBrainsMono.txt`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `assets/fonts/`, stb_image and stb_truetype (public domain), minimp3 (CC0), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `assets/fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/vendor/tcc/COPYING`), BearSSL (MIT, `src/vendor/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/vendor/wren/LICENSE.txt`), LAI (MIT, `src/vendor/lai/LICENSE.txt`), code ported from Linux mt76
+Included: NVIDIA's open kernel modules 620.73.04 (MIT and GPL 2, built unchanged by `tools/nvidia-driver.sh`, which also says where the source is; licence: `linux/gpu/COPYING`, and beside the driver on the disk), xwayland-satellite (MPL 2.0, unchanged, in `games.img`; `linux/games.sh` says which version and where its source is), the Linux kernel (GPL 2, `linux/README` says where its source is), QuickJS-ng (MIT, `src/vendor/js/LICENSE`), MicroPython (MIT, `src/vendor/micropython/LICENSE`; in it re1.5, BSD-3-Clause, `lib/re1.5/LICENSE`, and Brad Conte's SHA-256, public domain), Lua (MIT, `src/vendor/lua/LICENSE`) and the maths functions of openlibm (MIT, BSD and ISC, `src/vendor/js/libm/LICENSE.md`), JetBrains Mono (SIL OFL, `assets/fonts/LICENSE-JetBrainsMono.txt`), the Liberation fonts (SIL OFL) and DejaVu Sans (Bitstream Vera licence) in `assets/fonts/`, stb_image and stb_truetype (public domain), minimp3 (CC0), nanosvg (zlib licence), simplewebp (BSD-3-Clause) in `src/web/lib`, Brotli's word list (MIT, `assets/fonts/LICENSE-brotli.txt`), TinyCC (LGPL 2.1, `src/vendor/tcc/COPYING`), BearSSL (MIT, `src/vendor/bearssl/LICENSE.txt`), Mozilla root certificates (MPL 2.0) Terminus Font (SIL OFL, `src/font/LICENSE-Terminus.txt`), Wren 0.4 (MIT, `src/vendor/wren/LICENSE.txt`), LAI (MIT, `src/vendor/lai/LICENSE.txt`), code ported from Linux mt76
 (BSD-3-Clause-Clear, MediaTek Inc.), loading the Bluetooth chip's program follows btmtk (ISC, MediaTek Inc.) and the MediaTek MT7961 and MT7902 firmware for Wi-Fi and Bluetooth (`assets/firmware/mediatek/LICENSE-mediatek.txt`).
