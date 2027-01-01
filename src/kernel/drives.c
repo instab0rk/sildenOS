@@ -88,6 +88,8 @@ const char *drive_eject(const char *name) {
     int i, ok = 1; Drive *d; for (i = 0; i < MAXD && !(dv[i].root && !dv[i].in && !stricmp(dv[i].name, name)); i++); if (i == MAXD) return "there is no such drive"; d = &dv[i]; if (!alive(d)) { gone(d); return 0; } if (inside(sys.cwd)) strcpy(sys.cwd, "/home");
     if (d->ex) shut(d); else { d->root->Flush(d->root); d->root->Close(d->root); ok = !EFI_ERR(BS->DisconnectController(d->h, 0, 0)); } d->b = proto(d->h, gb); if (d->b && EFI_ERR(d->b->Flush(d->b))) ok = 0; klog("drives: %s ejected\n", d->name); memset(d, 0, sizeof *d); return ok ? 0 : "something on it is still in use. Close the files that are open and wait a moment before you pull it out";
 }
+/* every disk writes down what it still has in its own memory: before the power goes (cpu.c) */
+void disks_flush(void) { EFI_HANDLE *h = 0; u64 n = 0, i; EFI_BLK *b; if (EFI_ERR(BS->LocateHandleBuffer(2, &gb, 0, &n, &h))) return; for (i = 0; i < n; i++) if ((b = proto(h[i], gb)) && b->Media && b->Media->Present && !b->Media->LogicalPartition && !b->Media->ReadOnly) b->Flush(b); BS->FreePool(h); }
 void drives_end(void) { int i; for (i = 0; i < MAXD; i++) if (dv[i].root && !dv[i].in) drive_eject(dv[i].name); else if (dv[i].root) let_go(&dv[i]); }
 /* ---- the partitions inside the PC. One that was added is known by its number in the table of partitions, not by its place ---- */
 static const char CFG[] = "/system/drives.cfg"; static u8 want_[MAXD][16];

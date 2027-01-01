@@ -277,7 +277,7 @@ void linux_init(void) {
 void linux_boot(void) {
     char why[300]; if (!firefox_ || !version[0] || !at_boot || sys.readonly || !web_able(why, sizeof why)) return;
     if (exists(NOTE)) { remove_path(NOTE); skipped = 1; klog("firefox: the last start did not end, so it is not started now\n"); return; } write_file(NOTE, "1\n", 2); note_at = ticks_ms();
-    { Rect v = sys.view; sys.view = rect(1, 2, sys.cols - 2, sys.rows - 4); begin(0); sys.view = v; }
+    { Rect v = sys.view; sys.view = rect(1, 2, sys.cols - 2, sys.rows - 3); begin(0); sys.view = v; }
 }
 /* The splash screen stays until the PC has time for somebody: the processor has calmed down for a third of a second, and Firefox shows itself, if it starts with the PC. Only then does the login
  * page come. Any key: at once. Never longer than half a minute */

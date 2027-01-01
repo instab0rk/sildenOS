@@ -3,6 +3,7 @@
  * a terminal lies in the variables listed in STATE, and to() exchanges them for those of another one. One command of sildenOS itself runs at a time;
  * a program for Linux keeps its terminal for itself (job), and the shell goes on in the others (lx.c). */
 #include "kernel.h"
+#include "termpic.h"
 #define LINES 4000
 #define MAXC 400
 typedef struct { u16 ch; u8 fg, pad; } TC;
@@ -27,7 +28,7 @@ static int width(void), rows_(void);
     X(lb) X(ln) X(lp) X(un) X(nun) X(run) X(asked) X(sy) X(sx) X(hpos) X(hsave) X(sys.cwd) VTSTATE
 #define MAXT 9
 int tiles_pending(void), tile_term(void), tiles_wheel(Key k); extern int tile_back;
-static struct { u8 *mem; Rect r; int id, job; } tm[MAXT]; static int nt, cur, may, ids;     /* r: the inside of its tile. id: stays the same, while the others move up when one is closed. may: a shell waits for a command, so another terminal can have the keys */
+static struct { u8 *mem; Rect r; int id, job, said, fresh; } tm[MAXT]; static int nt, cur, may, ids;     /* r: the inside of its tile. id: stays the same, while the others move up when one is closed. may: a shell waits for a command, so another terminal can have the keys */
 static int pack(u8 *m, int out) {
     int n = 0;
 #define X(v) if (m) { if (out) memcpy(m + n, &v, sizeof v); else memcpy(&v, m + n, sizeof v); } n += sizeof v;
@@ -40,7 +41,7 @@ static void to(int i) { if (i == cur) return; if (hpos >= nhist) hpos = 1 << 20;
 static int blank(void) {
     TC *b = page_alloc(LINES * MAXC * sizeof(TC)); u16 *l = calloc(LINES, 2); u8 *c = calloc(LINES, 1), *m = malloc(pack(0, 0));
     if (!b || !l || !c || !m) { if (b) page_free(b, LINES * MAXC * sizeof(TC)); free(l); free(c); free(m); return 0; }
-    if (nt) { if (hpos >= nhist) hpos = 1 << 20; pack(tm[cur].mem, 1); } buf = b; len = l; cont = c; cur = nt++; tm[cur].mem = m; tm[cur].id = ++ids; tm[cur].job = 0; tm[cur].r = rect(0, 0, 0, 0);
+    if (nt) { if (hpos >= nhist) hpos = 1 << 20; pack(tm[cur].mem, 1); } buf = b; len = l; cont = c; cur = nt++; tm[cur].mem = m; tm[cur].id = ++ids; tm[cur].job = tm[cur].said = tm[cur].fresh = 0; tm[cur].r = rect(0, 0, 0, 0);
     cux = cuy = cy = cx = top_off = in_seq = s_on = map_n = ln = lp = nun = run = asked = sy = sx = 0; hsave = 0; hpos = nhist; fg = C_TEXT; bot = vt = alt = atop = rt = rb = hid = rev = far = 0; return 1;
 }
 void term_init(void) { blank(); }
@@ -53,7 +54,7 @@ int term_id(int i) { return i >= 0 && i < nt ? tm[i].id : 0; }
 int term_index(int id) { int i; for (i = 0; i < nt; i++) if (tm[i].id == id) return i; return -1; }
 /* gives the keys to a terminal, if the shell can change over just now */
 int term_focus(int i) { if (i == cur) return 1; if (i < 0 || i >= nt || !may) return 0; s_on = 0; to(i); return 1; }
-int term_new(void) { if (!allowed()) return 0; if (nt == MAXT) { set_status(C_GW, "There are %d terminals; more are not possible", MAXT); return 0; } if (!blank()) { set_status(C_BAD, "Not enough memory for one more terminal"); return 0; } return 1; }
+int term_new(void) { if (!allowed()) return 0; if (nt == MAXT) { set_status(C_GW, "There are %d terminals; more are not possible", MAXT); return 0; } if (!blank()) { set_status(C_BAD, "Not enough memory for one more terminal"); return 0; } tm[cur].fresh = 1; return 1; }
 static void undo_forget(void);
 int term_close(void) {
     int i; if (!allowed()) return 0; if (nt == 1) { set_status(C_SUB, "The last terminal stays. Ctrl+L empties it"); return 0; }
@@ -65,7 +66,7 @@ extern int *nobreak; static int at_prompt, behind;                /* at_prompt: 
 /* ---- programs that keep a terminal (lx.c) ---- */
 int term_job(void) { return sys.tab ? 0 : tm[cur].job; }                                  /* the one in the terminal that has the keys */
 int term_waits(void) { return at_prompt; }                                                  /* read_line() waits for a key, and does not mind to get none */
-void term_keep(int j) { tm[cur].job = j; }
+void term_keep(int j) { tm[cur].job = j; tm[cur].said = 0; }
 int term_width(int i, int *h) { Rect r = i >= 0 && i < nt && tm[i].r.w > 10 && tm[i].r.h > 3 ? tm[i].r : sys.view; *h = r.h > 3 ? r.h : 25; return r.w <= 10 ? 80 : r.w < MAXC ? r.w : MAXC; }
 /* what is printed from here to term_back() goes to terminal i, whatever is going on in the current one */
 static struct { int cur, cap, prompt; u32 out; } from_;
@@ -106,8 +107,13 @@ void con_write(const char *s, size_t n) {
 }
 /* for programs that write as to a terminal (lx.c): the cursor, and changes inside the line */
 void term_end(void) { vt_end(); }
+/* a cell of a picture, at the cursor. Its row and column come after it, or go on from the cell before */
+void term_pic(int code) { TC *c; putch(' '); c = L(cy) + cx - 1; c->ch = code; if (cx > 1 && c[-1].ch == code) c->fg = c[-1].fg, c->pad = c[-1].pad + 1; else c->fg = c->pad = 0; }
+void term_pic_at(int n, int v) { TC *c = L(cy) + cx - 1; if (cx < 1 || !IS_PIC(c->ch) || v > 255) return; if (!n) { c->pad = cx > 1 && c[-1].ch == c->ch && c[-1].fg == v ? c[-1].pad + 1 : 0; c->fg = v; } else if (n == 1) c->pad = v; else if (n == 2) c->ch = pic_high(c->ch, v); }
 void term_cursor(int on) { cur_on = on; cux = cx; cuy = cy; }
 void capture(char **b, size_t *n) { if (b) { *b = cap_buf; *n = cap_n; cap_on = 0; } else { cap_buf = malloc(256); cap_buf[0] = 0; cap_n = 0; cap_max = 256; cap_on = 1; } }
+/* puts away what is being captured, and takes up what was put away: for a fiber that captures (ask.c), while the others print as usual */
+void capture_swap(void) { static int on; static char *b; static size_t n, m; int o = cap_on; char *c = cap_buf; size_t x = cap_n, y = cap_max; cap_on = on; cap_buf = b; cap_n = n; cap_max = m; on = o; b = c; n = x; m = y; }
 void capture_stop(void) { if (cap_on) { cap_on = 0; free(cap_buf); } }
 /* The buffer is wrapped for the width there was when the text came. It is wrapped again for the width there is now:
  * rows that belong together (cont) make one line, and that takes tall() rows on the screen. */
@@ -158,7 +164,7 @@ char *term_selected(void) {
     for (y = ay; y <= by; y++) n += LEN(y) * 3 + 1;
     o = t = malloc(n + 1);
     for (y = ay; y <= by; y++) {
-        for (x = y == ay ? ax : 0; x < LEN(y) && (y < by || x <= bx); x++) u8put(&o, L(y)[x].ch ? L(y)[x].ch : ' ');
+        for (x = y == ay ? ax : 0; x < LEN(y) && (y < by || x <= bx); x++) u8put(&o, L(y)[x].ch && !IS_PIC(L(y)[x].ch) ? L(y)[x].ch : ' ');
         if (y < by && !cont[(y + 1) % LINES]) { while (o > t && o[-1] == ' ') o--; *o++ = '\n'; }
     }
     *o = 0; return t;
@@ -175,7 +181,7 @@ static void draw(Rect v, int mine) {
         for (i = 0; i < t; i++) if (y + i >= 0 && y + i < v.h && y + i < 200) map_y[y + i] = a, map_o[y + i] = i * w, map_n = y + i + 1;
         for (i = a; i <= e; i++) {
             TC *l = L(i);
-            for (x = 0; x < LEN(i); x++, o++) if (y + o / w >= -mine && y + o / w < v.h + mine) { int h = s_on && s_in(i, x); put(v.x + o % w, v.y + y + o / w, l[x].ch, h || l[x].pad ? C_BACK : l[x].fg, h ? C_HI : l[x].pad ? l[x].fg : C_BACK); }
+            for (x = 0; x < LEN(i); x++, o++) if (y + o / w >= -mine && y + o / w < v.h + mine) { int h = s_on && s_in(i, x); if (IS_PIC(l[x].ch)) { put(v.x + o % w, v.y + y + o / w, l[x].ch, l[x].fg, l[x].pad); continue; } put(v.x + o % w, v.y + y + o / w, l[x].ch, h || l[x].pad ? C_BACK : l[x].fg, h ? C_HI : l[x].pad ? l[x].fg : C_BACK); }
         }
         if (cur_on && !hid && !in_other && !tile_back && !tray_on && !top_off && cuy >= a && cuy <= e && cursor_shown()) {
             o = size(a, cuy - 1) + CUX;
@@ -208,9 +214,14 @@ static void keep(int typing) {
 }
 static void undo(void) { if (!nun) return; nun--; ln = un[nun].n; lp = un[nun].p; memcpy(lb, un[nun].t, ln * 2); free(un[nun].t); run = 0; }
 static void undo_forget(void) { while (nun) free(un[--nun].t); run = 0; }
+/* A terminal takes letters only: a picture on the clipboard becomes a file, and its name is pasted. Claude Code makes a picture of that again. Pasted twice, it is the same file */
+static const char *clip_kept(void) {
+    extern u32 clip_count; static u32 was; static char f[80]; int n; const u8 *d = clip_image(&n); Clock c = now(); if (!d || sys.readonly) return 0; if (f[0] && was == clip_count && exists(f) == 1) return f;
+    make_dir("/home/pictures"); make_dir("/home/pictures/pasted"); snprintf(f, sizeof f, "/home/pictures/pasted/%04d-%02d-%02d-%02d%02d%02d.png", c.year, c.month, c.day, c.hour, c.min, c.sec); if (!write_file(f, d, n)) { f[0] = 0; return 0; } was = clip_count; set_status(C_OK, "The picture is saved as %s", f); return f;
+}
 /* the clipboard goes in at the cursor; its lines become commands separated by ; and nothing runs before Enter */
 void term_paste(void) {
-    const char *s = clipboard(); int c, gap = 0; if (clip_image(&c)) { set_status(C_GW, "There is a picture on the clipboard. V in FILES saves it, Ctrl+V in Firefox puts it into a page"); return; } { int lx_paste(const char *); if (lx_paste(s)) return; } keep(0); top_off = 0; if (s_on && whole == cur + 1) ln = lp = 0; term_unselect();
+    const char *s = clipboard(); int c, gap = 0; if (clip_image(&c) && !(s = clip_kept())) { set_status(C_BAD, "The picture on the clipboard could not be saved, so there is no name to paste"); return; } { int lx_paste(const char *); if (lx_paste(s)) return; } keep(0); top_off = 0; if (s_on && whole == cur + 1) ln = lp = 0; term_unselect();
     while (*s && ln < 1000) {
         c = utf8_next(&s); if (c == '\r') continue; if (c == '\n') { gap = 1; continue; } if (c == 9) c = ' '; if (c < 32) continue;
         if (gap && lp && ln < 998) { memmove(lb + lp + 2, lb + lp, (ln - lp) * 2); lb[lp++] = ';'; lb[lp++] = ' '; ln += 2; } gap = 0;
@@ -223,14 +234,16 @@ static char *shell_prompt(void) { static char p[400]; extern char user_name[]; s
 char *read_line(const char *prompt) {
     static char out[3100]; int i, j; asked = 0;
 again:
+    if (!prompt && tm[cur].fresh) { void hello_new(void); tm[cur].fresh = 0; if (!tm[cur].job) { redraw(); hello_new(); } }      /* drawn first: now it is known how wide it is */
     if (!asked) { ln = lp = 0; undo_forget(); hpos = nhist; free(hsave); hsave = 0; asked = 1; }
     prompt_again = 0; if (whole) term_unselect(); j = prompt ? 0 : tm[cur].job;      /* j: a program has this terminal, there is no prompt until it ends */
     if (cx && !j) newline();
-    if (!j) printf("%s" T_TEXT, prompt ? prompt : shell_prompt()); sy = cy; sx = cx;
+    if (!j) printf("%s" T_TEXT, prompt ? prompt : shell_prompt()); sy = cy; sx = cx; tm[cur].said = !j;
     for (;;) {
         Key k; int px = 0, py = 0, was; u32 out;
         if (!prompt && (i = tiles_pending()) >= 0 && i != cur) { s_on = 0; to(i); if (!asked) goto again; }      /* another window has got the keys meanwhile */
-        if (!j != !(prompt ? 0 : tm[cur].job)) goto again; if (j) { cux = cx; cuy = cy; cur_on = 1; } else {
+        if (!j != !(prompt ? 0 : tm[cur].job)) { if (!j || !tm[cur].said) goto again; j = 0; }      /* from a terminal with a program to one whose prompt is there already: go on in it, without a new one */
+        if (j) { cux = cx; cuy = cy; cur_on = 1; } else {
         /* repaint the line from the end of the prompt */
         for (i = sy + 1; i <= cy; i++) LEN(i) = 0;
         cy = sy; cx = sx; LEN(cy) = sx; fg = C_HI;
@@ -239,9 +252,9 @@ again:
         /* Keys that are already waiting are handled before the screen is drawn again, so a held arrow key
            never falls behind; the screen still updates at least every 40 ms. */
         if (ticks_ms() - drawn < 40 && ((k = getkey(0)).ch || k.key)) ;
-        else { int w; u64 t0 = ticks_us(); redraw(); slow_step("drawing", t0); t0 = ticks_us(); drawn = ticks_ms(); w = wren_tick(); slow_step("a program's timer", t0); out = term_out; at_prompt = 1; k = getkey(w); at_prompt = 0; if (term_out != out && !k.ch && !k.key) goto again; }      /* a message came: the prompt goes below it */
+        else { int w; u64 t0 = ticks_us(); redraw(); slow_step("drawing", t0); t0 = ticks_us(); drawn = ticks_ms(); w = wren_tick(); slow_step("a program's timer", t0); out = term_out; at_prompt = 1; { int ask_wait(int w); k = getkey(ask_wait(w)); } at_prompt = 0; if (term_out != out && !k.ch && !k.key) goto again; }      /* a message came: the prompt goes below it */
         cur_on = 0; if (j) { brk_flag = 0; if (sys.tab == 0 && lx_break(j, k)) continue; }
-        if (!k.ch && !k.key) { zoom_tick(); if (sys.tick) sys.tick(); continue; }
+        { int ask_key(void); if ((k.ch || k.key) && ask_key()) continue; } if (!k.ch && !k.key) { void ask_tick(void); zoom_tick(); ask_tick(); if (sys.tick) sys.tick(); continue; }
         if (!sys.confirmed) snap_confirm();
         was = s_on && whole == cur + 1; may = !prompt; i = handle_global_key(k); may = 0; if (prompt_again || !asked) goto again; if (i) continue;                     /* not asked: a terminal that has no prompt yet */
         if (sys.tab != 0) {
@@ -291,7 +304,7 @@ again:
         else if (k.ch == '\n') break;
         else if (k.ch >= 32 && !k.ctrl && ln < 1000) { keep(k.ch != ' '); memmove(lb + lp + 1, lb + lp, (ln - lp) * 2); lb[lp++] = k.ch; ln++; }
     }
-    cx = LEN(cy); putch('\n'); asked = 0;
+    cx = LEN(cy); putch('\n'); asked = tm[cur].said = 0;
     to8(out); klog("%s\n", out);
     if (*out && (!nhist || strcmp(hist[nhist - 1], out))) { if (nhist == 200) { free(hist[0]); memmove(hist, hist + 1, 199 * sizeof *hist); nhist--; } hist[nhist++] = strdup(out); }
     redraw();
@@ -302,7 +315,7 @@ again:
 static void save_one(const char *p) {
     int first = cy - 300 > 0 ? cy - 300 : 0, y, n = 0; u8 *b = malloc(310 * (MAXC * 4 + 2) + 8), *o = b + 4;
     if (first <= cy - LINES) first = cy - LINES + 1;
-    for (y = first; y < cy; y++) { u16 l = LEN(y); memcpy(o, &l, 2); memcpy(o + 2, L(y), l * sizeof(TC)); o += 2 + l * sizeof(TC); n++; }
+    for (y = first; y < cy; y++) { u16 l = LEN(y); memcpy(o, &l, 2); memcpy(o + 2, L(y), l * sizeof(TC)); { TC *q = (TC *)(o + 2); int x; for (x = 0; x < l; x++) if (IS_PIC(q[x].ch)) q[x].ch = ' ', q[x].fg = C_TEXT, q[x].pad = 0; } o += 2 + l * sizeof(TC); n++; }
     memcpy(b, &n, 4); write_file(p, b, o - b); free(b);
 }
 static void restore_one(const char *p) {

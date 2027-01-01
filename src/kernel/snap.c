@@ -4,12 +4,13 @@
 extern int *nobreak;
 
 /* compare /src with the source stored in the running snapshot. Returns bit 1: live files differ, bit 2: kernel files differ */
+void breathe(void);                                              /* ask.c: the others get a turn, when this is done in the background */
 static int cmp_dir(const char *a, const char *b, const char *rel, int print) {
     Entry *x, *y; int n = list_dir(a, &x), m = list_dir(b, &y), i, j, r = 0; char p[500], q[500], z[300]; u8 *seen;
     if (n < 0) n = 0, x = 0; if (m < 0) m = 0, y = 0;
     seen = calloc(m + 1, 1);
     for (i = 0; i < n; i++) {
-        const char *what = 0; int k;
+        const char *what = 0; int k; breathe();
         k = strlen(x[i].name); if (k && x[i].name[k - 1] == '~') continue;
         for (j = 0; j < m && stricmp(x[i].name, y[j].name); j++);
         snprintf(p, sizeof p, "%s/%s", a, x[i].name); snprintf(q, sizeof q, "%s/%s", b, x[i].name); snprintf(z, sizeof z, "%s/%s", rel, x[i].name);
@@ -29,6 +30,9 @@ int src_diff(int print) {
     snprintf(p, sizeof p, SNAP "/%s/src", sys.snapshot);
     r = cmp_dir("/src", p, "", print); sys.dirty = r; return r;
 }
+
+/* is /src what this snapshot has? */
+int src_is(const char *name) { char p[200]; snprintf(p, sizeof p, SNAP "/%s/src", name); return exists(p) == 2 && !cmp_dir("/src", p, "", 0); }
 
 /* store /src plus a kernel image as a new snapshot; meta.txt is written last and makes it valid */
 int snap_create(const char *name, const char *note, const char *kernel, int fresh) {

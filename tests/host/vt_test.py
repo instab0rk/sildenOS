@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Writes thousands of random things to the terminal in src/kernel/vt.h and to pyte (pip install pyte), and compares what they show.    tests/host/vt_test.py [how many]"""
+"""Writes thousands of random things to the terminal in src/kernel/vt.h and to pyte (pip install pyte), and compares what they show.    tests/host/vt_test.py [how many] [seed]"""
 import pathlib, random, subprocess, sys, tempfile, pyte
-H = pathlib.Path(__file__).resolve().parent; T = tempfile.mkdtemp(); subprocess.run(['gcc', '-O1', '-g', '-w', '-fsanitize=address,undefined', '-o', T + '/t', str(H/'vt_test.c')], check=True); R = random.Random(5)
+H = pathlib.Path(__file__).resolve().parent; T = tempfile.mkdtemp(); subprocess.run(['gcc', '-O1', '-g', '-w', *(['-fsanitize=address,undefined'] if not __import__('os').environ.get('PLAIN') else []), '-o', T + '/t', str(H/'vt_test.c')], check=True); R = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 5)
 def num(n): return R.choice(['', str(R.randint(1, n)), str(R.randint(1, n + 4))])
 def one(w, h, full):
     k = R.randrange(26); E = '\x1b['

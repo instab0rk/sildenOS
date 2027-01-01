@@ -226,6 +226,8 @@ class Sys {
   foreign static battery_
   static battery { battery_ == null ? null : Battery.new_(battery_) }   // null on a PC without a battery
   foreign static card                                // null, or [0 to 2: how hot, "GPU 45°C 30% 120W"] while an NVIDIA card is in use for Steam
+  foreign static graphics                            // null without an NVIDIA card, or [name, °C, watts, percent at work, percent of the fan]; -1: not known
+  foreign static claudeActive                        // Claude Code is at work: 1 for somebody at this PC, 2 from claude.ai/code, 3 both; 0 it is not
   foreign static bluetooth                           // 0 not in use, 1 on, 2 a device is connected; -1 not in this start
   foreign static listens                             // a microphone (mic.c): 0 off, 1 something listens, 2 something wants to and hears only silence
   foreign static testLink                            // 0 off, 1 another PC may use this one (testlink on), 2 it does so now
@@ -256,6 +258,7 @@ class Sys {
   foreign static notify(title, text)                 // a message in the corner for some seconds, for what somebody should know wherever they are
   foreign static unread                              // how many of those nobody has looked at
   foreign static statusText
+  foreign static statusAge                         // milliseconds since it was said
   foreign static statusColor
   foreign static run(line)                           // run a terminal command
   foreign static key_(ms)

@@ -50,12 +50,12 @@ for i in range(4): rel(v, 4, 0)
 press(v, 'left'); v.wait('got click at 41,20'); ok('moving one cell to the right')
 v.key('esc'); v.wait('keys done'); v.wait('$ ')
 
-# the hint at the bottom right opens the search window; a click on a line opens that, a click beside it closes the window
-v.run('clear', '$ '); fw, fh = go(v, 130, 53); press(v, 'left'); time.sleep(1.5); v.shot('m_search0'); m = len(v.text())
+# Start+Space opens the search window; a click on a line opens that, a click beside it closes the window
+v.run('clear', '$ '); fw, fh = go(v, 130, 53); v.key('meta_l', 'spc'); time.sleep(1.5); v.shot('m_search0'); m = len(v.text())
 for i in range(247): rel(v, -4, -4)                                        # 740 pixels left and up: the line FILES. (go() types a command, which the window would take)
 press(v, 'left'); time.sleep(1)
 assert 'search: opens FILES' in v.text()[m:], v.text()[m:]; ok('the search window by mouse: a click opens FILES'); v.key('meta_l', 'd')
-go(v, 130, 53); press(v, 'left'); time.sleep(1)
+go(v, 130, 53); v.key('meta_l', 'spc'); time.sleep(1)
 for i in range(40): rel(v, 0, -4)
 press(v, 'left'); time.sleep(.5); v.run('echo back in the terminal', 'back in the terminal'); v.wait('$ '); ok('a click beside it closes it')
 

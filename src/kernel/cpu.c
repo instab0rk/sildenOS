@@ -302,9 +302,12 @@ void klog(const char *f, ...) {
 
 void touchpad_bye(void); void fold_bye(void);
 void web_goodbye(void); void monitor_bye(void);
-void drives_end(void), home_sync(void); void reboot(int type) {
-    if (!in_panic) { drives_end(); monitor_bye(); web_goodbye(); if (gpu_on()) gpu_tick(); } if (!type && gpu_dirty()) { type = 2; klog("gpu: the card was not given back, so the PC is switched off instead of restarted\n"); if (!in_panic) set_status(C_BAD, "The graphics card was not given back properly: the PC is switched off. Leave it off for 30 seconds"), redraw(), BS->Stall(5000000); }
-    if (!in_panic) touchpad_bye(), fold_bye(), audio_off(), log_save(1), home_sync(); acpi_wait(); fan_release(); bt_halt(); fp_close(); wifi_halt(); smp_stop(); tick_fine(0); ST->RT->ResetSystem(type, 0, 0, 0); for (;;) BS->Stall(1000000); }
+/* A restart that takes the power away for some seconds, where the PC can do that (0x0E; the guard in nv.c does the same). The disks write down what they still have in their memory first. When nothing happens, the usual way follows */
+void disks_flush(void); int nv_used(void); static void power_cycle(void) { klog("restart: with the power off in between, for the graphics card\n"); disks_flush(); BS->Stall(500000); outb_(0xCF9, 0x0A); BS->Stall(1000); outb_(0xCF9, 0x0E); BS->Stall(3000000); }
+void wifi_note(void), drives_end(void), home_sync(void); void reboot(int type) {
+    extern int locked; int cold = 0; if (!in_panic && !locked) { set_status(C_TEXT, type ? "The PC is switched off: programs end, and the graphics card is given back ..." : "The PC restarts: programs end, and the graphics card is given back ..."); redraw(); }
+    if (!in_panic) { void ask_settle(void); ask_settle(); drives_end(); monitor_bye(); web_goodbye(); if (gpu_on()) gpu_tick(); } if (!type && gpu_dirty()) { type = 2; klog("gpu: the card was not given back, so the PC is switched off instead of restarted\n"); if (!in_panic) set_status(C_BAD, "The graphics card was not given back properly: the PC is switched off. Leave it off for 30 seconds"), redraw(), BS->Stall(5000000); }
+    cold = !type && !in_panic && nv_used(); if (!in_panic) wifi_note(), touchpad_bye(), fold_bye(), audio_off(), klog("restart: %s\n", type ? "switched off" : cold ? "the card was used, so its power is taken away for a moment" : "the usual way"), log_save(1), home_sync(); acpi_wait(); fan_release(); bt_halt(); fp_close(); wifi_halt(); smp_stop(); tick_fine(0); if (cold) power_cycle(); ST->RT->ResetSystem(type, 0, 0, 0); for (;;) BS->Stall(1000000); }
 
 /* Every core has a clock of its own, and they need not agree: smp.c measures how far each is from the main core's when it starts them. Only then may a time that one core
  * wrote down be compared with another core's. (The lfence: not read before what stands in front of it, such as taking a lock) */

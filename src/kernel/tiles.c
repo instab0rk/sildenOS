@@ -22,10 +22,10 @@ static int same(const Win *a, const Win *b) { return a->term == b->term && (a->t
 static Win of_tab(int t) { Win w; memset(&w, 0, sizeof w); if (!t) w.term = term_id(term_current()); else if (t != DESK2) strcpy(w.name, sys.tabs[t].name); return w; }
 static int find(const Win *w, int *s, int *i) { for (*s = 0; *s < SPACES; ++*s) for (*i = 0; *i < sp[*s].n; ++*i) if (same(&sp[*s].w[*i], w)) return 1; return 0; }
 static int other(int s) { int k; for (k = 0; k < nrest; k++) if (rest[k] == s) return k + 1; return 0; }      /* which of the other screens shows this workspace, from 1; 0: none */
-static Rect area(void) { return rect(0, 1, sys.cols, sys.rows - 2); }
+static Rect area(void) { return rect(0, 1, sys.cols, sys.rows - 1); }
 /* ---- where they lie ---- */
 static int columns(int n) {
-    i64 w = (i64)sys.cols * sys.fw, h = (i64)(sys.rows - 2) * sys.fh; int c = 1; if (h > w && n < 4) return 1;      /* a screen on its side: one above the other */
+    i64 w = (i64)sys.cols * sys.fw, h = (i64)(sys.rows - 1) * sys.fh; int c = 1; if (h > w && n < 4) return 1;      /* a screen on its side: one above the other */
     while (c < n && (c * c < n || c * c * h * 2 < n * w)) c++; return c;
 }
 static void shape(int s) {
@@ -44,7 +44,7 @@ static Rect nw[MOST], nw2[SIDES][MOST]; static int nnw, nnw2[SIDES];            
 int tiles_wall(int x, int y) { int i; for (i = 0; i < nnw; i++) if (x >= nw[i].x && y >= nw[i].y && x < nw[i].x + nw[i].w && y < nw[i].y + nw[i].h) return 2 | (x == nw[i].x) << 2 | (x == nw[i].x + nw[i].w - 1) << 3 | (y == nw[i].y) << 4 | (y == nw[i].y + nw[i].h - 1) << 5; return 1; }
 /* inside of the frame. A program with a part of its own at the right gets it when there is room */
 static Rect inner(const Win *w, Rect r) { int t = w->term ? -1 : tab_find(w->name), side = t >= 0 && r.w >= 120 ? sys.tabs[t].panel : 0; return rect(r.x + 1, r.y + 1, r.w - 2 - side, r.h - 2); }
-static int fits(int s, int n) { int c = columns(n), m = (n + c - 1) / c; return n <= MOST && sys.cols / c >= 30 && (sys.rows - 2) / m >= 6; }
+static int fits(int s, int n) { int c = columns(n), m = (n + c - 1) / c; return n <= MOST && sys.cols / c >= 30 && (sys.rows - 1) / m >= 6; }
 static int at_cell(int x, int y) { int i; for (i = 0; i < sp[mine].n; i++) { Rect r = place(mine, i); if (sp[mine].full && i != sp[mine].at) continue; if (x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h) return i; } return -1; }
 /* ---- who has the keys ---- */
 static u32 uses;
@@ -174,11 +174,11 @@ int tiles_wheel(Key k) {
 static struct { int on, s, col, row, x, y, ca, cb, ra, rb, over; Win w; } g_;
 int tiles_grabbed(void) { return g_.on; }
 static void grab(int what, int x, int y, int px, int py) {
-    int i = at_cell(x, y), f, k, n, j, wide[MOST]; Rect r; g_.on = 0; if (i < 0) return; if (i != sp[mine].at) sp[mine].at = i, apply(); g_.on = what; g_.s = mine; g_.w = sp[mine].w[i]; g_.x = px; g_.y = py; g_.over = i; g_.col = g_.row = -1; if (what == 1) { set_status(C_TEXT, "Let go over another window: they change places"); return; }
+    int i = at_cell(x, y), f, k, n, j, wide[MOST]; Rect r; g_.on = 0; if (i < 0) return; if (i != sp[mine].at) sp[mine].at = i, apply(); g_.on = what; g_.s = mine; g_.w = sp[mine].w[i]; g_.x = px; g_.y = py; g_.over = i; g_.col = g_.row = -1; if (what == 1) { set_status(C_TEXT, "Over another window you see where it lands. Let go: they change places"); return; }
     if (sp[mine].full || sp[mine].n < 2) { g_.on = 0; return; } r = place(mine, i); k = column(mine, i, &f); n = sp[mine].c;
     for (j = 0; j < n; j++) wide[j] = (share(sp[mine].cw, 0, n, j + 1, sys.cols) - share(sp[mine].cw, 0, n, j, sys.cols)) * 100; for (j = 0; j < n; j++) sp[mine].cw[j] = wide[j];
     if (n > 1) g_.col = (x >= r.x + r.w / 2 && k < n - 1) || !k ? k : k - 1; n = sp[mine].m[k];
-    for (j = 0; j < n; j++) wide[j] = (share(sp[mine].rh, f, n, j + 1, sys.rows - 2) - share(sp[mine].rh, f, n, j, sys.rows - 2)) * 100; for (j = 0; j < n; j++) sp[mine].rh[f + j] = wide[j];
+    for (j = 0; j < n; j++) wide[j] = (share(sp[mine].rh, f, n, j + 1, sys.rows - 1) - share(sp[mine].rh, f, n, j, sys.rows - 1)) * 100; for (j = 0; j < n; j++) sp[mine].rh[f + j] = wide[j];
     if (n > 1) g_.row = (y >= r.y + r.h / 2 && i - f < n - 1) || i == f ? i : i - 1;
     if (g_.col >= 0) g_.ca = sp[mine].cw[g_.col], g_.cb = sp[mine].cw[g_.col + 1]; if (g_.row >= 0) g_.ra = sp[mine].rh[g_.row], g_.rb = sp[mine].rh[g_.row + 1];
 }
@@ -194,8 +194,31 @@ void tiles_mouse(int what, int x, int y, int px, int py) {
     if (s == mine) { if (j >= 0 && j != i) change(i, j), sp[mine].at = j; apply(); return; }
     if (!fits(mine, sp[mine].n + 1)) { set_status(C_GW, "There is no room for one more window"); return; } lose(s, i); add(mine, &g_.w, 1); apply();      /* it was taken over to the other screen */
 }
-/* the frame of the window that would change places */
-void tiles_mark(void) { int s, i; Rect r; if (g_.on != 1 || g_.over < 0 || g_.over >= sp[mine].n || (g_.s == mine && same(&g_.w, &sp[mine].w[g_.over]))) return; r = place(mine, g_.over); box(r, C_HI, C_BACK, find(&g_.w, &s, &i) && s == mine ? "changes places" : "comes beside this one"); }
+/* Where it will land. As soon as the pointer is over another window, both are seen to change places: the one that is taken along (a, in front) moves and grows into its new place, the other one (b) into the one that
+ * gets free. Over its own place again, they go back. When it is let go, they come to rest first. In 256ths of a character; every 5 ms a seventh of the way that is left: fast at first, then slower */
+static struct { int on, s, j, far; int a[4], b[4], ta[4], tb[4]; u64 t; char na[40], nb[40]; } mk;
+static void mk_at(int *o, Rect r) { o[0] = r.x << 8; o[1] = r.y << 8; o[2] = (r.x + r.w) << 8; o[3] = (r.y + r.h) << 8; }
+static int mk_go(int *c, const int *t, int n) { int i, far = 0; for (; n > 0; n--) for (i = 0; i < 4; i++) c[i] += (t[i] - c[i]) / 7; for (i = 0; i < 4; i++) { int d = t[i] - c[i]; if (d < 0) d = -d; far |= d > 160; } return far; }
+static void mk_name(char *o, int n, const Win *w) { if (w->term) snprintf(o, n, "TERMINAL %d", term_index(w->term) + 1); else snprintf(o, n, "%s", w->name); }
+static void mk_draw(const int *c, const char *name, int front) {
+    int x = (c[0] + 128) >> 8, y = (c[1] + 128) >> 8; Rect r = rect(x, y, ((c[2] + 128) >> 8) - x, ((c[3] + 128) >> 8) - y); int n = (int)strlen(name); if (r.w < 4 || r.h < 3) return;
+    fill(r, ' ', C_TEXT, front ? C_NODE : C_BACK); box(r, front ? C_HI : C_LINE, front ? C_NODE : C_BACK, 0); if (n < r.w - 2) text(r.x + (r.w - n) / 2, r.y + r.h / 2, front ? C_HI : C_SUB, front ? C_NODE : C_BACK, "%s", name);
+}
+void tiles_mark(void) {
+    int s, i, j, n, held = g_.on == 1; u64 t = ticks_ms(); Rect r;
+    if (held && g_.s != mine) { mk.on = 0; if (g_.over < 0 || g_.over >= sp[mine].n) return; r = place(mine, g_.over); box(r, C_HI, C_BACK, "comes beside this one"); return; }      /* from another screen */
+    if (mk.on && mk.s != mine) mk.on = 0;
+    if (held) {
+        if (!find(&g_.w, &s, &i) || s != mine || sp[mine].full) { mk.on = 0; return; } j = g_.over; if (j < 0 || j >= sp[mine].n) j = i;
+        if (!mk.on) { if (j == i) return; mk.on = 1; mk.s = mine; mk.j = -1; mk.t = t; mk_at(mk.a, place(mine, i)); mk_name(mk.na, sizeof mk.na, &g_.w); }
+        if (j != i && j != mk.j) mk.j = j, mk_at(mk.b, place(mine, j)), mk_name(mk.nb, sizeof mk.nb, &sp[mine].w[j]);
+        if (mk.j >= sp[mine].n) { mk.on = 0; return; } mk_at(mk.ta, place(mine, j)); mk_at(mk.tb, place(mine, j != i ? i : mk.j));
+    } else if (!mk.on) return; else j = i = 0;
+    n = (int)((t - mk.t) / 5); if (n > 60) n = 60; mk.t += n == 60 ? t - mk.t : n * 5; s = mk_go(mk.a, mk.ta, n); mk.far = mk_go(mk.b, mk.tb, n) | s;
+    if (!mk.far) { if (!held || j == i) { mk.on = 0; return; } memcpy(mk.a, mk.ta, sizeof mk.a); memcpy(mk.b, mk.tb, sizeof mk.b); } mk_draw(mk.b, mk.nb, 0); mk_draw(mk.a, mk.na, 1);
+}
+int tiles_moving(void) { return mk.on && mk.far; }
+void tiles_tick(void) { static u64 at; u64 t = ticks_ms(); if (!tiles_moving() || t - at < 8) return; at = t; redraw(); }
 /* ---- several screens. k: which of the others ---- */
 int side_tab(int k) { Win *w; int t; if (k >= nrest || !sp[rest[k]].n) return DESK2; w = &sp[rest[k]].w[sp[rest[k]].at]; if (w->term) return 0; t = tab_find(w->name); return t < 0 ? DESK2 : t; }
 void tiles_swap(int k) { int t = mine, i; Rect r; mine = rest[k]; rest[k] = t; t = seen; seen = seen2[k]; seen2[k] = t; t = sig; sig = sig2[k]; sig2[k] = t; for (i = 0; i < MOST; i++) r = nw[i], nw[i] = nw2[k][i], nw2[k][i] = r; t = nnw; nnw = nnw2[k]; nnw2[k] = t; }

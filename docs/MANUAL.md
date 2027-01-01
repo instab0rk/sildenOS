@@ -208,7 +208,10 @@ Claude Code is a program by Anthropic; you need an account there. It is not part
 |---|---|
 | `claude connect` | fetches it the first time (170 MB, checksum compared), signs you in, and makes this PC one that can be chosen on claude.ai/code, with the folder `/home/projects`. As soon as it is connected the terminal is free again and it goes on in the background, **also after every start** |
 | `claude disconnect` | ends that, and it does not come back by itself |
+| `/proc/sildenos/active` | a file for programs in a terminal: `local` or `remote` written to it shows "Claude active" in the top bar for a minute, `off` ends that. In Claude Code, Shift+Enter is a new line |
+| `claude build on`, `off` | Claude Code in a terminal may build sildenOS from files in /home, which makes a snapshot, and ask for a restart: 10 seconds to see, any key stops it. It writes to `/proc/sildenos/ask` and reads `/proc/sildenos/answer` (`src/kernel/ask.c`) The build goes on in the background; a restart, `build`, `rollback` and `snap delete` wait for it |
 | `claude status`, `claude window` | how it is: connected and since when, or what is wrong. The window (also SETTINGS, Programs, or the search) has buttons for the rest |
+| `hello`, `hello on`, `off` | the herring and what PC this is; off: new terminals begin empty |
 | `claude web` | opens claude.ai/code in Firefox |
 | `claude` | Claude Code itself in this terminal, with its own screen |
 | `claude -p "question"` | one answer in the terminal |
@@ -241,7 +244,7 @@ code runs directly on the processor, and what it asks Linux for is answered by s
 - **The terminal** understands what programs for Linux write to move about in it: the cursor, erasing, parts that scroll, and a screen of their own, after which the text before comes back (`vt.h`, `vtseq.h`; `tests/host/vt_test.py` compares it with another terminal). Colors become the nearest ones of the theme. The image has no descriptions of terminals (terminfo), so `TERM` is `dumb`; a program that draws without them can be told with `TERM=xterm-256color`. The mouse is not passed on, only the wheel, as arrow keys.
 - **Not yet**: windows of programs other than Firefox and Discord.
 - **Hard and symbolic links** exist only in `/tmp` and the other places in memory, and every file in `/home` counts as one that can be run. git notices that by itself.
-- **Ctrl+V** gives the clipboard to the program that runs. The last line waits for your Enter. Ctrl+C copies when something is highlighted, and stops the program otherwise.
+- **Ctrl+V** gives the clipboard to the program that runs. A picture is saved in `/home/pictures/pasted` and its name is pasted: Claude Code makes a picture of that again. Nothing is deleted there by itself. The last line waits for your Enter. Ctrl+C copies when something is highlighted, and stops the program otherwise.
 - **How it is made**: `box.c` (the space, and the way in and out of it), `lx.c` (processes, signals and the calls), `lxfs.c` (files), `lxsock.c` (sockets), `vdso.c` (the clock, which programs read without
   asking), `sqfs.c` and `zstd.c` (the image). Up to eight processor threads run what is ready to run, those that need little first, and sleep when nothing is. What Firefox changes in its folder goes through a queue (`lxfs.c`) that the main core empties when it has time, so that nobody waits for the disk. `tests/vm/lx.py` and `tests/vm/lxhard.py` test it.
 
@@ -290,7 +293,7 @@ Yoga 6 13ABR8 that standby is unreliable anyway. It uses no battery while closed
 
 The battery level is at the top right (`BAT 87% ↓` on battery, `↑` while charging) and in LIVE_STATS with the time
 left or until full. `battery` shows the details: capacity now and when new (how worn the battery is), power flow,
-voltage and charge cycles. Below 10 % on battery the status line warns; `sleep` then saves everything and switches off.
+voltage and charge cycles. Below 10 % on battery the top bar warns; `sleep` then saves everything and switches off.
 The battery is read through ACPI every 20 seconds, with the same time limit as all firmware code. Programs get it
 with `Sys.battery` (Wren) or `battery()` (C).
 
@@ -316,7 +319,7 @@ underneath. If the PC stops while this is tried for the first time, the next sta
 **Fan.** The laptop's controller runs the fan by itself, whatever the operating system does. sildenOS helps (`fan auto`, the default): from 65 °C, or from
 56 °C with the fan standing still, it switches Lenovo's fan mode to "efficient thermal dissipation", and back below 52 °C. `fan max` keeps that on and
 chooses Lenovo's performance profile, which cools the most; `fan firmware` leaves everything to the laptop. **`fan test`** works all threads for 90 seconds
-and shows temperature and watts. From 90 °C the status line warns; if 100 °C lasts, sildenOS saves and switches off. A program that never calls the system is
+and shows temperature and watts. From 90 °C the top bar warns; if 100 °C lasts, sildenOS saves and switches off. A program that never calls the system is
 stopped after 20 seconds at 95 °C (Ryzen only).
 
 **Desktop PCs** (by what the firmware says about the case) get other limits, for their larger coolers: about 75, 65 and 88 °C for `power auto`, `quiet` and `full`. On Gigabyte boards sildenOS reads the chip that watches fans and temperatures
@@ -521,9 +524,13 @@ Every folder in `/home/programs` with a `main.wren` is a program, or with a `mai
   `/home/documents`, made only when you ask for them. Programs of your own have the same with `File.writeSealed` and `File.readSealed`.
 - An upgrade replaces the files of the programs that come with sildenOS and keeps their `Data`; your versions go to `/home/before-upgrade/programs`.
 
-**SILDSCOPE** (`sildscope`) shows live what `plist` prints: a meter for each thread, memory, disk, and a list that `C M T N I` sort by processor use, memory, time,
+**Pictures in a terminal.** Programs for Linux can draw with the kitty graphics protocol, by "Unicode placeholders": PNG (also JPEG), RGB and RGBA, as data or as a file. 64 pictures, 32 MB each and 128 MB together; the oldest ones go first. `src/kernel/termpic.c`, test: `tests/host/termpic_test.sh`.
+
+**The add-on for Claude Code** is in `src/claude/silden-chat`, and `claude` copies it to `/home/.claude/skills/silden-chat` once for each version. What was there before is kept in `/home/before-upgrade`.
+
+**SILDSCOPE** (`sildscope`) shows live what `plist` prints: a bar each for the processor, memory, disk and an NVIDIA card, the processor over the last minutes, a bar for each thread, and a list that `C M T N I` sort by processor use, memory, time,
 name or ID. `K` stops the chosen program, Enter opens it. 100% is one thread. A thread that Linux has, but sleeps on, does not count. sildenOS has no processes like Linux: programs and live files take turns on
-the main core, "background" is work given to another thread, and Firefox is one line with all the threads of its Linux.
+the main core, "background" is work given to another thread, and Firefox is one line with all the threads of its Linux. "sildenOS (Linux)" is what the threads that run Linux programs need beside those programs. The graphs in the list share one scale; its top stands above them. Test: `tests/host/sildscope.sh`.
 
 **Who comes first.** When Firefox, Discord, Steam and programs in terminals want more than the processor has, the window that has the keys is served before the others; those still get a part, so nothing stands still. So it matters which window you work in: Steam updates itself more slowly while you type in Firefox. Tests: `tests/vm/lxfirst.py`, and `tests/vm/lxmany.py` for a program that writes thousands of files.
 
@@ -821,7 +828,7 @@ Keyboards and mice, both the older kind (BR/EDR) and Low Energy. Written for the
 ## Mouse and touchpad
 
 The pointer is an arrow in one solid colour, the accent colour of the theme (the picture is in `src/kernel/screen.c`). It
-is hidden until the touchpad or a mouse moves it, and any key hides it again. Click "Start+Space search" at the bottom right to find something to open. In FILES and
+is hidden until the touchpad or a mouse moves it, and any key hides it again. In FILES and
 in the editor's file list a click selects and a double click opens; in the editor a click puts the cursor there; in WEB a
 click follows a link, presses a button or starts typing in a field, and a click on the address bar types an address.
 
@@ -920,7 +927,7 @@ changes. Without that a program scrolls by whole lines, as before. `video` tells
 PC's firmware. If the firmware reports the same touchpad too, its copy is ignored by itself.
 
 Starting the touchpad runs some of the laptop's own firmware code (ACPI). Such code may wait for hardware forever;
-sildenOS gives up on any piece that runs longer than 1.5 seconds. The status line names
+sildenOS gives up on any piece that runs longer than 1.5 seconds. The top bar names
 the step that is being done, and the log is written before each step. A step that does not end is stopped after some seconds,
 also when it is the PC's own firmware that hangs: then everything else goes on without the touchpad, or, if the firmware
 cannot be freed, the PC restarts by itself without it. `mouse log` then says where it was; `mouse touchpad on` tries again.
@@ -1137,7 +1144,7 @@ The one with the bright frame has the keys. There are nine workspaces, and the t
 | | |
 |---|---|
 | Start+H | all the keys |
-| Start+Space | the search window: programs, places, settings, commands, sums, files and folders, or the web (or a click on the hint at the bottom right) |
+| Start+Space | the search window: programs, places, settings, commands, sums, files and folders, or the web |
 | Start+Enter | one more terminal, from wherever you are, in the folder of the last one (up to nine). Start+D goes back to one that is open |
 | Start+B | Firefox (or sildenWEB) |
 | Start+Q | closes the window: ends the program, puts Firefox away. The last terminal stays |
@@ -1149,9 +1156,9 @@ The one with the bright frame has the keys. There are nine workspaces, and the t
 | Start+F | this window alone on the whole screen, and back. Meanwhile Start+arrows show the others one by one |
 | Start+1 to 9 | that workspace |
 | Start+Shift+1 to 9 | sends the window to that workspace; you stay where you are |
-| Start+Ctrl+Shift+arrows | the next workspace or the one before, as three fingers to the side do: all that are in use, and an empty one |
+| Start+Ctrl+Alt+arrows, or Ctrl+PgUp and Ctrl+PgDn | the next workspace or the one before, as three fingers to the side do: all that are in use, and an empty one |
 
-A tile is at least 30 characters wide and 6 lines high. When there is no room for one more, it opens on another workspace, and the last line says which. A program that is open already is
+A tile is at least 30 characters wide and 6 lines high. When there is no room for one more, it opens on another workspace, and the top bar says which. A program that is open already is
 not opened twice: the keys go to it, wherever it is. `windows` lists what is on every workspace. The widths and heights hold until the number of windows changes, and come back after sleep like
 everything else.
 
@@ -1168,7 +1175,7 @@ in the editor, a folder in FILES, web pages, pictures, PDF, music and film in Fi
 
 Every terminal has its own text, folder and line; the commands typed before (arrow up) are shared. A program for Linux (`claude`, `git`, `python3`, `lx ...`)
 belongs to its terminal, up to nine at once: while it works or waits for an answer, the other terminals can be used. Ctrl+C ends the one in front, and closing a terminal ends its program. Commands of sildenOS itself run one at a time, and the other
-terminals wait meanwhile; every other window can be used. Test: `tests/vm/terminals.py`. The top bar shows the network, processor, memory, temperature, battery and time. It is drawn by `/src/live/ui.wren`,
+terminals wait meanwhile; every other window can be used. Test: `tests/vm/terminals.py`. The top bar shows the network, processor, memory, the temperatures of the processor and of an NVIDIA card, battery and time, and for some seconds what sildenOS has to say. It is drawn by `/src/live/ui.wren`,
 the text in the terminals by `src/kernel/term.c`.
 
 ### The trash
@@ -1370,7 +1377,7 @@ Test: `tests/vm/settings.py`.
 
 ## Keys
 
-Start+Space searches: programs, files, settings, commands, a sum, or the web. Start+H shows all the keys. Start+A opens quick settings, Start+C the calendar, Start+K Bluetooth, Start+Shift+W changes the wallpaper. Start+S takes a picture of the screen, Start+Shift+D draws on it first. F1-F7 open a part of the system, Start+Ctrl+Shift+arrows (also Ctrl+Shift+Left/Right, Ctrl+PgUp/PgDn) go through the workspaces, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
+Start+Space searches: programs, files, settings, commands, a sum, or the web. Start+H shows all the keys. Start+A opens quick settings, Start+C the calendar, Start+K Bluetooth, Start+Shift+W changes the wallpaper. Start+S takes a picture of the screen, Start+Shift+D draws on it first. F1-F7 open a part of the system, Start+Ctrl+Alt+arrows (also Ctrl+PgUp/PgDn) go through the workspaces, F12 next theme, Ctrl with + - 0 changes the text size, PgUp/PgDn scroll, Tab completes (commands, what can follow them, names, files; several possibilities are listed), Ctrl+C stops a program.
 Norwegian layout is the default (`keymap us` for US). **Apple's keyboards** with Norwegian keys have `keymap no-mac` (also in SETTINGS, Keyboard, and when installing): what is printed on them is what they write, and what Option gives on a Mac too: Option+7 `|`, Option+8 and 9 `[` `]`, with Shift as well `\` `{` `}`, Option+4 `€`. Both Option keys do that, so what Alt does elsewhere does not exist with this layout, such as Alt+Left in Firefox (Ctrl+[ goes back); Command is Start. Firefox, Discord and Steam take a new layout from their next start on. It is made from Unicode's description of Apple's layout; `tests/vm/keymac.py`.
 A laptop's built-in keyboard is read by sildenOS itself, so
 every key works, including `<` `>` `|` next to left Shift. `keyboard` shows the driver; `keyboard firmware` goes back

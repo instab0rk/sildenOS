@@ -171,14 +171,18 @@ int remove_path(const char *path) {
     return f && f->Delete(f) == 0;
 }
 /* copy a file or directory between two volumes (used by snapshots and the installer) */
-void gpu_alive(void); int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst, int depth) {
+void gpu_alive(void), breathe(void);
+#ifdef BOOTMGR
+void breathe(void) { }
+#endif
+int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst, int depth) {
     u64 b[80]; EFI_FILE_INFO *i = (void *)b; EFI_FILE *f = fopen_in(from, src, 1, 0), *d; Entry *e; int n, k, ok = 1;
     if (!f || !info(f, i, sizeof b)) return 0;
     if (i->Attr & 0x10) {
         if (!(d = fopen_in(to, dst, 0x8000000000000003ULL, 0x10))) { f->Close(f); return 0; }
         d->Close(d);
         n = list_in(f, &e); f->Close(f);
-        for (k = 0; k < n && ok && depth < 12; k++) { char *a = malloc(1200); snprintf(a, 600, "%s/%s", src, e[k].name); snprintf(a + 600, 600, "%s/%s", dst, e[k].name); ok = copy_between(from, a, to, a + 600, depth + 1); free(a); }
+        for (k = 0; k < n && ok && depth < 12; k++) { char *a = malloc(1200); snprintf(a, 600, "%s/%s", src, e[k].name); snprintf(a + 600, 600, "%s/%s", dst, e[k].name); ok = copy_between(from, a, to, a + 600, depth + 1); free(a); breathe(); }
         free(e); return ok;
     }
     if (i->FileSize > 16 << 20) {                                /* a large one: in pieces */

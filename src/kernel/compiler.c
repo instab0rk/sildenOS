@@ -118,6 +118,7 @@ int cc_load_all(const char *dir, int stop) {
 int cc_modules(char names[][64], int max) { Mod *m; int n = wren_modules(names, max); for (m = mods; m && n < max; m = m->next) { const char *p = strrchr(m->path, '/'); strncpy(names[n++], p ? p + 1 : m->path, 63); } return n; }
 
 /* Rebuild the kernel from srcdir. build.lst is the same list the Arch build script uses. */
+int fib_on(void); void breathe(void);
 int cc_kernel(const char *dir, const char *out) {
     char p[400], *l, *q, *e; TCCState *s; int bad = 0, n = 0; u64 t = ticks_ms();
     snprintf(p, sizeof p, "%s/build.lst", dir);
@@ -137,10 +138,10 @@ int cc_kernel(const char *dir, const char *out) {
         if (e == q || *q == '#' || *q == '-' || *q == '+') continue;
         snprintf(p, sizeof p, "%s/%.*s", dir, (int)(e - q), q);
         printf(T_SUB "  cc " T_TEXT "%.*s\n", (int)(e - q), q); flush();
-        bad = tcc_add_file(s, p) < 0; n++;
+        bad = tcc_add_file(s, p) < 0; n++; breathe();      /* between two files nothing of TinyCC is in use but s */
     }
     if (!bad) { printf(T_SUB "  ld " T_TEXT "%s\n", out); bad = tcc_output_file(s, out) < 0; }
-    tcc_delete(s); close_all(); free(l); (*nobreak)--;
+    tcc_delete(s); if (!fib_on()) close_all(); free(l); (*nobreak)--;      /* in the background the open files may be those of somebody else */
     if (!bad) printf(T_OK "  built %d files in %d ms" T_TEXT "\n", n, (int)(ticks_ms() - t));
     return !bad;
 }

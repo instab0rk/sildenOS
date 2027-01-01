@@ -387,6 +387,7 @@ void smp_asleep(int on) { Thr *t = me(); u64 n = rdtsc_(); if (!t || !t->job) re
 /* for proc.c. Thread 0 is the main core */
 int smp_count(void) { return nt; } int smp_load(int i) { return i < 1 ? main_load : i <= nt ? thr[i - 1].load : 0; } int smp_core(int i) { return i < 1 ? (int)main_core : i <= nt ? (int)thr[i - 1].core : 0; }
 int smp_job(int i) { Task *k = i < nt ? thr[i].job : 0; return k && k->state == RUNNING ? k->gen << 8 | (int)(k - task) : -1; }
+void *task_work(int id) { Task *k = task_of(id); return k ? (void *)k->fn : 0; }      /* what it runs */
 int task_load(int id, u64 *ms) { Task *k = task_of(id); int i; *ms = 0; if (k) for (i = 0; i < nt; i++) if (thr[i].job == k) { u64 s = thr[i].since; *ms = (thr[i].busy - thr[i].before + (s ? rdtsc_() - s : 0)) / tsc_ms(); return thr[i].load; } return 0; }
 static u32 mandel_row(int y) { int x, n; u32 s = 0; for (x = 0; x < 160; x++) { double cr = x / 80.0 - 1.5, ci = y / 100.0 - 1, a = 0, b = 0, t; for (n = 0; n < 400 && a * a + b * b < 4; n++) t = a * a - b * b + cr, b = 2 * a * b + ci, a = t; s = s * 31 + n; } return s; }
 typedef struct { u32 sum[1600]; } Bench;

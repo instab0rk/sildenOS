@@ -1,6 +1,6 @@
 /* The built-in interface: used in safe mode, and whenever /src/live/ui.wren is missing or stops with an error. */
 #include "silden.h"
-const char *linux_window(const char *tab, int most);
+int status_age(void); const char *linux_window(const char *tab, int most);
 extern char user_name[]; extern int notify_new;
 
 static void bar(int x, int y, int w, int pct) {
@@ -51,7 +51,7 @@ static void chrome(void) {
     text(part(notify_new ? 22 : 20, K_BARCLOCK), 0, C_TEXT, C_NODE, "%s%04d-%02d-%02d  %02d:%02d:%02d", notify_new ? T_GW "\xe2\x80\xa2 " T_TEXT : "", c.year, c.month, c.day, c.hour, c.min, c.sec);
     { int f, m, p = battery(&f, &m); if (p >= 0) text(part(f & 5 ? 10 : 8, K_BARBAT), 0, f & 8 ? C_BAD : f & 1 ? C_OK : p <= 25 ? C_GW : C_TEXT, C_NODE, "BAT %3d%%%s", p, f & 1 ? " \xe2\x86\x91" : f & 4 ? " \xe2\x86\x93" : ""); }
     { int t = temperature(0); if (t >= 0) text(part(5, K_BARHEAT), 0, t >= 90 ? C_BAD : t >= 70 ? C_GW : C_TEXT, C_NODE, "%3d\xc2\xb0""C", t); }
-    { char g[40]; int gpu_bar(char *o, int n), k = gpu_bar(g, sizeof g); if (k) text(part(18, K_BARHEAT), 0, k, C_NODE, "%s", g); }
+    { char g[40]; int gpu_bar(char *o, int n), k = gpu_bar(g, sizeof g); if (k) text(part((int)strlen(g) - (strchr(g, 0xC2) != 0), K_BARHEAT), 0, k, C_NODE, "%s", g); }
     { char l[80]; int pc, st = net_link(l, sizeof l, &pc), n;
       if (W >= 110) { int m = s->mem_total ? (int)(mem_used() * 100 / s->mem_total) : 0, u = cpu_usage(); text(part(8, K_BARLOAD), 0, C_SUB, C_NODE, "MEM %s%3d%%", m > 85 ? T_BAD : T_TEXT, m); text(part(8, K_BARLOAD), 0, C_SUB, C_NODE, "CPU %s%3d%%", u > 85 ? T_BAD : T_TEXT, u); }
       if (!s->safemode && !s->installer) { int b = bt_state(); text(part(1, K_BARBT), 0, b == 2 ? C_HI : b ? C_TEXT : C_LINE, C_NODE, "\xe1\x9b\x92"); }
@@ -61,14 +61,12 @@ static void chrome(void) {
       if (x > 24 + (int)strlen(user_name)) x = text(1, 0, C_HI, C_NODE, "sildenOS " T_SUB "//" T_TEXT " %s@sildenOS", user_name) + 2; else x = 0;
       for (i = 0; x && i < 9; i++) if (tiles_state(i) > 0 && x < at - 4) { text(x, 0, tiles_state(i) == 2 ? C_BACK : C_TEXT, tiles_state(i) == 2 ? C_HI : C_NODE, " %d ", i + 1); hotspot(rect(x, 0, 3, 1), K_SPACE1 + i); x += 3; }
       if (x > 24 + (int)strlen(user_name)) ; else text(1, 0, C_TEXT, C_NODE, "%.*s", x - 2 > 0 ? x - 2 : 0, user_name); }
-    r = rect(0, 1, W - side, H - 2);
+    /* what sildenOS has to say: between the workspaces and the rest, and over the workspaces when it is long and new */
+    { int a = status_age(), n = (int)strlen(s->status), from = x > 0 ? x + 1 : 1, room; if (strcmp(s->status, "Ready") && n && a < (s->status_col == C_BAD || s->status_col == C_GW ? 60000 : 12000)) { if (at - 4 - from < n && a < 8000) from = 1; room = at - 4 - from; if (room > 7) { fill(rect(from, 0, room, 1), ' ', C_TEXT, C_NODE); text(from, 0, s->status_col, C_NODE, "%.*s", room, s->status); } } }
+    r = rect(0, 1, W - side, H - 1);
     if (s->tab && !many) box(r, C_LINE, C_BACK, linux_window(s->tabs[s->tab].name, r.w - 6)), s->view = rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
     else s->view = r;                                              /* the desktop: every terminal draws its own frame (term.c) */
-    if (side && !s->tabs[s->tab].panel) stats(rect(W - side, 1, side, H - 2));
-    fill(rect(0, H - 1, W, 1), ' ', C_TEXT, C_NODE);
-    x = text(1, H - 1, s->status_col, C_NODE, "%.*s", W - 62, s->status);
-    if (cursor_shown()) put(x + 1, H - 1, '_', C_TEXT, C_NODE);
-    { const char *h = s->tab ? "Start+Space search  Start+D terminals  Start+H keys" : "Start+Space search  Start+Enter new terminal  Start+H keys"; x = W - 1 - (int)strlen(h); text(x, H - 1, C_SUB, C_NODE, "%s", h); hotspot(rect(x, H - 1, 18, 1), K_SEARCH); }
+    if (side && !s->tabs[s->tab].panel) stats(rect(W - side, 1, side, H - 1));
 }
 
 void ui_init(void) { os()->chrome = chrome; }

@@ -632,6 +632,7 @@ static const u8 *scan_ies(int *n) {
     *n = sizeof ies; return ies;
 }
 /* name 0: every network that can be heard. With a name: ask for that one, the only way a hidden network shows itself */
+static int scan_at;                                                     /* only this channel; 0: all of them */
 static int do_scan(int ms, const char *name, int nlen) {
     static u8 m[1186]; int i, k = 0, ni; const u8 *ies = scan_ies(&ni); u64 end;
     memset(m, 0, sizeof m);
@@ -639,7 +640,7 @@ static int do_scan(int ms, const char *name, int nlen) {
     if (name) { m[3] = 1 << 2; m[4] = 1; *(u32 *)(m + 8) = nlen; memcpy(m + 12, name, nlen); m[1185] = 1; }   /* ssid_type, ssids_num, ssids[0], ssid_type_ext: this name only */
     m[158] = 4;                                                       /* channel_type: the list below */
     for (i = 0; i < (int)(sizeof ch24 + sizeof ch5); i++, k++) {       /* first 32 channels, the rest in the "ext" list */
-        int c = i < (int)sizeof ch24 ? ch24[i] : ch5[i - sizeof ch24], o = k < 32 ? 160 + k * 2 : 830 + (k - 32) * 2;
+        int c = i < (int)sizeof ch24 ? ch24[i] : ch5[i - sizeof ch24], o; if (scan_at && c != scan_at) { k--; continue; } o = k < 32 ? 160 + k * 2 : 830 + (k - 32) * 2;
         m[o] = c > 14 ? 2 : 1; m[o + 1] = c;
     }
     m[159] = k < 32 ? k : 32; m[826] = k > 32 ? k - 32 : 0;
@@ -826,7 +827,7 @@ static int w_alive(Nic *nic) { return W.up && W.state == 3; }
 static int w_link(Nic *nic) { return W.state == 3; }
 
 /* ================================================================ connect, keep connected */
-static struct { char ssid[33]; int ssid_len; u8 pmk[32]; int have, auto_on, hidden; } S;     /* the saved network */
+static struct { char ssid[33]; int ssid_len; u8 pmk[32]; int have, auto_on, hidden, chan; u8 ap[6]; } S;     /* the saved network; chan, ap: where it was the last time, chan 0: not known */
 static int band_of(int chan) { return chan > 14; }
 static Bss *pick(const char *ssid, int len) {
     Bss *best = 0; int i;
@@ -947,11 +948,13 @@ static int connect_to(Bss *b, const u8 *pmk, char *why, int wn) {
 /* tell the firmware the access point is gone (Linux: sta_remove + bss disable + beacon filter off) */
 /* Hidden networks that did not say their name even when asked (on radar channels the card may only listen, so it cannot
  * ask): the strongest ones that can be joined. secured: 1 WPA2, 0 open, -1 both */
+static u8 no_[16][6]; static int nno;                                   /* those that did not take the name in this round */
+static int refused(const u8 *a) { int i; for (i = 0; i < nno; i++) if (!memcmp(no_[i], a, 6)) return 1; return 0; }
 static int unnamed(Bss **o, int max, int secured) {
     int i, j, n = 0; char why[160];
     for (i = 0; i < nbss; i++) {
         Bss *b = &bss[i];
-        if (b->ssid_len || !joinable(b, why, sizeof why) || (secured >= 0 && (b->rsn != 0) != secured)) continue;
+        if (b->ssid_len || refused(b->bssid) || !joinable(b, why, sizeof why) || (secured >= 0 && (b->rsn != 0) != secured)) continue;
         for (j = n < max ? n++ : max; j > 0 && o[j - 1]->rssi < b->rssi; j--) if (j < max) o[j] = o[j - 1];
         if (j < max) o[j] = b;
     }
@@ -967,7 +970,7 @@ static int join_unnamed(const char *name, int nlen, const u8 *pmk, int secured, 
         memcpy(b->ssid, name, nlen); b->ssid[nlen] = 0; b->ssid_len = nlen;
         if (connect_to(b, pmk, why, wn)) return 1;
         if (W.assoc_seen && !W.assoc_status) return 0;               /* it took the name: the problem is another one (the password) */
-        b->ssid[0] = 0; b->ssid_len = 0;
+        b->ssid[0] = 0; b->ssid_len = 0; if (nno < 16) memcpy(no_[nno++], b->bssid, 6);
     }
     if (n) snprintf(why, wn, "none of the %d hidden network%s here accepted that name", n, n == 1 ? "" : "s");
     return 0;
@@ -993,10 +996,11 @@ static void hexs(const u8 *p, int n, char *o) { int i; for (i = 0; i < n; i++) s
 static int unhex(const char *h, u8 *o, int max) { int n = 0; while (h[0] && h[1] && n < max) { unsigned v; char t[3] = { h[0], h[1], 0 }; v = strtoul(t, 0, 16); o[n++] = v; h += 2; } return n; }
 static char cfg_state[16] = "";
 static void cfg_save(void) {
-    char b[400], sh[70], ph[70];
+    char b[480], sh[70], ph[70], at[40] = "", ah[14];
     if (sys.readonly) return;
     hexs((u8 *)S.ssid, S.ssid_len, sh); hexs(S.pmk, 32, ph);
-    snprintf(b, sizeof b, "state=%s\ncountry=%s\nauto=%d\nhidden=%d\nstandard=%s\n%s%s%s%s%s", cfg_state[0] ? cfg_state : "ok", country, S.auto_on, S.hidden, level_name[std_want],
+    if (S.have && S.chan) hexs(S.ap, 6, ah), snprintf(at, sizeof at, "ap=%s\nchan=%d\n", ah, S.chan);
+    snprintf(b, sizeof b, "state=%s\ncountry=%s\nauto=%d\nhidden=%d\nstandard=%s\n%s%s%s%s%s%s", cfg_state[0] ? cfg_state : "ok", country, S.auto_on, S.hidden, level_name[std_want], at,
              S.have ? "ssid=" : "", S.have ? sh : "", S.have ? "\npmk=" : "", S.have ? ph : "", S.have ? "\n" : "");
     write_note("/system/wifi.cfg", b);
 }
@@ -1011,6 +1015,7 @@ static void cfg_load(void) {
     if (cfg_get(t, "standard", v, sizeof v)) { int i; for (i = 0; i < 4; i++) if (!strcmp(v, level_name[i])) std_want = i; }
     if (cfg_get(t, "ssid", v, sizeof v)) { S.ssid_len = unhex(v, (u8 *)S.ssid, 32); S.ssid[S.ssid_len] = 0; }
     if (cfg_get(t, "pmk", v, sizeof v) && unhex(v, S.pmk, 32) == 32 && S.ssid_len) S.have = 1;
+    if (cfg_get(t, "ap", v, sizeof v) && unhex(v, S.ap, 6) == 6 && cfg_get(t, "chan", v, sizeof v)) S.chan = atoi(v);
     free(t);
 }
 
@@ -1028,16 +1033,25 @@ static int start(int quiet) {
     started = 1;
     return ok;
 }
+static void found_at(void) { if (S.chan == W.chan && !memcmp(S.ap, W.bssid, 6)) return; S.chan = W.chan; memcpy(S.ap, W.bssid, 6); cfg_save(); }      /* for the next start */
 static int join_saved(int quiet) {
     Bss *b; char why[160];
     if (!S.have) return 0;
-    nbss = 0; if (S.hidden) do_scan(6000, S.ssid, S.ssid_len); else do_scan(6000, 0, 0);
+    nbss = nno = 0;
+    /* First where it was the last time. A router often has several hidden networks, and a look at all channels does not find each of them every time: then only the wrong one was asked, and Wi-Fi stayed off */
+    if (S.chan) {
+        int r, i; for (r = 0, b = 0; r < 3 && !b; r++) { scan_at = S.chan; do_scan(1500, S.ssid, S.ssid_len); scan_at = 0; for (i = 0; i < nbss; i++) if (!memcmp(bss[i].bssid, S.ap, 6) && (!bss[i].ssid_len || (bss[i].ssid_len == S.ssid_len && !memcmp(bss[i].ssid, S.ssid, S.ssid_len)))) b = &bss[i]; }
+        wlog("the access point of the last time, channel %d: %s\n", S.chan, b ? "there" : "not heard");
+        if (b && joinable(b, why, sizeof why)) { int was = b->ssid_len; memcpy(b->ssid, S.ssid, 33); b->ssid_len = S.ssid_len; if (connect_to(b, S.pmk, why, sizeof why)) { if (!quiet) printf(T_OK "Wi-Fi: connected to \"%s\"." T_TEXT " Getting an address ...\n", S.ssid); return 1; } if (!was) b->ssid[0] = 0, b->ssid_len = 0; }
+    }
+    { int r, sec = 0; for (r = 0; r < 32; r++) sec |= S.pmk[r]; for (r = 0; ; r++) { if (S.hidden) do_scan(6000, S.ssid, S.ssid_len); else do_scan(6000, 0, 0); if (pick(S.ssid, S.ssid_len) || r == 2 || (!S.hidden && r)) break;
+        if (S.hidden && unnamed(&b, 1, sec != 0) && join_unnamed(S.ssid, S.ssid_len, S.pmk, sec != 0, why, sizeof why)) { found_at(); if (!quiet) printf(T_OK "Wi-Fi: connected to \"%s\"." T_TEXT " Getting an address ...\n", S.ssid); return 1; } if (S.hidden && W.assoc_seen && !W.assoc_status) break; } }
     b = pick(S.ssid, S.ssid_len);
     if (!b && S.hidden) {
         int i, sec = 0; for (i = 0; i < 32; i++) sec |= S.pmk[i];     /* an open network is saved with an empty key */
         if (unnamed(&b, 1, sec != 0)) {
             if (!quiet) printf(T_SUB "Wi-Fi: joining \"%s\" (hidden) ..." T_TEXT "\n", S.ssid);
-            if (join_unnamed(S.ssid, S.ssid_len, S.pmk, sec != 0, why, sizeof why)) { if (!quiet) printf(T_OK "Wi-Fi: connected to \"%s\"." T_TEXT " Getting an address ...\n", S.ssid); return 1; }
+            if (join_unnamed(S.ssid, S.ssid_len, S.pmk, sec != 0, why, sizeof why)) { found_at(); if (!quiet) printf(T_OK "Wi-Fi: connected to \"%s\"." T_TEXT " Getting an address ...\n", S.ssid); return 1; }
             log_save(); if (!quiet) printf(T_GW "Wi-Fi: \"%s\": %s." T_TEXT "\n", S.ssid, why);
             return 0;
         }
@@ -1047,7 +1061,7 @@ static int join_saved(int quiet) {
     if (!joinable(b, why, sizeof why)) { if (!quiet) printf(T_BAD "Wi-Fi: %s" T_TEXT "\n", why); return 0; }
     if (!quiet) printf(T_SUB "Wi-Fi: joining \"%s\" (channel %d) ..." T_TEXT "\n", S.ssid, b->chan);
     if (!connect_to(b, S.pmk, why, sizeof why)) { if (!quiet) printf(T_BAD "Wi-Fi: %s" T_TEXT "\n", why); return 0; }
-    if (!quiet) printf(T_OK "Wi-Fi: connected to \"%s\"." T_TEXT " Getting an address ...\n", S.ssid);
+    found_at(); if (!quiet) printf(T_OK "Wi-Fi: connected to \"%s\"." T_TEXT " Getting an address ...\n", S.ssid);
     return 1;
 }
 /* the network stack asks for an adapter */
@@ -1069,6 +1083,8 @@ static void work(void *a) {
 }
 static void died(void *a) { job = in_mcu = want_seq = W.scanning = 0; if (W.state < 3) W.state = 0; started = 1; next_try = ticks_ms() + 60000; }      /* it crashed, or was stopped with Ctrl+C */
 static void begin(int j) { Fib *f; job = j; f = fib_go(work, 0); if (f) fib_dead(f, died); else work(0); }
+/* from reboot(): the PC goes off as it should, in the middle of a start of the card. That is no reason to leave the card alone next time */
+void wifi_note(void) { if (!strcmp(cfg_state, "trying")) { snprintf(cfg_state, sizeof cfg_state, "ok"); cfg_save(); } }
 static void settle(void) { if (job && !fib_on()) { printf(T_SUB "One moment, Wi-Fi is busy ..." T_TEXT "\n"); while (job) { check_break(); fib_run(); drowse(1000); } } }      /* a command wants the card */
 /* called often: keeps the connection alive, handles key updates, reconnects */
 void wifi_tick(void) {
@@ -1197,7 +1213,7 @@ int c_wifi(int argc, char **argv) {
             if (!b) {                                                  /* not announced: ask for it by name on every channel */
                 if (W.state) disconnect();
                 printf(T_SUB "Asking for the hidden network \"%s\" ..." T_TEXT "\n", name);
-                do_scan(6000, name, n); log_save(); hidden = 1;
+                nno = 0; do_scan(6000, name, n); log_save(); hidden = 1;
                 b = pick(name, n);
                 if (!b && !unnamed(u, 1, -1)) {
                     printf(T_BAD "No network called \"%s\" answered." T_TEXT " A hidden name must be typed exactly, also capital letters.\n", name); list_networks(); return 1;
@@ -1215,10 +1231,10 @@ int c_wifi(int argc, char **argv) {
             }
             if (W.state) disconnect();
             printf(T_SUB "Joining \"%s\" ..." T_TEXT "\n", b ? b->ssid : name);
-            ok = b ? connect_to(b, pmk, why, sizeof why) : join_unnamed(name, n, pmk, secured, why, sizeof why);
+            nno = 0; ok = b ? connect_to(b, pmk, why, sizeof why) : join_unnamed(name, n, pmk, secured, why, sizeof why);
             next_try = ticks_ms() + 15000;
             if (!ok) { printf(T_BAD "Could not join: %s" T_TEXT "\n" T_SUB "Details: " T_HI "wifi log" T_TEXT "\n", why); return 1; }
-            memcpy(S.ssid, W.ssid, 33); S.ssid_len = W.ssid_len; memcpy(S.pmk, pmk, 32); S.have = 1; S.auto_on = 1; S.hidden = hidden; cfg_save();
+            memcpy(S.ssid, W.ssid, 33); S.ssid_len = W.ssid_len; memcpy(S.pmk, pmk, 32); S.have = 1; S.auto_on = 1; S.hidden = hidden; S.chan = W.chan; memcpy(S.ap, W.bssid, 6); cfg_save();
             printf(T_OK "Connected to \"%s\"." T_TEXT " It is saved and joined at every start. Getting an address ...\n", W.ssid);
         }
         return 0;

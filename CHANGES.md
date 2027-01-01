@@ -1,5 +1,32 @@
 # What is new
 
+## 2.25
+- **Long text in Claude Code no longer overwrites itself.** Lines and letters such as `─` and `æ` are several bytes long, and when one was cut in two on its way to the terminal, each half was drawn as a letter of its own. The line got too long and spilled over the next one.
+- **Less waiting for files while Steam updates itself.** To find a name, sildenOS went through the list of all files that are in memory, again for every folder on the way, and every other Linux program waited meanwhile, Firefox with its video too. Now there is a table. In a test with about 4000 files, a name that is not there took 168 microseconds before and 3 now.
+- **`cp -r folder/. other` works.** Every folder in /home had the same number when its name ended with `/.`, so `cp` took any two for the same one.
+- **Two old mistakes with files**, found by the new test: memory that had been given back was still written to after a folder got another name, and a pipe that was moved between /home and /tmp could stop sildenOS.
+- **The bar at the bottom is gone**, and every window is a line higher. What it said now stands in the middle of the top bar for some seconds.
+- **Pictures in the terminal.** Programs for Linux can draw real pictures between the letters (the kitty graphics protocol). Claude Code does: what you paste into a message, and the pictures it opens, are seen in the chat and scroll with it.
+- **A new terminal begins with a herring**, for "silden" is Norwegian for "the herring", and beside it what PC this is. `hello` shows it again, `hello off` leaves it out.
+- **SILDSCOPE is easier to read.** One bar for each thing with its value right behind it, the processor over the last minutes, and graphs in the list that all have the same scale, which stands above them. Firefox and Steam had one graph together, and K on Steam closed Firefox when both were open. The threads that run Linux programs were counted again beside those programs; now they are one line, with only what sildenOS itself needs for them.
+- **An add-on for Claude Code comes with sildenOS**: names and colors for who says what, pictures, `/chats` and `/details` beside the chat, and what is being worked on. `claude` puts it into `/home/.claude/skills/silden-chat` once for each version; delete the folder to be without it.
+- **No more "Fatal Error: Failed to load steamui.so"** at the first start of Steam. Its libraries come while it updates itself, and it only got them after a second start. Tried with a pretended Steam.
+- **Moving a window with the mouse shows where it lands**: both windows are seen to change places while you still hold the button.
+- **Pictures can be pasted into a terminal.** The picture is saved in `/home/pictures/pasted` and its name is pasted, which Claude Code turns into a picture again.
+- **Apple's Magic Keyboard works over the cable.** A real one (05ac:029f) takes every request and sends no key by itself. So as long as that is so, sildenOS asks it which keys are down, many times a second.
+- **A build for Claude Code goes on in the background.** It kept everything waiting for seven seconds. Now keys, windows, sound and programs get their turn after each file. Restarting, `build`, `rollback`, `snap delete` and updates wait for its end.
+- **"Claude active - local" in the top bar** while Claude Code is at work for somebody at this PC, and "remote" when the message came from claude.ai/code. Programs in a terminal say it with `/proc/sildenos/active`; it goes away by itself after a minute.
+- **Shift+Enter** is a new line in the message to Claude Code.
+- **SILDSCOPE and the top bar show the temperature of an NVIDIA card**, SILDSCOPE also its power and fan, while NVIDIA's driver runs (`gpu native screens`). On the real RTX 5080 that driver does not start at the moment, so this has not been seen there.
+- **The next workspace is Start+Ctrl+Alt+arrows now**, not Start+Ctrl+Shift+arrows. Ctrl+Shift+Left and Right without Start belong to the programs again, which choose text by words with them. Ctrl+PgUp and Ctrl+PgDn stay for keyboards without Start.
+- **Claude Code can build sildenOS and ask for a restart**, once you have typed `claude build on`. It is off otherwise. What it builds is a snapshot of its own, and what you changed in `/src` is kept first. A restart is announced for 10 seconds, and any key or click stops it. Only Claude Code started with `claude` in a terminal can ask, not the connection with claude.ai/code and no other program.
+- **The graphics card is looked at before NVIDIA's driver begins.** When it still has memory locked from an earlier driver (`WPR2`), which only time without power clears, `gpu native screens` says so and leaves it alone. Until now the driver began, failed, and the PC had to be switched off.
+- **A restart after NVIDIA's driver was used takes the power away for a moment**, where the PC can do that. On a real RTX 5080 the card was given back, the PC restarted, and the driver found that the card still had memory locked for itself (`WPR2`). So its screens stayed off and the PC was switched off. Not tried yet.
+- **Wi-Fi is no longer left off** because the PC was restarted or switched off properly while the card was still starting.
+- **No new prompt at every change of window.** Going from a terminal with a program, such as Claude Code, to one with a prompt wrote the prompt once more each time.
+- **A hidden network is found more often at the start.** sildenOS remembers the access point and the channel, and looks there first. When a router has several hidden networks, it goes on looking when the first one does not take the name.
+- Tried: the terminal, its pictures, the files and SILDSCOPE with tests that run without sildenOS. On a real PC: it builds itself and starts, Claude Code builds it and restarts the PC, and the Magic Keyboard types. Not tried on a real PC yet: the pictures in the terminal, the herring, the new SILDSCOPE and the first start of Steam.
+
 ## 2.24
 - **This PC stays connected to Claude Code.** `claude connect` is needed once. From then on the PC connects by itself after every start, when you have signed in, and again when the connection drops; claude.ai/code can choose it all that time. It runs in the background and the terminal is free again. `claude disconnect` ends it, `claude status` says how it is.
 - **A window for that**: `claude window`, in SETTINGS under Programs, or typed into the search.
