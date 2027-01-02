@@ -12,6 +12,7 @@
 - **Programs find their files much faster.** To list one folder sildenOS looked at every file it knew of, and everything else waited meanwhile: with Steam and a large library nearly all of the time, so that its downloads stood still at "Preallocating". Now every folder knows what is in it: with 100,000 files 0.3 instead of 1200 microseconds.
 - **Wi-Fi of the MT7902 starts sooner.** The card often does not answer a command, above all the first ones after its start, and sildenOS waited three seconds for each and then gave up. Now they are sent again, the card's signs are answered, and when its program reports an error the card is started again at once.
 - **The guard of an NVIDIA card** that shows sildenOS lets it take 360 W and get 85 °C warm, for games. Until now it ended the driver at 150 W and 75 °C, and the screens with it.
+- **Claude Code can open with the PC** and go on with the last chat: SETTINGS, Programs, or `claude boot on`.
 
 ## 2.27
 - **Wi-Fi and Bluetooth of the MT7902 start in the right order.** They are one chip, and it takes the program for Wi-Fi only while its Bluetooth does not run yet. Until now that was luck, and since 2.26, which starts a second sooner, such a PC could stay without Wi-Fi until `bluetooth off`. Now Wi-Fi goes first, and Bluetooth rests for a moment when Wi-Fi has to be started again.
