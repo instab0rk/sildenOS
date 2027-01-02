@@ -80,8 +80,9 @@ void drives_tick(void) {
             static u8 *q; static int slow; u64 t0 = ticks_ms(); if (slow > 2 || b->Media->LogicalPartition || (t / 1000) % 3) continue; if (!q) q = page_alloc(4096); if (q && b->Media->BlockSize <= 4096) b->Read(b, b->Media->MediaId, 0, b->Media->BlockSize ? b->Media->BlockSize : 512, q); if (ticks_ms() - t0 > 60) slow++; if (!b->Media->Present) continue;
         }
         if (seen(h[i], b)) continue; usb_guard(h[i]); if (!b->Media->LogicalPartition) into(h[i]); s = proto(h[i], gs); for (j = 0; j < MAXD && dv[j].root; j++); if (j == MAXD) continue; d = &dv[j]; d->in = in; if (in) memcpy(d->id, id, 16);
-        if (s && (d->root = open_root(h[i]))) { d->h = h[i]; d->p = s; d->b = b; welcome(d); continue; }
-        what = other(b); if (!strcmp(what, "exFAT") && (d->root = exfat_open(h[i], b, &d->ro))) { d->h = h[i]; d->p = b; d->b = b; d->ex = 1; welcome(d); continue; }
+        what = other(b);      /* some firmware has a driver for NTFS as well. On a real PC that one gave other data for the same place of a file when it was asked for alone, so NTFS is always read by ntfs.c */
+        if (s && strcmp(what, "NTFS") && (d->root = open_root(h[i]))) { d->h = h[i]; d->p = s; d->b = b; welcome(d); continue; }
+        if (!strcmp(what, "exFAT") && (d->root = exfat_open(h[i], b, &d->ro))) { d->h = h[i]; d->p = b; d->b = b; d->ex = 1; welcome(d); continue; }
         if (!strcmp(what, "NTFS") && (d->root = ntfs_open(h[i], b, &j))) { d->h = h[i]; d->p = b; d->b = b; d->ex = 2; d->ro = 1; if (j) klog("drives: Windows has not let go of the next one properly, or wants to repair it\n"); welcome(d); continue; } d->in = 0;
         if (*what) { klog("drives: one with %s\n", what); notify(C_GW, "", in ? "Drive" : "USB drive", strcmp(what, "exFAT") && strcmp(what, "NTFS") ? "This one has %s, which sildenOS cannot read. It reads FAT32, exFAT and NTFS" : "The %s on this one is damaged. Another PC may be able to repair it", what); }
     }
