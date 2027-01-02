@@ -5,8 +5,9 @@
 - **Games in Steam get the whole screen**, to its last pixel, when they open their window. Start+F makes them a window among the others, and back. Start+Shift+F changes their shape there (as wide as the screen, 21:9, 16:9), Start+Shift+R lets them draw half as many pixels each way; the picture keeps its shape and is made as large as fits.
 - **Floating windows:** Start+V lifts a window above the tiles, and puts it back. Start and the left mouse button move it, Start and the right one change its size.
 - **The first game out of Steam's library starts:** a small one for Windows, through Proton, from a library on a Windows drive. Steam starts games through helpers for its container, one of them a program with 32 bits; they are left out now.
+- **NTFS drives are always read by sildenOS itself.** Some PCs have a driver for NTFS in their firmware, and sildenOS took that one first. On a real PC it gave wrong data for a large file of a game, which then crashed at its start.
 - **Programs find their files much faster.** To list one folder sildenOS looked at every file it knew of, and everything else waited meanwhile: with Steam and a large library nearly all of the time, so that its downloads stood still at "Preallocating". Now every folder knows what is in it: with 100,000 files 0.3 instead of 1200 microseconds.
-- **Wi-Fi of the MT7902 starts reliably sooner.** The card often does not hear a command, above all the first ones after its start, and answers the same one at once when it comes again. sildenOS waited three seconds for each and then gave up. Now it sends them again. If that does not help it starts the card in eight different ways.
+- **Wi-Fi of the MT7902 starts sooner.** The card often does not answer a command, above all the first ones after its start, and sildenOS waited three seconds for each and then gave up. Now they are sent again, the card's signs are answered, and when its program reports an error the card is started again at once.
 - **The guard of an NVIDIA card** that shows sildenOS lets it take 360 W and get 85 °C warm, for games. Until now it ended the driver at 150 W and 75 °C, and the screens with it.
 
 ## 2.27

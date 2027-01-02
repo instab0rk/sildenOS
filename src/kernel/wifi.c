@@ -89,7 +89,9 @@ static int poll(u32 a, u32 mask, u32 want, int ms) { u64 end = ticks_ms() + ms; 
 /* registers (mt792x_regs.h, mt7921/regs.h) */
 #define WFDMA0(o)           (0xd4000 + (o))
 #define WFDMA0_RST          WFDMA0(0x100)
+#define MCU_CMD             WFDMA0(0x1f0)                       /* what the card's processor wants from us; bit 0: it has something for us and is asleep */
 #define MCU2HOST_SW_INT_ENA WFDMA0(0x1f4)
+#define WFDMA0_HOST_INT_STA WFDMA0(0x200)
 #define WFDMA0_HOST_INT_ENA WFDMA0(0x204)
 #define WFDMA0_GLO_CFG      WFDMA0(0x208)
 #define WFDMA0_RST_DTX_PTR  WFDMA0(0x20c)
@@ -190,14 +192,14 @@ static Bss bss[64]; static int nbss;
 
 /* ================================================================ MCU (firmware) messages */
 enum { K_MCU, K_EXT, K_CE, K_UNI };
-static void rx_poll(void);
+static void rx_poll(void); static int own_driver(void); static u32 wakes;      /* how many signs of the card were answered */ static int halted; static u64 ran;      /* halted: bits 1 to 3 of MCU_CMD (in Linux: stop DMA, reset): its program has an error and takes no command any more, so nobody waits for answers. ran: since when it runs */
 #ifndef WIFI_TEST                           /* tests/host/wifi_test.c puts a pretend card and access points here */
 static int mcu_send(int kind, int id, int ext, int query, const void *data, int len, int wait) {
     Ring *r = (kind == K_MCU && id == 0xee) ? &t16 : &t17;
     static int deaf; u8 *m; int hl = 0, tot, seq, sent = 0, first = 0; u64 end, t0 = ticks_ms(); want_any = 0;
     /* An MT7902 often does not hear a command, above all the first ones after its start, and answers the same one at once when it comes again. So nobody waits three seconds for it: it is sent again, up to eight times. deaf: that has happened
      * since the card was started, and then the next time comes sooner. An answer to any of them is good */
-    if (kind == K_MCU && id == 0x10) deaf = 0;
+    if (kind == K_MCU && id == 0x10) deaf = 0; if (halted) return -2;
     again: m = tx_slot(r);
     if (!m) { wlog("command %d/%x: ring full\n", kind, id); return -2; }
     seq = ++seqn & 15; if (!seq) seq = ++seqn & 15;
@@ -221,8 +223,8 @@ static int mcu_send(int kind, int id, int ext, int query, const void *data, int 
     tx_kick(r, tot);
     if (!wait) return 0;
     end = ticks_ms() + (!is7902() ? 3000 : deaf ? 200 : kind == K_MCU && id == 0x10 ? 100 : 500); in_mcu++;      /* a card that is awake answers most of them in 10 ms */
-    for (;;) { int late = ticks_ms() >= end; rx_poll(); if (got_resp || late) break; rest(50); }
-    in_mcu--; want_seq = 0; if (!got_resp && is7902() && sent < 8 && ticks_ms() - t0 < 4000) { deaf = 1; goto again; }
+    for (;;) { int late = ticks_ms() >= end; rx_poll(); if (got_resp || late || halted) break; rest(50); }
+    in_mcu--; want_seq = 0; if (halted && !got_resp) return -2; if (!got_resp && is7902() && sent < 8 && ticks_ms() - t0 < 4000) { deaf = 1; if (sent == 2 || sent == 5) { int ok = own_driver(); wlog("command %d/%02x/%02x: still no answer; the card is woken: %s, signs %u, queue %u of ours and %u taken, state %08x\n", kind, id, ext, ok ? "done" : "it does not", wakes, raw_rd(r->regs + 8), raw_rd(r->regs + 12), rd(CONN_ON_MISC)); } goto again; }
     if (got_resp && sent > 1) wlog("command %d/%02x/%02x: answered after %d times, %d ms; the answer was to number %d\n", kind, id, ext, sent, (int)(ticks_ms() - t0), ((resp[29] - first + 15) % 15) + 1);
     if (!got_resp) { wlog("command %d/%02x/%02x: no answer (seq %d)\n", kind, id, ext, seq); return -1; }
     if (kind == K_MCU && (id == 0x10 || id == 0x07)) return resp_len > 32 ? resp[32] : -3;       /* patch semaphore, patch finish */
@@ -312,7 +314,10 @@ static int rx_ring(Ring *r) {
     return k;
 }
 #ifndef WIFI_TEST
-static void rx_poll(void) { if (!W.up && !t17.n) return; rx_ring(&r0); if (r4.n) rx_ring(&r4); rx_ring(&r2); tx_clean(&t0); tx_clean(&t17); tx_clean(&t16); }
+/* No interrupt comes here, but the card still waits for an answer to each of its signs, as Linux gives it in mt792x_irq_tasklet: what is written back is taken away. Without that an MT7902 kept its answers until the next command came, or took none
+ * at all any more */
+static void signs(void) { static u64 at; u32 v; if (!is7902() || (!in_mcu && ticks_ms() - at < 5)) return; at = ticks_ms(); if ((v = raw_rd(WFDMA0_HOST_INT_STA)) && v != 0xffffffff) raw_wr(WFDMA0_HOST_INT_STA, v); if ((v = raw_rd(MCU_CMD)) && v != 0xffffffff) { raw_wr(MCU_CMD, v); if (!wakes++) wlog("the card's first sign: %08x\n", v); if (v & 14 && !halted && W.state < 3) { halted = 1; wlog("its program reports an error and stops (%x), %d ms after its start: the card is started again at once\n", v, (int)(ticks_ms() - ran)); } } }
+static void rx_poll(void) { if (!W.up && !t17.n) return; signs(); rx_ring(&r0); if (r4.n) rx_ring(&r4); rx_ring(&r2); tx_clean(&t0); tx_clean(&t17); tx_clean(&t16); }
 
 /* ================================================================ transmit an 802.11 frame */
 static int tx80211(const u8 *f, int len, int wcid, int fixed, int protect) {
@@ -425,6 +430,7 @@ static int dma_setup(void) {
     setb(WFDMA0_GLO_CFG, (1u << 6) | (1u << 12) | (1u << 30) | (1u << 28) | (3u << 4) | (1u << 11) | (1u << 13) | (1u << 15) | (1u << 21));
     setb(WFDMA0_GLO_CFG, GLO_TX_DMA_EN | GLO_RX_DMA_EN);
     setb(WFDMA_DUMMY_CR, 1u << 1);
+    if (is7902()) { u32 v = raw_rd(MCU_CMD); raw_wr(MCU_CMD, v); halted = 0; }      /* nothing of the last try counts */
     setb(MCU2HOST_SW_INT_ENA, 1u << 0);
     return 1;
 }
@@ -537,7 +543,7 @@ void bt_rest(int on); static int gentle; extern int bt_chip; enum { TURNS = 8 };
 enum { W_ALL = 1, W_EMI = 2, W_WAIT = 4 }; static const struct { u8 how, more; } ways[TURNS] = { { 2, 0 }, { 3, W_ALL }, { 2, W_EMI }, { 3, W_EMI }, { 0, W_EMI }, { 2, W_ALL | W_WAIT }, { 3, W_ALL | W_EMI }, { 2, W_WAIT } }; static int way;
 static int bring_up(void) {
     EFI_STATUS s; u64 attr = 0;
-    memset(&W, 0, sizeof W); wln = 0; dbg_lines = 0;
+    memset(&W, 0, sizeof W); wln = 0; dbg_lines = 0; halted = 0; wakes = 0;
     wlog("sildenOS %s Wi-Fi driver\n", OS_VERSION);
     if (!find_card()) { strcpy(W.why, "no MediaTek MT7921 or MT7902 Wi-Fi card found"); wlog("%s\n", W.why); return 0; }
     wlog("card %s, 14c3:%04x at PCI %02x:%02x.%x\n", card_name(), pci_dev_id, (int)pci_bus, (int)pci_slot, (int)pci_fn); /* Bluetooth is left alone: that it runs is not the reason (see ways) */
@@ -576,7 +582,7 @@ static int bring_up(void) {
         wlog("%s\n", W.why); wlog("commands: ours %u, the card's %u; events: ours %u, the card's %u; DMA %08x, ready %08x, owner %08x, reset %08x; Bluetooth %s\n", raw_rd(t17.regs + 8), raw_rd(t17.regs + 12), raw_rd(r0.regs + 8), raw_rd(r0.regs + 12), rd(WFDMA0_GLO_CFG), rd(CONN_ON_MISC), rd(CONN_ON_LPCTL), rd(WFSYS_SW_RST_B), bt_chip ? "runs" : "is off");
         next: if (++turn >= (is7902() ? TURNS : 2)) return 0; if (t17.n) halt_dma(); if (!is7902()) wlog("once more\n"), doze(200); goto again;
     }
-    wlog("firmware running\n"); if (is7902()) wlog("started by way %d, EMI %08x\n", turn + 1, rd(HW_EMI_CTL));
+    ran = ticks_ms(); wlog("firmware running\n"); if (is7902()) wlog("started by way %d, EMI %08x, signs %u\n", turn + 1, rd(HW_EMI_CTL), wakes);
     W.up = 1;
     if (!nic_capability()) { strcpy(W.why, "firmware did not report a MAC address"); wlog("%s\n", W.why); return 0; }
     wlog("MAC %02x:%02x:%02x:%02x:%02x:%02x\n", W.mac[0], W.mac[1], W.mac[2], W.mac[3], W.mac[4], W.mac[5]);
@@ -1089,10 +1095,10 @@ Nic *wifi_nic(void) {
  * on. While it is at work (job), nobody else gives the card orders. */
 enum { J_START = 1, J_AGAIN, J_LOOK, J_LATE }; static int job, fails, late_;
 static void work(void *a) {
-    if (job == J_START) { int ok = start(0) && join_saved(0); if (!ok) fails = 1; next_try = ticks_ms() + (ok ? 20000 : 2000); }      /* the first time is often just too early */
+    if (job == J_START) { int ok = start(0) && join_saved(0); if (!ok) fails = 1; next_try = ticks_ms() + (ok ? 20000 : halted ? 100 : 2000); }      /* the first time is often just too early */
     else if (job == J_AGAIN) { if (join_saved(1)) backoff = 30000; else { if (fails++ > 1 && (backoff *= 2) > 60000) backoff = 60000; } next_try = ticks_ms() + backoff; }
     else if (job == J_LATE) { int ok; gentle = late_ > 3; ok = start(1); gentle = 0;      /* after three times Bluetooth is not the reason, and is left alone */
-        wlog("the card was started once more, number %d: %s\n", late_, ok ? "it is there" : W.why); if (ok) printf(T_OK "Wi-Fi: the card is there now." T_TEXT "\n"), join_saved(1); log_save(); next_try = ticks_ms() + (ok ? 5000 : late_ < 6 ? 1000 : late_ < 20 ? 10000 : 120000); }
+        wlog("the card was started once more, number %d: %s\n", late_, ok ? "it is there" : W.why); if (ok) printf(T_OK "Wi-Fi: the card is there now." T_TEXT "\n"), join_saved(1); log_save(); next_try = ticks_ms() + (ok ? 5000 : halted ? 100 : late_ < 6 ? 1000 : late_ < 20 ? 10000 : 120000); }
     else do_scan(3000, 0, 0);
     job = 0;
 }
