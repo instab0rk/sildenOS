@@ -22,6 +22,16 @@ int proc_list(Proc *p, int max) {
     { u64 all = main_busy_ms(), m = mem_used(); memset(p, 0, sizeof *p); p->id = 1; strcpy(p->name, "sildenOS"); strcpy(p->kind, "system"); i = smp_load(0) * 10 - used; p->cpu = i < 0 ? 0 : i; p->ms = all > ms ? all - ms : 0; p->mem = m > mem ? m - mem : 0; p->busy = 1; }
     return n;
 }
+/* ---- how busy the PC is, for programs made for Linux: /proc/stat, /proc/loadavg, and /proc/sildenos/load in plain words. Counted here on the main core, read by the helpers (lx.c): so there are two texts, and the finished one is shown ---- */
+enum { CORES = 64 }; u64 busy_all, busy_core[CORES + 1]; u32 load_avg[3]; static char load_[2][300]; static volatile int load_at; int gpu_facts(char *o, int n, int *v);      /* busy: hundredths of a second since the start; load_avg: hundredths of a thread */
+void load_tick(void) {
+    static u64 last; static u32 rest[CORES + 1], rest_all; u64 t = ticks_ms(), d = t - last; int i, n = smp_count() + 1, sum = 0, v[4] = { -1, -1, -1, -1 }, c, k; char g[80] = "", *o; if (d < 1000) return; if (!last || d > 20000) { last = t; return; } last = t; if (n > CORES) n = CORES;
+    for (i = 0; i < n; i++) { int l = smp_load(i); u32 x; if (l < 0) l = 0; if (l > 100) l = 100; sum += l; x = rest[i] + (u32)(l * d); busy_core[i] += x / 1000; rest[i] = x % 1000; } { u64 x = rest_all + (u64)sum * d; busy_all += x / 1000; rest_all = (u32)(x % 1000); }
+    for (i = 0; i < 3; i++) { static const int over[3] = { 60, 300, 900 }; int a = (int)load_avg[i]; a += (int)((i64)(sum - a) * (i64)d / (over[i] * 1000)); if (a < 0) a = 0; load_avg[i] = (u32)a; }
+    o = load_[!load_at]; k = snprintf(o, 300, "cpu %d %% of %d threads\nmemory %d of %d MB\n", cpu_usage(), n, (int)(mem_used() >> 20), (int)(sys.mem_total >> 20)); if ((c = temperature(0)) > 0 && c < 130) k += snprintf(o + k, 300 - k, "cpu-temperature %d C\n", c);
+    if (gpu_facts(g, sizeof g, v)) { if (v[2] >= 0) k += snprintf(o + k, 300 - k, "gpu %d %%\n", v[2]); if (v[0] >= 0) k += snprintf(o + k, 300 - k, "gpu-temperature %d C\n", v[0]); if (v[1] >= 0) k += snprintf(o + k, 300 - k, "gpu-power %d W\n", v[1]); } __asm__("mfence"); load_at = !load_at;
+}
+char *load_text(void) { return strdup(load_[load_at]); }
 static int by_cpu(const void *a, const void *b) { const Proc *x = a, *y = b; return x->cpu != y->cpu ? y->cpu - x->cpu : x->id - y->id; }
 int c_plist(int c, char **v) {
     Proc *p = calloc(200, sizeof *p); int i, n, shown = 0; const char *want = c > 1 ? v[1] : ""; if (!p) return 1; n = proc_list(p, 200); qsort(p, n, sizeof *p, by_cpu);
