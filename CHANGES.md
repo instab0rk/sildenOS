@@ -1,10 +1,12 @@
 # What is new
 
 ## 2.32
+- LIGHTS has sliders for brightness, speed and the keyboard. What Claude Code asks to be built is built while the PC is locked, too.
 - Friends and Settings in the menu of Steam's icon, and a game started from PROGRAMS, no longer bring Steam's main window along.
 - Bluetooth: a device that connects at the very moment of switching off no longer counts as connected afterwards.
-- **`kbflash`** puts a new firmware into a GMMK Pro keyboard (first version), without another PC: it saves the old one first, takes only files for that keyboard, and compares everything afterwards. Not tried on a real one yet.
-- Prepared: a GMMK Pro with QMK firmware that has VIA switched on gets the main colour of the case lights, all over the keyboard. Not tried on a real one yet.
+- **`kbflash`** puts a new firmware into a GMMK Pro keyboard (first version), without another PC: it saves the old one first, takes only files for that keyboard, and compares everything afterwards.
+- A GMMK Pro keyboard with QMK firmware that has VIA switched on gets the main colour of the case lights, all over the keyboard, with a brightness of its own: `led keyboard 60`.
+- The lights of the case and the keyboard go off while the PC is locked.
 - Programs made for Linux see how busy the PC is: `top` and the like work, and `/proc/sildenos/load` says it in plain words, with memory, temperatures and the graphics card.
 - **`led`** sets the lights in the case in few words: `led white`, `led static blue`, `led static vaporwave`, `led brightness 40`, `led off`. With `led theme` they follow the theme of sildenOS, another of its colours on each header, and change with it; `led fade` lets the colours run into each other along each strip.
 

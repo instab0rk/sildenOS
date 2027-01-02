@@ -234,6 +234,7 @@ class Sys {
   foreign static lightsState                         // the lights in the case (src/kernel/rgb.c, changed with the command lights): [-1 none, 0 fine, 1 the parts are being asked, 2 one is being measured; the chip, or why there is none]
   foreign static lights                              // [[name, effect, colour as "ff8800", speed 1 to 10, brightness in percent, LEDs (0 not known, -1 one colour for all), who knows it: 0 nobody, 1 the parts, 2 the user, [LEDs of each part]], ...]
   foreign static lightsTheme                         // they have the colour of the theme
+  foreign static lightsKeyboard                      // how bright a keyboard with lights is, in percent; -1: there is none that sildenOS can colour
   foreign static lightsWalk                          // while measuring: [zone from 0, which LED]
   foreign static sharing                             // the screen that Discord sees (cast.c), from 1; 0: none
   foreign static listens                             // a microphone (mic.c): 0 off, 1 something listens, 2 something wants to and hears only silence
