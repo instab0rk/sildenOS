@@ -105,6 +105,10 @@ u8 *letter(int c); int letters_on(void), letters_line(int h); static int lined(i
 int theme_count(void) { return nthemes; }
 const char *theme_name(int i) { return themes[i].name; }
 u32 theme_rgb(int c) { return themes[cur].c[c]; }
+#ifndef BOOTMGR
+/* four colours of a theme, by its name, for the lights in the case (rgb.c) */
+int theme_four(const char *n, u32 *o) { int i; for (i = 0; i < nthemes; i++) if (!stricmp(themes[i].name, n)) { o[0] = themes[i].c[C_TEXT]; o[1] = themes[i].c[C_GW]; o[2] = themes[i].c[C_PC]; o[3] = themes[i].c[C_SUB]; return 1; } return 0; }
+#endif
 /* colours for code: the same six for every theme, a little towards the colour of its text, and darker on a light background */
 static void code_colors(u32 *c) {
     static const u32 on_dark[] = { 0xff7ac6, 0x66d9ef, 0x8ab4ff, 0xa8e070, 0xffb45e }, on_light[] = { 0xa0208c, 0x0a6e82, 0x1c4fc0, 0x2c7414, 0xa84a00 }; int i, k, light = (c[C_BACK] >> 8 & 255) > 128;
