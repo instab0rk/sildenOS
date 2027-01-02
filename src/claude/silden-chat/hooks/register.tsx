@@ -243,6 +243,7 @@ const choose = ($: EngineInterface, anchor: number, head: number): void => {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    begun = await $.clock.now().catch(() => undefined)
     await $.command.register({ name: 'chats', description: 'Show or hide your chats: claude.ai/code and this PC (Ctrl+X, S)', immediate: true })
     await $.command.register({ name: 'details', description: 'Show or hide model, context, limits and changed files (Ctrl+X, D)', immediate: true })
     // a chat that is opened again still has its pictures, until the PC restarts
@@ -262,11 +263,27 @@ export const register: Register = on => {
   on('command.run', { command: 'chats' }, async $ => ({ text: await toggle($, CHATS, 'Chats'), isTextDisplayOnly: true }))
   on('command.run', { command: 'details' }, async $ => ({ text: await toggle($, DETAILS, 'Details'), isTextDisplayOnly: true }))
 
+  // ---- the chat of /btw comes back by itself when a conversation is opened again: not here. Held back only while the program starts, and until the person has done something
+  let begun: number | undefined
+  let awake = false
+  on('command.run', { command: 'btw' }, async ($, e, next) => {
+    awake = true
+    return next(e)
+  })
+  on('ui.open', async ($, e, next) => {
+    if (awake || !e.id.startsWith('btw')) return next(e)
+    const now = await $.clock.now()
+    begun ??= now
+    if (now - begun > 10000) return next(e)
+    return { value: { isPlaced: false, reason: 'the chat of /btw waits until it is asked for' } }
+  })
+
   // where the message came from, for the sign in the top bar
   let from: 'local' | 'remote' = 'local'
 
   // ---- pictures in the chat
   on('prompt.submit', async ($, e, next) => {
+    awake = true
     if (e.origin.kind === 'composer') from = 'local'
     if (e.origin.kind === 'bridge' || e.origin.kind === 'sdk') from = 'remote'
     const images = (e.attachments ?? []).filter(one => one.type === 'image' && one.id !== undefined)

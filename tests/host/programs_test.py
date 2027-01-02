@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""The PROGRAMS window, the search window and the top bar (src/live) with a pretended screen and a pretended PC: what they show, and that nothing is uninstalled without a yes.   tests/host/programs_test.py"""
+import pathlib, re, subprocess, tempfile
+R = pathlib.Path(__file__).resolve().parents[2]; D = pathlib.Path(tempfile.mkdtemp()); (D/'home').mkdir()
+live = lambda n: re.sub(r'^import [^\n]*(?:,\s*\n[^\n]*)*\n', '', (R/'src/live'/n).read_text(), flags=re.M)
+sil = (R/'src/kernel/silden.wren').read_text(); cls = lambda n: re.search(r'^class %s\b.*?^}\n' % n, sil, re.S | re.M)[0]
+STUB = r'''
+class Grid {
+  static new_(w, h) {
+    __w = w
+    __h = h
+    __g = List.filled(w * h, " ")
+    __hot = []
+  }
+  static w { __w }
+  static h { __h }
+  static set(x, y, c) {
+    if (x >= __w) return                             // cut off, as in the kernel
+    if (x < 0 || y < 0 || y >= __h) Fiber.abort("outside of the screen: %(x),%(y)")
+    __g[y * __w + x] = c
+  }
+  static row(y) { __g[y * __w...(y + 1) * __w].join("") }
+  static all { (0...__h).map {|y| row(y) }.join("\n") }
+  static hot { __hot }
+}
+class Color {
+  static text { 1 }
+  static sub { 2 }
+  static hi { 3 }
+  static back { 4 }
+  static node { 5 }
+  static ok { 6 }
+  static gw { 7 }
+  static bad { 8 }
+  static line { 9 }
+  static input { 10 }
+  static pc { 11 }
+  static ink(c) { "" }
+}
+class Screen {
+  static cols { Grid.w }
+  static rows { Grid.h }
+  static clear(r) { fill(r.x, r.y, r.w, r.h, " ", 0, 0) }
+  static fill(x, y, w, h, c, f, b) {
+    for (j in 0...h) for (i in 0...w) Grid.set(x + i, y + j, c)
+  }
+  static put(x, y, c, f, b) { Grid.set(x, y, c) }
+  static text(x, y, f, b, s) {
+    for (c in s) {
+      Grid.set(x, y, c)
+      x = x + 1
+    }
+    return x
+  }
+  static text(x, y, f, s) { text(x, y, f, 0, s) }
+  static box(x, y, w, h, f, b, t) { text(x + 1, y, f, t == null ? "" : t) }
+  static box(r, f, t) {}
+  static hotspot(x, y, w, h, n) { Grid.hot.add([x, y, n]) }
+  static icon(x, y, n) { true }
+  static view { __v }
+  static view=(v) { __v = v }
+}
+class Did {
+  static list {
+    if (__l == null) __l = []
+    return __l
+  }
+  static take {
+    var l = list.join("; ")
+    __l = []
+    return l
+  }
+}
+class Sys {
+  static ticks {
+    __t = (__t || 0) + 5000
+    return __t
+  }
+  static run(c) { Did.list.add(c) }
+  static status(c, s) { Did.list.add("says " + s) }
+  static log(s) {}
+  static edit(p) { Did.list.add("edit " + p) }
+  static mouseY { __my || 0 }
+  static mouseY=(v) { __my = v }
+  static touch { false }
+  static scrollLines { 3 }
+  static tabs { ["TERMINAL", "FILES", "WEB", "STEAM"] }
+  static goTab(t) { Did.list.add("tab " + t) }
+  static openFirefox() { Did.list.add("firefox") }
+  static firefoxTab { true }
+  static tab { "TERMINAL" }
+  static tiles { 2 }
+  static time { "2027-01-02  12:00:00" }
+  static unread { 0 }
+  static battery { null }
+  static temperature { 40 }
+  static card { null }
+  static memTotal { 100 }
+  static memUsed { 10 }
+  static cpuUsage { 5 }
+  static volume { 70 }
+  static bluetooth { 1 }
+  static apps { [["steam", false], ["discord", true]] }
+  static listens { 0 }
+  static testLink { 0 }
+  static claudeActive { 0 }
+  static link { [2, "WI-FI", 80] }
+  static user { "someone" }
+  static workspace(i) { i == 1 ? 2 : (i == 3 ? 1 : 0) }
+  static statusText { "Something has been said" }
+  static statusAge { 100 }
+  static statusColor { 1 }
+}
+class Later { static run(c) { Did.list.add(c) } }
+class Setting {
+  static change(c, s) { Did.list.add(c) }
+  static get(n) { __top || "edges" }
+  static top=(v) { __top = v }
+}
+class Entry_ {
+  construct new(n, d) {
+    _n = n
+    _d = d
+  }
+  name { _n }
+  isDir { _d }
+}
+class File {
+  static list(p) { p == "/home/programs" ? [Entry_.new("SILDSCOPE", true), Entry_.new("built-in", true)] : [Entry_.new("snake.wren", false)] }
+  static exists(p) { p.contains("SILDSCOPE/main.wren") ? 1 : 0 }
+  static read(p) { "#2\nSILDSCOPE\n" }
+  static read(p, n) { "// SILDSCOPE: what runs\nx" }
+}
+class Programs {
+  static scanned { __s == true }
+  static scan() {
+    __s = true
+    return 42
+  }
+  static names { ["SILDSCOPE"] }
+  static running { ["SILDSCOPE"] }
+  static apps {
+    var l = [["discord", "Discord", "program", true], ["firefox", "Firefox", "program", false], ["steam", "Steam", "program", false], ["file:/home/apps/tool", "tool", "linux program", false], ["game:11", "Small Game", "game", false]]
+    for (i in 1..40) l.add(["game:%(100 + i)", "Game number %(i)", "game away", false])
+    return l
+  }
+}
+class Tabs {
+  static add(n, t) { __t = t }
+  static it { __t }
+  static panel { 0 }
+}
+class Interface {
+  static set(u) { __u = u }
+  static it { __u }
+}
+class K {
+  construct new(n, c) {
+    _n = n
+    _c = c
+  }
+  name { _n }
+  char { _c }
+  ctrl { false }
+  isMouse { _n == "click" || _n == "doubleclick" || _n == "wheelup" || _n == "wheeldown" }
+}
+class T {
+  static see(w, ok) {
+    System.print((ok ? "ok   " : "FAIL ") + w)
+  }
+}
+'''
+text = cls('Text'); rect = cls('Rect')
+def go(name, src, test):
+    (D/'t.wren').write_text(STUB + text_ + rect + src + test); r = subprocess.run([D/'run', D, D/'t.wren', D/'home'], capture_output=True, text=True, timeout=50); o = r.stdout + r.stderr; print(f'-- {name}'); print('\n'.join(l for l in o.split('\n') if l.strip())); return 'FAIL' not in o and 'ERROR' not in o and 'ok ' in o
+subprocess.run(['gcc', '-w', '-O1', '-DWREN_OPT_META=0', '-DWREN_OPT_RANDOM=0', '-I' + str(R/'src/vendor/wren'), '-o', D/'run', R/'tests/host/network_tool.c', *map(str, (R/'src/vendor/wren').glob('wren_*.c')), '-lm'], check=True)
+text_ = re.sub(r'  foreign static lower\([^\n]*\n', '  static lower(s) { s.codePoints.map {|c| String.fromCodePoint(c >= 65 && c <= 90 ? c + 32 : c) }.join("") }\n', text)
+good = go('PROGRAMS', live('programs.wren'), r'''
+Grid.new_(120, 40)
+var v = Rect.new(0, 1, 120, 38)
+Screen.view = v
+var p = Tabs.it
+var key = Fn.new {|n, c| p.key(K.new(n, c)) }
+p.draw(v)
+var s = Grid.all
+T.see("it looks for programs by itself the first time", Programs.scanned)
+T.see("the sections", s.contains("PROGRAMS") && s.contains("IN /home/programs") && s.contains("FOR LINUX") && s.contains("GAMES IN STEAM"))
+T.see("what runs has a dot", s.contains("● Discord") && s.contains("● SILDSCOPE") && !s.contains("● Steam"))
+key.call("", "u")
+T.see("what runs is not uninstalled", Did.take.contains("is running"))
+key.call("down", "")
+key.call("down", "")
+key.call("", "u")
+p.draw(v)
+T.see("the question", Grid.all.contains("Are you sure you want to uninstall Steam?") && Grid.all.contains("saved games"))
+T.see("nothing has happened yet", Did.take == "")
+key.call("enter", "")
+p.draw(v)
+T.see("Enter is no yes", Did.take == "" && !Grid.all.contains("Are you sure"))
+key.call("", "u")
+key.call("", "n")
+T.see("nor is N", Did.take == "")
+key.call("", "u")
+key.call("", "y")
+T.see("Y uninstalls that one", Did.take == "programs uninstall \"steam\" yes")
+key.call("enter", "")
+T.see("Enter opens", Did.take == "programs start \"steam\"")
+key.call("down", "")
+key.call("enter", "")
+T.see("one of /home/programs", Did.take == "programs open \"SILDSCOPE\"")
+for (i in 1..60) {
+  key.call("down", "")
+  p.draw(v)
+}
+T.see("the last one is in sight", Grid.all.contains("Game number 40"))
+key.call("", "u")
+T.see("a game on another drive stays", Did.take.contains("only reads"))
+for (i in 1..60) key.call("wheelup", "")
+p.draw(v)
+T.see("the wheel goes to the top", Grid.row(2).contains("PROGRAMS"))
+Sys.mouseY = 3
+key.call("doubleclick", "")
+T.see("a double click opens what is under it", Did.take == "programs start \"discord\"")
+Grid.new_(40, 12)
+for (i in 1..50) {
+  key.call("down", "")
+  p.draw(Rect.new(0, 1, 40, 10))
+}
+T.see("a small window too", true)
+''')
+m = re.search(r'^class Search\b.*?^}\n', sil, re.S | re.M)[0]
+i = live('search.wren'); find = i[i.index('class Hit {'):i.index('class SearchWindow')] + 'class S {\n  construct new(q) {\n    _input = Q.new(q)\n    _more = []\n    _small = []\n    _programs = Programs.names\n    _running = Programs.running\n    _apps = Programs.apps\n  }\n' + i[i.index('  // everything that fits, the best first'):i.index('  draw(view) {')] + '}\n'
+good &= go('SEARCH', r'''
+class Q {
+  construct new(t) { _t = t }
+  text { _t }
+}
+class Sum { static of(q) { null } }
+class Commands { static has(c) { c == "steam" || c == "discord" } }
+class Settings {
+  static all { [] }
+}
+class Search {
+  static fits(q, n) { q == "" ? 0 : (Text.lower(n).startsWith(Text.lower(q)) ? 0 : (Text.lower(n).contains(Text.lower(q)) ? 1 : -1)) }
+  static files(q, n) { [["/home/.steam/", 7, 0], ["/home/.discord/", 7, 0]] }
+}
+''' + find, r'''
+for (w in ["steam", "Steam", "dis", "discord", "fire"]) {
+  var h = S.new(w).find()
+  T.see("%(w): %(h[0].name), a %(h[0].note)", h[0].kind == "program" && h[0].name == { "steam": "Steam", "Steam": "Steam", "dis": "Discord", "discord": "Discord", "fire": "Firefox" }[w] && h.count {|x| x.name == "FIREFOX" || x.name == "STEAM" } == 0)
+}
+S.new("steam").find()[0].open()
+T.see("it opens", Did.take == "programs start \"steam\"")
+T.see("a game", S.new("small g").find()[0].note == "game in Steam")
+T.see("nothing typed: no list of games", S.new("").find().count {|x| x.name.startsWith("Game") } == 0)
+''')
+good &= go('TOP BAR', live('ui.wren').replace('import', '//'), r'''
+Grid.new_(465, 20)
+Interface.it.draw()
+var a = Grid.row(0)
+T.see("at the edges", a.startsWith(" sildenOS //") && a.trimEnd().count > 460)
+T.see("not in the middle", a[150...200].trim() == "")
+Setting.top = "centered"
+Interface.it.draw()
+a = Grid.row(0)
+T.see("in the middle", a[0...132].trim() == "" && a[133..-1].startsWith("sildenOS //") && a.trimEnd().codePoints.count <= 334 && a.contains("2027"))
+Grid.new_(160, 20)
+Interface.it.draw()
+T.see("a screen that is not wide stays as it was", Grid.row(0).startsWith(" sildenOS //"))
+''')
+print('ALL PASSED' if good else 'FAILED'); raise SystemExit(not good)

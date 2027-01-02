@@ -5,7 +5,9 @@
 - **Each screen has nine workspaces of its own.** Start+1 to 9 and Start+Ctrl+Alt+arrows change the screen with the keys; the other ones stay as they are. When a screen goes off its windows come to the one that stays, and they go back when it is there again.
 - **The names of microphones and outputs** really appear in Discord and other programs: in 2.29 the sound server could not read them.
 - **Start+E** opens FILES.
-- **Icons of Steam and Discord in the top bar** while they run, also when their window is closed, and of Firefox when it goes on without one. A click shows the window; the right button gives Open and Quit.
+- **Icons of Steam and Discord in the top bar** while they run, also when their window is closed, and of Firefox when it goes on without one. A click shows the window; the right button gives Open and Quit, and for Steam its library, friends, store, downloads and settings.
+- **PROGRAMS shows all programs on the PC**: Firefox, Steam, Discord, the games that Steam has here or on another drive, and programs for Linux in `/home/apps`, `/home/downloads` and `/home/.local/bin`. S looks for new ones, Enter starts one, U uninstalls it after asking whether you are sure. The search window (Start+Space) has them first, and SILDSCOPE calls them programs.
+- **The top bar in the middle** of a wide screen: SETTINGS, "Top bar", or `topbar centered`.
 - **Ctrl+Alt+Del** opens SILDSCOPE, as Ctrl+Shift+Esc does.
 - `neofetch` says in MB how much memory is in use.
 

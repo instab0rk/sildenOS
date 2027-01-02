@@ -171,7 +171,7 @@ class Sildscope {
     y = y + (room ? rows : 0) + 1
     var up = (Sys.ticks / 1000).floor
     var card = Sys.card                                  // null without one that says it
-    if (v.bottom - y >= 6) Screen.text(x, y, Color.sub, Text.cut("%(_list.count) running, %(_list.count {|p| p.kind == "program" || p.kind == "linux" }) of them programs   up %((up / 3600).floor):%(Text.two((up / 60).floor % 60)):%(Text.two(up % 60))" + (card == null ? "" : "   %(card[1])") + "   in the list, 100\% is one thread", w))
+    if (v.bottom - y >= 6) Screen.text(x, y, Color.sub, Text.cut("%(_list.count) running, %(_list.count {|p| p.kind == "program" }) of them programs   up %((up / 3600).floor):%(Text.two((up / 60).floor % 60)):%(Text.two(up % 60))" + (card == null ? "" : "   %(card[1])") + "   in the list, 100\% is one thread", w))
     if (v.bottom - y >= 6) y = y + 2
 
     // the table; history when there is room for it
@@ -196,7 +196,7 @@ class Sildscope {
         var on = Sildscope.who(p) == _id
         var back = on ? Color.node : Color.back
         if (on) Screen.fill(_r.x, ly, _r.w, 1, " ", Color.text, back)
-        var c = p.kind == "program" || p.kind == "linux" ? Color.hi : Color.text
+        var c = p.kind == "program" ? Color.hi : Color.text
         var end = Screen.text(x, ly, Color.sub, back, Text.right(p.id, 4) + " " + Color.ink(c) + Text.left(p.name, name) + " " + Color.ink(Color.sub) + Text.left(p.kind, 11) + Color.ink(p.cpu > 0 ? Sildscope.color(p.cpu) : Color.sub) + Text.right("%((p.cpu * 10).round / 10)", 5) + "\% " + Color.ink(Color.text) + Text.right(Sildscope.size(p.memory), 9) + " " + Text.right(Sildscope.time(p.time), 10)) + 2
         if (past > 0) {
           graph(end, ly, past, 1, _past[Sildscope.who(p)] || [], most, Color.ok, back)
@@ -223,7 +223,7 @@ class Sildscope {
   key(k) {
     if (_ask != null) {
       if (k.isMouse) return true
-      if (k.char == "y" || k.char == "Y") Sys.run("pkill " + (_ask.kind == "linux" ? _ask.name.split(" ")[0] : "%(_ask.id)"))      // Firefox, Steam and Discord share a number
+      if (k.char == "y" || k.char == "Y") Sys.run("pkill " + (_ask.id == 2 ? _ask.name.split(" ")[0] : "%(_ask.id)"))      // Firefox, Steam and Discord share a number
       _ask = null
       look()
       return true
@@ -240,15 +240,14 @@ class Sildscope {
     } else if (k.name == "delete" || (c != "" && "kK".contains(c))) {
       var p = chosen
       if (p == null) return true
-      if (p.kind == "program" || p.kind == "linux") {
+      if (p.kind == "program") {
         _ask = p
       } else {
         Sys.status(Color.text, p.kind == "background" ? "That is work that %(p.name) has given to another thread" : "%(p.name) is a part of sildenOS and stays")
       }
     } else if (k.name == "enter" || k.name == "doubleclick") {
       var p = chosen
-      if (p != null && p.kind == "program") Sys.run("programs open \"%(p.name)\"")
-      if (p != null && p.kind == "linux") Sys.goTab("WEB")
+      if (p != null && p.kind == "program") Sys.run(p.id == 2 ? "programs start \"%(p.name.split(" ")[0])\"" : "programs open \"%(p.name)\"")      // 2: Firefox, Steam and Discord
     } else if (c != "" && "cmtniCMTNI".contains(c)) {
       _sort = {"c": 0, "m": 1, "t": 2, "n": 3, "i": 4, "C": 0, "M": 1, "T": 2, "N": 3, "I": 4}[c]
       _top = 0

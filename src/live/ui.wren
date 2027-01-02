@@ -1,7 +1,7 @@
 // The sildenOS interface: top bar, with what sildenOS has to say in it, and LIVE_STATS. The first tab is the desktop: only terminals, as tiles.
 // The search window (Start+Space) comes on top of it: search.wren.
 // Save this file and the screen changes at once. If it stops with an error, the built-in one takes over.
-import "silden" for Screen, Sys, Color, Rect, Text, Tabs, Interface, Keys
+import "silden" for Screen, Sys, Color, Rect, Text, Tabs, Interface, Keys, Setting
 
 class UI {
   construct new() {}
@@ -17,7 +17,10 @@ class UI {
     // A click on a part opens its menu (menus.wren)
     Screen.fill(0, 0, cols, 1, " ", Color.text, Color.node)
     Screen.hotspot(0, 0, cols, 1, "bar")                 // what comes later lies on top
-    _end = cols + 2
+    // topbar centered: on a wide screen all of it stays within 200 columns in the middle
+    _left = cols > 200 && Fiber.new { Setting.get("topbar") }.try() == "centered" ? ((cols - 200) / 2).floor : 0
+    _right = cols - _left
+    _end = _right + 2
     part(1, Color.hi, "⏻", "power")
     part(1, Color.hi, "≡", "quick")
     var time = Sys.time.toString
@@ -69,10 +72,10 @@ class UI {
       for (i in 0..3) Screen.put(_end + name.count + 1 + i, 0, "▂▄▆▇"[i * 3], link[2] > i * 25 ? Color.ok : Color.line, Color.node)
     }
     var x = 0                                            // where the free part of the bar begins; 0: there is none
-    if (_end > 24 + Sys.user.count) {                    // a small screen has only room for the name
-      Screen.text(1, 0, Color.hi, Color.node, "sildenOS " + Color.ink(Color.sub) + "//" + Color.ink(Color.text) + " %(Sys.user)@sildenOS")
+    if (_end - _left > 24 + Sys.user.count) {                    // a small screen has only room for the name
+      Screen.text(_left + 1, 0, Color.hi, Color.node, "sildenOS " + Color.ink(Color.sub) + "//" + Color.ink(Color.text) + " %(Sys.user)@sildenOS")
       // the workspaces that are in use; a click goes there
-      x = 23 + Sys.user.count
+      x = _left + 23 + Sys.user.count
       for (i in 1..9) {
         var state = Sys.workspace(i)
         if (state > 0 && x < _end - 4) {
@@ -82,7 +85,7 @@ class UI {
         }
       }
     } else {
-      Screen.text(1, 0, Color.text, Color.node, Text.cut(Sys.user, (_end - 2).max(1)))
+      Screen.text(_left + 1, 0, Color.text, Color.node, Text.cut(Sys.user, (_end - 2).max(1)))
     }
 
     // what sildenOS has to say: between the workspaces and the rest. What is new and too long for that covers the name and the workspaces for some seconds
@@ -90,8 +93,8 @@ class UI {
     var age = Sys.statusAge
     var warns = Sys.statusColor == Color.bad || Sys.statusColor == Color.gw
     if (said != "" && said != "Ready" && age < (warns ? 60000 : 12000)) {
-      var from = x > 0 ? x + 1 : 1
-      if (_end - 4 - from < said.count && age < 8000) from = 1
+      var from = x > 0 ? x + 1 : _left + 1
+      if (_end - 4 - from < said.count && age < 8000) from = _left + 1
       var room = _end - 4 - from
       if (room > 7) {
         Screen.fill(from, 0, room, 1, " ", Color.text, Color.node)
@@ -108,7 +111,7 @@ class UI {
 
   // one part of the top bar, w wide, to the left of the one before
   part(w, color, text, name) {
-    if (_end < Screen.cols) Screen.put(_end - 2, 0, "│", Color.line, Color.node)
+    if (_end < _right) Screen.put(_end - 2, 0, "│", Color.line, Color.node)
     _end = _end - 3 - w
     Screen.text(_end, 0, color, Color.node, text)
     Screen.hotspot(_end - 1, 0, w + 2, 1, name)

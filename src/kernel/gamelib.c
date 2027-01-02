@@ -39,6 +39,11 @@ static void tell(const char *file, int make) {
     if ((o = games_list(t)) && strcmp(o, t) && !write_file(file, o, strlen(o))) klog("steam: the list of its libraries could not be written\n"); else if (!o) klog("steam: %s is not understood, and stays as it is\n", file); free(o); free(t);
 }
 int games_on(const char *drive) { nlib = looked_ = 0; look(drive, 3); return nlib; }      /* how many libraries */
+/* for the list of programs (apps.c): the folders with Steam's notes about its games, ours first. What Steam has is known once it has started; otherwise the drives are looked through, and nothing is given to Steam */
+int games_at(int i, char *dir, int n, int *away) {
+    if (!i) { *away = 0; snprintf(dir, n, "%s", STEAM "/steamapps"); if (!nlib) { Entry *e = 0; int k, m = list_dir("/drives", &e); char p[400]; looked_ = 0; for (k = 0; k < m; k++) if (e[k].dir && strcmp(e[k].name, "sildenOS")) { snprintf(p, sizeof p, "/drives/%s", e[k].name); look(p, 3); } if (m >= 0) free(e); } return 1; }
+    if (i > nlib) return 0; *away = 1; snprintf(dir, n, "%s", lib[i - 1].from); return 1;
+}
 /* before Steam starts: on the main core */
 void games_drives(void) {
     Entry *e = 0; int i, n; u64 t = ticks_ms(); char p[400]; nlib = looked_ = 0; lx_mounts(0, 0); n = list_dir("/drives", &e); for (i = 0; i < n; i++) if (e[i].dir && strcmp(e[i].name, "sildenOS")) { snprintf(p, sizeof p, "/drives/%s", e[i].name); look(p, 3); } if (n >= 0) free(e);

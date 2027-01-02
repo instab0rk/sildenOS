@@ -11,7 +11,7 @@ size_t wren_bytes(WrenVM *vm) { return vm->bytesAllocated; }                  /*
 int proc_list(Proc *p, int max) {
     int i, k_, n = 0, mods, used = 0, mb, job, lent = 0, serve = -1; u64 mem = 0, ms = 0, vms = 0, lms = 0; char who[24];
     cpu_usage(); if (max < 3) return 0; n = 1;
-    for (k_ = 0; k_ < 3; k_++) if ((mb = web_memory(k_))) { Proc *q = &p[n++]; memset(q, 0, sizeof *q); q->id = 2; strcpy(q->name, k_ == 2 ? "Discord" : k_ ? "Steam" : web_stands(0) ? "Firefox (rests)" : "Firefox"); strcpy(q->kind, "linux"); q->cpu = web_load(k_, &vms); q->ms = vms; lent += q->cpu; lms += vms; q->mem = (u64)mb << 20; mem += q->mem; }
+    for (k_ = 0; k_ < 3; k_++) if ((mb = web_memory(k_))) { Proc *q = &p[n++]; memset(q, 0, sizeof *q); q->id = 2; strcpy(q->name, k_ == 2 ? "Discord" : k_ ? "Steam" : web_stands(0) ? "Firefox (rests)" : "Firefox"); strcpy(q->kind, "program"); q->cpu = web_load(k_, &vms); q->ms = vms; lent += q->cpu; lms += vms; q->mem = (u64)mb << 20; mem += q->mem; }
     mods = wren_procs(p + n, max - n); for (i = n; i < n + mods; i++) used += p[i].cpu, ms += p[i].ms, mem += p[i].mem; n += mods;
     for (i = 0; i < smp_count() && n < max; i++) if ((job = smp_job(i)) >= 0 && !vm_task(job)) {
         Proc *q; u64 t; if (lx_serves(task_work(job))) {      /* one line for all of them, with what they need themselves: the programs' own time stands at the programs */
@@ -29,7 +29,7 @@ int c_plist(int c, char **v) {
     for (i = 0; i < n; i++) {
         Proc *q = &p[i]; char m[20], t[20]; u64 s = q->ms / 1000; int k; for (k = 0; want[k] && q->name[k]; k++); if (*want && strnicmp(q->name, want, strlen(want)) && stricmp(q->kind, want)) continue;
         if (q->mem >> 20) snprintf(m, 20, "%d MB", (int)(q->mem >> 20)); else snprintf(m, 20, "%d KB", (int)(q->mem >> 10)); snprintf(t, 20, "%d:%02d.%d", (int)(s / 60), (int)(s % 60), (int)(q->ms / 100 % 10));
-        printf(T_SUB "%4d  %s%-20.40s " T_TEXT "%-11s %s%3d.%d%%" T_TEXT " %9s %9s\n", q->id, !strcmp(q->kind, "program") || q->id == 2 ? T_HI : T_TEXT, q->name, q->kind, q->cpu > 500 ? T_BAD : T_TEXT, q->cpu / 10, q->cpu % 10, q->mem ? m : "", t); shown++;
+        printf(T_SUB "%4d  %s%-20.40s " T_TEXT "%-11s %s%3d.%d%%" T_TEXT " %9s %9s\n", q->id, !strcmp(q->kind, "program") ? T_HI : T_TEXT, q->name, q->kind, q->cpu > 500 ? T_BAD : T_TEXT, q->cpu / 10, q->cpu % 10, q->mem ? m : "", t); shown++;
     }
     free(p); if (!shown) printf("Nothing called %s is running.\n", want);
     printf(T_SUB "CPU: 100%% is one thread; there are %d. " T_HI "pkill" T_SUB " <name or ID> stops a program, " T_HI "sildscope" T_SUB " shows all this live." T_TEXT "\n", sys.cpus); return !shown;

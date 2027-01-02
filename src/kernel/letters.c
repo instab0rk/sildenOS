@@ -57,6 +57,8 @@ int c_letters(int c, char **v) {
     if (c < 2) { printf("The letters are " T_HI "%s" T_TEXT ".\nletters smooth | pixel | <font.ttf>   smooth ones, those of an old terminal, or a font of your own with letters of the same width\n", want); return 0; }
     if (!letters_use(v[1])) { printf(T_BAD "%s is not a font that sildenOS can use" T_TEXT " (TrueType, .ttf)\n", v[1]); return 1; } settings_save(); return 0;
 }
+int bar_mid;                                                       /* what stands in the top bar stays in the middle of a wide screen (ui.wren) */
+int c_topbar(int c, char **v) { if (c < 2 || (strcmp(v[1], "centered") && strcmp(v[1], "edges"))) { printf("topbar centered | edges   where the top bar of a wide screen has what stands in it. Now: %s\n", bar_mid ? "centered" : "edges"); return c > 1; } bar_mid = *v[1] == 'c'; settings_save(); invalidate(); redraw(); return 0; }
 int c_scanlines(int c, char **v) {
     if (c < 2 || (strcmp(v[1], "on") && strcmp(v[1], "off"))) { printf("scanlines on | off   the dark lines of an old screen. Now: %s\n", scan_wish ? "on" : "off"); return c > 1; } scan_wish = v[1][1] == 'n'; scan_use(); invalidate(); settings_save(); return 0;
 }
