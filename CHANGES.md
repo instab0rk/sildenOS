@@ -1,6 +1,8 @@
 # What is new
 
 ## 2.31
+- The network on the cable works again after a restart: the chip was set up before the firmware had started its own drivers.
+- sildenWEB no longer reads beyond a text when a script makes a drawing (SVG) without any. Found by feeding it damaged pages and scripts.
 - **The lights in the case**: LIGHTS (type it into the search, or `lights window`) sets colours and effects on the three ARGB headers and the plain one of Gigabyte boards, and can follow the colour of the theme. It asks newer strips and fans how many LEDs they have; for older ones, which cannot answer, you walk a white LED to the end once.
 - The small example program `hello` is called `hi` now: the command that shows the herring has the same name, so it could not be started any more.
 - **Cable and Wi-Fi at the same time**: `cable 10.0.0.1/24` gives this PC an address of its own on the network cable, for devices that hang on it without a router, while Wi-Fi goes on leading to the internet. ssh to them is open, nothing else, and they cannot connect to this PC.

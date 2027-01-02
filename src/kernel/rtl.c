@@ -59,6 +59,11 @@ static int rtl_alive(Nic *n) { return R.up && r32(0x40) != 0xffffffff; }
 static int rtl_link(Nic *n) { int s, l; if (!R.up) return 0; s = r16(0x6C); l = s != 0xffff && s & 2; if (l != R.was) { R.was = l; klog("rtl: %s\n", !l ? "no cable" : s & 0x400 ? "a cable, 2500 Mbit/s" : s & 16 ? "a cable, 1000 Mbit/s" : s & 8 ? "a cable, 100 Mbit/s" : "a cable, 10 Mbit/s"); } return l; }
 /* for the log, when the cable brought no address: does anything go out and come in? out: what the card still has to send; counters of the card itself would need more */
 void rtl_say(void) { int i, k = 0; if (!R.up) return; for (i = 0; i < NT; i++) if (R.tx[i].o1 & OWN) k++; klog("rtl: %u frames sent, %d of them still wait; %u received (%u IPv4, %u ARP, %u IPv6, %u others), %u broken; state %02x, %08x, %08x, cable %04x\n", R.nout, k, R.nin, R.ntype[0], R.ntype[1], R.ntype[2], R.ntype[3], R.nbad, r8(0x37), r32(0x40), r32(0x44), r16(0x6C)); }
+/* A lot goes out and nothing at all comes in: perhaps somebody else has had a hand in the chip. It is set up once more, three times at most until something comes. 1: done */
+int rtl_again(void) {
+    static u32 in, out; static u64 since; static int times; u64 t = ticks_ms(); if (!R.up) return 0; if (R.nin != in || !since) { in = R.nin; out = R.nout; since = t; times = 0; return 0; }
+    if (R.nout - out < 4 || t - since < 8000 || times > 2) return 0; times++; rtl_say(); { u64 a = 0; R.pci->Attributes(R.pci, 4, 0, &a); R.pci->Attributes(R.pci, 2, a & 0x600, 0); } klog("rtl: nothing comes in, so it is set up once more%s\n", start_() ? "" : ", but it does not come out of its reset"); out = R.nout; since = t; return 1;
+}
 /* before the PC starts anew or goes off: it must not write into memory any more */
 void rtl_halt(void) { if (!R.up) return; R.up = 0; w8(0x37, 0x10); }
 static int open_(EFI_HANDLE h, PCIIO *p, u32 id) {

@@ -240,9 +240,10 @@ static void alive_(u64 t) {
 }
 /* the cable, when it has an address of its own: is there one, and is somebody at the other end? */
 static void lan_tick(u64 t) {
-    static u64 last, polled; int w, up, device_off(const char *); Nic *rtl_nic(int *wait); if (!lan_wanted()) return; if (lan.nic && !net.nic && t - polled >= (lxnet_busy() ? 1 : 10)) polled = t, net_poll(); if (t - last < 500) return; last = t;
+    static u64 last, polled; int w, up, device_off(const char *); Nic *rtl_nic(int *wait); if (!lan_wanted() || !scanned) return;      /* not before nic_connect(): the firmware's drivers start there, and would take the chip away again that we have just set up */
+    if (lan.nic && !net.nic && t - polled >= (lxnet_busy() ? 1 : 10)) polled = t, net_poll(); if (t - last < 500) return; last = t;
     if (!lan.nic) { if (device_off("cable") || !(lan.nic = rtl_nic(&w))) return; memcpy(lan.mac, lan.nic->mac, 6); klog("cable: its own network, %d.%d.%d.%d\n", IP4(lan.ip)); if (net.nic && !is_wifi() && !memcmp(net.nic->mac, lan.mac, 6)) { net.nic = 0; net.state = 0; net.ip = 0; next_scan = 0; } }
-    up = lan.nic->alive(lan.nic) && lan.nic->link(lan.nic); if (up != lan.up) { int i; lan.up = 1; for (i = 0; i < NARP; i++) if (arp[i].ip && net_lan(arp[i].ip)) arp[i].ip = 0; if ((lan.up = up)) { int was = via; via = 1; arp_send(1, bcast, lan.ip, 0); via = was; } klog("cable: %s\n", up ? "connected" : "nothing at the other end"); }      /* with the question for our own address: has anybody else got it? */
+    up = lan.nic->alive(lan.nic) && lan.nic->link(lan.nic); if (up != lan.up) { int i; lan.up = 1; for (i = 0; i < NARP; i++) if (arp[i].ip && net_lan(arp[i].ip)) arp[i].ip = 0; if ((lan.up = up)) { int was = via; via = 1; arp_send(1, bcast, lan.ip, 0); via = was; } klog("cable: %s\n", up ? "connected" : "nothing at the other end"); } { int rtl_again(void); if (up && rtl_again()) { int was = via; via = 1; arp_send(1, bcast, lan.ip, 0); via = was; } }      /* with the question for our own address: has anybody else got it? */
 }
 /* cable: the network on the cable. cable 10.0.0.1/24, cable off */
 int c_cable(int c, char **v) {
