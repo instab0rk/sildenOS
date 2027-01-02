@@ -155,7 +155,9 @@ static void rest_tick(void) {
 static void close_(void) { again = 0; if (!web_on() || bye) return; wake(); bye = ticks_ms(); linux_quit(); set_status(C_TEXT, "%s is being closed", NAME); }
 size_t strcspn_(const char *s, const char *of);
 /* something for Steam: a game to start, a page to show. Steam is started first when it does not run */
-void steam_play(const char *what) { char m[120]; int w; if (!web_on_(STEAM_)) run_command("steam"); else go_tab("STEAM"); if (!web_on_(STEAM_) || !steam_direct) return; w = web_seat(STEAM_); snprintf(m, sizeof m, "open %s\n", what); web_say(m); web_seat(w); set_status(C_TEXT, "Steam is told. It can take a moment"); redraw(); }
+/* these have a window of their own, so Steam's main one stays as it is */
+static int apart_(const char *what) { return !strcmp(what, "steam://open/friends") || !strcmp(what, "steam://open/settings") || !strncmp(what, "steam://rungameid/", 18); }
+void steam_play(const char *what) { char m[120]; int w; if (!web_on_(STEAM_)) run_command("steam"); else if (!apart_(what)) go_tab("STEAM"); if (!web_on_(STEAM_) || !steam_direct) return; w = web_seat(STEAM_); snprintf(m, sizeof m, "open %s\n", what); web_say(m); web_seat(w); set_status(C_TEXT, "Steam is told. It can take a moment"); redraw(); }
 /* uninstalls Firefox: the program, and its profile with bookmarks and passwords */
 int firefox_remove(void) { int w = web_seat(WEB_), on = web_on(), ok; if (on) { web_seat(w); printf("Close Firefox first: " T_HI "browser close" T_TEXT "\n"); return 1; } printf("One moment ...\n"); redraw(); ok = remove_path("/home/.firefox"); version[0] = 0; web_seat(w); printf(ok ? "Firefox is removed. " T_HI "browser install" T_TEXT " fetches it again.\n" : T_BAD "That did not work." T_TEXT "\n"); fs_stat(); return !ok; }
 /* ---- the icons in the top bar. k: 0 Firefox, 1 Steam, 2 Discord. 0: it does not run, 1: it does, but has no window to be seen, 2: it has one */

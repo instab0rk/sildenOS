@@ -21,6 +21,6 @@ def one(i):
     return i, n, bad, '\n'.join([l for l in e.split('\n') if 'rror' in l or '#' in l][:7])
 bad = 0
 with cf.ThreadPoolExecutor(os.cpu_count()) as ex:
-    for i, n, b, e in ex.map(one, range(rounds)):
+    for i, n, b, e in ex.map(one, range(int(os.environ.get('SEED', 0)), int(os.environ.get('SEED', 0)) + rounds)):
         if b: bad += 1; print('FAIL', i, n, b, e) if bad < 8 else 0
 print(f'{rounds} broken pages, {bad} crashes'); sys.exit(bad > 0)

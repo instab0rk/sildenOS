@@ -3,6 +3,8 @@
 #include "../../src/kernel/stdfs.c"
 #include <unistd.h>
 #include <fcntl.h>
+/* reading ahead and the work of several threads: not here */
+int ssd_begin(EFI_BLK *b, u64 lba, u64 n, void *p) { return 0; } int ssd_end(void) { return 0; } int parallel_free(void) { return 0; } void parallel(void (*f)(void *, int), void *a, int n) { int i; for (i = 0; i < n; i++) f(a, i); }
 static int fd; static u64 size; static void committed(u64 g) {}
 static EFI_STATUS d_read(void *t, u32 m, u64 l, u64 n, void *p) { return pread(fd, p, n, l * 512) == (long)n ? 0 : E_(7); } static EFI_STATUS d_no(void *t, u32 m, u64 l, u64 n, void *p) { return E_(8); } static EFI_STATUS d_flush(void *t) { return 0; }
 static BLK_MEDIA med; static EFI_BLK blk = { 1, &med, 0, d_read, d_no, d_flush }; static void w16_(u16 *o, const char *s) { while (*s) { int c = (u8)*s++; if (c >= 0xE0) c = (c & 15) << 12 | (s[0] & 63) << 6 | (s[1] & 63), s += 2; else if (c >= 0xC0) c = (c & 31) << 6 | (*s++ & 63); *o++ = c == '/' ? '\\' : c; } *o = 0; }

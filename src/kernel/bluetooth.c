@@ -359,7 +359,7 @@ static int start_(void) {
     cmd1(0x0C56, 1); cmd1(0x0C45, 2); b[0] = 0x0C; b[1] = 1; b[2] = 0; cmd(0x0C24, b, 3); memset(b, 0, 248); strcpy((char *)b, "sildenOS"); cmd(0x0C13, b, 248); w16(b, 5); cmd(0x080F, b, 2); cmd1(0x0C1A, bonds() ? 2 : 0); up = 1; bt_call(2); { const char *at; int h = fib_held(&at); klog("bluetooth: on after %d ms, data %d x %d, low energy %d x %d; nothing else was held up for longer than %d ms (%s)\n", (int)(ticks_ms() - t), len_, room, lelen, leroom, h, at); } return 1;
 bad: strcpy(why, "the chip does not say what it can do"); btusb_close(); return 0;
 }
-static void stop_(void) { int i; for (i = 0; i < CONS; i++) if (con[i].on) gone(&con[i], 0x16); if (up) { cmd(0x0C03, 0, 0); btusb_close(); } up = scanning_ = 0; }
+static void stop_(void) { int i; for (i = 0; i < CONS; i++) if (con[i].on) gone(&con[i], 0x16); if (up) { cmd(0x0C03, 0, 0); btusb_close(); } up = scanning_ = 0; for (i = 0; i < CONS; i++) if (con[i].on) gone(&con[i], 0x16); }      /* twice: one may have come while the chip was being told to stop */
 static int call_(Bond *b); static void bt_call(int n);
 static Bond *place(const u8 *a, int le) { int i; Bond *b = bond_of(a, le); if (b) return b; for (i = 0; i < BONDS && bond[i].have; i++); return i < BONDS ? &bond[i] : 0; }
 static int le_join(const u8 *a, int at, int ms) { u8 b[25]; int s; memset(b, 0, 25); w16(b, 96); w16(b + 2, 96); b[5] = (u8)at; memcpy(b + 6, a, 6); w16(b + 13, 6); w16(b + 15, 12); w16(b + 19, 400); auth_done = 0; con_st = 0x3E; scan(0); if ((s = cmd(0x200D, b, 25))) { con_st = s; return 0; } WAIT(auth_done & 1, ms) if (!(auth_done & 1)) { cmd(0x200E, 0, 0); WAIT(auth_done & 1, 2000) if (con_a(a, 1)) return 1; con_st = 4; return 0; } return !con_st; }

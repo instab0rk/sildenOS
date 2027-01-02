@@ -1,6 +1,8 @@
 # What is new
 
 ## 2.32
+- Friends and Settings in the menu of Steam's icon, and a game started from PROGRAMS, no longer bring Steam's main window along.
+- Bluetooth: a device that connects at the very moment of switching off no longer counts as connected afterwards.
 - **`kbflash`** puts a new firmware into a GMMK Pro keyboard (first version), without another PC: it saves the old one first, takes only files for that keyboard, and compares everything afterwards. Not tried on a real one yet.
 - Prepared: a GMMK Pro with QMK firmware that has VIA switched on gets the main colour of the case lights, all over the keyboard. Not tried on a real one yet.
 - Programs made for Linux see how busy the PC is: `top` and the like work, and `/proc/sildenos/load` says it in plain words, with memory, temperatures and the graphics card.

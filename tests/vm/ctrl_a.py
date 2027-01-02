@@ -12,7 +12,7 @@ def lit(n):                                                        # cells with 
 b = lit('ca_0'); v.type('echo first words'); v.key('ctrl', 'a'); time.sleep(.4); n = lit('ca_1') - b; assert 14 <= n <= 17, n; ok('the typed line is highlighted, the prompt is not')
 v.type('echo new'); r = lines(); assert 'new' in r and not any('first' in l for l in r), r; ok('what is typed takes its place')
 v.type('echo gone'); v.key('ctrl', 'a'); v.key('backspace'); v.type('echo kept'); r = lines(); assert 'kept' in r, r; ok('Backspace deletes it')
-v.type('echo copied'); v.key('ctrl', 'a'); v.key('ctrl', 'c'); v.type(' and '); v.key('ctrl', 'v'); r = lines(); assert 'copied and echo copied' in r, r; ok('Ctrl+C copies it, and it stays')
+v.type('echo copied'); v.key('ctrl', 'a'); v.key('ctrl', 'c'); v.key('end'); v.type(' and '); v.key('ctrl', 'v'); r = lines(); assert 'copied and echo copied' in r, r; ok('Ctrl+C copies it, and it stays')
 v.type('echo cut'); v.key('ctrl', 'a'); v.key('ctrl', 'x'); v.type('echo '); v.key('ctrl', 'v'); r = lines(); assert 'echo cut' in r, r; ok('Ctrl+X cuts it')
 v.type('echo over'); v.key('ctrl', 'a'); v.key('ctrl', 'v'); r = lines(); assert 'cut' in r, r; ok('Ctrl+V takes its place')
 v.type('echo undo'); v.key('ctrl', 'a'); v.type('x'); v.key('ctrl', 'z'); r = lines(); assert 'undo' in r, r; ok('Ctrl+Z brings it back')

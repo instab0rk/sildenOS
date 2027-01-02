@@ -199,7 +199,7 @@ static void fx_tick(void) {
     { u64 *since = &NOW.since; if (!nmore || job[x].state != J_RUNS) *since = 0; else if (!*since) *since = ticks_ms(); else if ((i64)(ticks_ms() - *since) > 5000) klog("firefox: an address waits for the one before\n"), job_say(x), *since = ticks_ms() + 60000; }
     if (nmore && !AT && !asked_off && !installing_ && DESK->windows && job[j].state == J_RUNS && (job[x].state == J_FREE || job[x].state == J_DONE)) { start_(x, "exec /home/.firefox/app/firefox --profile /home/.firefox/profile --new-tab \"$1\"", more_[0], linux_view()); memmove(more_, more_ + 1, sizeof more_ - sizeof *more_); nmore--; }
     if (nmore && AT == 1 && !asked_off && !installing_ && !DESK->windows && job[j].state == J_RUNS && (job[x].state == J_FREE || job[x].state == J_DONE)) start_(x, DSHOW, 0, 0), nmore = 0;
-    if (nmore && AT == 2 && !asked_off && !installing_ && DESK->windows && job[j].state == J_RUNS && (job[x].state == J_FREE || job[x].state == J_DONE)) { start_(x, SPLAY, more_[0], 0); memmove(more_, more_ + 1, sizeof more_ - sizeof *more_); nmore--; }
+    if (nmore && AT == 2 && !asked_off && !installing_ && (DESK->windows || DESK->drawn != drawn0) && job[j].state == J_RUNS && (job[x].state == J_FREE || job[x].state == J_DONE)) { start_(x, SPLAY, more_[0], 0); memmove(more_, more_ + 1, sizeof more_ - sizeof *more_); nmore--; }
     if (off_at && ticks_ms() - off_at > (AT == 2 ? 20000 : 8000) && !off_kill) off_kill = ticks_ms(), job[j].sig = 99, lx_wake();
     if (!job_over(j)) return; lines(j);
     if (installing_ && job[j].code == 0 && !off_at) { installing_ = 0; job[j].state = J_FREE; if (run_()) { first_[0] = 0; return; } j = APP.job; }
