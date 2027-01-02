@@ -998,7 +998,7 @@ At the start 24 places are read in both ways and compared. Only then is it used,
 | Command | |
 |---|---|
 | `disk` | which drives are asked directly, how much came that way, and how long the slowest took |
-| `disk test` | writes and reads 64 MB, both ways, in free room that STDfs lends for it; no file is there |
+| `disk test` | writes and reads 64 MB, both ways, in free room that STDfs lends for it; no file is there. Everything waits about two seconds for it. A small one (12 MB) runs by itself 25 seconds after the first start of a version, or with other drives |
 | `disk own read` | reading directly, writing through the firmware. That is so at first |
 | `disk own all` | writing directly too |
 | `disk own off` | everything through the firmware. Each of the three counts from the next start on |
