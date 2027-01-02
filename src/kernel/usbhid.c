@@ -9,7 +9,7 @@
 #define G_USBIO {0x2B2F68D6,0x0CD2,0x44cf,{0x8E,0x8B,0xBB,0xA2,0x0B,0x1B,0x5B,0x75}}
 typedef struct { int id, off, size, sign; } Bits; typedef struct { int id, off, size, count, var, lo, n; u32 use[12]; } Run;      /* Run: keys in a report: one bit for each, or numbers of those that are down */
 enum { KEYS = 1, MOUSE, SPY = 4 }; typedef struct { EFI_HANDLE h; Io *u; int kind, ep, ifn, ids, vid, pid, off; volatile int broken; volatile u32 n; u8 was[8]; Bits x, y, wheel, btn[5]; int lit, led; char name[40]; Run run[16]; int nrun; struct { int id; u8 b[8]; } part[4]; u8 media[4]; int proto; volatile int own, ign; volatile u64 mod_at; int told; u8 big[256]; int boot, typed; u64 dev; int most, errs; u32 st; u64 ask_at, born; u64 key_at, took; int asks, bad, diff; u8 said[72]; } Hid;      /* proto: which reports it says it sends, 0 the simple ones, 1 its own, -1 no answer. big: how long each of its own is, in bytes. kind: keys, movements, or both in one part. boot: it knows the simple report. typed: somebody typed on it. dev: the same for all parts of one device */ enum { MOST = ON_USB, AIR = ON_AIR };      /* the last AIR ones are on Bluetooth */
-static Hid hid[MOST + AIR]; static int off_, repeat_, held; static u64 repeat_at; static EFI_EVENT rep; extern int kbd_caps;
+static u32 short_, taps_; static u64 down_at_; static Hid hid[MOST + AIR]; static int off_, repeat_, held; static u64 repeat_at; static EFI_EVENT rep; extern int kbd_caps;
 void kbd_feed(int b); int kbd_ready(void); void mouse_input(int dx, int dy, int wheel, int b);
 int usb_ctl(Io *u, int type, int req, int val, int idx, void *d, int len) { Req r; u32 st = 0; r.Type = type; r.Req = req; r.Value = val; r.Index = idx; r.Len = len; return !EFI_ERR(u->Control(u, &r, !len ? 2 : type & 0x80 ? 0 : 1, 300, d, len, &st)); }
 #define ctl usb_ctl
@@ -30,12 +30,15 @@ static void keys(Hid *d, const u8 *in) {
     int i, j; u8 r[8]; if (in[2] == 1) return;                               /* too many at once: it does not know which */
     memcpy(r, in, 8); d->ign &= r[0]; r[0] &= ~d->ign; if (r[0] != d->was[0]) d->mod_at = ticks_ms(), d->told = 0; for (i = 2; i < 8; i++) if (r[i] > 3 && !memchr(d->was + 2, r[i], 6)) { if (r[i] < 0x39) d->typed = 1; others(d); break; }
     for (i = 0; i < 8; i++) if ((d->was[0] ^ r[0]) >> i & 1 && !twin(d, i, 0)) send(mods[i], !(r[0] >> i & 1));
-    for (i = 2; i < 8; i++) { for (j = 2; j < 8 && r[j] != d->was[i]; j++); if (d->was[i] > 3 && j == 8 && !twin(d, -1, d->was[i])) { send(code_of(d->was[i]), 1); if (held == d->was[i]) held = 0; } }
-    for (i = 2; i < 8; i++) { for (j = 2; j < 8 && d->was[j] != r[i]; j++); if (r[i] > 3 && j == 8 && !twin(d, -1, r[i])) { send(code_of(r[i]), 0); held = r[i]; repeat_at = ticks_ms() + 280; } }
+    for (i = 2; i < 8; i++) { for (j = 2; j < 8 && r[j] != d->was[i]; j++); if (d->was[i] > 3 && j == 8 && !twin(d, -1, d->was[i])) { send(code_of(d->was[i]), 1); taps_++; if (ticks_ms() - down_at_ < 30) short_++; if (held == d->was[i]) held = 0; } }
+    for (i = 2; i < 8; i++) { for (j = 2; j < 8 && d->was[j] != r[i]; j++); if (r[i] > 3 && j == 8 && !twin(d, -1, r[i])) { send(code_of(r[i]), 0); held = r[i]; down_at_ = ticks_ms(); repeat_at = ticks_ms() + 280; } }
     memcpy(d->was, r, 8);
 }
 /* a key that is held comes again; USB keyboards leave that to us */
-static void again(EFI_EVENT e, void *ctx) { int c; if (!held || ticks_ms() < repeat_at) return; repeat_at = ticks_ms() + 33; c = code_of(held); if (c && c != 0x3A && c != 0x45 && c != 0xB7) send(c, 0); }
+static u64 beat_, gap_; static u32 gaps_;
+/* does the firmware get to ask the keyboard often enough? It does so by the same clock as this one, every 10 ms. And how many keys were down for less than 30 ms: such a tap is the first thing that gets lost */
+void usb_beat(char *o, int n) { snprintf(o, n, "the clock that the keyboard is asked by stood still for %d ms at most, %u times more than 40 ms; %u keys, %u of them down for less than 30 ms", (int)gap_, gaps_, taps_, short_); gap_ = 0; gaps_ = taps_ = short_ = 0; }
+static void again(EFI_EVENT e, void *ctx) { int c; u64 t = ticks_ms(); if (beat_ && t - beat_ > gap_) gap_ = t - beat_; if (beat_ && t - beat_ > 40) gaps_++; beat_ = t; if (!held || ticks_ms() < repeat_at) return; repeat_at = ticks_ms() + 33; c = code_of(held); if (c && c != 0x3A && c != 0x45 && c != 0xB7) send(c, 0); }
 
 /* ---- mice: where in the report the movement is (HID 1.11, 6.2.2) ---- */
 static int value(const Bits *f, const u8 *r, int n) { int i, v = 0; for (i = 0; i < f->size && i < 32; i++) { int b = f->off + i; if (b >> 3 >= n) return 0; v |= (r[b >> 3] >> (b & 7) & 1) << i; } if (f->sign && f->size && f->size < 32 && v >> (f->size - 1) & 1) v -= 1 << f->size; return v; }

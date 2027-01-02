@@ -48,6 +48,8 @@ static int vec_move(u64 at, u8 *own, u64 n, int out) { int i; for (i = 0; i < vv
 static int un(File *f) { return SK(f)->dom != 2 || SK(f)->loc; } static int from_pid;
 int sk_has(File *f) { Sock *s = SK(f); if (un(f)) return s->in ? s->type == 1 ? s->in->n : s->in->first ? s->in->first->n : 0 : 0; return s->net ? (int)(s->net->rw - s->net->rr) : 0; }
 u32 sk_stamp(File *f) { Sock *s = SK(f); if (s->st == S_LISTEN) return s->nwait; if (s->dom == 16) return s->in->moved; if (un(f)) return s->in ? s->in->moved + s->out->moved : 0; return s->net ? s->net->rw + s->net->tr + s->net->st : 0; }
+/* where that stands: one or two places, 0: with the network of the main core */
+void sk_places(File *f, u32 **a, u32 **b) { Sock *s = SK(f); *a = *b = 0; if (s->dom == 16) *a = &s->in->at; else if (un(f)) { if (s->st == S_LISTEN || !s->in) *a = &f->at; else *a = &s->in->at, *b = &s->out->at; } }
 extern u32 lx_net_at(void); u32 sk_at(File *f) { Sock *s = SK(f); if (s->dom == 16) return s->in->at; if (un(f)) return s->st == S_LISTEN || !s->in ? f->at : (i32)(s->in->at - s->out->at) > 0 ? s->in->at : s->out->at; return lx_net_at(); }
 int sk_ready(File *f) {
     Sock *s = SK(f); int r = 0; if (s->st == S_LISTEN) return s->nwait ? 1 : 0; if (s->dom == 16) return s->in->first ? 5 : 4; if (un(f)) { if (!s->in) return s->type == 2 ? 4 : 4 | 16; if (s->in->first || !s->in->writers || s->shut_r) r |= 1; if (!full(s->out, 4096)) r |= 4; if (!s->in->writers) r |= 16; if (!s->out->readers) r |= 4 | (s->in->writers ? 8 : 0); return r; }
@@ -215,7 +217,7 @@ static void sk_chores_(u64 now, u64 *next) {
         if (now >= beat[d]) { u64 per = (u64)(f->every > 0 ? f->every : 16667) * 1000; beat[d] = now - beat[d] < per ? beat[d] + per : now + per; if (wl_tick()) { if (!d && !fm_ask) fm_ask = now_ns(); wl_pump(); wl_use(d); seen = lx_gen(); } } if (f->windows != wl_windows()) f->windows = wl_windows(), lx_work++; if (f->windows && (!*next || beat[d] < *next)) *next = beat[d];
         if (strcmp(t = wl_title(), f->title)) { while (xchg_(&fox_lock, 1)) pause_(); snprintf(f->title, sizeof f->title, "%s", t); f->titles++; xchg_(&fox_lock, 0); lx_work++; }
         for (i = 0; i < WL_VIEWS; i++) if (strcmp(wl_views[d][i].title, f->names[i])) { while (xchg_(&fox_lock, 1)) pause_(); snprintf(f->names[i], 80, "%s", wl_views[d][i].title); f->titles++; xchg_(&fox_lock, 0); lx_work++; }
-        if (f->held != wl_held()) { f->held = wl_held(); if (d) klog("programs: desk %d: the pointer is %s\n", d, f->held == 1 ? "held by a program, which hears how far the hand goes" : f->held ? "kept in a window" : "free again"); lx_work++; }
+        if (f->held != wl_held()) { f->held = wl_held(); if (d) klog("programs: desk %d: the pointer is %s%s\n", d, (f->held & 3) == 1 ? "held by a program, which hears how far the hand goes" : f->held & 3 ? "kept in a window" : "free", f->held & 4 ? ", and hidden" : ""); lx_work++; }
         for (i = 0; i < WL_VIEWS; i++) if (f->games[i] != wl_views[d][i].game) f->games[i] = wl_views[d][i].game, lx_work++;
         show(); if (wl_news(&y0, &y1)) { while (xchg_(&fox_lock, 1)) pause_(); if (f->y0 >= f->y1) f->y0 = y0, f->y1 = y1; else { if (y0 < f->y0) f->y0 = y0; if (y1 > f->y1) f->y1 = y1; } f->drawn++; if (!d) fm_news(); xchg_(&fox_lock, 0); lx_work++; }
     }
