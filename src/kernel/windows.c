@@ -12,6 +12,14 @@ static void num(WrenVM *vm, double d) { wrenSetSlotDouble(vm, 1, d); wrenInsertI
 static void str(WrenVM *vm, const char *s) { wrenSetSlotString(vm, 1, s ? s : ""); wrenInsertInList(vm, 0, -1, 1); }
 static void yes(WrenVM *vm, int b) { wrenSetSlotBool(vm, 1, b != 0); wrenInsertInList(vm, 0, -1, 1); }
 
+/* ---- the lights in the case ---- */
+int rgb_state(char *o, int n), rgb_zone(int i, const char **name, const char **effect, u32 *color, int *speed, int *bright, int *count, int *by, int *parts), rgb_theme(void), rgb_walk(int *at);
+static void l_state(WrenVM *vm) { char b[120]; int s = rgb_state(b, sizeof b); list(vm); num(vm, s); str(vm, b); } static void l_theme(WrenVM *vm) { wrenSetSlotBool(vm, 0, rgb_theme()); } static void l_walk(WrenVM *vm) { int at, k = rgb_walk(&at); list(vm); num(vm, k < 0 ? 0 : k); num(vm, at); }
+static void l_zones(WrenVM *vm) {
+    const char *n, *e; u32 c; int i, k, v[4], by, p[15]; char h[8]; wrenEnsureSlots(vm, 4); wrenSetSlotNewList(vm, 0);
+    for (i = 0; rgb_zone(i, &n, &e, &c, &v[0], &v[1], &v[2], &by, p); i++) { wrenSetSlotNewList(vm, 1); snprintf(h, sizeof h, "%06x", c); wrenSetSlotString(vm, 2, n); wrenInsertInList(vm, 1, -1, 2); wrenSetSlotString(vm, 2, e); wrenInsertInList(vm, 1, -1, 2); wrenSetSlotString(vm, 2, h); wrenInsertInList(vm, 1, -1, 2); v[3] = by; for (k = 0; k < 4; k++) wrenSetSlotDouble(vm, 2, v[k]), wrenInsertInList(vm, 1, -1, 2); wrenSetSlotNewList(vm, 2); for (k = 0; k < 15 && p[k]; k++) wrenSetSlotDouble(vm, 3, p[k]), wrenInsertInList(vm, 2, -1, 3); wrenInsertInList(vm, 1, -1, 2); wrenInsertInList(vm, 0, -1, 1); }
+}
+
 /* ---- which window ---- */
 int tray_on;                                                        /* 3 the frame of a screenshot (shot.c), 4 a window from Wren */
 static struct { char name[16]; void *ref; int again; } win[24]; static int nwin, cur, fresh, part_; static char arg_[80], shut[16]; static u64 opened, drawn;
@@ -174,6 +182,6 @@ static const struct { const char *cls, *sig; Fn fn; } binds[] = {
     { "Notes", "list", n_list }, { "Notes", "seen()", n_seen }, { "Notes", "open(_)", n_open }, { "Notes", "send(_,_,_,_)", n_send },
     { "Search", "look()", q_look }, { "Search", "busy", q_busy }, { "Search", "fits(_,_)", q_fits }, { "Search", "files(_,_)", q_files },
     { "Bluetooth", "state_", b_state }, { "Bluetooth", "paired", b_paired }, { "Bluetooth", "near", b_near }, { "Bluetooth", "do(_,_)", b_do },
-    { "Screens", "at(_)", m_at }, { "Screens", "state_", m_state }, { "Screens", "show(_)", m_set }, { "Screens", "place(_,_,_)", m_place }, { "Screens", "push(_,_)", m_push }, { "Screens", "main(_)", m_main }, { "Screens", "save()", m_save }, { "Screens", "turn(_)", m_turn }, { "Screens", "turned(_)", m_turned }, { "Screens", "swap()", m_swap },
+    { "Sys", "lightsState", l_state }, { "Sys", "lights", l_zones }, { "Sys", "lightsTheme", l_theme }, { "Sys", "lightsWalk", l_walk }, { "Screens", "at(_)", m_at }, { "Screens", "state_", m_state }, { "Screens", "show(_)", m_set }, { "Screens", "place(_,_,_)", m_place }, { "Screens", "push(_,_)", m_push }, { "Screens", "main(_)", m_main }, { "Screens", "save()", m_save }, { "Screens", "turn(_)", m_turn }, { "Screens", "turned(_)", m_turned }, { "Screens", "swap()", m_swap },
     { "Screens", "modes", m_modes }, { "Screens", "resolution(_,_)", m_mode }, { "Screens", "keepResolution()", m_keep }, { 0, 0, 0 } };
 int windows_api(WrenVM *vm, const char *cls, const char *sig, Fn *out) { int i; for (i = 0; binds[i].cls; i++) if (!strcmp(binds[i].cls, cls) && !strcmp(binds[i].sig, sig)) { *out = binds[i].fn; return 1; } return 0; }

@@ -20,7 +20,7 @@ Without Firefox `tools/linux-image.sh` is not needed; with it, it comes before `
 | Folder | What is in it |
 |---|---|
 | `src` | the system itself, which is `/src` on the PC: `kernel`, `boot`, `lib`, `web` (the page engine), `live` (the interface, changed while it runs), `config`, `lang` (Python, JavaScript, Lua); `vendor` is what comes from others |
-| `programs` | the programs, `/home/programs` on the PC: a folder for each, and `built-in` for the small ones (`matrix`, `clock`, `plasma`, `hello`, `snake`, `life`, `stars`) |
+| `programs` | the programs, `/home/programs` on the PC: a folder for each, and `built-in` for the small ones (`matrix`, `clock`, `plasma`, `hi`, `snake`, `life`, `stars`) |
 | `assets` | fonts and Wi-Fi firmware |
 | `linux` | the programs and libraries that Firefox needs, and the small Linux for the virtual machine |
 | `tests` | `host` runs on your computer, `vm` in a virtual PC; `data` is used by both |
@@ -57,7 +57,7 @@ copy. The menu is `src/kernel/setup.c`.
 |---|---|
 | `/src/live/*.wren` | run at once: commands, tabs, the whole interface (`ui.wren`), files, browser |
 | `/src/live/*.c` | compiled and applied at once (C still works) |
-| `/home/programs/built-in/*` | the same, for the small programs: `hello.wren`, `matrix.wren`, `clock.wren`, `plasma.c` (the example in C). They are not part of the snapshots |
+| `/home/programs/built-in/*` | the same, for the small programs: `hi.wren`, `matrix.wren`, `clock.wren`, `plasma.c` (the example in C). They are not part of the snapshots |
 | `/src/config/themes.wren` | themes reload at once (also: `E` in SETTINGS, in the SYSTEM tab, which is always the last one) |
 | `/src/kernel`, `/src/lib`, `/src/vendor/tcc` | saved; `build` rebuilds the kernel, `reboot` starts it |
 
@@ -133,7 +133,7 @@ Finding does not care about capital letters, unless there is one in what you loo
 
 Programs, the interface and the themes are written in [Wren](https://wren.io), a small class-based language.
 Everything the system offers is in `/src/kernel/silden.wren` (Screen, Term, File, Web, Page, Html, Commands, Tabs,
-Interface, Session, Themes). The smallest program is `/home/programs/built-in/hello.wren`; `run file.wren` runs one once,
+Interface, Session, Themes). The smallest program is `/home/programs/built-in/hi.wren`; `run file.wren` runs one once,
 `modules` lists what is loaded. Every file runs in its own Wren VM: an error or Ctrl+C stops that file only.
 Wren wants one definition per line inside a class and a line break after `{` when a block has several statements.
 
@@ -511,6 +511,14 @@ draws a page into a picture, to compare with another browser.
 - Any key at the splash screen goes to the desktop without waiting. `S` at the very first screen is safe mode.
 - `mouse` says where the last click went, and how much of the pointer's messages Linux has taken.
 
+## The lights in the case
+
+`lights window`, or LIGHTS in the search: colours and effects for what hangs on the headers of a Gigabyte board whose lights are driven by ITE's chip on USB (048d:5711, 5702 or 8297, "RGB Fusion 2"): three for strips and fans whose LEDs have a colour each, one for strips of one colour. The chip does the effects by itself. `lights theme on` gives
+them the colour of sildenOS' theme, also when that changes. In the terminal: `lights`, `lights all static ff8800`, `lights 1 wave`, `lights all off`.
+
+**How many LEDs there are** nobody has to guess. `lights scan` (A in the window) lets the chip ask each header; strips and fans of the newer kind ("ARGB Gen2") answer one by one with their number. The older kind cannot answer, since its wire leads only one way, whatever program one uses. For those, M in the window walks a white LED along: when it stands
+on the last one, Enter. That is kept in `/system/lights.cfg`, and set again at each start. Nothing is sent to the chip before you have used it, and nothing is ever written into its own memory. Lights of memory and graphics cards are not reached yet. `src/kernel/rgb.c`, `src/live/lights.wren`; test: `tests/host/rgb_test.sh`.
+
 ## Programs (F6) and NETWORK_TOOL
 
 Every folder in `/home/programs` with a `main.wren` is a program, or with a `main.py`, `main.js`, `main.lua` or `main.c`: these run in the terminal until they end ("Programs in your language"). The PROGRAMS tab lists them; its name in the terminal starts one as well.
@@ -528,7 +536,7 @@ one on another drive stays, as sildenOS only reads that drive. Programs for Wind
   `plist` lists what is running with ID, processor use, memory and time; `pkill 12` takes an ID as well. Parts of sildenOS itself cannot be ended.
 - `Tabs.add("NAME", object, 48)` gives the tab the part at the right, 48 columns, instead of LIVE_STATS: draw in `Screen.panel`. `Screen.scrollBegin`
   and `Screen.scrollTo(line)` make a list scroll by pixels. `Sys.processes` and `Sys.threads` are what SILDSCOPE shows. Firefox can read `/home/programs` but not change it.
-- `/home/programs/built-in` has the small ones: a single file for each, `.wren`, `.c`, `.py`, `.js` or `.lua`, whose name is a command (`matrix`, `clock`, `plasma`, `hello`, `snake`, `life`, `stars`).
+- `/home/programs/built-in` has the small ones: a single file for each, `.wren`, `.c`, `.py`, `.js` or `.lua`, whose name is a command (`matrix`, `clock`, `plasma`, `hi`, `snake`, `life`, `stars`).
   Put a file there and it is one too, at once when you save it in the editor, otherwise from the next start. A file is read when its command is first used.
 - What NETWORK_TOOL finds out is kept on this PC only, in its `Data` folder, and nothing of it is in the source or sent anywhere. It is encrypted (ChaCha20 and Poly1305, `src/kernel/vault.c`)
   with a key that is in the firmware's memory and not on the disk, so the disk or a copy of it is worth nothing elsewhere; the folders' names tell nothing either. `cat` opens these files on this PC.

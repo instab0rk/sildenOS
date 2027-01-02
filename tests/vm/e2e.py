@@ -17,12 +17,12 @@ v.run('poweroff'); v.p.wait(30)
 v = VM('disk', *opt); v.wait('READY fresh', 120); v.wait('$ '); ok('starts from the internal disk alone')
 v.run('sysinfo', 'characters'); v.wait('$ ')
 # live edit in the editor
-v.run('cp /home/programs/built-in/hello.wren /src/live/hello.wren', '$ '); v.run('edit /src/live/hello.wren', '$ '); time.sleep(.6)
+v.run('cp /home/programs/built-in/hi.wren /src/live/hi.wren', '$ '); v.run('edit /src/live/hi.wren', '$ '); time.sleep(.6)
 for _ in range(4): v.key('down')
 v.key('home'); v.key('end'); v.type('\n  Term.print("LIVE EDIT WORKS")'); v.key('ctrl', 's'); time.sleep(2); v.shot('e_editor')
-v.key('f1'); v.run('hello', 'LIVE EDIT WORKS'); v.wait('$ '); ok('live edit takes effect without a restart')
+v.key('f1'); v.run('hi', 'LIVE EDIT WORKS'); v.wait('$ '); ok('live edit takes effect without a restart')
 # compile error keeps the old version
-v.key('f3'); v.type('oops'); v.key('ctrl', 's'); time.sleep(2); v.shot('e_error'); v.key('f1'); v.run('hello', 'LIVE EDIT WORKS'); v.wait('$ '); ok('a compile error keeps the old version running')
+v.key('f3'); v.type('oops'); v.key('ctrl', 's'); time.sleep(2); v.shot('e_error'); v.key('f1'); v.run('hi', 'LIVE EDIT WORKS'); v.wait('$ '); ok('a compile error keeps the old version running')
 v.key('f3'); v.key('ctrl', 'z'); v.key('ctrl', 's'); time.sleep(2); v.key('f1')
 # crashes
 v.run('echo "int main(){ long long a = 0xdead000000000000ULL; *(int*)a = 1; }" > /home/bad.c', '$ '); v.run('run /home/bad.c', 'CRASH in bad.c'); v.wait('$ '); ok('a crashing program returns to the terminal')
@@ -35,14 +35,14 @@ v.run('echo note > /src/kernel/NOTE.txt', '$ '); v.run('build same kernel', 'upd
 v.run('cat /system/snap/update2/meta.txt', 'crc='); a = v.text()[v.mark:v.mark+8]; v.wait('$ ')
 b = (B/'stage/system/snap/fresh/meta.txt').read_text().split('crc=')[1][:8]
 time.sleep(.5); a = re.findall(r'crc=([0-9a-f]{8})', v.text())[-1]; assert a == b, ('KERNEL DIFFERS', a, b); ok(f'self-built kernel is byte-identical to the one built on the host (crc {a})')
-v.run('reboot'); v.wait('READY update2', 120); v.wait('$ '); v.run('hello', 'LIVE EDIT WORKS'); v.wait('$ '); ok('restarts into update2 with the live edit')
+v.run('reboot'); v.wait('READY update2', 120); v.wait('$ '); v.run('hi', 'LIVE EDIT WORKS'); v.wait('$ '); ok('restarts into update2 with the live edit')
 # a kernel that crashes while starting
 v.run('edit /src/kernel/main.c', '$ '); time.sleep(.6); v.key('ctrl', 'f'); v.type('screen_init\n'); v.key('home'); v.type('{ u64 a = 0xdead000000000000ULL; *(int*)a = 1; } '); v.key('ctrl', 's'); time.sleep(2); v.key('f1')
 v.run('build broken on purpose', 'update3 is ready', 240); v.wait('$ '); v.run('reboot'); v.wait('EXCEPTION', 60); ok('broken update3 crashes as intended')
 v.wait('EXCEPTION', 90); v.wait('READY update2', 120); v.shot('e_autoroll'); ok('boot manager rolled back to update2 by itself'); v.wait('$ ')
 v.run('snap', 'starts next'); assert re.search(r'update3 .*bad', v.text()); ok('update3 is marked bad'); v.wait('$ '); v.shot('e_snap')
 v.run('rollback fresh', 'Rolled back to fresh', 90); v.wait('$ '); v.run('reboot'); v.wait('READY fresh', 120); v.wait('$ ')
-v.run('hello', 'running inside'); assert 'LIVE EDIT' not in v.text()[v.text().rfind('READY'):]; v.wait('$ '); ok('manual rollback to fresh: the live file is gone, the built-in one answers')
+v.run('hi', 'running inside'); assert 'LIVE EDIT' not in v.text()[v.text().rfind('READY'):]; v.wait('$ '); ok('manual rollback to fresh: the live file is gone, the built-in one answers')
 v.run('ls /home/before-rollback/kernel', 'NOTE.txt'); ok('the discarded source was kept in /home/before-rollback'); v.wait('$ ')
 v.key('f4'); time.sleep(1); v.shot('e_f4'); v.key('f7'); time.sleep(1); v.shot('e_f6'); v.key('f2'); time.sleep(1); v.shot('e_f2'); v.key('f1')
 v.quit(); print('ALL PASSED')

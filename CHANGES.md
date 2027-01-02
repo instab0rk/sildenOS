@@ -1,6 +1,8 @@
 # What is new
 
 ## 2.31
+- **The lights in the case**: LIGHTS (type it into the search, or `lights window`) sets colours and effects on the three ARGB headers and the plain one of Gigabyte boards, and can follow the colour of the theme. It asks newer strips and fans how many LEDs they have; for older ones, which cannot answer, you walk a white LED to the end once.
+- The small example program `hello` is called `hi` now: the command that shows the herring has the same name, so it could not be started any more.
 - **Cable and Wi-Fi at the same time**: `cable 10.0.0.1/24` gives this PC an address of its own on the network cable, for devices that hang on it without a router, while Wi-Fi goes on leading to the internet. ssh to them is open, nothing else, and they cannot connect to this PC.
 - **Sharing a game in Discord is meant to stutter no more.** What a call sends had to wait until a whole picture of the game was drawn, and left in clumps; Discord took that for a slow line and sent only a few pictures a second. It goes out in between now. Fewer pictures are copied for it too.
 - The themes sakura, paper and pocket are gone: their light backgrounds were hard to read. Seventeen dark ones are left, and you can still add your own. Who used one of the three gets another theme.

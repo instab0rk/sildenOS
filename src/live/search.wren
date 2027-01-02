@@ -99,6 +99,7 @@ class SearchWindow is Window {
       ["QUICK SETTINGS", "Start+A", Fn.new { Windows.open("quick") }], ["ALL THE KEYS", "Start+H", Fn.new { Windows.open("shortcuts") }], ["CALENDAR", "Start+C", Fn.new { Windows.open("calendar") }],
       ["SCREENS AND MONITOR", "Start+Shift+M", Fn.new { Windows.open("screens") }], ["BLUETOOTH", "Start+K", Fn.new { Windows.open("bluetooth") }],
       ["CLAUDE CODE", "claude window", Fn.new { Windows.open("claude") }],
+      ["LIGHTS", "lights window", Fn.new { Windows.open("lights") }], ["RGB LIGHTS", "lights window", Fn.new { Windows.open("lights") }],
       ["DEVICES", "devices", Fn.new { Windows.open("devices") }], ["DEVICE MANAGER", "devices", Fn.new { Windows.open("devices") }], ["SOUND OUTPUT", "devices", Fn.new { Windows.open("devices") }]]
   }
   open(text) {

@@ -12,7 +12,7 @@ def now(settle=.6):                                                # (workspace,
     return int(l[0]), [(a[1], *map(int, a[2:])) for a in w], next((a[1] for a in w if a[0]), None)
 def key(*k): v.key('meta_l', *k); return now()
 def whole(s):                                                      # no gaps, nothing on top of each other, nothing too small
-    c = [[0]*192 for _ in range(52)]
+    c = [[0]*192 for _ in range(53)]
     for n, x, y, w, h in s[1]:
         assert w >= 30 and h >= 6, s
         for j in range(y-1, y-1+h):

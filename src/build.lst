@@ -142,6 +142,7 @@ kernel/sound.c
 kernel/audio.c
 kernel/mic.c
 kernel/cast.c
+kernel/rgb.c
 kernel/devices.c
 kernel/jingle.c
 kernel/wpa.c

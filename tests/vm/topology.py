@@ -7,7 +7,7 @@ from PIL import Image, ImageChops
 def ok(s): print('  ok  ', s, flush=True)
 subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); L = Lan(47200)
 for i in range(100, 160): L.HOSTS[f'192.168.1.{i}'] = dict(mac=f'00:17:88:AA:01:{i:02X}', ports=[80])
-VM.more = L.args; v = VM('usb', '--full', '--net', 'off'); v.wait('READY', 120); v.wait('$ '); v.run('keymap us', '$ '); v.run('network_tool'); time.sleep(3); v.key('r'); time.sleep(9)
+VM.more = L.args; v = VM('usb', '--full', '--net', 'off'); v.wait('READY', 120); v.wait('$ '); v.run('keymap us', '$ '); v.run('network_tool'); time.sleep(3); v.full(); time.sleep(.5); v.key('r'); time.sleep(9)
 def pic(n): v.shot(n); return Image.open(B/f'{n}.png').convert('L')
 def moved(a, b, box=(20, 120, 1400, 980)):                                 # by how many pixels the map went up from a to b
     a, b = a.crop(box), b.crop(box); best = None

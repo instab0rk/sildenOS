@@ -32,7 +32,7 @@ def window():
     v.quit()
 def desk():
     start(); v.run('monitor beside right', '$ '); time.sleep(1.5); fast(-60, -60); fast(0, 60, 9); t = log(lambda: fast(60, 0, 60)); assert 'screen: the monitor' in t, t; ok('the pointer goes over the edge, and the keys with it')
-    assert re.search(r'windows: 2:', re.sub('\x01.', '', v.text())), 'a workspace of its own'; v.key('f2'); time.sleep(1); a, b = both('sc_files'); assert lit(a) > 100 and differ(a, b) > 20000; ok('FILES there, the terminals here')
+    assert 'on another screen' in log(lambda: v.run('windows', '$ ')), 'workspaces of its own'; v.key('f2'); time.sleep(1); a, b = both('sc_files'); assert lit(a) > 100 and differ(a, b) > 20000; ok('FILES there, the terminals here')
     t = log(lambda: fast(-60, 0, 90)); assert "screen: the laptop's" in t, t; v.run('echo hello from here', 'hello from here'); time.sleep(.8); c, d = both('sc_type'); assert differ(a, c) > 500; ok('back again: typing goes to the terminal')
     v.key('meta_l', 'shift', 's'); time.sleep(1); t = log(lambda: fast(60, 0, 60)); assert 'screen:' not in t, t; v.key('ret'); time.sleep(1.5); assert re.search(r'screenshot: /home/pictures/\S+, 1920 x 1080', v.text()); ok('a screenshot of one of them: the pointer stays there meanwhile')
     v.key('meta_l', 'o'); time.sleep(1); e, f = both('sc_swap'); box = (0, 60, 1300, 1000); assert differ(e.crop(box), d.crop(box)) < 9000 and differ(f.crop(box), c.crop(box)) < 9000, (differ(e.crop(box), d.crop(box)), differ(f.crop(box), c.crop(box))); ok('Start+O changes the two over')
@@ -49,8 +49,8 @@ def carry():
             w = re.findall(r'windows: (.*)', re.sub('\x01.', '', v.text()))[-1]
             if w.startswith(want[0]) and want[-1] in w: return
             assert time.time() < e, (w, want); time.sleep(.2)
-    windows('2: *FILES'); meta(True); btn(True); fast(-60, 0, 70); shot('sc_carry'); btn(False); meta(False); windows('1: terminal-1', '*FILES'); both('sc_carried'); ok('Start and the mouse take a window over to the other screen')
-    v.key('meta_l', 'shift', '2'); time.sleep(1); both('sc_sent'); v.key('meta_l', '2'); windows('2: *FILES'); ok('Start+Shift+2 sends it back there, and Start+2 goes to that screen'); v.quit()
+    windows('1: *FILES'); meta(True); btn(True); fast(-60, 0, 70); shot('sc_carry'); btn(False); meta(False); windows('1: terminal-1', '*FILES'); both('sc_carried'); ok('Start and the mouse take a window over to the other screen')
+    v.key('meta_l', 'shift', '2'); time.sleep(1); both('sc_sent'); v.key('meta_l', '2'); windows('2: *FILES'); v.key('meta_l', 'shift', 'right'); windows('1: *FILES'); both('sc_back2'); ok('Start+Shift+2 sends it to the second workspace of this screen, Start+Shift+right takes it over'); v.quit()
 def again():
     start(); v.run('monitor beside left', '$ '); time.sleep(1); v.run('monitor main monitor', '$ '); time.sleep(1); m = v.mark = len(v.text()); v.type('reboot\n'); v.wait('READY', 60); v.wait('$ '); time.sleep(3); a, b = both('sc_main'); t = v.text()[m:]; assert t.count('beside each other') == 1, t
     assert lit(a) > 100 and lit(b) > 100 and differ(a, b) > 5000; v.run('monitor', 'to the left of the laptop; the main screen is the monitor'); ok('it stays after a restart, with the monitor as the main one')

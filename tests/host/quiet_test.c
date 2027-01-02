@@ -5,7 +5,7 @@
 #include <string.h>
 typedef unsigned u32; typedef int i32; typedef unsigned long long u64; typedef long long i64;
 enum { F_NODE, F_PIPE, F_EVENT, F_SIGNAL, F_SOCK, F_TIMER, F_TTY, F_MIC, F_SOUND, F_EPOLL, F_GPU, NTH = 64, NFD = 64, S_LISTEN = 9 };
-typedef struct { u32 at; } Pipe; typedef struct { u32 at; } Chan; typedef struct { int dom, loc, st; Chan *in, *out; } Sock; typedef struct File { int kind; u32 at; Pipe *p; void *x; u64 a; } File; typedef struct { int n; File *f[64]; } Fds; typedef struct { u64 rdi, rsi, rdx, r10; } Cx;
+typedef struct { u32 at; } Pipe; typedef struct { u32 at; } Chan; typedef struct { int dom, loc, st; Chan *in, *out; } Sock; typedef struct File { int kind, sub; u32 at; Pipe *p; void *x; u64 a, pos; } File; typedef struct { int n; File *f[64]; } Fds; typedef struct { u64 rdi, rsi, rdx, r10; } Cx;
 typedef struct { int n, cap; struct { File *f; int fd; u32 ev; u64 data; u32 last, stamp; } *e; } Epoll;
 typedef struct Th { int state, sys, inq, on, die, place; u64 waketime, until, key; u32 since; Fds *fd; Cx c; void *m; char name[16]; } Th;
 static u32 evgen = 1, seen_gen, any_at, net_at, nv_at, sig_at; static u64 next_dead; static int mic_on, woke; static u64 mic_at(void) { return 0; } static u64 mic_r; static int snd_room(void) { return 0; }
