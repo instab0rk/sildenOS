@@ -38,6 +38,9 @@ static const char script[] =
     "  echo 'The checksum is right. Unpacking ...'; tar xzf new.tgz --strip-components=1 package/claude; r=$?; rm -f new.tgz; [ $r = 0 ] || { rm -f claude; echo 'Unpacking failed. Is there 700 MB of room in /home?'; return 1; }\n"
     "  ./claude --version\n"
     "}\n"
+    "F=/home/.claude/start-folder\n"
+    "if [ \"$1\" = folder ]; then if [ -z \"$2\" ]; then d=$(cat $F 2>/dev/null); echo \"Claude Code starts in ${d:-/home/projects}, or in the folder below /home you are in\"; exit; fi\n"
+    "  d=$(cd -- \"$2\" 2>/dev/null && pwd -P); case \"$d\" in /home/?*) mkdir -p /home/.claude; printf '%s\\n' \"$d\" > $F && echo \"From now on Claude Code starts in $d\"; exit;; *) echo 'That has to be a folder below /home that is there'; exit 1;; esac; fi\n"
     "export DISABLE_AUTOUPDATER=1; [ \"$1\" = install ] && { get; exit; }; [ -x $D/claude ] || get || exit 1\n"
     "say() { printf '\\033]777;%s\\007' \"$1\"; }\n"
     "if [ \"$1\" = serve ]; then trap 'say stop; exit 130' INT\n"
@@ -46,7 +49,7 @@ static const char script[] =
     "  n=5; first=; while :; do say starts; t=$SECONDS; $D/claude remote-control $first; d=$((SECONDS-t)); [ $d -gt 120 ] && { n=5; first=--no-create-session-in-dir; }\n"
     "    $D/claude auth status >/dev/null 2>&1 || { say out; exit 3; }; say again; sleep $n; n=$((n*2)); [ $n -gt 300 ] && n=300; done\n"
     "fi\n"
-    "case $PWD/ in /home/*) ;; *) mkdir -p /home/projects; cd /home/projects;; esac; export TERM=xterm-256color COLORTERM=truecolor\n"
+    "case $PWD/ in /home/?*/) ;; *) d=$(cat $F 2>/dev/null); [ -n \"$d\" ] && [ -d \"$d\" ] || { d=/home/projects; mkdir -p $d; }; cd -- \"$d\";; esac; export TERM=xterm-256color COLORTERM=truecolor\n"
     /* pictures: on Ctrl+V Claude Code asks wl-paste what is on the clipboard (lx.c, lx_paste_picture) */
     "b=/run/claude-bin; mkdir -p $b; printf '%s\\n' '#!/bin/sh' 'f=/proc/sildenos/clipboard; [ -r $f ] && head -c 1 $f >/dev/null 2>&1 || { echo \"Nothing is copied\" >&2; exit 1; }' 'case \"$*\" in *-l*) echo image/png;; *image/png*) exec cat $f;; *) exit 1;; esac' > $b/wl-paste; chmod 755 $b/wl-paste; export PATH=$b:$PATH\n"
     "exec $D/claude \"$@\"\n";
@@ -75,7 +78,7 @@ void claude_rest(void) { if (job_) { next_at = ticks_ms() + 5000; tries = 0; lx_
 int claude_state(const char **w, const char **more, const char **at, int *on, int *secs) { *w = words[st]; *more = st >= AGAIN ? said : ""; *at = st == UP && url[0] ? url : "https://claude.ai/code"; *on = wanted == 1; *secs = st == UP ? (int)((ticks_ms() - since) / 1000) : 0; return st; }
 int c_claude(int c, char **v) {
     char *a[40]; int i, n = 4; extern int cmd_tail; const char *w = c > 1 ? v[1] : "";
-    if (!strcmp(w, "help")) { printf(T_HI "claude" T_TEXT "               Claude Code in this terminal, in /home/projects or the folder below /home you are in\n" T_HI "claude connect" T_TEXT "       makes this PC one that can be chosen on claude.ai/code, now and after every start\n" T_HI "claude disconnect" T_TEXT "    ends that\n" T_HI "claude status" T_TEXT "        what it does now\n" T_HI "claude window" T_TEXT "        the same as a window\n" T_HI "claude build on" T_TEXT "      it may build sildenOS and ask for a restart (off ends that)\n" T_HI "claude -p" T_TEXT " \"question\" one answer here\n" T_HI "claude install" T_TEXT "       fetches the newest version; the first use does that by itself\n" T_HI "claude auth logout" T_TEXT "   signs out\n" T_SUB "Claude Code is a program by Anthropic. It can read and change what is in /home, read the log of sildenOS, and needs an account there." T_TEXT "\n"); return 0; }
+    if (!strcmp(w, "help")) { printf(T_HI "claude" T_TEXT "               Claude Code in this terminal, in /home/projects or the folder below /home you are in\n" T_HI "claude folder" T_TEXT "        where it starts (claude folder /home/projects/name changes that; in /home itself it would ask about trust every time)\n" T_HI "claude connect" T_TEXT "       makes this PC one that can be chosen on claude.ai/code, now and after every start\n" T_HI "claude disconnect" T_TEXT "    ends that\n" T_HI "claude status" T_TEXT "        what it does now\n" T_HI "claude window" T_TEXT "        the same as a window\n" T_HI "claude build on" T_TEXT "      it may build sildenOS and ask for a restart (off ends that)\n" T_HI "claude -p" T_TEXT " \"question\" one answer here\n" T_HI "claude install" T_TEXT "       fetches the newest version; the first use does that by itself\n" T_HI "claude auth logout" T_TEXT "   signs out\n" T_SUB "Claude Code is a program by Anthropic. It can read and change what is in /home, read the log of sildenOS, and needs an account there." T_TEXT "\n"); return 0; }
     if (!strcmp(w, "web")) { void firefox_open(const char *what); firefox_open(st == UP && url[0] ? url : "https://claude.ai/code"); return 0; }
     if (!strcmp(w, "build")) { int c_claude_build(const char *w); return c_claude_build(c > 2 ? v[2] : ""); }
     if (!strcmp(w, "window")) { void win_toggle(const char *name); win_toggle("claude"); return 0; }

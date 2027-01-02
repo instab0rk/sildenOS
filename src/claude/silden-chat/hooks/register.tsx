@@ -74,12 +74,17 @@ const long = (ms: number): string => {
 }
 
 // The pinned chats, however old, and the newest 60 saved on this PC, in all folders: when, where, and the lines that name each.
+// Where: the folder it is kept under. A chat that was moved with /cd began in another one.
 const LIST = `cd -- "$1" || exit 1
 shift
 { for p in "$@"; do stat -c '%Y %n' -- */"$p".jsonl 2>/dev/null; done
   stat -c '%Y %n' -- */*.jsonl 2>/dev/null | sort -rn | head -n 60; } | while IFS=' ' read -r t f; do
   printf '@%s %s\\n' "$t" "\${f%.jsonl}"
-  grep -m1 -oE '"cwd":"[^"]*"' -- "$f"
+  c=$(grep -m1 -oE '"cwd":"[^"]*"' -- "$f"); d=\${c#'"cwd":"'}; d=\${d%'"'}
+  if [ -n "$c" ] && [ "\${d//[^a-zA-Z0-9]/-}" != "\${f%%/*}" ]; then
+    while IFS= read -r o; do d=\${o#'"cwd":"'}; d=\${d%'"'}; [ "\${d//[^a-zA-Z0-9]/-}" = "\${f%%/*}" ] && { c=$o; break; }; done < <(grep -oE '"cwd":"[^"]*"' -- "$f" | sort -u)
+  fi
+  printf '%s\\n' "$c"
   tail -c 400000 -- "$f" | grep -E '^\\{"type":"(custom-title|ai-title|last-prompt)"' | tail -n 12
 done`
 
