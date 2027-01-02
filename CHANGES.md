@@ -2,6 +2,7 @@
 
 ## 2.28
 - **Windows for programs of your own.** A program for Linux that is started in a terminal can open windows now, as Firefox, Steam and Discord do. They come beside the terminal as `WINDOW`, `WINDOW 2` and so on, without taking the keys from it, and Start+Q closes them.
+- **Programs find their files much faster.** To list one folder sildenOS looked at every file it knew of, and everything else waited meanwhile: with Steam and a large library nearly all of the time, so that its downloads stood still at "Preallocating". Now every folder knows what is in it: with 100,000 files 0.3 instead of 1200 microseconds.
 - On an MT7902 Bluetooth starts first again, and rests while Wi-Fi is being started. The chip can still need several tries until Wi-Fi is there; why is not known yet.
 
 ## 2.27
