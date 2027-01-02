@@ -41,6 +41,7 @@ class File {
     return true
   }
   static list(p) {
+    if (p == "/drives/sildenOS") return ["FAT32", "STDfs"].map {|n| DirEntry.new(n, true, 0) }.toList
     if (p == "/usb") return [DirEntry.new("STICK", true, 0)]
     if (p == "/") return ["efi", "home", "src", "system", "usb"].map {|n| DirEntry.new(n, true, 0) }.toList
     if (p == "/home") return [DirEntry.new("many", true, 0), DirEntry.new("Pictures", true, 0), DirEntry.new("a rather long name for a letter.txt", false, 5000), DirEntry.new("song.mp3", false, 7000000), DirEntry.new("archive.tar.xz", false, 99000000), DirEntry.new("README", false, 10)]
@@ -68,7 +69,7 @@ class Sys {
 class Jobs {
   static count { 0 }
   static busy { false }
-  static readOnly(d) { false }
+  static readOnly(d) { d.startsWith("/drives/sildenOS") }
 }
 class Drives {
   static all {
@@ -123,9 +124,21 @@ press.call("down")
 press.call("down")
 press.call("up")
 press.call("enter")
-must.call(files.dir == "/", "Enter opens the drive that is chosen, in the same box")
+must.call(files.dir == "/drives/sildenOS", "Enter opens the drive that is chosen, in the same box")
+must.call(files.selected.name == "FAT32", "the system is two partitions")
+show.call(140, 12)
+press.call("down")
+press.call("enter")
+must.call(files.dir == "/drives/sildenOS/STDfs", "one of them opens")
+must.call(files.driveOf(files.dir)[1] == "/home" && files.driveOf("/drives/sildenOS/FAT32/efi")[6] == "system", "each shows its own room")
+press.call("backspace")
+must.call(files.dir == "/drives/sildenOS", "back to the two")
 press.call("backspace")
 must.call(files.dir == "", "above a drive are all drives")
+press.call("s")
+must.call(files.dir == "/", "S opens the system to change it")
+press.call("backspace")
+must.call(files.dir == "", "and above that are the drives too")
 press.call("h")
 must.call(files.dir == "/home", "H goes home")
 show.call(140, 30)

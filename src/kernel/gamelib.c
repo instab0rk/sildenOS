@@ -41,7 +41,7 @@ static void tell(const char *file, int make) {
 int games_on(const char *drive) { nlib = looked_ = 0; look(drive, 3); return nlib; }      /* how many libraries */
 /* before Steam starts: on the main core */
 void games_drives(void) {
-    Entry *e = 0; int i, n; u64 t = ticks_ms(); char p[400]; nlib = looked_ = 0; lx_mounts(0, 0); n = list_dir("/drives", &e); for (i = 0; i < n; i++) if (e[i].dir) { snprintf(p, sizeof p, "/drives/%s", e[i].name); look(p, 3); } if (n >= 0) free(e);
+    Entry *e = 0; int i, n; u64 t = ticks_ms(); char p[400]; nlib = looked_ = 0; lx_mounts(0, 0); n = list_dir("/drives", &e); for (i = 0; i < n; i++) if (e[i].dir && strcmp(e[i].name, "sildenOS")) { snprintf(p, sizeof p, "/drives/%s", e[i].name); look(p, 3); } if (n >= 0) free(e);
     if (nlib) make_dir(HOME); for (i = 0; i < nlib; i++) { snprintf(p, sizeof p, HOME "/%s", lib[i].name); make_dir(p); strcat(p, "/steamapps"); make_dir(p); if (exists(p) != 2) { klog("steam: %s could not be made\n", p); lib[i--] = lib[--nlib]; continue; } }
     for (i = 0; i < nlib; i++) { Entry *g = 0; int k, m = list_dir(lib[i].from, &g), c = 0; snprintf(p, sizeof p, HOME "/%s/steamapps", lib[i].name); lx_mounts(p, lib[i].from); for (k = 0; k < m; k++) c += !g[k].dir && !strnicmp(g[k].name, "appmanifest_", 12); if (m >= 0) free(g); klog("steam: the library %s has %d games\n", lib[i].from, c); }
     if (exists(STEAM) == 2) { make_dir(STEAM "/config"); tell(STEAM "/config/libraryfolders.vdf", 1); tell(STEAM "/steamapps/libraryfolders.vdf", 0); } if (n > 0) klog("steam: looked for games on %d drives in %d ms\n", n, (int)(ticks_ms() - t));

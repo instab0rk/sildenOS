@@ -38,6 +38,8 @@ class Files {
       _allAt = Sys.ticks
       _all = Fiber.new { Drives.all }.try()           // try: a kernel before 2.25 does not know it
       if (!(_all is List)) _all = [["Your files", "/home", Sys.diskTotal, Sys.diskFree, "", false, "home", 0]]
+      // the system opens as its two partitions; a kernel before 2.26 does not have them
+      for (e in _all) if (e[6] == "system" && File.isDir(Files.ours)) e[1] = Files.ours
       // and the disks of which nothing is open
       _disks = Fiber.new { Drives.disks }.try()
       if (_disks is List) {
@@ -46,12 +48,15 @@ class Files {
     }
     return _all
   }
+  // our own two partitions as they are, only to look at: STDfs and FAT32
+  static ours { "/drives/sildenOS" }
   // the one that a folder is on
   driveOf(dir) {
     var d = Text.lower(dir)
+    if ((d + "/").startsWith(Text.lower(Files.ours) + "/stdfs/")) for (e in drives) if (e[6] == "home") return e
     for (e in drives) if (e[1] != "/" && e[1] != "" && (d == Text.lower(e[1]) || d.startsWith(Text.lower(e[1]) + "/"))) return e
     if (d.startsWith("/usb") || d.startsWith("/drives")) return null
-    for (e in drives) if (e[1] == "/") return e
+    for (e in drives) if (e[6] == "system") return e
     return null
   }
   // the number of its disk, as in the command disks
@@ -143,7 +148,7 @@ class Files {
       var on = q[0] == _pick
       var bg = on ? Color.input : Color.back
       Screen.fill(x, y, w, 3, " ", Color.text, bg)
-      var what = {"home": "in /home", "system": "the system itself, in /", "in": "in /drives", "usb": "in /usb", "closed": ""}[d[6]]
+      var what = {"home": "in /home", "system": d[1] == "/" ? "the system itself, in /" : "the system: STDfs and FAT32", "in": "in /drives", "usb": "in /usb", "closed": ""}[d[6]]
       var kind = what + (what == "" || d[4] == "" ? "" : ", ") + d[4] + (d[5] && d[6] != "closed" ? ", read-only" : "")
       Screen.text(x + w - 1 - kind.count, y, Color.sub, bg, kind)
       Screen.text(x + 1, y, on ? Color.hi : Color.pc, bg, Text.cut((on ? "> " : "  ") + (d[6] == "closed" ? "not open" : d[0]), w - kind.count - 4))
@@ -164,7 +169,7 @@ class Files {
     if (y < v.y + v.h - 3) Screen.text(v.x + 2, y, Color.sub, Text.cut(logs is List ? "Logs take %(Files.big(logs[0])) of at most %(Files.big(logs[1])). The command  logs  shows the largest" : "The command  drives  shows what is on the disks, and opens it", v.w - 4))
     for (x in 0...v.w) Screen.put(v.x + x, v.y + v.h - 3, "─", Color.line, Color.back)
     Screen.text(v.x + 1, v.y + v.h - 2, Color.gw, Jobs.busy ? Jobs.line : _message)
-    hints(v, [["Enter", "open"], ["H", "home"], ["U", "USB"], ["E", "eject a USB drive"], ["B", "trash"]])
+    hints(v, [["Enter", "open"], ["H", "home"], ["S", "system, /"], ["U", "USB"], ["E", "eject a USB drive"], ["B", "trash"]])
   }
   // the next one in that direction: up and down in the same column, left and right the one at the same height
   walk(dx, dy) {
@@ -203,6 +208,7 @@ class Files {
         var d = l[i]
         var items = [[d[0], null], ["Open", Fn.new { enter(d) }]]
         if (d[6] == "usb") items.add(["Eject", Fn.new { eject(d[0]) }])
+        if (d[6] == "system" && d[1] != "/") items.add(["Open / (src and system, to change them)", Fn.new { open("/") }])
         Popup.show(items, Sys.mouseX + 1, Sys.mouseY)
       }
       return true
@@ -234,6 +240,8 @@ class Files {
       open("/home")
     } else if (c == "u") {
       goUsb()
+    } else if (c == "s") {
+      open("/")
     } else {
       return false
     }
@@ -418,7 +426,7 @@ class Files {
     var h = lines(v)
     Screen.clear(v)
     var d = driveOf(_dir)
-    var room = d == null || d[3] < 0 ? "" : (Files.nr(d) == "" ? "" : "disk %(Files.nr(d)): ") + "%(Files.big(d[3])) free of %(Files.big(d[2]))" + (d[5] ? ", read-only" : "")
+    var room = d == null || d[3] < 0 ? "" : (Files.nr(d) == "" ? "" : "disk %(Files.nr(d)): ") + "%(Files.big(d[3])) free of %(Files.big(d[2]))" + (d[5] || (_dir + "/").startsWith(Files.ours + "/") ? ", read-only" : "")
     var space = listWidth - 2 - (_clip == null ? 0 : 34)
     if (room != "" && space < room.count + 30) room = ""
     Screen.text(v.x + 1, v.y, Color.hi, Text.cut(_dir, space - (room == "" ? 0 : room.count + 15)))
@@ -633,7 +641,7 @@ class Files {
   }
 
   readOnly { Jobs.readOnly(_dir) }
-  report(ok, what) { _message = ok ? what : (readOnly ? (_dir.startsWith("/usb") || _dir.startsWith("/drives") ? "This drive can only be read" : "Read-only disc: install sildenOS first") : what + " failed") }
+  report(ok, what) { _message = ok ? what : (readOnly ? ((_dir + "/").startsWith(Files.ours + "/") ? "This is only for looking. Change it in /home, /src or /system" : _dir.startsWith("/usb") || _dir.startsWith("/drives") ? "This drive can only be read" : "Read-only disc: install sildenOS first") : what + " failed") }
 
   // ---- the menu: right mouse button, a finger that rests, or M ----
   menu(x, y, on) {
