@@ -1,5 +1,8 @@
 # What is new
 
+## 2.27
+- **Wi-Fi and Bluetooth of the MT7902 start in the right order.** They are one chip, and it takes the program for Wi-Fi only while its Bluetooth does not run yet. Until now that was luck, and since 2.26, which starts a second sooner, such a PC could stay without Wi-Fi until `bluetooth off`. Now Wi-Fi goes first, and Bluetooth rests for a moment when Wi-Fi has to be started again.
+
 ## 2.26
 - **A window that is moved is taken up**: Start and the left mouse button make it smaller, it floats above the others, hangs on the pointer and drops into its place when you let go. A bright empty frame shows where that is, and a window that has to make room is seen to go.
 - **Claude Code**: text can be chosen in its text box: Ctrl+A for all, Shift with the arrows, Home and End, and with Ctrl word by word. What is typed or pasted next takes its place, Backspace and Delete take it away.
