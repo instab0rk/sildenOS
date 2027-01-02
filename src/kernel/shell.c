@@ -10,7 +10,7 @@ void add_command(const char *n, const char *h, CmdFn f) { if (ncmds < 160) { cmd
 static struct Cmd *find_cmd(const char *n) { int i; for (i = ncmds - 1; i >= 0; i--) if (!strcmp(cmds[i].name, n)) return &cmds[i]; return 0; }
 /* tabs keep this order, wherever they come from: the fixed ones, those of your own live files, PROGRAMS and what runs of them, and SYSTEM always last */
 int is_program(void *o);
-static int tab_rank(const char *n, void *owner) { static const char *o[] = { "TERMINAL", "FILES", "EDITOR", "SNAPSHOTS", "WEB", "STEAM", "DISCORD", 0 }; int i; for (i = 0; o[i]; i++) { int k = (int)strlen(o[i]); if (!strcmp(o[i], n) || (!strncmp(o[i], n, k) && n[k] == ' ' && n[k + 1] && !n[k + 2])) return i; }      /* STEAM 2 is the second window of STEAM */ if (!strcmp(n, "PROGRAMS")) return 101; if (owner && is_program(owner)) return 102; return strcmp(n, "SYSTEM") ? 50 : 200; }
+static int tab_rank(const char *n, void *owner) { static const char *o[] = { "TERMINAL", "FILES", "EDITOR", "SNAPSHOTS", "WEB", "STEAM", "DISCORD", "WINDOW", 0 }; int i; for (i = 0; o[i]; i++) { int k = (int)strlen(o[i]); if (!strcmp(o[i], n) || (!strncmp(o[i], n, k) && n[k] == ' ' && n[k + 1] && !n[k + 2])) return i; }      /* STEAM 2 is the second window of STEAM */ if (!strcmp(n, "PROGRAMS")) return 101; if (owner && is_program(owner)) return 102; return strcmp(n, "SYSTEM") ? 50 : 200; }
 void add_tab(const char *n, DrawFn d, KeyFn k) {
     Tab *t; int p, r = tab_rank(n, cur_owner);
     if (sys.ntabs >= 27) return;

@@ -25,8 +25,8 @@ void lx_lock(void) { int main_ = !thread_id(); u64 a = rdtsc_(), b; int hit = 0;
 static u32 any_at, net_at, nv_at; static int yield_; void lx_poke(u32 *what) { evgen++; if (what) *what = evgen; else any_at = evgen; }
 static void wake_one(void) { int i; if (nnap) for (i = 1; i < 65; i++) if (napping[i] == 1) { napping[i] = 2; nnap--; smp_ipi(i, 0x40F1); return; } }
 /* Three kinds stand in the queue, one behind the other: 0 those that needed little time before they went to sleep (fast), sound for example; 1 those of the window that has the keys (lx_front); 2 all others. So whoever types does not wait
- * for a program that works on something in another window. But nobody waits for ever: of those who have stood there for 40 ms one is next, every 10 ms. qlast: the last one of the kinds 0 and 1, if there is one. lx_front: 1 to 3 Firefox, Discord, Steam; 16 + n a program in a terminal */
-volatile int lx_front; static Th *qlast[2]; static int in_front(Th *t) { int f = lx_front; return f >= 16 ? t->job == f - 16 : f && t->job && t->job < TJ && t->job != J_SOUND && job[t->job].desk == f - 1; }
+ * for a program that works on something in another window. But nobody waits for ever: of those who have stood there for 40 ms one is next, every 10 ms. qlast: the last one of the kinds 0 and 1, if there is one. lx_front: 1 to 3 Firefox, Discord, Steam; 4 a window of a program from a terminal; 16 + n a program in a terminal */
+volatile int lx_front; static Th *qlast[2]; static int in_front(Th *t) { int f = lx_front; if (f == 4) return t->job >= TJ; return f >= 16 ? t->job == f - 16 : f && t->job && t->job < TJ && t->job != J_SOUND && job[t->job].desk == f - 1; }
 static void ready_(Th *t) {
     Th *b; if (t->inq || t->on || t->state == 3) return; t->rdy = rdtsc_(); t->inq = 1; t->kind = t->fast ? 0 : in_front(t) ? 1 : 2; b = t->kind == 2 ? qtail : t->kind && qlast[1] ? qlast[1] : qlast[0];
     if (b) t->qn = b->qn, b->qn = t; else t->qn = qhead, qhead = t; if (!t->qn) qtail = t; if (t->kind < 2) qlast[t->kind] = t; nq++; wake_one(); }
@@ -629,7 +629,7 @@ int lx_terms(void) {
     if (fresh && ticks_ms() - drawn >= 30) { fresh = 0; redraw(); drawn = ticks_ms(); } uj = was; in = 0; return r;
 }
 /* how many of them there are; busy: only those that are not just waiting */
-/* whose window has the keys: desk 0 to 2, or -1 for the terminal, or -2 for something else */
+/* whose window has the keys: desk 0 to 3, or -1 for the terminal, or -2 for something else */
 void lx_keys(int desk) { int j, f = desk + 1; if (desk < 0) for (f = 0, j = TJ; desk == -1 && j < NJOB; j++) if (ui[j].on && ui[j].id && ui[j].id == term_id(term_current())) f = 16 + j; lx_front = f; }
 /* how many run in terminals. 1: and do something, or a service does; 2: all of them */
 int lx_terms_on(int busy) { int j, n = 0; for (j = TJ; j < NJOB; j++) n += ui[j].on && (busy || !ui[j].svc) && (busy != 1 || !job[j].want || job[j].ow != job[j].or_); return n; }

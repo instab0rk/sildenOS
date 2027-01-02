@@ -1198,6 +1198,8 @@ beside the first one of its program, and gets the keys when that had them. Start
 place of their own, and further ones come on top in the first. What belongs to a window, such as a question or a menu, is drawn in that window. How: `wl.c` puts all windows of a program together to one picture, one below the other, and each
 tile shows its part of it (`WlView` in `wl.h`, `linux.c`, `tiles_put` in `tiles.c`). Tests: `tests/vm/programwindows.py`, `tests/host/wl_fuzz.c`.
 
+**Programs that you start in a terminal** can open windows too, if they speak Wayland (for X11: through `Xwayland`). All of them share one place: the first window is called `WINDOW`, the others `WINDOW 2` to `WINDOW 6`, and the frame shows what the window calls itself. A new one comes beside what is there and does not take the keys: click on it, or go there with the keys for windows. Start+Q asks the window to close; the program still belongs to its terminal, where Ctrl+C ends it.
+
 LIVE STATS at the right are there while a program is alone. All of it is `src/kernel/tiles.c`; tests: `tests/vm/tiles.py`, `tests/vm/workspaces.py`, `tests/vm/desktop.py`. Other keys for them: `config`.
 
 **Search** (`src/live/search.wren`): type parts of a name, in any order; words may also be in the path (`holiday list`). Arrow keys choose, Enter opens, Esc closes.

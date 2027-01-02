@@ -109,7 +109,7 @@ static int whole(const char *p, char *o) { if (p[0] == '@') { snprintf(o, 300, "
 /* ---- the windows ---- */
 static struct { Wl *c; Chan *in, *out; } wls[32]; static u64 wl_no; static int wl_up[WL_DESKS];
 volatile u64 lx_joined;
-static int wl_join(Sock *s) { int i, d = job[cur->job].desk; if (!lx_joined && !d) lx_joined = ticks_ms(); for (i = 0; i < 32 && wls[i].c; i++); if (i == 32 || !wl_up[d] || !(wls[i].c = wl_new(d))) return 0; wls[i].in = s->out = chan_new(); wls[i].out = s->in = chan_new(); return 1; }
+static int wl_join(Sock *s) { int i, d = cur->job >= TJ ? 3 : job[cur->job].desk;      /* 3: programs from terminals have a place together (linux.c: WINDOW) */ if (!lx_joined && !d) lx_joined = ticks_ms(); for (i = 0; i < 32 && wls[i].c; i++); if (i == 32 || !wl_up[d] || !(wls[i].c = wl_new(d))) return 0; wls[i].in = s->out = chan_new(); wls[i].out = s->in = chan_new(); return 1; }
 static void wl_pump(void) {
     int i, k, n, nf; static u8 b[65536]; for (i = 0; i < 32; i++) { void *o[28]; Chan *in = wls[i].in, *out = wls[i].out; if (!wls[i].c) continue;
         while (in->first) { Msg *m = in->first; File *w[MAXF]; k = m->nf; memcpy(w, m->f, k * 8); memset(m->f, 0, k * 8); wl_in(wls[i].c, bytes(m) + m->at, m->n - m->at, (void **)w, k); drop_msg(in); in->moved++; lx_poke(&in->at); }

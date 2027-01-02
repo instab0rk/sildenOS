@@ -795,9 +795,9 @@ static void glyph(u32 *d, int w, const Cell *a, int y0) {
  * Its cells hold the sign CV; flush() takes their pixels from page_row(). Whatever is drawn on top of it with letters, such as
  * a menu, simply replaces the sign in its cells. */
 #define CV 0xFFFE
-#define NCV 18      /* three programs, and up to six windows of each (fox.h: VIEWS). Window v of program k is k + 3 * v */
+#define NCV 24      /* four programs, and up to six windows of each (fox.h: VIEWS). Window v of program k is k + 4 * v */
 #define SIGN(k) ((k) < SEATS ? CV - (k) : 0xF8D0 + (k))
-#define SEATS 3                                                       /* CV is the page or Firefox; the signs below it belong to the other programs with windows of their own: CV - 1 Steam, CV - 2 Discord (seats, linux.c). All can be on the screen at once */
+#define SEATS 4                                                       /* CV is the page or Firefox; the signs below it belong to the other programs with windows of their own: CV - 1 Steam, CV - 2 Discord, CV - 3 programs from terminals (seats, linux.c). All can be on the screen at once */
 static Rect cvrs[NCV]; static int cv_ons[NCV], cv_pic; u32 *seat_row(int k, int y, int *w); u32 *page_row(int y); u32 *pic_row(int y); int page_wide(void), pic_wide(void); void page_over(u32 *d, int x0, int y, int n);
 #define cvr cvrs[0]
 #define cv_on cv_ons[0]

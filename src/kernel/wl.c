@@ -249,9 +249,9 @@ static void drag_end(int drop) {
 }
 
 /* ---- messages ---- */
-/* ver: for Firefox and Discord. games: what Wine wants, which does not start with less; 0: it is not told of it at all. What works today stays as it is that way */
+/* ver: for Firefox and Discord. games: for Steam and for programs from a terminal: what Wine wants, which does not start with less; 0: it is not told of it at all. What works today stays as it is that way */
 static const struct { const char *name; int ver, kind, games; } G[] = { { "wl_compositor", 4, O_COMPOSITOR, 4 }, { "wl_subcompositor", 1, O_SUBCOMPOSITOR, 1 }, { "wl_shm", 1, O_SHM, 1 }, { "wl_output", 2, O_OUTPUT, 4 }, { "wl_seat", 5, O_SEAT, 5 }, { "xdg_wm_base", 2, O_WMBASE, 5 }, { "wl_data_device_manager", 3, O_DDM, 3 }, { "zxdg_decoration_manager_v1", 1, O_DECOMAN, 1 },
-    { "wp_viewporter", 0, O_VPORTER, 1 }, { "zxdg_output_manager_v1", 0, O_XOUTMAN, 3 }, { "zwp_relative_pointer_manager_v1", 0, O_RELMAN, 1 }, { "zwp_pointer_constraints_v1", 0, O_CONMAN, 1 } }; static int ver_(Wl *c, int i) { return c->desk == 2 ? G[i].games : G[i].ver; }
+    { "wp_viewporter", 0, O_VPORTER, 1 }, { "zxdg_output_manager_v1", 0, O_XOUTMAN, 3 }, { "zwp_relative_pointer_manager_v1", 0, O_RELMAN, 1 }, { "zwp_pointer_constraints_v1", 0, O_CONMAN, 1 } }; static int ver_(Wl *c, int i) { return c->desk >= 2 ? G[i].games : G[i].ver; }
 #define SW_ (DK(sw) ? DK(sw) : V_[0].w)                                          /* how large the screen is, for them */
 #define SH_ (DK(sh) ? DK(sh) : V_[0].h)
 #define NG (int)(sizeof G / sizeof *G)
