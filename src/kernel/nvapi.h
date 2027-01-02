@@ -7,7 +7,7 @@
 #else
 #define MS __attribute__((ms_abi))
 #endif
-enum { API_VERSION = 6 };
+enum { API_VERSION = 7 };
 #define NV_VERSION "620.73.04"
 /* The card's own screens. Both sides see one Show: nvidia/show.c lights them, src/kernel/show.c says which and draws on them. sildenOS writes a wish (what ... oh) and then counts ask up; the driver does it between its other
  * work, writes ok and why, and lets got follow. All the rest is written by the driver alone: news is counted up before and after the list of screens changes, so it is odd while that happens, and times with each time that a screen comes.
@@ -23,9 +23,11 @@ typedef struct { volatile int ready, n, gone, ok; volatile unsigned news, ask, g
 /* Questions of programs made for Linux (lxnv.c). One Call for each, in memory of sildenOS; it stands in the list first, under lock, until the driver takes it. state: the asking thread waits for anything from C_GET on. C_GET, C_PUT: n bytes from the program's
  * memory (at) to own, or from own to there; C_FILE: which file is number at of the program? Then at is what file says below, n its minor, own the thing to give back. Each time ok says whether that went well, and C_WORK that the driver goes on.
  * file: a number for each open file, never the same twice; time: counts the starts of the driver. on: somebody listens. back: files that the driver gives back. mine: for lxnv.c alone */
-enum { C_ASKED, C_WORK, C_GET, C_PUT, C_FILE, C_DONE }; enum { C_IOCTL, C_CLOSE, C_MMAP, C_UNMAP }; enum { BACKS = 1024 };
+/* C_PIN: n pages of the program from at on (bit 0: the card also writes) are held where they are, whatever the program does; own is a Pin then, in memory of sildenOS. The driver gives it back by putting it first into unpin */
+typedef struct Pin { struct Pin *next, *all; unsigned long long n, p[]; } Pin;
+enum { C_ASKED, C_WORK, C_GET, C_PUT, C_FILE, C_PIN, C_DONE }; enum { C_IOCTL, C_CLOSE, C_MMAP, C_UNMAP }; enum { BACKS = 1024 };
 typedef struct Call { struct Call *next, *mine; volatile int state; int op, minor, pid; unsigned cmd, size; unsigned long long file; void *data; volatile int ok; int ret; void *own; unsigned long long at, n; } Call;
-typedef struct { volatile int lock, on; volatile unsigned time; Call *volatile first; void *back[BACKS]; volatile unsigned back_w, back_r; volatile unsigned events; volatile unsigned char waits[4096]; } Calls;
+typedef struct { volatile int lock, on; volatile unsigned time; Call *volatile first; void *back[BACKS]; volatile unsigned back_w, back_r; volatile unsigned events; volatile unsigned char waits[4096]; Pin *volatile unpin; } Calls;
 /* C_MMAP: what the file has for a program to reach, as the driver allowed it before (NV_ESC_RM_MAP_MEMORY). Call.n bytes are wanted, and this comes into Call.data. io: the card's own memory or registers, wc: writes may be collected, ro: only to read; token: goes back with C_UNMAP (Call.own) when no program has it any more, and until
  * then that memory is given to nobody else. events counts what happened that somebody could wait for, waits[number of the file % 4096] says what: 1 something, 2 something to fetch */
 typedef struct { int n, io, wc, ro; void *token; struct { unsigned long long at, n; } r[]; } Maps;

@@ -13,7 +13,7 @@
 int file_rename(const char *from, const char *to), path_ro(const char *p); u64 rdtsc_(void);
 static Node *nodes; static u64 numbers; i64 lx_wall0; static u64 tsc_at; int lx_ntalk; EFI_FILE *file_open(const char *path, int write); void random_bytes(void *p, int n); i64 js_wall_ms(void), clock_skew(void);
 typedef struct MemEnt { struct MemEnt *next, *hn; char *path, *link; Node *node; Pipe *pipe; int type, mode; u64 no; i64 mtime; } MemEnt; static MemEnt *mem; enum { NHASH = 4096 }; static MemEnt *mem_h[NHASH]; static Node *node_h[NHASH]; static int nspecial;      /* nspecial: pipes and sockets with names in /home/.games. They are only in memory: no disk of sildenOS knows such things */
- static const char *const memroot[] = { "/tmp", "/run", "/var/tmp", "/var/cache", "/dev/shm", "/etc/firefox", 0 };
+ static const char *const memroot[] = { "/tmp", "/run", "/var/tmp", "/var/cache", "/dev/shm", "/etc/firefox", "/sys/devices", 0 };
 static int under(const char *p, const char *d) { size_t n = strlen(d); return !strncmp(p, d, n) && (!p[n] || p[n] == '/'); }
 static int below(const char *p, const char *d) { size_t n = strlen(d); return !strnicmp(p, d, n) && (!p[n] || p[n] == '/'); }      /* the disk does not tell .Discord from .discord */
 /* Firefox, Discord and Steam: of /home each sees its own folder, and what the owner of the PC lets it see (browser share). To it everything else is not there: above all not the other one's folder,
@@ -183,7 +183,20 @@ static void policies(void) {
 }
 /* the tools' image. It may arrive while Firefox runs, so everything that starts in the terminal looks for it */
 void lxfs_tools(void) { int r, i; for (i = 1; i < SQ_IMAGES; i++) { if (sq_mounted(i) && im_[i].f) continue; r = talk(O_MOUNT, 0, 0, 0, i, 0, 0); if (im_[i].changed) sq_drop(i), im_[i].changed = 0; if (r && !sq_mount(i)) klog("programs: %s is damaged\n", IMG[i]); } }
-int lxfs_start(char *why, int n) { st_drop(); nkept = kept_bytes = 0; dq_bad = 0; int r = talk(O_MOUNT, 0, 0, 0, 0, 0, 0), i; sq_raw = from_img; numbers = 1000000; if (im_[0].changed) sq_drop(0), im_[0].changed = 0; if (r && !sq_mount(0)) { snprintf(why, n, "%s is damaged", IMG[0]); return 0; } for (i = 0; memroot[i]; i++) lx_mkdir(memroot[i]); lx_mkdir("/run/user"); lx_mkdir("/run/user/1000"); lx_mode("/run/user/1000", 0700); policies(); return 1; }
+/* what Linux says about the processor in /sys: how many threads there are for programs, and the caches. Wine asks for it, and a game that divides its work by that does not go on without an answer. Each of the CORES counts as a core of its own, as in
+ * /proc/cpuinfo and sched_getaffinity. The caches are as the processor describes them (AMD 8000001D, Intel 4); the last one is everybody's */
+static void sys_file(const char *d, const char *name, const char *t) { char p[200]; MemEnt *m; snprintf(p, sizeof p, "%s/%s", d, name); if ((m = mem_add(p, 2)) && (m->node = mem_node())) m->node->no = m->no, m->node->mode = 0444, node_write(m->node, 0, t, strlen(t)), node_write(m->node, strlen(t), "\n", 1); }
+static void sys_cpus(void) {
+    static const char C[] = "/sys/devices/system/cpu"; void cpuid2(u32 leaf, u32 sub, u32 *out); char d[120], t[80]; u32 r[4], leaf; int i, k; lx_mkdir("/sys/devices/system"); lx_mkdir(C); snprintf(t, sizeof t, "0-%d", CORES - 1); sys_file(C, "present", t); sys_file(C, "online", t); sys_file(C, "possible", t);
+    lx_mkdir("/sys/devices/system/node"); sys_file("/sys/devices/system/node", "online", "0"); lx_mkdir("/sys/devices/system/node/node0"); snprintf(t, sizeof t, "%x", (1 << CORES) - 1); sys_file("/sys/devices/system/node/node0", "cpumap", t);
+    cpuid2(0, 0, r); leaf = r[1] == 0x756E6547 ? 4 : 0x8000001D; if (leaf != 4) { cpuid2(0x80000000, 0, r); if (r[0] < leaf) leaf = 0; }
+    for (i = 0; i < CORES; i++) {
+        snprintf(d, sizeof d, "%s/cpu%d", C, i); lx_mkdir(d); snprintf(d, sizeof d, "%s/cpu%d/topology", C, i); lx_mkdir(d); sys_file(d, "physical_package_id", "0"); snprintf(t, sizeof t, "%d", i); sys_file(d, "core_id", t); snprintf(t, sizeof t, "%x", 1 << i); sys_file(d, "thread_siblings", t); snprintf(t, sizeof t, "%x", (1 << CORES) - 1); sys_file(d, "core_siblings", t);
+        snprintf(d, sizeof d, "%s/cpu%d/cache", C, i); lx_mkdir(d); for (k = 0; leaf && k < 4; k++) { u32 kind, level, line, ways, sets; cpuid2(leaf, k, r); if (!(kind = r[0] & 31)) break; level = r[0] >> 5 & 7; line = (r[1] & 4095) + 1; ways = (r[1] >> 22) + 1; sets = r[2] + 1;
+            snprintf(d, sizeof d, "%s/cpu%d/cache/index%d", C, i, k); lx_mkdir(d); sys_file(d, "type", kind == 1 ? "Data" : kind == 2 ? "Instruction" : "Unified"); snprintf(t, sizeof t, "%u", level); sys_file(d, "level", t); snprintf(t, sizeof t, "%u", line); sys_file(d, "coherency_line_size", t); snprintf(t, sizeof t, "%u", ways); sys_file(d, "ways_of_associativity", t);
+            snprintf(t, sizeof t, "%uK", (u32)((u64)line * ((r[1] >> 12 & 1023) + 1) * ways * sets >> 10)); sys_file(d, "size", t); snprintf(t, sizeof t, "%x", level > 2 ? (1 << CORES) - 1 : 1 << i); sys_file(d, "shared_cpu_map", t); } }
+}
+int lxfs_start(char *why, int n) { st_drop(); nkept = kept_bytes = 0; dq_bad = 0; int r = talk(O_MOUNT, 0, 0, 0, 0, 0, 0), i; sq_raw = from_img; numbers = 1000000; if (im_[0].changed) sq_drop(0), im_[0].changed = 0; if (r && !sq_mount(0)) { snprintf(why, n, "%s is damaged", IMG[0]); return 0; } for (i = 0; memroot[i]; i++) lx_mkdir(memroot[i]); lx_mkdir("/run/user"); lx_mkdir("/run/user/1000"); lx_mode("/run/user/1000", 0700); policies(); sys_cpus(); return 1; }
 static void unpipe(MemEnt *m);
 void lxfs_end(void) { MemEnt *m; Node *n; while ((m = mem)) { mem = m->next; if (m->node) node_put(m->node); unpipe(m); free(m->path); free(m->link); free(m); } memset(mem_h, 0, sizeof mem_h); nspecial = 0; while ((n = nodes)) { u64 i; nodes = n->next; if (n->dirty && n->kind == N_HOME && !n->gone) lx_sync(n); for (i = 0; i < n->npg; i++) if (n->pg[i]) pg_free(n->pg[i]); free(n->pg); free(n->db); free(n->path); free(n->low); free(n); } memset(node_h, 0, sizeof node_h); talk(O_END, 0, 0, 0, 0, 0, 0); }      /* the lists of the image stay, for the next program */
 

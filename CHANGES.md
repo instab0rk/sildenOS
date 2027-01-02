@@ -2,6 +2,8 @@
 
 ## 2.28
 - **Windows for programs of your own.** A program for Linux that is started in a terminal can open windows now, as Firefox, Steam and Discord do. They come beside the terminal as `WINDOW`, `WINDOW 2` and so on, without taking the keys from it, and Start+Q closes them.
+- **DirectX 12 on an NVIDIA card:** programs can show the card a part of their own memory now. Ray tracing, CUDA and optical flow need a second driver of NVIDIA's that is not there yet, so games are not told of them.
+- Programs find the processor's cores and caches in `/sys`, as in Linux. Without that a large game ended at its start.
 - **Games in Steam get the whole screen**, to its last pixel, when they open their window. Start+F makes them a window among the others, and back. Start+Shift+F changes their shape there (as wide as the screen, 21:9, 16:9), Start+Shift+R lets them draw half as many pixels each way; the picture keeps its shape and is made as large as fits.
 - **Floating windows:** Start+V lifts a window above the tiles, and puts it back. Start and the left mouse button move it, Start and the right one change its size.
 - **The first game out of Steam's library starts:** a small one for Windows, through Proton, from a library on a Windows drive. Steam starts games through helpers for its container, one of them a program with 32 bits; they are left out now.

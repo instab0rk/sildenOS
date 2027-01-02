@@ -15,7 +15,6 @@ enum { HELPERS = 8 };
 static Th *th[NTH]; static int nth, ntid, trace_; Th *cur; static int gone;      /* gone: the thread whose turn it is has ended */
 Job job[NJOB];
 #define T (job[cur->job])
-#define CORES 8                                                              /* what programs are told: they start as many threads as they find processors */
 int xchg_(volatile int *p, int v); int thread_id(void); void smp_ipi(int id, u32 cmd); u64 rdtsc_(void);
 
 /* ---- the lock, the queue, and the helpers ---- */
@@ -517,7 +516,7 @@ static int helper(void *x) {
         { u64 n = now_ns(); int k; if (!idle) idle = n; if (first) { int left = 0; for (i = 0; i < NJOB; i++) left |= job[i].state == J_ASKED || job[i].state == J_RUNS; if (!left) { if (nhelp > 1) { closing = 2; } else { xchg_(&closing, 1); for (i = 0; i < NJOB; i++) left |= job[i].state == J_ASKED; if (!left) break; xchg_(&closing, 0); } } else if (closing == 2) closing = 0; } else if (closing || n - idle > 3000000000ULL) break;
             if (nap < 4000 && n - idle > 300000) nap = nap * 2 > 4000 ? 4000 : nap * 2; k = nap; if (next_dead) k = next_dead <= n ? 1 : (next_dead - n) / 1000 < (u64)k ? (int)((next_dead - n) / 1000) + 1 : k; if (!first && k == nap && k == 4000) k = 50000; if (next_dead && next_dead > n && (next_dead - n) / 1000 < (u64)k) k = (int)((next_dead - n) / 1000) + 1; xchg_(&napping[me], 1); nnap++; if (pager_here) k = 1; lx_unlock(); { u64 a = now_ns(); box_nap(k); nap_ns += now_ns() - a; } lx_lock(); if (napping[me] == 1) nnap--; napping[me] = 0; }
     }
-    if (first) { for (i = 0; i < NTH; i++) if (th[i]) th_free(th[i]); nth = 0; cur = 0; ipc_end(0); pt_gone(0); sk_end(); lxfs_end(); if (pg_used()) klog("programs: %llu pages were not given back\n", pg_used()); pg_drop(); } nhelp--; lx_unlock(); box_nap(20); box_nap(20); return 0;      /* what somebody still sent to this thread arrives now, not later when it does something else */
+    if (first) { for (i = 0; i < NTH; i++) if (th[i]) th_free(th[i]); nth = 0; cur = 0; ipc_end(0); pt_gone(0); sk_end(); lxfs_end(); { int nvf_last(void), all = nvf_last(); if (pg_used()) klog("programs: %llu pages were not given back\n", pg_used()); if (all) pg_drop(); } } nhelp--; lx_unlock(); box_nap(20); box_nap(20); return 0;      /* what somebody still sent to this thread arrives now, not later when it does something else */
 }
 /* main: a job's fields are filled in, now it runs. 0: it cannot */
 static int world = -1;
