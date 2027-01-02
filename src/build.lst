@@ -99,6 +99,7 @@ kernel/trash.c
 kernel/logs.c
 kernel/exfat.c
 kernel/ntfs.c
+kernel/rtl.c
 kernel/stdfs.c
 kernel/home.c
 kernel/drives.c

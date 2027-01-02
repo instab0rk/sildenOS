@@ -343,7 +343,7 @@ Tests: `tests/vm/power.py` (a laptop made of numbers, then a pretend Ryzen), `te
 - **a built-in network port** that the PC's firmware has a driver for
 - **Wi-Fi** with a MediaTek MT7921 card (PCI 14c3:7961, also sold as AMD RZ608; in the Lenovo Yoga 6 13ABR8) or an MT7902 (14c3:7902; on the Gigabyte B650E EAGLE WIFI6E: works after a cold start; after a `reboot` it often did not answer, so since 2.02 its slot is reset before a restart and at every start, which is not yet tried there; if it does not answer, `poweroff` and 30 seconds without power help)
 
-A cable comes before Wi-Fi. When it gives no address within 6 seconds, or is pulled, Wi-Fi takes over; `net` then says what was left out. Tests: `tests/vm/twonets.py`, and `tests/vm/netpull.py` for a dock that is unplugged.
+A cable comes before Wi-Fi. When it gives no address within 6 seconds, or is pulled, Wi-Fi takes over; `net` then says what was left out. Tests: `tests/vm/twonets.py`, and `tests/vm/netpull.py` for a dock that is unplugged. Realtek's ports on the mainboard (RTL8111/8168, RTL8125) have a driver of their own, `src/kernel/rtl.c`, so the firmware's network stack need not be on; the log says which card there is. Tests with a pretended card and a pretended server: `tests/host/rtl_test.sh`, `tests/host/net_test.sh`.
 
 iPhone tethering does not work. Commands: `web`, `get`, `ping`, `dns`, `net`, `firewall`, `cookies`.
 

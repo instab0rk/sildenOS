@@ -117,16 +117,18 @@ u32 dns_lookup(const char *host) {
 }
 
 /* ---- TCP ---- */
-#define RXB 262144
+#define RXB 262144                                                  /* at least so much may be on the way to us; on a PC with much memory four times that: with 25 ms to the other side 256 KB are at most 80 Mbit/s */
+static int rxb_(void) { return sys.mem_total > 12ull << 30 ? 4 * RXB : RXB; }
 #define TXB 32768
 #define MSS 1460
-struct Tcp { int st, lp, rp; u32 ip, una, nxt, wnd, irs, rcv; u8 *rx; u32 rh, rt; struct { u32 s, e; } oo[8]; int noo, sack; u8 *tx; int txn; int fin_in, need_ack, rst, ws, pws; u64 rto, rt_at; int rtx; };   /* st: 0 closed 1 syn sent 2 open 3 somebody called us, and has our answer to come */
+#define NOO 128                                                     /* pieces behind a gap */
+struct Tcp { int st, lp, rp; u32 ip, una, nxt, wnd, irs, rcv; u8 *rx; u32 rh, rt; struct { u32 s, e; } oo[NOO]; int noo, sack; u8 *tx; int txn; int fin_in, need_ack, rst, ws, pws; u64 rto, rt_at; int rtx; u32 rxn; };   /* rxn: how large rx is. st: 0 closed 1 syn sent 2 open 3 somebody called us, and has our answer to come */
 static Tcp *socks[NSOCK]; static int nsock; static int ping_seq; static u64 ping_at; static int ping_rtt;
 static void tcp_seg(Tcp *t, int flags, u32 seq, const u8 *d, int len, int wait) {
-    u8 f[1600], *p = f + 34; int h = 20, i; u32 w = RXB - 1 - (t->rt - t->rh), most = nsock > 3 ? 98304 : RXB;        /* many at once: not more on the way than a Wi-Fi card can hold */
+    u8 f[1600], *p = f + 34; int h = 20, i; u32 w = t->rxn - 1 - (t->rt - t->rh), most = nsock > 3 ? 98304 : t->rxn;        /* many at once: not more on the way than a Wi-Fi card can hold */
     if (w > most) w = most; if (!(flags & 2)) w >>= t->ws; if (w > 65535) w = 65535;
     *(u16 *)p = H(t->lp); *(u16 *)(p + 2) = H(t->rp); *(u32 *)(p + 4) = HL(seq); *(u32 *)(p + 8) = flags & 16 ? HL(t->rcv) : 0; p[13] = flags; *(u16 *)(p + 14) = H((u16)w); *(u32 *)(p + 16) = 0;
-    if (flags & 2) { p[20] = 2; p[21] = 4; p[22] = MSS >> 8; p[23] = MSS & 255; p[24] = 1; p[25] = 3; p[26] = 3; p[27] = 2; p[28] = 1; p[29] = 1; p[30] = 4; p[31] = 2; h = 32; }        /* windows count in fours, and we can say which pieces are missing, if the other side can do that too */
+    if (flags & 2) { p[20] = 2; p[21] = 4; p[22] = MSS >> 8; p[23] = MSS & 255; p[24] = 1; p[25] = 3; p[26] = 3; p[27] = 5; p[28] = 1; p[29] = 1; p[30] = 4; p[31] = 2; h = 32; }        /* windows count in thirty-twos, and we can say which pieces are missing, if the other side can do that too */
     else if (t->noo && t->sack && !len) { int k = t->noo > 3 ? 3 : t->noo; p[20] = p[21] = 1; p[22] = 5; p[23] = 2 + 8 * k; for (i = 0; i < k; i++) *(u32 *)(p + 24 + 8 * i) = HL(t->oo[i].s), *(u32 *)(p + 28 + 8 * i) = HL(t->oo[i].e); h = 24 + 8 * k; }
     p[12] = h / 4 << 4; if (len) memcpy(p + h, d, len);
     *(u16 *)(p + 16) = H(cfold(csum(p, h + len, pseudo(net.ip, t->ip, 6, h + len)))); t->need_ack = 0;
@@ -135,7 +137,7 @@ static void tcp_seg(Tcp *t, int flags, u32 seq, const u8 *d, int len, int wait) 
 static void tcp_rexmit(Tcp *t) { int o = 0; if (t->st == 1 || t->st == 3) { tcp_seg(t, t->st == 3 ? 18 : 2, t->una, 0, 0, 0); return; } while (o < t->txn) { int l = t->txn - o > MSS ? MSS : t->txn - o; tcp_seg(t, 24, t->una + o, t->tx + o, l, 0); o += l; if (o >= 4 * MSS) break; } }
 static void tcp_timers(void) { int i; u64 n = ticks_ms(); for (i = 0; i < NSOCK; i++) { Tcp *t = socks[i]; if (!t) continue; if (t->need_ack && t->st == 2) tcp_seg(t, 16, t->nxt, 0, 0, 0); if ((t->st == 1 || t->st == 3 || t->txn) && n >= t->rt_at) { if (++t->rtx > 8) { t->rst = 1; t->st = 0; continue; } t->rto = t->rto * 2 > 4000 ? 4000 : t->rto * 2; t->rt_at = n + t->rto; tcp_rexmit(t); } } }
 static int gone_lately(int port); static Tcp *tcp_new(u32 ip, int rp, int lp);
-static void tcp_options(Tcp *t, const u8 *p, int h) { int o = 20; while (o + 2 < h && p[o]) { if (p[o] == 1) { o++; continue; } if (p[o] == 4) t->sack = 1; if (p[o] == 3) t->ws = 2, t->pws = p[o + 2] > 14 ? 14 : p[o + 2]; if (p[o + 1] < 2) break; o += p[o + 1]; } }
+static void tcp_options(Tcp *t, const u8 *p, int h) { int o = 20; while (o + 1 < h && p[o]) { if (p[o] == 1) { o++; continue; } if (p[o] == 4) t->sack = 1; /* also as the last one, as some servers have it */ if (p[o] == 3 && o + 2 < h) t->ws = 5, t->pws = p[o + 2] > 14 ? 14 : p[o + 2]; if (p[o + 1] < 2) break; o += p[o + 1]; } }
 /* Somebody calls us. That is only heard while "testlink" is on (testlink.c): at its port, from the own network (fw_in() has looked), and three at a time */
 int listening; static Tcp *calls[3];
 static void tcp_call(u32 src, const u8 *p, int h, u32 seq) {
@@ -159,13 +161,13 @@ static void tcp_in(u32 src, const u8 *p, int n) {
         i32 off = (i32)(seq - t->rcv); const u8 *d = p + h; u32 room;
         t->need_ack = 1;
         if (off < 0) { if (off + len <= 0) return; d -= off; len += off; off = 0; if (fl & 1) ; }
-        room = RXB - 1 - (t->rt - t->rh); if ((u32)(off + len) > room) { if ((u32)off >= room) return; len = room - off; fl &= ~1; }
-        for (i = 0; i < len; ) { u32 at = (t->rt + off + i) % RXB; int c = RXB - at < (u32)(len - i) ? RXB - at : len - i; memcpy(t->rx + at, d + i, c); i += c; }
+        room = t->rxn - 1 - (t->rt - t->rh); if ((u32)(off + len) > room) { if ((u32)off >= room) return; len = room - off; fl &= ~1; }
+        for (i = 0; i < len; ) { u32 at = (t->rt + off + i) % t->rxn; int c = t->rxn - at < (u32)(len - i) ? t->rxn - at : len - i; memcpy(t->rx + at, d + i, c); i += c; }
         if (off == 0) { t->rcv += len; t->rt += len; for (i = 0; i < t->noo; ) if ((i32)(t->oo[i].s - t->rcv) <= 0) { if ((i32)(t->oo[i].e - t->rcv) > 0) { t->rt += t->oo[i].e - t->rcv; t->rcv = t->oo[i].e; } t->oo[i] = t->oo[--t->noo]; i = 0; } else i++; if (t->noo) { tcp_seg(t, 16, t->nxt, 0, 0, 0); } }
         else {                                                     /* something got lost: keep this piece and ask again */
-            u32 s = t->rcv + off, e = s + len;
+            u32 s = t->rcv + off, e = s + len; if (t->noo == NOO) { for (i = 0; i < NOO && !((i32)(s - t->oo[i].e) <= 0 && (i32)(e - t->oo[i].s) >= 0); i++); if (i == NOO) { tcp_seg(t, 16, t->nxt, 0, 0, 0); return; } }      /* no room: this one does not count. One that we said we have must never be dropped: the other side does not send it again */
             for (i = 0; i < t->noo; ) if ((i32)(s - t->oo[i].e) <= 0 && (i32)(e - t->oo[i].s) >= 0) { if ((i32)(t->oo[i].s - s) < 0) s = t->oo[i].s; if ((i32)(t->oo[i].e - e) > 0) e = t->oo[i].e; memmove(t->oo + i, t->oo + i + 1, (t->noo - i - 1) * sizeof *t->oo); t->noo--; } else i++;
-            if (t->noo == 8) t->noo--; memmove(t->oo + 1, t->oo, t->noo * sizeof *t->oo); t->oo[0].s = s; t->oo[0].e = e; t->noo++;      /* the newest first */
+            memmove(t->oo + 1, t->oo, t->noo * sizeof *t->oo); t->oo[0].s = s; t->oo[0].e = e; t->noo++;      /* the newest first */
             tcp_seg(t, 16, t->nxt, 0, 0, 0); return;
         }
     }
@@ -271,7 +273,7 @@ static Tcp *open_(const char *host, int port, int home) {
     for (i = 0; i < NSOCK && socks[i]; i++); if (i == NSOCK) { strcpy(net.why, "too many connections"); return 0; }
     if (!lp) random_bytes(&lp, 2); lp = 32768 + (lp + 1) % 28000;
     if (home && !fw_home(ip, port, lp)) { strcpy(net.why, "too many connections at home"); return 0; }
-    t = calloc(1, sizeof *t); t->rx = malloc(RXB); t->tx = malloc(TXB); t->ip = ip; t->rp = port; t->lp = lp; random_bytes(&t->una, 4); t->nxt = t->una + 1; t->st = 1; t->rto = 500; t->rt_at = ticks_ms() + 500; t->wnd = MSS; socks[i] = t; nsock++;
+    t = calloc(1, sizeof *t); t->rxn = rxb_(); t->rx = malloc(t->rxn); t->tx = malloc(TXB); t->ip = ip; t->rp = port; t->lp = lp; random_bytes(&t->una, 4); t->nxt = t->una + 1; t->st = 1; t->rto = 500; t->rt_at = ticks_ms() + 500; t->wnd = MSS; socks[i] = t; nsock++;
     tcp_seg(t, 2, t->una, 0, 0, 1); net_wait(syn_done, t, 10000);
     if (t->st != 2) { snprintf(net.why, 100, "%.60s %s", host, t->rst ? "refused the connection" : "does not answer"); t->st = 0; tcp_close(t); return 0; }
     return t;
@@ -293,16 +295,16 @@ int tcp_alive(Tcp *t) { return t->st == 2 && !t->fin_in && t->rt == t->rh; }    
 static int rx_done(void *a) { Tcp *t = a; return t->rt != t->rh || t->fin_in || t->st != 2; }
 /* bytes read; 0 when the other side closed; -1 on error or timeout */
 int tcp_recv(Tcp *t, void *d, int cap, int ms) {
-    u32 n, before = RXB - 1 - (t->rt - t->rh); u8 *o = d; int i;
+    u32 n, before = t->rxn - 1 - (t->rt - t->rh); u8 *o = d; int i;
     if (t->rt == t->rh) net_wait(rx_done, t, ms);
     n = t->rt - t->rh; if (!n) return t->fin_in ? 0 : -1;
     if (n > (u32)cap) n = cap;
-    for (i = 0; i < (int)n; ) { u32 at = t->rh % RXB; int c = RXB - at < n - i ? RXB - at : n - i; memcpy(o + i, t->rx + at, c); i += c; t->rh += c; }
-    if (before < 32768 && t->st == 2) t->need_ack = 1;             /* tell the sender there is room again */
+    for (i = 0; i < (int)n; ) { u32 at = t->rh % t->rxn; int c = t->rxn - at < n - i ? t->rxn - at : n - i; memcpy(o + i, t->rx + at, c); i += c; t->rh += c; }
+    if (before < t->rxn / 8 && t->st == 2) t->need_ack = 1;             /* tell the sender there is room again */
     return (int)n;
 }
 /* the same for somebody who does not wait: the sockets of the programs of lx.c. State: 1 on its way, 2 open, 0 closed, -1 refused or cut off */
-static Tcp *tcp_new(u32 ip, int rp, int lp) { Tcp *t; int i; for (i = 0; i < NSOCK && socks[i]; i++); if (i == NSOCK || !(t = calloc(1, sizeof *t))) return 0; t->rx = malloc(RXB); t->tx = malloc(TXB); if (!t->rx || !t->tx) { free(t->rx); free(t->tx); free(t); return 0; } t->ip = ip; t->rp = rp; t->lp = lp; random_bytes(&t->una, 4); t->nxt = t->una + 1; t->rto = 500; t->rt_at = ticks_ms() + 500; t->wnd = MSS; socks[i] = t; nsock++; return t; }
+static Tcp *tcp_new(u32 ip, int rp, int lp) { Tcp *t; int i; for (i = 0; i < NSOCK && socks[i]; i++); if (i == NSOCK || !(t = calloc(1, sizeof *t))) return 0; t->rxn = rxb_(); t->rx = malloc(t->rxn); t->tx = malloc(TXB); if (!t->rx || !t->tx) { free(t->rx); free(t->tx); free(t); return 0; } t->ip = ip; t->rp = rp; t->lp = lp; random_bytes(&t->una, 4); t->nxt = t->una + 1; t->rto = 500; t->rt_at = ticks_ms() + 500; t->wnd = MSS; socks[i] = t; nsock++; return t; }
 Tcp *tcp_begin(u32 ip, int port) { static u16 lp; Tcp *t; if (!lp) random_bytes(&lp, 2); lp = 32768 + (lp + 1) % 28000; if (!(t = tcp_new(ip, port, lp))) return 0; t->st = 1; tcp_seg(t, 2, t->una, 0, 0, 0); return t; }
 int tcp_state(Tcp *t) { return t->st ? t->st : t->rst ? -1 : 0; } int tcp_idle(Tcp *t) { return !t->txn || t->st != 2; } int tcp_ended(Tcp *t) { return t->rt == t->rh && (t->fin_in || t->st != 2); }
 int tcp_room(Tcp *t) { int r = (int)(t->wnd < TXB ? t->wnd : TXB) - t->txn; if (t->st != 2) return 0; return r > 0 ? r : !t->txn ? 1 : 0; }
