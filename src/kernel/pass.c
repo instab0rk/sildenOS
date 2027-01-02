@@ -267,7 +267,9 @@ static int mem_kind(u64 a) {
     return pat == 7 ? m == 1 : m < 2 ? m : pat; }
 /* ---- a card for a driver inside sildenOS (nv.c), without a Linux. The same IOMMU, the same first state and the same end, but its table starts empty: it gets page after page as the driver asks for it, and loses it again.
  * The driver works on a core of its own, and a guard on another one may call pass_quiet() at any moment: from then on nothing of this does anything any more ---- */
-enum { ROOM = 8192 };                                                         /* MB: the tables are as large as for a Linux with that much */
+/* The tables for our own driver: two pages (the entries, and how many times each was asked for) for every 2 MB that the card was ever shown. They are not given back before its end, and a game's memory can lie anywhere, so there is room for all memory of the PC, one 250th of it.
+ * With room for 4 GB only, the card got nothing more after a while. Less when there is no such piece any more */
+static int own_room(char *why, int wn) { u64 mb = sys.mem_total >> 19; if (mb < 8192) mb = 8192; for (;; mb /= 2) { if (iommu_room(mb, why, wn)) return 1; if (mb <= 8192) return 0; } }
 static int owner(u64 a, u64 *from);
 static u32 drawn(int card) { u32 r = 0; int i, by, in; u64 fb, fs, at; for (i = 0; i < 5; i++) { by = fb_pci(i); fb_range(i, &fb, &fs); if (!fb && by < 0) continue; in = fb ? owner(fb, &at) : -1; if ((by >= 0 && !((by ^ card) >> 3)) || (in >= 0 && !((in ^ card) >> 3))) r |= 1u << i; } return r; }      /* which of the firmware's screens are on it: the same two witnesses as in pass_check() */
 /* a display device of this maker whose chip is one of these (the upper byte of its number)? For the start of the PC: only looks */
@@ -283,7 +285,7 @@ int pass_own(char *why, int wn) {
     ours = 1; on_it = 0; for (i = 0; i < P.n; i++) if (!look(&P.d[i], why, wn)) { ours = 0; P.n = 0; return 0; } ours = 0; if (P.d[0].bdf & 7) { snprintf(why, wn, "the first device in pass.cfg has to be the card itself (.0)"); P.n = 0; return 0; }
     for (k = 0; k < 6; k++) { Bar *b = &P.d[0].b[k]; int kind; if (!b->size) continue; if (!map_add(b->host, b->size)) { snprintf(why, wn, "window %d of the card cannot be reached", k); P.n = 0; return 0; } kind = mem_kind(b->host) | mem_kind(b->host + b->size - 1) << 4;      /* 0: every access goes to the card, 1: writes may be collected */
         if (k ? kind & ~0x11 : kind) { snprintf(why, wn, "the processor would keep window %d of the card in its cache (%x)", k, kind); P.n = 0; return 0; } }
-    if (!iommu_room(ROOM, why, wn)) { P.n = 0; return 0; } { u32 d = drawn(P.d[0].bdf) | on_it; link_note("while the firmware has the card"); if (d && !screens_leave(d)) { strcpy(why, "the firmware's screen on the card cannot be given up"); goto bad; } } for (i = 0; i < P.n; i++) let_go(P.d[i].bdf); for (i = 0; i < P.n; i++) if (!first_state(&P.d[i], 1, why, wn)) goto bad; pass_on = 2; shy = 0; if (!iommu_go(why, wn)) { iommu_off(); pass_on = 0; goto bad; }
+    if (!own_room(why, wn)) { P.n = 0; return 0; } { u32 d = drawn(P.d[0].bdf) | on_it; link_note("while the firmware has the card"); if (d && !screens_leave(d)) { strcpy(why, "the firmware's screen on the card cannot be given up"); goto bad; } } for (i = 0; i < P.n; i++) let_go(P.d[i].bdf); for (i = 0; i < P.n; i++) if (!first_state(&P.d[i], 1, why, wn)) goto bad; pass_on = 2; shy = 0; if (!iommu_go(why, wn)) { iommu_off(); pass_on = 0; goto bad; }
     way_up(); link_note("before the driver"); P.up = 1; klog("pass: %s (%04x:%04x) belongs to sildenOS's own driver, reset=%s. It reaches no memory yet\n", name_(P.d[0].bdf), P.d[0].id & 0xffff, P.d[0].id >> 16, P.reset); return 1;
 bad: iommu_free(); memset(&P, 0, sizeof P); return 0;
 }

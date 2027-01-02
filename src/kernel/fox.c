@@ -247,7 +247,7 @@ void web_resize(int v, int w, int h) { u64 t = ticks_ms(), by = tiles_grabbed() 
 int web_view(int v, int *y, int *w, int *h) { FoxPic *p = DESK->pic; *y = *w = *h = 0; if (!fx()) return !v && web_screen(w, h); if (!p) return 0; *y = p->v[v].y; *w = p->v[v].w; *h = p->v[v].h; return p->v[v].on; }
 void web_whole(int *w, int *h) { FoxPic *p = DESK->pic; if (fx() && p) *w = p->w, *h = p->h; else web_screen(w, h); }
 int web_name(int v, char *o, int n) { o[0] = 0; if (!fx()) return 0; while (xchg_(&fox_lock, 1)) pause_(); snprintf(o, n, "%s", DESK->names[v]); xchg_(&fox_lock, 0); return o[0] != 0; } u32 web_names(void) { return fx() ? DESK->titles : 0; }
-void web_front(int k, int v) { int w = seat_; seat_ = k; if (fx()) ev(FE_FRONT, v, 0, 0, 0); seat_ = w; } void web_close(int v) { if (fx()) ev(FE_CLOSE, v, 0, 0, 0); } void web_first(int v) { if (fx()) ev(FE_FIRST, v, 0, 0, 0); }
+void web_front(int k, int v) { int w = seat_; seat_ = k; if (fx()) ev(FE_FRONT, v, 0, 0, 0); seat_ = w; } void web_close(int v) { if (fx()) ev(FE_CLOSE, v, 0, 0, 0); } void web_end(int v) { if (fx()) ev(FE_CLOSE, v, 1, 0, 0); }      /* end: without asking, for a game that does not listen any more */ void web_first(int v) { if (fx()) ev(FE_FIRST, v, 0, 0, 0); }
 /* a game out of Steam (wl.h: game), and how large it shall draw when it has the whole screen */
 int web_game(int v) { return fx() && DESK->games[v]; } void web_game_size(int v, int w, int h) { if (fx()) ev(FE_GAME, v, w, h, 0); }
 static void fx_freeze(int on) { frozen = on; DESK->every = on ? 1000000 : 16667; lx_wake(); }

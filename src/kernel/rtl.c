@@ -23,7 +23,7 @@ typedef struct {
 } PCIIO;
 #define G_PCIIO {0x4cf5b200,0x68b8,0x4ca5,{0x9e,0xec,0xb2,0x3e,0x3f,0x50,0x02,0x9a}}
 enum { NR = 256, NT = 64, BUF = 2048, OWN = 1 << 31, LAST = 1 << 30 }; typedef struct { volatile u32 o1, o2; u64 at; } Desc;
-static struct { PCIIO *pci; EFI_HANDLE h; volatile u8 *r; u8 *mem; u64 dev; void *map; Desc *rx, *tx; u8 *rb, *tb; int ri, ti, v25, xid, up, tried, was; u8 mac[6]; u64 kick; } R;
+static struct { PCIIO *pci; EFI_HANDLE h; volatile u8 *r; u8 *mem; u64 dev; void *map; Desc *rx, *tx; u8 *rb, *tb; int ri, ti, v25, xid, up, tried, was; u8 mac[6]; u64 kick; u32 nout, nin, nbad, ntype[4]; } R;
 #ifndef RTL_TEST                                                     /* the test has its own: a pretended card */
 static u8 r8(int o) { return R.r[o]; } static u16 r16(int o) { return *(volatile u16 *)(R.r + o); } static u32 r32(int o) { return *(volatile u32 *)(R.r + o); }
 static void w8(int o, u32 v) { R.r[o] = (u8)v; } static void w16(int o, u32 v) { *(volatile u16 *)(R.r + o) = (u16)v; } static void w32(int o, u32 v) { *(volatile u32 *)(R.r + o) = v; }
@@ -50,13 +50,15 @@ static int start_(void) {
     w8(0x37, 0x0C); w32(0x44, (R.v25 ? 8u << 27 | (R.xid == 0x609 ? 0 : 1 << 11) : 1 << 15 | 1 << 14 | 1 << 11) | 7 << 8 | 8 | 4 | 2); w32(8, ~0u); w32(12, ~0u); w32(0x40, 7 << 8 | 3 << 24 | 1 << 7);      /* its own address, calls to all and to groups */
     i = phy_rd(0xa400); if (i != 0xffff && (i & 0x800 || !(r16(0x6C) & 2))) phy_wr(0xa400, 0x1200); R.kick = ticks_ms(); return 1;      /* the PHY: on, and it finds out with the other end how fast */
 }
-static int rtl_send(Nic *n, const u8 *f, int len) { Desc *d = &R.tx[R.ti]; int i; if (!R.up || len > BUF - 8) return 0; for (i = 0; i < 100 && d->o1 & OWN; i++) udelay(20); if (d->o1 & OWN) return 0; memcpy(R.tb + R.ti * BUF, f, len); d->o2 = 0; __asm__ volatile("mfence" ::: "memory"); d->o1 = OWN | (R.ti == NT - 1 ? LAST : 0) | 3u << 28 | len; __asm__ volatile("mfence" ::: "memory"); if (R.v25) w16(0x90, 1); else w8(0x38, 0x40); R.ti = (R.ti + 1) % NT; return 1; }
+static int rtl_send(Nic *n, const u8 *f, int len) { Desc *d = &R.tx[R.ti]; int i; if (!R.up || len > BUF - 8) return 0; for (i = 0; i < 100 && d->o1 & OWN; i++) udelay(20); if (d->o1 & OWN) return 0; memcpy(R.tb + R.ti * BUF, f, len); d->o2 = 0; __asm__ volatile("mfence" ::: "memory"); d->o1 = OWN | (R.ti == NT - 1 ? LAST : 0) | 3u << 28 | len; __asm__ volatile("mfence" ::: "memory"); if (R.v25) w16(0x90, 1); else w8(0x38, 0x40); R.ti = (R.ti + 1) % NT; R.nout++; return 1; }
 static int rtl_recv(Nic *n, u8 *f, int cap) {
     int k; if (!R.up) return 0; for (k = 0; k < NR; k++) { Desc *d = &R.rx[R.ri]; u32 s = d->o1; int l = (int)(s & 0x3fff) - 4, ok; if (s & OWN) return 0; __asm__ volatile("mfence" ::: "memory"); ok = (s >> 28 & 3) == 3 && !(s & 1 << 21) && l >= 14 && l <= cap && l <= BUF - 8; if (ok) memcpy(f, R.rb + R.ri * BUF, l);      /* 4: the sum at the end */
-        d->o2 = 0; __asm__ volatile("mfence" ::: "memory"); d->o1 = OWN | (R.ri == NR - 1 ? LAST : 0) | BUF - 8; R.ri = (R.ri + 1) % NR; if (ok) return l; } return 0;
+        d->o2 = 0; __asm__ volatile("mfence" ::: "memory"); d->o1 = OWN | (R.ri == NR - 1 ? LAST : 0) | BUF - 8; R.ri = (R.ri + 1) % NR; if (ok) { int y = f[12] << 8 | f[13]; R.nin++; R.ntype[y == 0x800 ? 0 : y == 0x806 ? 1 : y == 0x86DD ? 2 : 3]++; return l; } R.nbad++; } return 0;
 }
 static int rtl_alive(Nic *n) { return R.up && r32(0x40) != 0xffffffff; }
 static int rtl_link(Nic *n) { int s, l; if (!R.up) return 0; s = r16(0x6C); l = s != 0xffff && s & 2; if (l != R.was) { R.was = l; klog("rtl: %s\n", !l ? "no cable" : s & 0x400 ? "a cable, 2500 Mbit/s" : s & 16 ? "a cable, 1000 Mbit/s" : s & 8 ? "a cable, 100 Mbit/s" : "a cable, 10 Mbit/s"); } return l; }
+/* for the log, when the cable brought no address: does anything go out and come in? out: what the card still has to send; counters of the card itself would need more */
+void rtl_say(void) { int i, k = 0; if (!R.up) return; for (i = 0; i < NT; i++) if (R.tx[i].o1 & OWN) k++; klog("rtl: %u frames sent, %d of them still wait; %u received (%u IPv4, %u ARP, %u IPv6, %u others), %u broken; state %02x, %08x, %08x, cable %04x\n", R.nout, k, R.nin, R.ntype[0], R.ntype[1], R.ntype[2], R.ntype[3], R.nbad, r8(0x37), r32(0x40), r32(0x44), r16(0x6C)); }
 /* before the PC starts anew or goes off: it must not write into memory any more */
 void rtl_halt(void) { if (!R.up) return; R.up = 0; w8(0x37, 0x10); }
 static int open_(EFI_HANDLE h, PCIIO *p, u32 id) {

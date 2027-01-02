@@ -1,0 +1,22 @@
+/* Which addresses of the card a program has in use (NV_ESC_RM_MAP_MEMORY_DMA), and what to do when NVIDIA's library for programs is wrong about it: it asks for memory at an address where it thinks nothing is any more, but never gave back what is there, or
+ * gave back another address. The core refuses that (gpu_vaspace.c, "can't update VA space"), the library goes on all the same, and the card then reads what is not there: error 13, and the game ends. Linux has the same trouble (github.com/NVIDIA/open-gpu-kernel-modules/issues/1364).
+ * Here the old one is given back in the name of the same program, and the question asked once more. card.c and tests/host/nvidia/again_test.c include this; RM(cmd, data, size) asks the core, and own says whose question it is */
+typedef struct Place { struct Place *next; void *own; NvHandle client, dev, dma, mem; NvU64 at, n; } Place; enum { PLACES = 16384 }; static Place *place[PLACES]; static int nplaces, again_, unsaid;
+static Place **place_of(NvHandle c, NvU64 at) { return &place[((at >> 12) ^ (at >> 26) ^ c * 31) & (PLACES - 1)]; }
+static void place_out(Place **p) { Place *q = *p; *p = q->next; put(q); nplaces--; }
+static void place_drop(NvHandle c, NvU64 at) { Place **p = place_of(c, at); while (*p) if ((*p)->client == c && (*p)->at == at) place_out(p); else p = &(*p)->next; }
+static void place_all(void *own, NvHandle c) { int i; Place **p; if (nplaces) for (i = 0; i < PLACES; i++) for (p = &place[i]; *p; ) { if (own ? (*p)->own == own : (*p)->client == c) place_out(p); else p = &(*p)->next; } }      /* a program, or one of its clients, has ended: the core has let go of everything itself */
+static void place_in(void *own, NVOS46_PARAMETERS *m) { Place *p, **h; place_drop(m->hClient, m->dmaOffset); if (!(p = get(sizeof *p))) return; p->own = own; p->client = m->hClient; p->dev = m->hDevice; p->dma = m->hDma; p->mem = m->hMemory; p->at = m->dmaOffset; p->n = m->length; h = place_of(p->client, p->at); p->next = *h; *h = p; nplaces++; }
+static void refused_(const char *what, NvU32 status, NvU64 a, NvU64 b) { if (unsaid < 40) say("a program's question was refused: %s, %x (%llx, %llx)%s", what, status, a, b, ++unsaid == 40 ? ". The next ones are not told" : ""); }
+/* gives back what is in the way of at ... at + n; how many it was */
+static int make_way(void *own, NvHandle c, NvU64 at, NvU64 n) {
+    int i, k = 0; Place **p; NvU64 big = 0xFFFF; for (i = 0; i < PLACES; i++) for (p = &place[i]; *p; ) { Place *q = *p; NVOS47_PARAMETERS u; if (q->client != c || at >= ((q->at + q->n + big) & ~big) || q->at >= ((at + n + big) & ~big)) { p = &q->next; continue; }
+        memset(&u, 0, sizeof u); u.hClient = c; u.hDevice = q->dev; u.hDma = q->dma; u.hMemory = q->mem; u.dmaOffset = q->at; if (RM(NV_ESC_RM_UNMAP_MEMORY_DMA, &u, sizeof u) == NV_OK && u.status == NV_OK) k++; place_out(p); } return k;
+}
+static NV_STATUS place_ask(void *own, NvU32 cmd, void *d, NvU32 z) {
+    NV_STATUS r;
+    if (cmd == NV_ESC_RM_MAP_MEMORY_DMA && z == sizeof(NVOS46_PARAMETERS)) { NVOS46_PARAMETERS *m = d, was = *m; r = RM(cmd, d, z); if (r == NV_OK && m->status == NV_ERR_INVALID_ARGUMENT && was.dmaOffset) { int k = make_way(own, was.hClient, was.dmaOffset, was.length); if (k) { *m = was; r = RM(cmd, d, z); if (again_++ < 20) say("a program wanted %llx, %llx bytes, and had it still in use (%d): given back, and then: %x", was.dmaOffset, was.length, k, m->status); } } if (r == NV_OK && m->status == NV_OK) place_in(own, m); else refused_("memory at an address", r ? r : m->status, was.dmaOffset, was.length); return r; }
+    if (cmd == NV_ESC_RM_UNMAP_MEMORY_DMA && z == sizeof(NVOS47_PARAMETERS)) { NVOS47_PARAMETERS *u = d; NvU64 at = u->dmaOffset, n = u->size; r = RM(cmd, d, z); if (r == NV_OK && u->status == NV_OK) { Place *p = *place_of(u->hClient, at); while (p && (p->client != u->hClient || p->at != at)) p = p->next; if (p && (!n || n >= p->n)) place_drop(u->hClient, at); } else refused_("giving an address back", r ? r : u->status, at, n); return r; }
+    if (cmd == NV_ESC_RM_FREE && z == sizeof(NVOS00_PARAMETERS)) { NVOS00_PARAMETERS *f = d; NvHandle c = f->hRoot, o = f->hObjectOld; r = RM(cmd, d, z); if (r == NV_OK && f->status == NV_OK && (c == o || !c)) place_all(0, o); return r; }
+    r = RM(cmd, d, z); if (r == NV_OK && cmd == NV_ESC_RM_VID_HEAP_CONTROL && z == sizeof(NVOS32_PARAMETERS) && ((NVOS32_PARAMETERS *)d)->status) refused_("memory", ((NVOS32_PARAMETERS *)d)->status, ((NVOS32_PARAMETERS *)d)->function, 0); return r;
+}

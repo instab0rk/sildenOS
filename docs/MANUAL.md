@@ -617,7 +617,7 @@ Steam runs as Firefox and Discord do: Valve's own client, directly on sildenOS, 
 |---|---|
 | `steam` | opens Steam, or comes back to it. The first time it fetches the client's two first parts from Valve (7 MB, checksums compared), and these fetch the rest, about 500 MB. Before that it fetches the graphics that Steam needs (`/system/linux/games.img`, 77 MB, made by `linux/games.sh`) from the release; `update` keeps them up to date |
 | `steam install` | only fetches these graphics, or newer ones |
-| `steam close` | ends Steam. Start+Q only puts it out of sight, and downloads go on |
+| `steam close` | ends Steam. Start+Q only puts it out of sight, and downloads go on. In a game Start+Q asks it to end; once more, from 1.5 to 30 seconds later, ends it at once, with what was not saved |
 | `steam report` | how it runs |
 | `steam remove` | deletes it, its games and its sign-in (`/home/.games/steam`) |
 | `steam install nvidia` | NVIDIA's own files for the graphics card, see below |
