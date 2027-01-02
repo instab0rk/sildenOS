@@ -177,6 +177,7 @@ static struct {
     u32 rxn, txn;                           /* data frames this connection */
     int lost; char lost_why[80];
 } W;
+static u32 want_any;      /* a bit for each number under which the command was sent */
 static u8 resp[2048]; static int resp_len, want_seq, got_resp, seqn, in_mcu;
 
 static u8 eapol_pend[600]; static int eapol_len;
@@ -193,7 +194,11 @@ static void rx_poll(void);
 #ifndef WIFI_TEST                           /* tests/host/wifi_test.c puts a pretend card and access points here */
 static int mcu_send(int kind, int id, int ext, int query, const void *data, int len, int wait) {
     Ring *r = (kind == K_MCU && id == 0xee) ? &t16 : &t17;
-    u8 *m = tx_slot(r); int hl = 0, tot, seq; u64 end;
+    static int deaf; u8 *m; int hl = 0, tot, seq, sent = 0, first = 0; u64 end, t0 = ticks_ms(); want_any = 0;
+    /* An MT7902 often does not hear a command, above all the first ones after its start, and answers the same one at once when it comes again. So nobody waits three seconds for it: it is sent again, up to eight times. deaf: that has happened
+     * since the card was started, and then the next time comes sooner. An answer to any of them is good */
+    if (kind == K_MCU && id == 0x10) deaf = 0;
+    again: m = tx_slot(r);
     if (!m) { wlog("command %d/%x: ring full\n", kind, id); return -2; }
     seq = ++seqn & 15; if (!seq) seq = ++seqn & 15;
     if (id == 0xee && kind == K_MCU) { memcpy(m, data, len); tot = len; }      /* firmware data: no header */
@@ -212,12 +217,13 @@ static int mcu_send(int kind, int id, int ext, int query, const void *data, int 
             m[42] = 0; m[43] = kind == K_EXT;
         }
     }
-    want_seq = wait ? seq : 0; got_resp = 0;
+    want_seq = wait ? seq : 0; if (!sent++) got_resp = 0, first = seq; if (wait) want_any |= 1u << seq;
     tx_kick(r, tot);
     if (!wait) return 0;
-    end = ticks_ms() + (kind == K_MCU && id == 0x10 && is7902() ? 300 : 3000); in_mcu++;      /* a card that is awake answers this one in 10 ms */
+    end = ticks_ms() + (!is7902() ? 3000 : deaf ? 200 : kind == K_MCU && id == 0x10 ? 100 : 500); in_mcu++;      /* a card that is awake answers most of them in 10 ms */
     for (;;) { int late = ticks_ms() >= end; rx_poll(); if (got_resp || late) break; rest(50); }
-    in_mcu--; want_seq = 0;
+    in_mcu--; want_seq = 0; if (!got_resp && is7902() && sent < 8 && ticks_ms() - t0 < 4000) { deaf = 1; goto again; }
+    if (got_resp && sent > 1) wlog("command %d/%02x/%02x: answered after %d times, %d ms; the answer was to number %d\n", kind, id, ext, sent, (int)(ticks_ms() - t0), ((resp[29] - first + 15) % 15) + 1);
     if (!got_resp) { wlog("command %d/%02x/%02x: no answer (seq %d)\n", kind, id, ext, seq); return -1; }
     if (kind == K_MCU && (id == 0x10 || id == 0x07)) return resp_len > 32 ? resp[32] : -3;       /* patch semaphore, patch finish */
     if (kind == K_UNI && resp_len >= 44) { u32 st = *(u32 *)(resp + 40); if (resp[36] != (u8)id) return 0; if (st) wlog("command uni %02x: firmware status %x\n", id, st); return st ? -4 : 0; }
@@ -255,7 +261,7 @@ static void mcu_event(const u8 *p, int len) {
         } else if (eid == 0xf0) wlog("firmware reported a crash (coredump event)\n");
         return;
     }
-    if (want_seq && seq == want_seq) { resp_len = len < (int)sizeof resp ? len : (int)sizeof resp; memcpy(resp, p, resp_len); got_resp = 1; }
+    if (want_seq && want_any >> seq & 1) { resp_len = len < (int)sizeof resp ? len : (int)sizeof resp; memcpy(resp, p, resp_len); got_resp = 1; }
 }
 static int card_tid, card_seq;                                   /* of a frame the card turned into an Ethernet frame */
 static void frame_rx(const u8 *p, int len) {
@@ -348,7 +354,7 @@ static int send_scatter(const u8 *p, u32 len) {
 static int load_patch(void) {
     const char *file = is7902() ? "/system/firmware/WIFI_MT7902_patch_mcu_1_1_hdr.bin" : "/system/firmware/WIFI_MT7961_patch_mcu_1_2_hdr.bin"; size_t n; u8 *f = (u8 *)read_file(file, &n); u32 req, nreg, i; int s, ok = 0;
     if (!f) { snprintf(W.why, sizeof W.why, "firmware file missing: %s", file); return 0; }
-    req = 1; s = mcu_send(K_MCU, 0x10, 0, 0, &req, 4, 1); if (s == -1 && is7902()) s = mcu_send(K_MCU, 0x10, 0, 0, &req, 4, 1);      /* perhaps nobody was there yet to hear the first one */
+    req = 1; s = mcu_send(K_MCU, 0x10, 0, 0, &req, 4, 1);
     if (!s && is7902()) { req = 0; mcu_send(K_MCU, 0x10, 0, 0, &req, 4, 1); req = 1; s = mcu_send(K_MCU, 0x10, 0, 0, &req, 4, 1); }      /* and it did, but the answer came late: it is ours already */
     wlog("patch semaphore: %d (1 = already loaded, 2 = go ahead)\n", s);
     if (s == 1) { free(f); return 1; }
