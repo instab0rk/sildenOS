@@ -212,6 +212,8 @@ void tiles_put(const char *name, const char *beside, int front) {
 void tiles_take(const char *from, const char *to) { Win a, b; int s, i; memset(&a, 0, sizeof a); memset(&b, 0, sizeof b); snprintf(a.name, 16, "%s", from); snprintf(b.name, 16, "%s", to); if (find(&b, &s, &i)) lose(s, i); if (find(&a, &s, &i)) strcpy(sp[s].w[i].name, b.name); apply(); }
 /* a click, a finger: that window gets the keys */
 int tiles_touch(int x, int y) { int i = at_cell(x, y); if (i < 0 || i == sp[mine].at) return 0; sp[mine].at = i; apply(); snap_refresh(); return 1; }
+/* mouse follow on: the pointer went from one cell to another (x0 -1: it came from another screen). Only coming into a window counts, not moving within it: so Start+arrows, and a window that opens, keep the keys although the pointer lies elsewhere */
+int tiles_follow(int x0, int y0, int x, int y) { int i; if (sp[mine].full || (i = at_cell(x, y)) < 0 || i == sp[mine].at || (x0 >= 0 && at_cell(x0, y0) == i)) return 0; return tiles_touch(x, y); }
 /* the wheel turns what is under the pointer, whoever has the keys */
 int tiles_wheel(Key k) {
     int i = at_cell(sys.mx, sys.my), t, tab = sys.tab; Rect v = sys.view; Win *w; if (i < 0 || i == sp[mine].at) return 0; w = &sp[mine].w[i]; if (w->term) { term_wheel(term_index(w->term), k); return 1; }
