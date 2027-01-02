@@ -6,6 +6,7 @@ class Lights {
   static zones { Sys.lights }
   static theme { Sys.lightsTheme }
   static walk { Sys.lightsWalk }
+  static keyboard { Sys.lightsKeyboard }
 }
 
 class LightsWindow is Window {
@@ -17,6 +18,10 @@ class LightsWindow is Window {
   open(text) {
     _sel = 0                                          // 0: all of them, otherwise the zone
     _hits = []
+    _sliders = []
+    _drag = null                                      // the slider that the mouse holds, and what it says until it is let go
+    _held = 0
+    _sent = 0
     Sys.log("menu: lights")
   }
   who { _sel == 0 ? "all" : "%(_sel)" }
@@ -32,6 +37,43 @@ class LightsWindow is Window {
     if (z[5] == 0) return "LEDs: not known yet"
     return "%(z[5]) LEDs" + (z[6] == 1 ? ", found" : (z[6] == 2 ? ", measured" : "")) + (z[7].count > 1 ? ": " + z[7].join(" + ") : "")
   }
+  // what can be slid: its name, from, to, now, what is put behind the number, and the command for a value
+  slides {
+    var l = [["brightness", 0, 100, one[4], "\%", Fn.new {|v| "lights %(who) bright %(v)" }], ["speed", 1, 10, one[3], "", Fn.new {|v| "lights %(who) speed %(v)" }]]
+    if (Lights.keyboard >= 0) l.add(["keyboard", 0, 100, Lights.keyboard, "\%", Fn.new {|v| "led keyboard %(v)" }])
+    return l
+  }
+  slider(i, s, x, y, wide) {
+    var v = _drag == i ? _held : s[3]
+    var r = Rect.new(x + 12, y, wide, 1)
+    var at = ((v - s[1]) * (wide - 1) / (s[2] - s[1])).round
+    Screen.text(x, y, Color.text, Color.node, s[0])
+    for (j in 0...wide) Screen.put(r.x + j, y, j == at ? "●" : (j < at ? "━" : "─"), j == at ? Color.hi : (j < at ? Color.gw : Color.line), Color.node)
+    Screen.text(r.right + 2, y, Color.hi, Color.node, "%(v)%(s[4])")
+    _sliders.add([r, s])
+  }
+  // the value under the mouse
+  value(i) {
+    var r = _sliders[i][0]
+    var s = _sliders[i][1]
+    return (s[1] + (Sys.mouseX - r.x).max(0).min(r.w - 1) * (s[2] - s[1]) / (r.w - 1)).round
+  }
+  // the lights follow while it is moved, but not at every step: each is written down too
+  slide(i, v, last) {
+    if (v != _held) _new = true
+    _held = v
+    if (!last && (!_new || Sys.ticks - _sent < 200)) return
+    _sent = Sys.ticks
+    _new = false
+    Later.run(_sliders[i][1][5].call(v))
+  }
+  grabbed(x, y) {
+    for (i in 0..._sliders.count) {
+      var r = _sliders[i][0]
+      if (y == r.y && x >= r.x - 1 && x <= r.right) return i
+    }
+    return null
+  }
   word(x, y, label, on, what) {
     Screen.text(x, y, on ? Color.back : Color.text, on ? Color.text : Color.node, " %(label) ")
     _hits.add([Rect.new(x, y, label.count + 2, 1), what])
@@ -42,6 +84,7 @@ class LightsWindow is Window {
     var node = Color.node
     var w = 78.min(Screen.cols)
     _hits = []
+    _sliders = []
     _zones = Lights.zones
     if (state[0] < 0) {
       var r = frame((Screen.cols - w) / 2, Screen.rows / 3, w, 5, "LIGHTS")
@@ -49,7 +92,7 @@ class LightsWindow is Window {
       return
     }
     if (state[0] == 2) return measure(w)
-    var r = frame((Screen.cols - w) / 2, (Screen.rows - 18) / 2, w, 18, "LIGHTS")
+    var r = frame((Screen.cols - w) / 2, (Screen.rows - 22) / 2, w, 22, "LIGHTS")
     var x = r.x + 3
     Screen.text(x, r.y + 1, Color.sub, node, Text.cut(state[1], 30))
     for (i in 0.._zones.count) {
@@ -72,8 +115,13 @@ class LightsWindow is Window {
     at = x
     for (c in _colors) at = word(at, y + 2, c[0], _sel > 0 && !Lights.theme && z[2] == c[1], Fn.new { Later.run("lights %(who) %(z[1] == "off" ? "static" : z[1]) %(c[1])") })
     at = word(x, y + 3, "the colour of the theme", Lights.theme, Fn.new { Later.run("lights theme %(Lights.theme ? "off" : "on")") })
-    at = word(x, y + 5, "ask how many LEDs there are", false, Fn.new { Later.run("lights scan") })
-    at = word(at, y + 5, "measure it", false, Fn.new { walk_() })
+    var n = 0
+    for (s in slides) {
+      slider(n, s, x, y + 5 + n, (w - 28).min(44))
+      n = n + 1
+    }
+    at = word(x, y + 9, "ask how many LEDs there are", false, Fn.new { Later.run("lights scan") })
+    at = word(at, y + 9, "measure it", false, Fn.new { walk_() })
     Screen.text(x, r.bottom - 2, Color.sub, node, Text.cut(state[0] == 1 ? "The strips and fans are being asked ..." : "↑↓ choose  ←→ effect  C colour  + - brightness  S speed  A ask  M measure", w - 6))
   }
   walk_() {
@@ -108,11 +156,36 @@ class LightsWindow is Window {
       return true                                     // nothing else until it is done
     }
     var z = one
+    if (k.name == "drag") {
+      if (_drag == null) {
+        _drag = grabbed(Sys.dragX, Sys.dragY)
+        if (_drag == null) return false
+        _held = _sliders[_drag][1][3]
+      }
+      slide(_drag, value(_drag), false)
+      return true
+    }
+    if (k.name == "drop") {
+      if (_drag == null) return false
+      slide(_drag, value(_drag), true)
+      _drag = null
+      return true
+    }
     if (k.name == "click" || k.name == "doubleclick") {
       if (!hit) return false
+      var g = grabbed(Sys.mouseX, Sys.mouseY)
+      if (g != null) {
+        slide(g, value(g), true)
+        return true
+      }
       var what = null
       for (h in _hits) if (Window.hit(h[0])) what = h[1]
       if (what != null) what.call()
+    } else if ((k.name == "wheelup" || k.name == "wheeldown") && grabbed(Sys.mouseX, Sys.mouseY) != null) {
+      var g = grabbed(Sys.mouseX, Sys.mouseY)
+      var s = _sliders[g][1]
+      var step = s[2] > 10 ? 5 : 1
+      slide(g, (s[3] + (k.name == "wheelup" ? step : -step)).max(s[1]).min(s[2]), true)
     } else if (k.name == "up" || k.name == "wheelup") {
       _sel = (_sel - 1).max(0)
     } else if (k.name == "down" || k.name == "wheeldown") {

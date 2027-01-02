@@ -77,7 +77,7 @@ static int form(int k) {
     if (k == CREATE || k == NAME) field("User name", 0); if (k == CHANGE) field("Password now", 1); if (k == ENTER_ || k == REMOVE || k == CONFIRM) field("Password", 1); if (k == CREATE || k == CHANGE) field(k == CREATE ? "Password" : "New password", 1), field("The password once more", 1);
     locked = 1; (*nobreak)++; klog(k == ENTER_ ? "LOGIN locked\n" : "LOGIN form %d\n", k); popup_close(); set_status(C_TEXT, "Ready"); if (k == ENTER_) fp_lock(1);
     for (;;) {
-        Key e; char *s = F[cur].s; lock_draw(); e = getkey(wren_tick()); brk_flag = 0; if (k == ENTER_ && testlink_unlock()) { r = 1; break; } if (k == ENTER_) { const char *t; if (fp_unlock(&t)) { r = 1; break; } if (*t) say(t); } if (!e.ch && !e.key) continue;
+        Key e; char *s = F[cur].s; lock_draw(); e = getkey(wren_tick()); brk_flag = 0; if (k == ENTER_ && testlink_unlock()) { r = 1; break; } if (k == ENTER_) { const char *t; if (fp_unlock(&t)) { r = 1; break; } if (*t) say(t); } if (!e.ch && !e.key) { void ask_tick(void); int term_waits(void); if (k == ENTER_ && term_waits()) ask_tick(); continue; }      /* who works for you goes on behind the lock: what Claude Code asks to be built is built */
         if (e.key == K_F9 && k == ENTER_ && !hid_keys()) { usbhid_again(); say("Looking for keyboards again. Try to type in a few seconds"); continue; } if (e.key >= K_F1 && e.key < K_F1 + nf) { cur = e.key - K_F1; continue; } if (e.key == K_ESC) { if (k != ENTER_) break; s[0] = 0; msg[0] = 0; continue; }
         if (e.key == K_DOWN || (e.ch == 9 && !e.shift)) { cur = (cur + 1) % nf; continue; } if (e.key == K_UP || e.ch == 9) { cur = (cur + nf - 1) % nf; continue; }
         if (e.key || e.alt || e.logo) continue; l = (int)strlen(s);

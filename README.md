@@ -72,7 +72,7 @@ Seventeen come with it. F12 takes the next one, SETTINGS lists them all, and a t
 
 - sildenOS has drivers of its own for Wi-Fi, Bluetooth, sound, touchpads, touchscreens, fingerprint readers, USB microphones and several monitors.
 - DEVICES lists everything in the PC, with a switch for each part.
-- LIGHTS sets the colours in the case on Gigabyte boards, and helps you find out how many LEDs there are. This is new and hardly tried.
+- LIGHTS and the command `led` colour the case on Gigabyte boards, and a GMMK Pro keyboard with QMK firmware. They can follow your theme, and go off while the PC is locked.
 - A network cable and Wi-Fi can be used at the same time.
 - On a GeForce RTX 5080 the graphics card draws games.
 

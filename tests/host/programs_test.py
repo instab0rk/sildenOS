@@ -82,6 +82,14 @@ class Sys {
   static edit(p) { Did.list.add("edit " + p) }
   static mouseY { __my || 0 }
   static mouseY=(v) { __my = v }
+  static mouseX { __mx || 0 }
+  static mouseX=(v) { __mx = v }
+  static dragX { __dx || 0 }
+  static dragY { __dy || 0 }
+  static drag(x, y) {
+    __dx = x
+    __dy = y
+  }
   static touch { false }
   static scrollLines { 3 }
   static tabs { ["TERMINAL", "FILES", "WEB", "STEAM"] }
@@ -297,6 +305,8 @@ class Lights {
   static zones { [["ARGB 1", "static", "ff0000", 5, 100, 43, 1, [8, 8, 27]], ["ARGB 2", "wave", "0040ff", 5, 50, 30, 2, []], ["ARGB 3", "static", "123456", 5, 100, 0, 0, []], ["LED strip", "off", "ff0000", 5, 100, -1, 0, []]] }
   static theme { false }
   static walk { [1, 30] }
+  static keyboard { __k || 100 }
+  static keyboard=(v) { __k = v }
 }
 class Windows {
   static add(n, w, t) { __w = w }
@@ -319,6 +329,33 @@ key.call("", "c")
 T.see("the next colour for one of them", Did.take == "lights 2 wave 8000ff")
 key.call("", "-")
 T.see("darker", Did.take == "lights 2 bright 40")
+draw.call()
+var lines = Grid.all.split("\n")
+var y = (0...40).where {|i| lines[i].contains("brightness  ") }.toList[0]
+T.see("three sliders", lines[y].contains("●") && lines[y].contains("50\%") && lines[y + 1].contains("speed") && lines[y + 2].contains("keyboard") && lines[y + 2].contains("100\%"))
+var left = 56
+Sys.drag(left + 10, y)
+Sys.mouseX = left
+Sys.mouseY = y
+key.call("drag", "")
+Sys.mouseX = left + 43
+key.call("drag", "")
+key.call("drop", "")
+T.see("  the mouse takes one along, from end to end", Did.take == "lights 2 bright 0; lights 2 bright 100; lights 2 bright 100")
+Sys.mouseY = y + 2
+Sys.mouseX = left
+key.call("click", "")
+Sys.mouseX = left + 500
+key.call("drag", "")
+T.see("  a click sets it, and one that began elsewhere is not taken twice", Did.take.startsWith("led keyboard 0"))
+key.call("drop", "")
+Did.take
+Sys.mouseX = left + 20
+key.call("wheeldown", "")
+T.see("  the wheel too", Did.take == "led keyboard 95")
+Lights.keyboard = -1
+draw.call()
+T.see("no keyboard with lights: no slider for it", !Grid.all.contains("keyboard"))
 key.call("", "a")
 key.call("", "m")
 T.see("asking and measuring", Did.take == "lights scan; lights walk 2")
