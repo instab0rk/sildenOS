@@ -12,7 +12,7 @@ int wl_tick(void); int wl_news(int *y0, int *y1); int wl_windows(void); void wl_
 void wl_copy(const char *mime, const void *d, unsigned n);                  /* something was copied outside */
 /* There are several pictures, one for each tab that shows such programs (fox.h: DESKS), and each has its own windows, keys, pointer and clipboard. What is above and below is about
  * the one that wl_use() has chosen; wl_new() says to which one a program belongs, and what it sends goes there by itself */
-enum { WL_DESKS = 3 }; typedef struct { unsigned *pic; int w, h; } WlPic; extern WlPic wl_desk[WL_DESKS]; extern int wl_on; int wl_use(int desk);
+enum { WL_DESKS = 4 }; typedef struct { unsigned *pic; int w, h; } WlPic; extern WlPic wl_desk[WL_DESKS]; extern int wl_on; int wl_use(int desk);
 /* Every window of a program is one of sildenOS' own windows. So each has a view: a part of the desk's picture that is its own, as large as sildenOS' window. They lie one below the other, and sildenOS
  * shows each where it belongs. All of them are one picture, so the pointer, menus and dragging work across them without anybody doing something about it. View 0 is always there, also without a
  * window, and wl_first() brings another window there when its own has gone; what belongs to another window (a dialog) is in the view of that one. When all are taken the next window comes on top in view 0 */

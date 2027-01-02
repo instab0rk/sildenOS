@@ -1,6 +1,7 @@
 # What is new
 
 ## 2.28
+- **Windows for programs of your own.** A program for Linux that is started in a terminal can open windows now, as Firefox, Steam and Discord do. They come beside the terminal as `WINDOW`, `WINDOW 2` and so on, without taking the keys from it, and Start+Q closes them.
 - **Wi-Fi of the MT7902 sooner after the start.** It took its program each time just after Bluetooth, on the same chip, had been started and stopped again. 2.27 did that for the second try, now it is so for the first.
 
 ## 2.27
