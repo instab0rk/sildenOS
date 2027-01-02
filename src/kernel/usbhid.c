@@ -177,7 +177,8 @@ static void anew(Part *p, const char *what) {
     int i; EFI_STATUS r; u64 t = ticks_ms(); for (i = 0; i < nparts; i++) if (part[i].dev == p->dev && part[i].cls != 3) return; if (hid_works(p->dev) || !p->u->Reset || !mapped((u64)p->u->Reset)) return; hid_leave(p->dev); r = p->u->Reset(p->u);
     klog("usb: %04x:%04x %s, so it is reset: %s, %d ms\n", p->vid, p->pid, what, EFI_ERR(r) ? "refused" : "done", (int)(ticks_ms() - t)); for (i = 0; i < nparts; i++) if (part[i].dev == p->dev) part[i].next = 0;
 }
-static void whose(Part *p) { static Iface f[32]; static Desc dd[16]; if (EFI_ERR(p->u->GetIf(p->u, f))) return; p->known = 1; p->num = f->Num; p->cls = f->Class; p->sub = f->Sub; p->proto = f->Proto; if (!EFI_ERR(p->u->GetDev(p->u, dd))) p->vid = dd->Vid, p->pid = dd->Pid; }
+static void whose(Part *p) { static Iface f[32]; static Desc dd[16]; if (EFI_ERR(p->u->GetIf(p->u, f))) return; p->known = 1; p->num = f->Num; p->cls = f->Class; p->sub = f->Sub; p->proto = f->Proto; if (!EFI_ERR(p->u->GetDev(p->u, dd))) p->vid = dd->Vid, p->pid = dd->Pid;
+    if (f->Class == 1 && f->Sub == 1) { static u8 c[1024]; int n; if (ctl(p->u, 0x80, 6, 0x200, 0, c, 9) && (n = c[2] | c[3] << 8) >= 9) { if (n > (int)sizeof c) n = sizeof c; if (ctl(p->u, 0x80, 6, 0x200, 0, c, n)) klog("usb: %04x:%04x is for sound, %d bytes say how:\n", p->vid, p->pid, n), hex_("sound", f->Num, c, n); } } }      /* for a driver to come: which formats a microphone has */
 int usb_born;                                                           /* how many parts there have been: hardware.c looks at them again when it changes */
 static void look(u64 t) {
     EFI_GUID g = G_USBIO; EFI_HANDLE *h = 0, came[64]; u64 n = 0, i, tpl; int k, j, nc = 0, added = 0; Hid *d; static EFI_EVENT ev; static void *reg; static Desc dd[16];
