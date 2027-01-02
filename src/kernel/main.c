@@ -57,6 +57,7 @@ static void kernel_main(void) {
     if (!sys.safemode) { void linux_boot(void), boot_wait(void), swap_begin(void); swap_begin(); { void micstub_init(void); micstub_init(); } bt_boot(); linux_boot(); if (!back) boot_wait(); }
     { int nv_auto(void); if (nv_auto()) splash_draw(); }
     { void user_boot(void); user_boot(); }
+    if (!back && !sys.installer && !sys.safemode && !strcmp(sys.cwd, "/src") && exists("/home") == 2) strcpy(sys.cwd, "/home");      /* the terminal begins where your files are, not in the system's own source */
     splash_step(100, "ready");
     if (!sys.installer && src_diff(0)) printf(T_GW "/src has changes that are not in a snapshot." T_TEXT " " T_HI "diff" T_TEXT " shows them, " T_HI "build" T_TEXT " keeps them.\n");
     if (!sys.installer) printf("Type " T_HI "help" T_TEXT " for commands, " T_HI "Start+Space" T_TEXT " to find programs, files and settings, " T_HI "Start+H" T_TEXT " for all the keys.\n" T_HI "Start+Enter" T_TEXT " opens one more terminal, " T_HI "Start+Q" T_TEXT " closes a window, " T_HI "Start+B" T_TEXT " is the browser.\n");

@@ -217,9 +217,19 @@ static void keep(int typing) {
 }
 static void undo(void) { if (!nun) return; nun--; ln = un[nun].n; lp = un[nun].p; memcpy(lb, un[nun].t, ln * 2); free(un[nun].t); run = 0; }
 static void undo_forget(void) { while (nun) free(un[--nun].t); run = 0; }
+/* What is marked in the line that is being written: from mark to the cursor. -1: nothing. Shift with the arrows, Home and End marks, with Ctrl a word at a time */
+static int mark = -1;
+static int letter_(int c) { return c >= 128 || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
+/* the beginning of the word before p, or of the next one after it */
+static int word_back(int p) { while (p && !letter_(lb[p - 1])) p--; while (p && letter_(lb[p - 1])) p--; return p; }
+static int word_on(int p) { while (p < ln && letter_(lb[p])) p++; while (p < ln && !letter_(lb[p])) p++; return p; }
+static void take_out(int a, int b) { if (a > b) { int t = a; a = b; b = t; } if (a < 0 || b > ln || a == b) return; keep(0); memmove(lb + a, lb + b, (ln - b) * 2); ln -= b - a; lp = a; }
+static int marked_(void) { return mark >= 0 && mark <= ln && mark != lp; }
+/* 1: something was marked, and is gone */
+static int cut_marked(void) { int m = mark, is = marked_(); mark = -1; if (is) take_out(m, lp); return is; }
 /* the clipboard goes in at the cursor; its lines become commands separated by ; and nothing runs before Enter */
 void term_paste(void) {
-    const char *s = clipboard(); int c, gap = 0; const u8 *pic = clip_image(&c); if (pic) { int lx_paste_picture(const u8 *d, int n); if (lx_paste_picture(pic, c) != 1) set_status(C_SUB, "There is a picture on the clipboard, and only letters can be pasted here"); return; } { int lx_paste(const char *); if (lx_paste(s)) return; } keep(0); top_off = 0; if (s_on && whole == cur + 1) ln = lp = 0; term_unselect();
+    const char *s = clipboard(); int c, gap = 0; const u8 *pic = clip_image(&c); if (pic) { int lx_paste_picture(const u8 *d, int n); if (lx_paste_picture(pic, c) != 1) set_status(C_SUB, "There is a picture on the clipboard, and only letters can be pasted here"); return; } { int lx_paste(const char *); if (lx_paste(s)) return; } keep(0); top_off = 0; cut_marked(); term_unselect();
     while (*s && ln < 1000) {
         c = utf8_next(&s); if (c == '\r') continue; if (c == '\n') { gap = 1; continue; } if (c == 9) c = ' '; if (c < 32) continue;
         if (gap && lp && ln < 998) { memmove(lb + lp + 2, lb + lp, (ln - lp) * 2); lb[lp++] = ';'; lb[lp++] = ' '; ln += 2; } gap = 0;
@@ -231,22 +241,23 @@ static char *shell_prompt(void) { static char p[400]; extern char user_name[]; s
 int claude_due(void), claude_wait(int w); static int typed_;      /* the command was put there by sildenOS itself, and is done without Enter */
 /* prompt 0: a command for the shell, from whichever terminal Enter is pressed in; that one is the current one then */
 char *read_line(const char *prompt) {
-    static char out[3100]; int i, j; asked = 0;
+    static char out[3100]; int i, j, mine = cur; asked = 0; mark = -1;
 again:
     if (!prompt && tm[cur].fresh) { void hello_new(void); tm[cur].fresh = 0; if (!tm[cur].job) { redraw(); hello_new(); } }      /* drawn first: now it is known how wide it is */
-    if (!asked) { ln = lp = 0; undo_forget(); hpos = nhist; free(hsave); hsave = 0; asked = 1; }
+    if (!asked) { ln = lp = 0; mark = -1; undo_forget(); hpos = nhist; free(hsave); hsave = 0; asked = 1; }
     prompt_again = 0; if (whole) term_unselect(); j = prompt ? 0 : tm[cur].job;      /* j: a program has this terminal, there is no prompt until it ends */
     if (cx && !j) newline();
     if (!j) printf("%s" T_TEXT, prompt ? prompt : shell_prompt()); sy = cy; sx = cx; tm[cur].said = !j;
     for (;;) {
-        Key k; int px = 0, py = 0, was; u32 out;
+        Key k; int px = 0, py = 0, was, a = -1, b = -1; u32 out; if (mine != cur) mine = cur, mark = -1; if (marked_()) a = mark < lp ? mark : lp, b = mark < lp ? lp : mark;
         if (!prompt && (i = tiles_pending()) >= 0 && i != cur) { s_on = 0; to(i); if (!asked) goto again; }      /* another window has got the keys meanwhile */
         if (!j != !(prompt ? 0 : tm[cur].job)) { if (!j || !tm[cur].said) goto again; j = 0; }      /* from a terminal with a program to one whose prompt is there already: go on in it, without a new one */
         if (j) { cux = cx; cuy = cy; cur_on = 1; } else {
         /* repaint the line from the end of the prompt */
         for (i = sy + 1; i <= cy; i++) LEN(i) = 0;
         cy = sy; cx = sx; LEN(cy) = sx; fg = C_HI;
-        for (i = 0; i <= ln; i++) { if (cx >= width()) wrap(); if (i == lp) px = cx, py = cy; if (i < ln) putch(lb[i]); }
+        for (i = 0; i <= ln; i++) { if (cx >= width()) wrap(); if (i == lp) px = cx, py = cy; if (i == a) s_y0 = cy, s_x0 = cx; if (i == b - 1) s_y1 = cy, s_x1 = cx; if (i < ln) putch(lb[i]); }
+        if (a >= 0) s_on = 1, whole = cur + 1; else if (whole == cur + 1) term_unselect();
         fg = C_TEXT; cux = px; cuy = py; cur_on = 1; }
         if (typed_) { typed_ = 0; if (!j && !prompt) break; }
         /* Keys that are already waiting are handled before the screen is drawn again, so a held arrow key
@@ -266,22 +277,23 @@ again:
         if (k.key == K_PGUP && !(j && alt)) { term_scroll(sys.view.h / 2); continue; }
         if (k.key == K_PGDN && !(j && alt)) { term_scroll(-sys.view.h / 2); continue; }
         if (k.key == K_WHEELUP || k.key == K_WHEELDOWN) { if (!j || !wheeled(cur, k)) term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); continue; }
-        if (k.key >= K_CLICK) continue;                            /* clicks do nothing in the terminal */
+        if (k.key >= K_CLICK) { mark = -1; continue; }             /* clicks do nothing in the terminal */
         top_off = 0; if (j) { lx_key(j, k); continue; }
-        if (k.ctrl && k.ch == 'z') { undo(); continue; }
-        if (k.ctrl && k.ch == 'a') {                               /* everything typed on this line, without the prompt */
-            if (!ln) continue; lp = ln; s_y0 = sy; s_x0 = sx; s_y1 = cy; s_x1 = cx - 1; if (s_x1 < 0) { s_y1--; s_x1 = LEN(s_y1) - 1; } s_on = 1; whole = cur + 1; continue;
+        if (k.ctrl && k.ch == 'z') { mark = -1; undo(); continue; }
+        if (k.ctrl && k.ch == 'a') { if (ln) mark = 0, lp = ln; continue; }      /* everything typed on this line, without the prompt */
+        if (k.key == K_LEFT || k.key == K_RIGHT || k.key == K_HOME || k.key == K_END) {
+            int to_ = k.key == K_HOME ? 0 : k.key == K_END ? ln : k.key == K_LEFT ? k.ctrl ? word_back(lp) : lp ? lp - 1 : 0 : k.ctrl ? word_on(lp) : lp < ln ? lp + 1 : ln; run = 0;
+            if (k.shift) { if (mark < 0) mark = lp; } else { if (marked_() && !k.ctrl && (k.key == K_LEFT || k.key == K_RIGHT)) to_ = (k.key == K_LEFT) == (mark < lp) ? mark : lp; mark = -1; } lp = to_; continue;      /* without Shift an arrow goes to that end of what was marked */
         }
-        if (was) {                                                 /* it is highlighted: what is typed takes its place */
-            if (k.ctrl && k.ch == 'x') { { static char l[3100]; to8(l); set_clipboard(l); } keep(0); ln = lp = 0; continue; }
-            if (k.key == K_LEFT) { lp = 0; continue; } if (k.key == K_RIGHT) { lp = ln; continue; }
-            if (!k.ctrl && !k.alt && (k.ch >= 32 || k.ch == 8 || k.key == K_DEL)) { keep(0); ln = lp = 0; if (k.ch < 32) continue; run = 1; }
+        if (marked_()) {                                           /* what is typed takes its place */
+            if (k.ctrl && k.ch == 'x') { char l[3100]; int m0 = mark < lp ? mark : lp, n0 = (mark < lp ? lp : mark) - m0, sv = ln; static u16 all[1000]; memcpy(all, lb, sv * 2); memmove(lb, lb + m0, n0 * 2); ln = n0; to8(l); memcpy(lb, all, sv * 2); ln = sv; set_clipboard(l); cut_marked(); continue; }
+            if (k.ch == 8 || k.key == K_DEL) { cut_marked(); continue; } if (!k.ctrl && !k.alt && k.ch >= 32) { cut_marked(); run = 1; }
         }
-        if (k.key == K_LEFT || k.key == K_RIGHT || k.key == K_HOME || k.key == K_END) run = 0;
-        if (k.key == K_LEFT) { if (lp) lp--; }
-        else if (k.key == K_RIGHT) { if (lp < ln) lp++; }
-        else if (k.key == K_HOME) lp = 0;
-        else if (k.key == K_END || (k.ctrl && k.ch == 'e')) lp = ln;
+        if (was && k.ctrl && k.ch == 'c') continue;                /* it was copied */
+        if (k.ch || k.key) mark = -1;
+        if (k.ctrl && k.ch == 'e') lp = ln;
+        else if (k.ctrl && (k.ch == 8 || k.ch == 'w')) take_out(word_back(lp), lp);
+        else if (k.ctrl && k.key == K_DEL) take_out(lp, word_on(lp));
         else if (k.key == K_UP || k.key == K_DOWN) {
             keep(0);
             if (hpos == nhist) { free(hsave); to8(out); hsave = strdup(out); }

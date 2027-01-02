@@ -191,4 +191,11 @@ int shot_key(Key k) {
     if (k.logo && !k.ctrl && !k.alt && (k.ch == 'D' || (k.shift && k.ch == 'd'))) { draw_screen(); return 1; }
     if (k.logo && !k.ctrl && !k.alt && (k.ch == 's' || k.ch == 'S')) { if (k.shift || k.ch == 'S') shot_area(); else shot_all(0); return 1; } return 0;
 }
-int c_screenshot(int c, char **v) { if (c == 2 && !strcmp(v[1], "area")) { shot_area(); return 0; } if (c > 2 || (c == 2 && v[1][0] == '-')) { printf("usage: screenshot               the whole screen, into /home/pictures (Print Screen or Start+S)\n       screenshot area          a part of it (Start+Shift+S)\n       screenshot <file.png>    the whole screen, into that file\n"); return 1; } return !shot_all(c == 2 ? v[1] : 0); }
+/* screenshot themes: the herring and the top bar in every theme, one picture each, for the README. With nothing about who you are in it: another name, and none of the network's */
+extern int showcase; void hello(void), term_clear(void);
+static int themes_(void) {
+    extern char user_name[]; char was[40], name[40], p[120]; int i, n = theme_count(), k = 0; u64 t; snprintf(was, sizeof was, "%s", sys.theme); snprintf(name, sizeof name, "%s", user_name); strcpy(user_name, "you"); showcase = 1; make_dir("/home/pictures"); make_dir("/home/pictures/themes");
+    for (i = 0; i < n && !interrupted(); i++) { u32 *q; set_theme(theme_name(i)); term_clear(); hello(); set_status(C_TEXT, "Ready"); invalidate(); for (t = ticks_ms(); ticks_ms() - t < 900; ) { redraw(); getkey(40); } if (!(q = take())) break; snprintf(p, sizeof p, "/home/pictures/themes/%s.png", theme_name(i)); k += png_save(p, q, sys.cols * sys.fw, sys.cols * sys.fw, sys.rows * sys.fh); free(q); }
+    strcpy(user_name, name); showcase = 0; set_theme(was); term_clear(); invalidate(); redraw(); printf("%d pictures are in /home/pictures/themes.\n", k); return k != n;
+}
+int c_screenshot(int c, char **v) { if (c == 2 && !strcmp(v[1], "themes")) return themes_(); if (c == 2 && !strcmp(v[1], "area")) { shot_area(); return 0; } if (c > 2 || (c == 2 && v[1][0] == '-')) { printf("usage: screenshot               the whole screen, into /home/pictures (Print Screen or Start+S)\n       screenshot area          a part of it (Start+Shift+S)\n       screenshot themes        this terminal in every theme, into /home/pictures/themes\n       screenshot <file.png>    the whole screen, into that file\n"); return 1; } return !shot_all(c == 2 ? v[1] : 0); }
