@@ -308,7 +308,8 @@ int web_seat(int k) {
 #undef X
     seat_ = k; return was;
 }
-void linux_tick(void) { int k = front(), w = seat_; void lx_keys(int desk); lx_keys(k == PROG_ ? 3 : k >= 0 ? k ? 3 - k : 0 : !locked && !tile_front() ? -1 : -2); for (k = 0; k < SEATS; k++) { web_seat(k); if (k == PROG_) prog_look(); tick_(); } web_seat(w); }
+static void boot_tick(void);
+void linux_tick(void) { int k = front(), w = seat_; boot_tick(); void lx_keys(int desk); lx_keys(k == PROG_ ? 3 : k >= 0 ? k ? 3 - k : 0 : !locked && !tile_front() ? -1 : -2); for (k = 0; k < SEATS; k++) { web_seat(k); if (k == PROG_) prog_look(); tick_(); } web_seat(w); }
 void linux_clipped(void) { int w = web_seat(steam_on && !steam_direct); clip_linux = clip_count; web_seat(w); }      /* the virtual machine has copied something */
 static void drop_tab(DrawFn d) { int i; for (i = 0; i < sys.ntabs; i++) if (sys.tabs[i].draw == d) { if (sys.tab == i) sys.tab = 0; else if (sys.tab > i && sys.tab != DESK2) sys.tab--; memmove(&sys.tabs[i], &sys.tabs[i + 1], (sys.ntabs - i - 1) * sizeof(Tab)); sys.ntabs--; break; } }
 /* ---- which browser ---- */
@@ -379,6 +380,8 @@ static u64 games_size(void) { EFI_FILE *f = file_open(GAMES, 0); u64 s = 0; if (
 int gpu_install(void);
 static int yes(const char *q) { extern int sure_; char *a; if (sure_) return 1; a = read_line(q); return *a == 'y' || *a == 'Y'; }
 /* Steam as Firefox and Discord run, without a virtual machine: this is what "steam" means. The one in the virtual machine ("steam old") has its own folder, and shares nothing with this one. It is not developed any further, and stays only until NVIDIA's files can be fetched and its games be moved without it */
+/* quiet_: a program starts with the PC, so its window does not come to the front; its icon in the top bar shows it */
+static int quiet_; static void show_tab(const char *n) { if (!quiet_) go_tab(n); }
 static int steam_plain(const char *x) {
     char why[300] = ""; int w, ok; static const char there[] = "/home/.games/steam/.local/share/Steam/steamrt64/steam";
     if (*x && strcmp(x, "install") && strcmp(x, "remove")) { printf("usage: steam [install | close | remove | report]\n       steam install nvidia    NVIDIA's own files for the graphics card\n"); return 1; } if (steam_on && steam_direct && !*x) { go_tab("STEAM"); redraw(); return 0; }
@@ -388,12 +391,21 @@ static int steam_plain(const char *x) {
     if (*x) { printf(T_OK "Steam is ready to start." T_TEXT " Type " T_HI "steam" T_TEXT ". The first time it is fetched from Valve (about 500 MB), which takes a few minutes.\n"); return 0; }
     if (exists(there) != 1 && games_size()) printf(T_GW "This is the Steam that runs directly on sildenOS: it is fetched anew, and you sign in once more." T_TEXT " The one in the virtual PC and its games are still there: " T_HI "steam old" T_TEXT "\n");
     w = web_seat(0); ok = web_on() && !web_direct(); web_seat(w); if (ok) { printf("Firefox runs in the virtual machine. Close it first: " T_HI "browser close" T_TEXT "\n"); return 1; }
-    w = web_seat(STEAM_); steam_on = steam_direct = 1; ok = web_able(why, sizeof why); if (ok) { waits = 0; windows_ = 0; doing[0] = address[0] = 0; bye = 0; again = 0; t_was = 0; steam_test = 0; add_tab("STEAM", sdraw, skey); go_tab("STEAM"); begin(exists(there) != 1); if (!(ok = web_on())) snprintf(why, sizeof why, "%s", note), drop_tab(sdraw), go_tab("TERMINAL"); }
+    w = web_seat(STEAM_); steam_on = steam_direct = 1; ok = web_able(why, sizeof why); if (ok) { waits = 0; windows_ = 0; doing[0] = address[0] = 0; bye = 0; again = 0; t_was = 0; steam_test = 0; add_tab("STEAM", sdraw, skey); show_tab("STEAM"); begin(exists(there) != 1); if (!(ok = web_on())) snprintf(why, sizeof why, "%s", note), drop_tab(sdraw), go_tab("TERMINAL"); }
     if (!ok) steam_on = steam_direct = 0, printf("Steam cannot run: %s\n", why); web_seat(w); redraw(); return !ok;
 }
+/* ---- Steam and Discord start with the PC: /system/startup.cfg. Not before somebody has signed in and the network is there, and one after the other. Firefox has its own way, behind the splash screen (linux_boot) ---- */
+#define STARTUP "/system/startup.cfg"
+static int with_pc = -1;      /* 1 Steam, 2 Discord */
+static int installed_big(int k) { return exists(k == 1 ? "/home/.games/steam/.local/share/Steam/steamrt64/steam" : "/home/.discord/version") == 1; }
+static void with_read(void) { char *t, v[10]; if (with_pc >= 0) return; with_pc = 0; if (!(t = read_file(STARTUP, 0))) return; if (cfg_get(t, "steam", v, 10) && !strcmp(v, "on")) with_pc |= 1; if (cfg_get(t, "discord", v, 10) && !strcmp(v, "on")) with_pc |= 2; free(t); }
+/* k: 1 Steam, 2 Discord. -1: it is not installed */
+int big_boot(int k) { with_read(); return !installed_big(k) ? -1 : (with_pc & k) != 0; }
+static int boot_set(int k, int c, char **v) { char b[40]; const char *n = k == 1 ? "Steam" : "Discord"; with_read(); if (c > 2 && (!strcmp(v[2], "on") || !strcmp(v[2], "off"))) { with_pc = v[2][1] == 'n' ? with_pc | k : with_pc & ~k; snprintf(b, sizeof b, "steam=%s\ndiscord=%s\n", with_pc & 1 ? "on" : "off", with_pc & 2 ? "on" : "off"); if (!write_file(STARTUP, b, strlen(b))) { printf("This could not be saved.\n"); return 1; } } printf("%s %s.\n", n, with_pc & k ? "starts with the PC" : "does not start with the PC"); return 0; }
 int c_steam(int c, char **v) {
     int steam_get(void), i; static const char *const tests[] = { "test", "proton", "game", "slow", "trace" }; const char *x = c > 1 ? v[1] : ""; char why[300]; u64 g; int old = !strcmp(x, "old"); if (old || !strcmp(x, "direct")) { c--; v++; x = c > 1 ? v[1] : ""; }      /* direct: as it was called in 2.14 */
     if (!strcmp(x, "close")) { if (!steam_on) { printf("Steam is not running.\n"); return 1; } { int w = web_seat(1); close_(); web_seat(w); } return 0; }
+    if (!strcmp(x, "boot")) return boot_set(1, c, v);
     if (!strcmp(x, "show") && c > 2) { static const char *const at[][2] = { { "library", "nav/games" }, { "friends", "open/friends" }, { "store", "store" }, { "downloads", "nav/downloads" }, { "settings", "open/settings" } }; for (i = 0; i < 5; i++) if (!stricmp(v[2], at[i][0])) { char u[60]; snprintf(u, sizeof u, "steam://%s", at[i][1]); steam_play(u); return 0; } printf("usage: steam show library | friends | store | downloads | settings\n"); return 1; }
     if (!strcmp(x, "report")) { if (!steam_on) { printf("Steam is not running. %s\n", linux_ended()); return 0; } { int w = web_seat(1), r = report(); web_seat(w); return r; } }
     if (*x == 'i' && c > 2 && !strcmp(v[2], "nvidia")) old = 1; if (!old) return steam_plain(x);
@@ -411,9 +423,13 @@ int c_steam(int c, char **v) {
 
 /* ---- Discord: their own program for Linux, run by lx.c as Firefox is (fox.c), with a tab of its own ---- */
 static void discord_have(void) { char *t = read_file("/home/.discord/version", 0); snprintf(version, sizeof version, "%.*s", t ? (int)strcspn_(t, "\r\n") : 0, t ? t : ""); free(t); }
+static void boot_tick(void) {
+    static int left = -1, was; static u64 next; u64 t = ticks_ms(); int k, net_online(void), login_past(void), user_have(int *); char *a[2] = { 0, 0 }; if (left < 0) { if (t < 12000) return; with_read(); left = sys.safemode || sys.installer || sys.readonly ? 0 : with_pc; next = t; } if (!left || t < next || locked || screen_hold) return; if (user_have(&k) && !login_past()) return; if (!net_online() && t < 60000) return;
+    k = left & 1 ? 1 : 2; left &= ~k; next = t + 8000; if (!installed_big(k) || web_on_(k)) return; was = sys.tab; klog("%s: starts with the PC\n", k == 1 ? "steam" : "discord"); quiet_ = 1; a[0] = k == 1 ? "steam" : "discord"; { char *o; size_t n; Rect r = sys.view; capture(0, 0); sys.view = rect(1, 2, sys.cols - 2, sys.rows - 3); if (k == 1) c_steam(1, a); else c_discord(1, a); sys.view = r; capture(&o, &n); free(o); } quiet_ = 0; (void)was; redraw();
+}
 int c_discord(int c, char **v) {
     const char *x = c > 1 ? v[1] : ""; char why[300]; int w, r = 0;
-    if (*x && strcmp(x, "install") && strcmp(x, "close") && strcmp(x, "remove") && strcmp(x, "report")) { printf("usage: discord [install | close | remove | report]\n"); return 1; }
+    if (*x && strcmp(x, "install") && strcmp(x, "close") && strcmp(x, "remove") && strcmp(x, "report") && strcmp(x, "boot")) { printf("usage: discord [install | close | remove | report | boot on, off]\n"); return 1; } if (!strcmp(x, "boot")) return boot_set(2, c, v);
     if (sys.installer || sys.readonly) { printf("Discord needs an installed sildenOS.\n"); return 1; } if (exists("/system/linux/system.img") != 1) { printf("Discord needs /system/linux/system.img, which is not on this disk. Start from the sildenOS USB stick and type upgrade: that adds it and keeps your files.\n"); return 1; }
     w = web_seat(DISCORD_); if (!web_on()) discord_have();
     if (!strcmp(x, "close")) { if (!web_on()) printf("Discord is not running.\n"), r = 1; else close_(); }
@@ -422,7 +438,7 @@ int c_discord(int c, char **v) {
         if (web_on()) printf("Close it first: " T_HI "discord close" T_TEXT "\n"), r = 1; else if (exists("/home/.discord") != 2) printf("Discord is not installed.\n");
         else if (!yes(T_HI "Remove Discord and its sign-in from this PC? (y/n) ")) printf("Nothing was changed.\n"); else { printf("One moment ...\n"); redraw(); r = !remove_path("/home/.discord"); printf(r ? T_BAD "That did not work." T_TEXT "\n" : "Discord is removed.\n"); version[0] = 0; if (discord_on) discord_on = 0, drop_tab(ddraw); fs_stat(); } }
     else {
-        if (!discord_on) { discord_on = 1; note[0] = 0; seen_it = 0; bye = 0; again = 0; t_was = t_there = 0; add_tab("DISCORD", ddraw, dkey); } go_tab("DISCORD");
+        if (!discord_on) { discord_on = 1; note[0] = 0; seen_it = 0; bye = 0; again = 0; t_was = t_there = 0; add_tab("DISCORD", ddraw, dkey); } show_tab("DISCORD");
         if (bye) again = 1, set_status(C_TEXT, "Discord is just being closed, and opens again then"); else if (!web_on() && web_able(why, sizeof why) && (version[0] || *x == 'i')) begin(!version[0]); redraw(); }
     web_seat(w); return r;
 }

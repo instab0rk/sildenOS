@@ -582,6 +582,7 @@ void programs_boot(void) {
     for (p = t; p && *p; p = e) { char *a[2]; if ((e = strchr(p, '\n'))) *e++ = 0; a[0] = p; a[1] = 0; if (*p && *p != '#') program_open(p, 1, a); } free(t); sys.tab = tab < sys.ntabs ? tab : 0; }
 int c_programs(int c, char **v) {
     Entry *e; int i, k, n = 0; char p[400], real[200], *t; const char *x = c > 1 ? v[1] : "";
+    if (!strcmp(x, "boot") && c > 3 && (!stricmp(v[2], "steam") || !stricmp(v[2], "discord") || !stricmp(v[2], "firefox"))) { char m[40]; snprintf(m, sizeof m, "%s boot %s", *v[2] == 's' || *v[2] == 'S' ? "steam" : *v[2] == 'd' || *v[2] == 'D' ? "discord" : "browser", !strcmp(v[3], "off") ? "off" : "on"); return run_command(m); }
     if ((!strcmp(x, "open") || !strcmp(x, "stop") || !strcmp(x, "boot")) && c > 2) {
         if (!find_program(v[2], real, sizeof real)) { printf(T_BAD "There is no program called %s in /home/programs." T_TEXT "\n", v[2]); return 1; } if (prog_main(real, p, sizeof p) == 2 && *x == 'b') { printf(T_BAD "%s is not written in Wren: it runs in the terminal until it ends, so it cannot start with the PC." T_TEXT "\n", real); return 1; }
         if (*x == 'o') return program_open(real, c - 2, v + 2); if (x[0] == 's') { WMod *m; for (m = wmods; m && stricmp(m->path, p); m = m->next); if (m) wren_quit(m); return 0; }
