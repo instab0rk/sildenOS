@@ -179,14 +179,18 @@ static void cross(Lock *l) { ((void (*)(void))(l->high + (bx_go - bx_blob)))(); 
 static u16 seg_ok(Seg *g, u16 s) { int i = s >> 3; return (s & 7) != 3 ? 0 : i >= 4 && i <= 6 ? s : i >= 12 && i <= 14 && g->tls[i - 12] >> 47 & 1 ? s : 0; }
 static u64 seg_base(Seg *g, u16 s, u64 b) { u64 d; int i = s >> 3; if (!s) return b; if (i < 12) return 0; d = g->tls[i - 12]; return (d >> 16 & 0xFFFFFF) | (d >> 56) << 24; }
 u64 box_addr(void) { return DQ(L_, 272); }                                   /* after a page fault: which address it was about */
-/* called with the lock, which is open while the program runs */
+/* called with the lock, which is open while the program runs. tid: a program asks for the number of its thread more often than for anything else (Wine, 77000 times a second in a large game), and that
+ * answer needs no lock: it goes on at once, for as long as its turn lasts. 0: everything comes back */
+int box_tid[65]; u64 rdtsc_(void), tsc_ms(void);
 void box_go(Cx *c, void *fpu, u64 *fsbase, u64 *gsbase, Seg *g, Mm *m, int us) {
     if (c->rip >= UTOP) { c->why = 13; c->err = 0; return; }                  /* going back to such an address would be a fault of ours, not of the program */
-    Lock *l = L_; u8 *f = l->p + P_DATA + FPU; l->in = m; lx_unlock(); c->cs = c->cs == 0x23 ? 0x23 : 0x33; c->ss = 0x2B; c->rflags = (c->rflags & 0xCD5) | 0x202 | (c->rflags & 0x240100); memcpy(l->p + P_DATA, c, sizeof *c); memcpy(f, fpu, 832); *(u32 *)&DQ(l, 304) = g->on;
+    Lock *l = L_; u8 *f = l->p + P_DATA + FPU; l->in = m; u64 end = rdtsc_() + (u64)us * tsc_ms() / 1000, left; int tid = us ? box_tid[thread_id()] : 0; lx_unlock();
+more: c->cs = c->cs == 0x23 ? 0x23 : 0x33; c->ss = 0x2B; c->rflags = (c->rflags & 0xCD5) | 0x202 | (c->rflags & 0x240100); memcpy(l->p + P_DATA, c, sizeof *c); memcpy(f, fpu, 832); *(u32 *)&DQ(l, 304) = g->on;
     if (g->on) { u16 *q = (u16 *)&DQ(l, 312); q[0] = seg_ok(g, g->ds); q[1] = seg_ok(g, g->es); q[2] = seg_ok(g, g->fs); q[3] = seg_ok(g, g->gs); memcpy(l->p + P_SEG + 96, g->tls, 24); l->tls = 1; DQ(l, 320) = seg_base(g, q[2], *fsbase); DQ(l, 328) = seg_base(g, q[3], *gsbase); }
     else { if (l->tls) memset(l->p + P_SEG + 96, 0, 24), l->tls = 0; if (*fsbase != l->fs) wrmsr_(0xC0000100, l->fs = *fsbase); if (*gsbase != l->gs) wrmsr_(0xC0000101, l->gs = *gsbase); }
    
     m->top[510] = (u64)high_ | 3; DQ(l, 192) = (u64)m->top; if (us) timer(l, us); cross(l); memcpy(c, l->p + P_DATA, sizeof *c); memcpy(fpu, f, 832); if (g->on) { memcpy(&g->ds, &DQ(l, 312), 8); *fsbase = DQ(l, 320); *gsbase = DQ(l, 328); l->fs = l->gs = ~0ULL; }      /* what is in the processor is no longer known: Intel's forget the base with the number, AMD's keep it */
+    if (tid && c->why == 256 && c->rax == 186 && (left = rdtsc_()) < end && (us = (int)((end - left) * 1000 / tsc_ms())) > 20) { c->rax = (u64)tid; goto more; }
     l->in = 0; lx_lock();
 }
 void box_nap(int us) { Lock *l = L_; Cx *c = (Cx *)(l->p + P_DATA); c->rip = l->high + (bx_idle - bx_blob); c->cs = l->k; c->ss = l->k + 8; c->rflags = 2; c->rsp = l->high + P_IST2 - 256; DQ(l, 192) = (u64)l->host; box_fpu(l->p + P_DATA + FPU); timer(l, us); smp_asleep(1); cross(l); smp_asleep(0); }

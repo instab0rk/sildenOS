@@ -721,13 +721,13 @@ static const char *arrow[] = {
 #define AH ((int)(sizeof arrow / sizeof *arrow))
 #define AW 12
 static int ax, ay, ak, aon;                                         /* where the arrow is on the screen now, block size */
-int pointer_pixel(int *x, int *y);
+int pointer_pixel(int *x, int *y), linux_bare(int x, int y);
 static void arrow_dirty(void) {                                      /* the cells under it must be drawn again */
     int x, y, x1 = (ax + (AW + 1) * ak) / sys.fw, y1 = (ay + (AH + 1) * ak) / sys.fh;
     if (aon) for (y = ay < 0 ? 0 : ay / sys.fh; y <= y1 && y < sys.rows; y++) for (x = ax < 0 ? 0 : ax / sys.fw; x <= x1 && x < sys.cols; x++) *(u32 *)(shown + y * sys.cols + x) = 0xffffffff;
 }
 static void arrow_place(void) {
-    int x = 0, y = 0, k = sys.fh >= 48 ? 4 : sys.fh >= 32 ? 3 : sys.fh >= 20 ? 2 : 1, on = !sys.safemode && !in_other && pointer_pixel(&x, &y);
+    int x = 0, y = 0, k = sys.fh >= 48 ? 4 : sys.fh >= 32 ? 3 : sys.fh >= 20 ? 2 : 1, on = !sys.safemode && !in_other && pointer_pixel(&x, &y) && !linux_bare(x, y);
     x -= k; y -= k;                                                  /* the tip of the coloured part, inside the outline */
     if (on == aon && (!on || (x == ax && y == ay && k == ak))) return;
     arrow_dirty(); aon = on; ax = x; ay = y; ak = k; arrow_dirty();

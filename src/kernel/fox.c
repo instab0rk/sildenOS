@@ -221,7 +221,7 @@ static u32 *vrow_(int i, int v, int y, int *w) { FoxPic *p = fox_[i].pic; if (!n
 static int fx_news(int *y0, int *y1) { int r = 0; FoxDesk *f = DESK; if (!up || f->y0 >= f->y1) return 0; while (xchg_(&fox_lock, 1)) pause_(); if (f->y0 < f->y1) *y0 = f->y0, *y1 = f->y1, r = 1; f->y0 = f->y1 = 0; xchg_(&fox_lock, 0); return r; }
 int web_windows(void) { return DESK->windows; }
 /* the way of the hand, in 1/256 pixels, for the next movement; and whether a program holds the pointer (fox.h) */
-void web_way(int dx, int dy) { if (fx()) NOW.dx += dx, NOW.dy += dy; } int web_held(void) { return fx() ? DESK->held : 0; }
+void web_way(int dx, int dy) { if (fx()) NOW.dx += dx, NOW.dy += dy; } int web_held(void) { return fx() ? DESK->held & 3 : 0; } int web_bare(void) { return fx() && (DESK->held & 4 || (DESK->held & 3) == 1); }
 /* how many windows programs from terminals have. Their place is there from the start, so that they can connect; its picture is small until a window is shown */
 int web_programs(void) { FoxDesk *f = &fox_[3]; struct Now *q = &now__[3]; if (!f->w) f->w = 1280, f->h = 720; f->sw = sys.xres; f->sh = sys.yres; if (!q->runs && f->windows) memset(q, 0, sizeof *q), q->drawn = f->drawn, q->runs = 1; else if (!f->windows) q->runs = 0; return f->windows; }
 int web_title(char *o, int n) { static u32 seen[DESKS]; if (PC || DESK->titles == seen[AT]) return 0; while (xchg_(&fox_lock, 1)) pause_(); seen[AT] = DESK->titles; snprintf(o, n, "%s", DESK->title); xchg_(&fox_lock, 0); return 1; }      /* 1: the window in front has another title now */

@@ -162,7 +162,7 @@ static void drag_over(void); static void drag_end(int drop);
 static void repoint(void) { int ox = 0, oy = 0; Surf *s; if (nheld || drag.on) return; s = under(px_, py_, &ox, &oy); pfocus_to(s, ox, oy); }
 /* how far the hand went, whatever the pointer can do, in 1/256 pixels */
 static int went(int dx, int dy) { int n = 0; if (!pfocus || (!dx && !dy)) return 0; EACH(pfocus, O_REL) { u64 t = (u64)wlx_ms() * 1000; ev(pfocus->o->c, ID, 0, "uuuuuu", (u32)(t >> 32), (u32)t, dx, dy, dx, dy); n++; } return n; }
-int wl_held(void) { return DK(lock) ? DK(lock)->u.lock.confine ? 2 : 1 : 0; }
+int wl_held(void) { return (DK(lock) ? DK(lock)->u.lock.confine ? 2 : 1 : 0) | (hidden_ && pfocus ? 4 : 0); }      /* and 4: the program draws none, or one of its own */
 void wl_motion(int x, int y) { wl_move(x, y, 0, 0); }
 /* dx, dy: the way of the hand, also where the pointer stands at the edge of the screen or is held. Nothing is known of it: then it is how far the pointer went */
 void wl_move(int x, int y, int dx, int dy) {
