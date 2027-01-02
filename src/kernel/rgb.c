@@ -7,11 +7,12 @@
 #include "usb.h"
 int usb_ctl(Io *u, int type, int req, int val, int idx, void *d, int len); int usb_each(int i, int *vid, int *pid, u32 *what, char *name); u32 theme_rgb(int c);
 #define CFG "/system/lights.cfg"
-enum { Z = 4, NPART = 15 }; enum { OFF_, STATIC, PULSE, BLINK, CYCLE, WAVE = 6, RANDOM = 8 };
+enum { Z = 4, NPART = 15 }; enum { OFF_, STATIC, PULSE, BLINK, CYCLE, WAVE = 6, RANDOM = 8, FADE = 20 };      /* FADE is ours: each LED is told its colour */
+#define WHOLE(e) ((e) == WAVE || (e) == FADE)      /* goes over all headers, or none */
 static const struct { const char *name; u8 led, head, mask, scan; } zones[Z] = { { "ARGB 1", 5, 0x58, 1, 0x3C }, { "ARGB 2", 6, 0x59, 2, 0x3D }, { "ARGB 3", 7, 0x62, 8, 0x38 }, { "LED strip", 4, 0, 0, 0 } };      /* led: its bit for effects; head: where colours one by one go; mask: switches the chip's own effects off there; scan: the question, and two more is the answer */
 static struct { int effect, speed, bright, count, by; u32 color; int n, part[NPART]; } z[Z];      /* by: who knows the count: 0 nobody, 1 the parts themselves, 2 you */
-static struct { Io *u; EFI_HANDLE h; int ifn, pid, gen2, lamps, clean, wave, rest; char name[30]; u32 order[3]; } C; static int tried, used, theme_, step_, walk = -1, at_; static u64 when; static char why[100]; static u32 last_theme;
-static const struct { const char *n; int e; } effects[] = { { "off", OFF_ }, { "static", STATIC }, { "pulse", PULSE }, { "blink", BLINK }, { "cycle", CYCLE }, { "wave", WAVE }, { "random", RANDOM } }; enum { NE = sizeof effects / sizeof *effects };
+static struct { Io *u; EFI_HANDLE h; int ifn, pid, gen2, lamps, clean, wave, rest; char name[30]; u32 order[3]; } C; static int tried, used, theme_, step_, walk = -1, at_; static u64 when; static char why[100]; static u32 last_theme; static int nfade = 4;      /* so many of the zones' colours are faded into each other */
+static const struct { const char *n; int e; } effects[] = { { "off", OFF_ }, { "static", STATIC }, { "pulse", PULSE }, { "blink", BLINK }, { "cycle", CYCLE }, { "wave", WAVE }, { "random", RANDOM }, { "fade", FADE } }; enum { NE = sizeof effects / sizeof *effects };
 
 /* ---- the chip ---- */
 static int put_(u8 *b) { b[0] = 0xCC; if (b[1] == 0x33 || b[1] == 0x47 || b[1] == 0x5E) return 0; return C.u && usb_ctl(C.u, 0x21, 9, 0x03CC, C.ifn, b, 64); }      /* what would be written down for good never leaves */
@@ -43,24 +44,36 @@ static void slot_(int led, int mask, int e, int speed, int bright, u32 c) {
 /* while they follow the theme: another of its colours on each header */
 static u32 strong(u32 c); static u32 themed(int i) { static const u8 which[Z] = { C_TEXT, C_GW, C_PC, C_SUB }; return strong(theme_rgb(which[i])); }
 static u32 theme_now(void) { return theme_rgb(C_TEXT) ^ theme_rgb(C_GW) << 1 ^ theme_rgb(C_PC) << 2 ^ theme_rgb(C_SUB) << 3; }
+/* n LEDs of a header one by one, 19 in a report */
+static void each_(int zone, int n, u32 (*what)(int i, int zone)) {
+    int i, k, o = 0; u32 ord = C.order[zone]; u8 b[64]; int r = ord >> 16 & 255, g = ord >> 8 & 255, l = ord & 255; if (r > 2 || g > 2 || l > 2 || r == g || g == l || r == l) r = 1, g = 0, l = 2;
+    for (i = 0; i < n; i += k) { int j; k = n - i < 19 ? n - i : 19; memset(b, 0, 64); b[1] = zones[zone].head; b[2] = o; b[3] = o >> 8; b[4] = k * 3; for (j = 0; j < k; j++) { u32 c = what(i + j, zone); b[5 + j * 3 + r] = c >> 16; b[5 + j * 3 + g] = c >> 8; b[5 + j * 3 + l] = c; } o += k * 3; put_(b); }
+}
+/* LED i of a fade: round through the colours and back to the first, once over the strip, or every 32 LEDs when nobody knows how long it is. Halfway between two strong colours lies a grayish one, so some of what is the same in all three is taken out */
+static u32 faded(int i, int zone) {
+    int len = z[zone].count > 1 ? z[zone].count : 32, n = theme_ ? 4 : nfade, at = (i % len) * n * 256 / len, k = at >> 8, f = at & 255, j, v[3], lo = 255, hi = 0; u32 a = theme_ ? themed(k) : z[k].color, b = theme_ ? themed((k + 1) % n) : z[(k + 1) % n].color, c = 0;
+    for (j = 0; j < 3; j++) { v[j] = ((int)(a >> (16 - 8 * j) & 255) * (256 - f) + (int)(b >> (16 - 8 * j) & 255) * f) >> 8; if (v[j] < lo) lo = v[j]; if (v[j] > hi) hi = v[j]; } j = hi - lo < 80 ? hi - lo : 80; lo = lo * j / 100; for (j = 0; j < 3; j++) c = c << 8 | (u32)((hi > lo ? (v[j] - lo) * hi / (hi - lo) : v[j]) * z[zone].bright / 100); return c;
+}
+static u32 walked(int i, int zone) { (void)zone; return i < at_ - 1 ? 0x0000A0 : i == at_ - 1 ? 0xFFFFFF : 0; }
 static int set_all(void) {
-    int i, m = 0; if (!open_()) return 0; last_theme = theme_now(); if (C.wave && z[0].effect != WAVE) C.clean = 0; clean_(); counts(0); rest_(0);
+    int i, m = 0; if (!open_()) return 0; last_theme = theme_now(); if (C.wave && z[0].effect != WAVE) C.clean = 0; clean_(); counts(0); if (z[0].effect != FADE) rest_(0);
     if (z[0].effect == WAVE) { slot_(0, C.pid == 0x5711 ? 0x7FF : 0xFF, STATIC, 5, 100, 0); apply(C.pid == 0x5711 ? 0x7FF : 0xFF); slot_(2, 4, WAVE, z[0].speed, z[0].bright, 0); C.wave = 1; return apply(4); }      /* one wave over all of it */
-    klog("lights: effects %d %d %d %d, colours %06x %06x %06x %06x, brightness %d %d %d %d\n", z[0].effect, z[1].effect, z[2].effect, z[3].effect, z[0].color, z[1].color, z[2].color, z[3].color, z[0].bright, z[1].bright, z[2].bright, z[3].bright);
+    klog("lights: effects %d %d %d %d, colours %06x %06x %06x %06x, brightness %d %d %d %d\n", z[0].effect, z[1].effect, z[2].effect, z[3].effect, theme_ ? themed(0) : z[0].color, theme_ ? themed(1) : z[1].color, theme_ ? themed(2) : z[2].color, theme_ ? themed(3) : z[3].color, z[0].bright, z[1].bright, z[2].bright, z[3].bright);
+    if (z[0].effect == FADE) { rest_(zones[0].mask | zones[1].mask | zones[2].mask); for (i = 0; i < 3; i++) each_(i, z[i].count > 1 ? z[i].count : 256, faded); slot_(zones[3].led, 1 << zones[3].led, STATIC, 5, z[3].bright, theme_ ? themed(0) : z[0].color); return apply(1 << zones[3].led); }
     for (i = 0; i < Z; i++) { int e = z[i].effect; if (i == 3 && e == RANDOM) e = CYCLE; m |= 1 << zones[i].led; slot_(zones[i].led, 1 << zones[i].led, e, z[i].speed, z[i].bright, theme_ ? themed(i) : z[i].color); } return apply(m);
 }
 /* LEDs one by one, 19 in a report: all up to the last one blue, that one white. Everything else is dark meanwhile, so that one sees which strip it is */
 static void walk_(void) {
-    static int dark = -1; int i, k, n = 256, o = 0, m = 0; u32 ord = C.order[walk]; u8 b[64]; int r = ord >> 16 & 255, g = ord >> 8 & 255, l = ord & 255; if (r > 2 || g > 2 || l > 2 || r == g || g == l || r == l) r = 1, g = 0, l = 2;
+    static int dark = -1; int i, m = 0;
     if (dark != walk || C.rest != zones[walk].mask) { dark = walk; if (C.wave) C.clean = 0; clean_(); counts(1); rest_(0); for (i = 0; i < Z; i++) m |= 1 << zones[i].led, slot_(zones[i].led, 1 << zones[i].led, OFF_, 5, 0, 0); apply(m); rest_(zones[walk].mask); }
-    for (i = 0; i < n; i += k) { int j; k = n - i < 19 ? n - i : 19; memset(b, 0, 64); b[1] = zones[walk].head; b[2] = o; b[3] = o >> 8; b[4] = k * 3; for (j = 0; j < k; j++) { u32 c = i + j < at_ - 1 ? 0x0000A0 : i + j == at_ - 1 ? 0xFFFFFF : 0; b[5 + j * 3 + r] = c >> 16; b[5 + j * 3 + g] = c >> 8; b[5 + j * 3 + l] = c; } o += k * 3; put_(b); }
+    each_(walk, 256, walked);
 }
 
 /* ---- what was chosen ---- */
-static void keep(void) { char b[900]; int i, n = snprintf(b, sizeof b, "theme=%s\nset=%s\n", theme_ ? "on" : "off", used ? "on" : "off"); for (i = 0; i < Z; i++) n += snprintf(b + n, sizeof b - n, "%d=%d %06x %d %d %d %d\n", i, z[i].effect, z[i].color, z[i].speed, z[i].bright, z[i].count, z[i].by); if (!sys.readonly) write_file(CFG, b, n); }
+static void keep(void) { char b[900]; int i, n = snprintf(b, sizeof b, "theme=%s\nset=%s\nfade=%d\n", theme_ ? "on" : "off", used ? "on" : "off", nfade); for (i = 0; i < Z; i++) n += snprintf(b + n, sizeof b - n, "%d=%d %06x %d %d %d %d\n", i, z[i].effect, z[i].color, z[i].speed, z[i].bright, z[i].count, z[i].by); if (!sys.readonly) write_file(CFG, b, n); }
 static void look_up(void) {
-    static int done; char *t, v[60], k[4]; int i; if (done) return; done = 1; for (i = 0; i < Z; i++) z[i].effect = STATIC, z[i].speed = 5, z[i].bright = 100, z[i].color = 0xFF8800; if (sys.safemode || !(t = read_file(CFG, 0))) return; used = !cfg_get(t, "set", v, 60) || !strcmp(v, "on"); if (cfg_get(t, "theme", v, 60)) theme_ = !strcmp(v, "on");
-    for (i = 0; i < Z; i++) { char *e; sprintf(k, "%d", i); if (!cfg_get(t, k, v, 60)) continue; z[i].effect = (int)strtoul(v, &e, 10); z[i].color = (u32)strtoul(e, &e, 16) & 0xFFFFFF; z[i].speed = (int)strtoul(e, &e, 10); z[i].bright = (int)strtoul(e, &e, 10); z[i].count = (int)strtoul(e, &e, 10); z[i].by = (int)strtoul(e, &e, 10); if (z[i].effect > RANDOM || z[i].effect == 5 || z[i].effect == 7) z[i].effect = STATIC; if (z[i].speed > 10) z[i].speed = 5; if (z[i].bright > 100) z[i].bright = 100; if (z[i].count > 256) z[i].count = 0; if (z[i].by > 2) z[i].by = 0; } free(t);
+    static int done; char *t, v[60], k[4]; int i; if (done) return; done = 1; for (i = 0; i < Z; i++) z[i].effect = STATIC, z[i].speed = 5, z[i].bright = 100, z[i].color = 0xFF8800; if (sys.safemode || !(t = read_file(CFG, 0))) return; used = !cfg_get(t, "set", v, 60) || !strcmp(v, "on"); if (cfg_get(t, "fade", v, 60)) nfade = atoi(v); if (nfade < 2 || nfade > 4) nfade = 4; if (cfg_get(t, "theme", v, 60)) theme_ = !strcmp(v, "on");
+    for (i = 0; i < Z; i++) { char *e; sprintf(k, "%d", i); if (!cfg_get(t, k, v, 60)) continue; z[i].effect = (int)strtoul(v, &e, 10); z[i].color = (u32)strtoul(e, &e, 16) & 0xFFFFFF; z[i].speed = (int)strtoul(e, &e, 10); z[i].bright = (int)strtoul(e, &e, 10); z[i].count = (int)strtoul(e, &e, 10); z[i].by = (int)strtoul(e, &e, 10); if ((z[i].effect > RANDOM && z[i].effect != FADE) || z[i].effect == 5 || z[i].effect == 7) z[i].effect = STATIC; if (z[i].speed > 10) z[i].speed = 5; if (z[i].bright > 100) z[i].bright = 100; if (z[i].count > 256) z[i].count = 0; if (z[i].by > 2) z[i].by = 0; } free(t);
 }
 /* main core: the questions to the headers, each of which takes the chip most of a second, and what was chosen once the PC has started */
 static void answer(int i) { u8 b[64]; int k, sum = 0; if (!cmd(zones[i].scan + 2, 0, 0) || !get_(b)) return; z[i].n = b[1] > NPART ? 0 : b[1]; for (k = 0; k < z[i].n; k++) { z[i].part[k] = b[2 + k * 2] | b[3 + k * 2] << 8; sum += z[i].part[k]; } if (z[i].n && sum > 0 && sum <= 1024) z[i].count = sum > 256 ? 256 : sum, z[i].by = 1; else { z[i].n = 0; if (z[i].by == 1) z[i].by = z[i].count = 0; } klog("lights: %s: %d parts, %d LEDs\n", zones[i].name, z[i].n, z[i].n ? sum : 0); }
@@ -84,9 +97,9 @@ int c_lights(int c, char **v) {
     if (!strcmp(v[1], "walk") && c > 2) { if (!strcmp(v[2], "off") || !strcmp(v[2], "ok")) { used = 1; if (walk >= 0 && v[2][0] == 'o' && v[2][1] == 'k') z[walk].count = at_, z[walk].by = 2, z[walk].n = 0, klog("lights: %s has %d LEDs, as you say\n", zones[walk].name, at_), keep(); walk = -1; return !set_all(); } a = atoi(v[2]) - 1; if (a < 0 || a > 2) { printf("lights walk <1 to 3> <which LED>\n"); return 1; } walk = a; at_ = c > 3 ? atoi(v[3]) : z[a].count ? z[a].count : 1; if (at_ < 1) at_ = 1; if (at_ > 256) at_ = 256; walk_(); return 0; }
     if ((a = zone_of(v[1])) < 0 || c < 3) { usage: printf("usage: lights                          what there is\n       lights scan                     asks the strips and fans how many LEDs they have\n       lights <1 to 4 | all> off | static | pulse | blink | cycle | wave | random [colour, as ff8800]\n       lights <1 to 4 | all> speed <1 to 10> | bright <0 to 100> | count <LEDs>\n       lights theme on | off           the colour of sildenOS' theme, also when it changes\n"); return 1; }
     b = a == Z ? Z : a + 1; if (a == Z) a = 0; n = c > 3 ? atoi(v[3]) : -1; for (k = 0; k < NE && strcmp(v[2], effects[k].n); k++);
-    if (k < NE) { col = 0; if (c > 3) { col = (u32)strtoul(v[3] + (v[3][0] == '#'), &e, 16); if (*e || col > 0xFFFFFF) goto usage; theme_ = 0; } if (effects[k].e == WAVE) a = 0, b = Z; else for (i = 0; i < Z; i++) if (z[i].effect == WAVE) z[i].effect = STATIC; /* a wave goes over everything, or nothing */ for (i = a; i < b; i++) { z[i].effect = effects[k].e; if (c > 3) z[i].color = col; } }
+    if (k < NE) { col = 0; if (c > 3) { col = (u32)strtoul(v[3] + (v[3][0] == '#'), &e, 16); if (*e || col > 0xFFFFFF) goto usage; theme_ = 0; } if (WHOLE(effects[k].e)) a = 0, b = Z; else for (i = 0; i < Z; i++) if (WHOLE(z[i].effect)) z[i].effect = STATIC; /* a wave goes over everything, or nothing */ for (i = a; i < b; i++) { z[i].effect = effects[k].e; if (c > 3) z[i].color = col; } }
     else if (!strcmp(v[2], "speed") && n >= 1 && n <= 10) for (i = a; i < b; i++) z[i].speed = n; else if (!strcmp(v[2], "bright") && n >= 0 && n <= 100) for (i = a; i < b; i++) z[i].bright = n; else if (!strcmp(v[2], "count") && n >= 0 && n <= 256) { for (i = a; i < b && i < 3; i++) z[i].count = n, z[i].by = n ? 2 : 0, z[i].n = 0; } else goto usage;
-    walk = -1; used = 1; if (z[0].effect == WAVE) for (i = 1; i < Z; i++) z[i].speed = z[0].speed = z[a].speed, z[i].bright = z[0].bright = z[a].bright; keep(); if (set_all()) return 0; printf("The chip did not take it.\n"); return 1;
+    walk = -1; used = 1; if (WHOLE(z[0].effect)) for (i = 1; i < Z; i++) z[i].speed = z[0].speed = z[a].speed, z[i].bright = z[0].bright = z[a].bright; keep(); if (set_all()) return 0; printf("The chip did not take it.\n"); return 1;
 }
 
 /* ---- led: the same in few words, in any order:  led white   led pulse blue   led 1 static vaporwave   led brightness 40   led off ---- */
@@ -96,25 +109,26 @@ static const struct { const char *n; u32 c; } names[] = { { "white", 0xFFFFFF },
 static u32 strong(u32 c) { int v[3] = { c >> 16 & 255, c >> 8 & 255, c & 255 }, lo = 255, hi = 0, i; u32 r = 0; for (i = 0; i < 3; i++) { if (v[i] < lo) lo = v[i]; if (v[i] > hi) hi = v[i]; } if (hi - lo < 30) return c; lo = lo * 9 / 10; for (i = 0; i < 3; i++) r = r << 8 | (u32)((v[i] - lo) * 255 / (hi - lo)); return r; }
 static int number(const char *s, int lo, int hi) { char *e; long n = strtol(s, &e, 10); if (e == s || (*e && strcmp(e, "%")) || n < lo || n > hi) return -1; return (int)n; }
 static int led_help(void) {
-    int i; printf("led                           what is set\nled white                     a colour: steady light; also led blue, led ff8800\nled pulse blue                an effect and a colour. Effects: static pulse blink cycle wave random off\nled static vaporwave          the colours of a theme, another one on each header\nled 1 static red              only header 1, 2, 3 (ARGB) or 4 (plain strip)\nled brightness 40             0 to 100\nled speed 8                   1 to 10\nled on | off\nled theme                     follows the theme of sildenOS\nled scan, led measure 1       how many LEDs there are; led window shows all of it\n" T_SUB "colours" T_TEXT);
+    int i; printf("led                           what is set\nled white                     a colour: steady light; also led blue, led ff8800\nled pulse blue                an effect and a colour. Effects: static pulse blink cycle wave random fade off\nled static vaporwave          the colours of a theme, another one on each header\nled 1 static red              only header 1, 2, 3 (ARGB) or 4 (plain strip)\nled brightness 40             0 to 100\nled speed 8                   1 to 10\nled on | off\nled theme                     follows the theme of sildenOS; led theme fade\nled fade                      the colours run into each other along the strips; led fade vaporwave, led fade red blue\nled scan, led measure 1       how many LEDs there are; led window shows all of it\n" T_SUB "colours" T_TEXT);
     for (i = 0; i < NN; i++) printf(" %s", names[i].n); printf("\n"); return 0;
 }
 int c_led(int c, char **v) {
-    int i, k, a = 0, b = Z, e = -1, br = -1, sp = -1, four = 0; u32 col[Z]; int has = 0; char w[40]; look_up(); if (c > 1 && (!stricmp(v[1], "help") || !stricmp(v[1], "colors") || !stricmp(v[1], "colours"))) return led_help();
-    if (c == 1) return c_lights(1, v); if (!stricmp(v[1], "scan") || !stricmp(v[1], "window")) return c_lights(2, v); if (!stricmp(v[1], "measure") && c > 2) { char *x[] = { "lights", "walk", v[2], c > 3 ? v[3] : 0, 0 }; return c_lights(c > 3 ? 4 : 3, x); } if (!stricmp(v[1], "theme") && c < 4) { char *x[] = { "lights", "theme", c > 2 ? v[2] : "on", 0 }; return c_lights(3, x); }
+    int i, k, a = 0, b = Z, e = -1, br = -1, sp = -1, four = 0, ncl = 0; u32 col[Z], cl[Z]; int has = 0; char w[40]; look_up(); if (c > 1 && (!stricmp(v[1], "help") || !stricmp(v[1], "colors") || !stricmp(v[1], "colours"))) return led_help();
+    if (c == 1) return c_lights(1, v); if (!stricmp(v[1], "scan") || !stricmp(v[1], "window")) return c_lights(2, v); if (!stricmp(v[1], "measure") && c > 2) { char *x[] = { "lights", "walk", v[2], c > 3 ? v[3] : 0, 0 }; return c_lights(c > 3 ? 4 : 3, x); } if (!stricmp(v[1], "theme") && c < 4) { char *x[] = { "lights", "theme", c > 2 && !stricmp(v[2], "off") ? "off" : "on", 0 }; if (c > 2 && (!stricmp(v[2], "fade") || !stricmp(v[2], "static"))) for (i = 0; i < Z; i++) z[i].effect = tolower(v[2][0]) == 'f' ? FADE : STATIC; else if (c > 2 && stricmp(v[2], "on") && stricmp(v[2], "off")) { printf("led theme [fade | static | off]\n"); return 1; } return c_lights(3, x); }
     for (i = 1; i < c; i++) {
         snprintf(w, sizeof w, "%s", v[i]); if (!stricmp(w, "brightness") || !stricmp(w, "bright")) { if (i + 1 >= c || (br = number(v[++i], 0, 100)) < 0) { printf("led brightness <0 to 100>\n"); return 1; } continue; } if (!stricmp(w, "speed")) { if (i + 1 >= c || (sp = number(v[++i], 1, 10)) < 0) { printf("led speed <1 to 10>\n"); return 1; } continue; }
         if ((k = zone_of(w)) >= 0) { a = k == Z ? 0 : k; b = k == Z ? Z : k + 1; continue; } if (!stricmp(w, "on")) { e = -2; continue; }
         for (k = 0; k < NE && stricmp(w, effects[k].n); k++); if (k < NE) { e = effects[k].e; continue; } if (!stricmp(w, "rainbow")) { e = WAVE; continue; }
-        for (k = 0; k < NN && stricmp(w, names[k].n); k++); if (k < NN) { col[0] = names[k].c; has = 1; four = 0; continue; }
+        for (k = 0; k < NN && stricmp(w, names[k].n); k++); if (k < NN) { col[0] = names[k].c; if (ncl < Z) cl[ncl++] = col[0]; has = 1; four = 0; continue; }
         if (!strnicmp(w, "wapor", 5)) w[0] = 'v'; if (theme_four(w, col)) { for (k = 0; k < Z; k++) col[k] = strong(col[k]); has = four = 1; continue; }
-        { char *end; const char *h = w + (*w == '#'); u32 x = (u32)strtoul(h, &end, 16); if (strlen(h) == 6 && !*end) { col[0] = x; has = 1; four = 0; continue; } }
+        { char *end; const char *h = w + (*w == '#'); u32 x = (u32)strtoul(h, &end, 16); if (strlen(h) == 6 && !*end) { col[0] = x; if (ncl < Z) cl[ncl++] = x; has = 1; four = 0; continue; } }
         printf(T_BAD "led does not know \"%s\"." T_TEXT " Nothing was changed. " T_HI "led help" T_TEXT " shows colours and effects, " T_HI "theme" T_TEXT " the themes.\n", v[i]); return 1;
     }
     if (!open_()) { printf("No lights: %s.\n", why); return 1; } used = 1; walk = -1;
     if (e == -2) { for (e = -1, i = a; i < b; i++) if (z[i].effect == OFF_) z[i].effect = STATIC; for (i = a; i < b; i++) if (!z[i].bright) z[i].bright = 100; }
-    if (e == WAVE) a = 0, b = Z; else if (e >= 0 || has) for (i = 0; i < Z; i++) if (z[i].effect == WAVE) z[i].effect = STATIC;      /* a wave goes over everything, or nothing */
+    if (e < 0 && has && z[0].effect == FADE && a == 0 && b == Z && (four || ncl > 1)) e = FADE; if (WHOLE(e)) a = 0, b = Z; else if (e >= 0 || has) for (i = 0; i < Z; i++) if (WHOLE(z[i].effect)) z[i].effect = STATIC;      /* a wave goes over everything, or nothing */
     if (has) { if (theme_) for (i = 0; i < Z; i++) z[i].color = themed(i); theme_ = 0; } for (i = a; i < b; i++) { if (e >= 0) z[i].effect = e; if (has) { z[i].color = four ? col[i] : col[0]; if (e < 0 && (z[i].effect == OFF_ || z[i].effect == CYCLE || z[i].effect == RANDOM)) z[i].effect = STATIC; if (!z[i].bright && br < 0) z[i].bright = 100; } }
-    if (z[0].effect == WAVE) a = 0, b = Z; for (i = a; i < b; i++) { if (br >= 0) z[i].bright = br; if (sp > 0) z[i].speed = sp; }
+    if (WHOLE(z[0].effect)) a = 0, b = Z; for (i = a; i < b; i++) { if (br >= 0) z[i].bright = br; if (sp > 0) z[i].speed = sp; }
+    if (e == FADE && has) { nfade = four ? 4 : ncl > 1 ? ncl : 2; if (!four) { if (ncl == 1) cl[1] = (cl[0] >> 2) & 0x3F3F3F; for (i = 0; i < Z; i++) z[i].color = cl[i % nfade]; } }      /* one colour alone: into a dark one of its own */
     keep(); if (set_all()) return 0; printf(T_BAD "The chip did not take it." T_TEXT "\n"); return 1;
 }

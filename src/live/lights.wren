@@ -12,7 +12,7 @@ class LightsWindow is Window {
   construct new() {
     super()
     _colors = [["red", "ff0000"], ["orange", "ff5000"], ["yellow", "ffb000"], ["green", "00ff20"], ["cyan", "00ffd0"], ["blue", "0040ff"], ["purple", "8000ff"], ["pink", "ff0090"], ["white", "ffffff"]]
-    _effects = ["static", "pulse", "blink", "cycle", "wave", "random", "off"]
+    _effects = ["static", "fade", "pulse", "blink", "cycle", "wave", "random", "off"]
   }
   open(text) {
     _sel = 0                                          // 0: all of them, otherwise the zone
