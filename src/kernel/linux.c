@@ -110,7 +110,9 @@ int linux_pointer(int x, int y, int moved, int b, int notches, int smooth, int t
 int web_bare(void); int linux_bare(int x, int y) { int k = front(), w, n; if (k < 0 || !linux_focus() || kbd_logo() || !(k == STEAM_ && (steam_game || plays[fview()])) || !canvas_seat_at(k + SEATS * fview(), x / sys.fw, y / sys.fh)) return 0; w = web_seat(k); n = web_bare(); web_seat(w); return n; }
 /* Does the program with the keys hold the pointer? 1: it stays where it is. 2: it stays in the window, r in pixels. Games do that, to look around with the mouse; without it the pointer stood at the edge of the screen, or went to the other one, and the
  * view did not turn any more. While Start is down the pointer is free */
-int linux_held(Rect *r) { int k = front(), v = fview(), w, n = 0, at; if (k < 0 || !linux_focus() || kbd_logo()) return 0; w = web_seat(k); n = web_held(); if (n) { canvas_seat_place(k + SEATS * v, &r->x, &r->y); if (!web_view(v, &at, &r->w, &r->h) || r->w < 1 || r->h < 1) n = 0; } web_seat(w); return n; }
+static int sw[VIEWS], sh[VIEWS];      /* how large each game draws */
+/* r: where the pointer stays, in pixels. A game in a window that only hides the pointer does not expect it to get out, as it cannot on the whole screen: it stays in the picture, which may be smaller than the window */
+int linux_held(Rect *r) { int k = front(), v = fview(), w, n = 0, at; if (k < 0 || !linux_focus() || kbd_logo()) return 0; w = web_seat(k); n = web_held(); if (!n && k == STEAM_ && plays[v] && web_bare()) n = 2; if (n) { canvas_seat_place(k + SEATS * v, &r->x, &r->y); if (!web_view(v, &at, &r->w, &r->h) || r->w < 1 || r->h < 1) n = 0; else if (k == STEAM_ && plays[v] && sw[v] > 0 && sh[v] > 0) { int a = r->w, b = r->h; if ((i64)sw[v] * b >= (i64)sh[v] * a) b = (int)((i64)sh[v] * a / sw[v]); else a = (int)((i64)sw[v] * b / sh[v]); if (a > 0 && b > 0) r->x += (r->w - a) / 2, r->y += (r->h - b) / 2, r->w = a, r->h = b; } } web_seat(w); return n; }
 /* ---- starting ---- */
 static u64 begun; extern u64 lx_diskt; extern volatile u64 lx_joined, lx_diskn; static struct { char what[16]; int ms; } stage[12]; static int nstage, st_cpu, st_disk, st_mb, st_all, st_mem, st_memn; extern u64 lx_memt; extern u32 lx_memn;
 /* how long each step of the start took, for "browser report" */
@@ -211,11 +213,11 @@ static void views_look(void) {
  * many pixels each way, four times less to draw. What it draws is made as large as fits and keeps its shape (wl.c: fit). Both are remembered */
 static int g_shape, g_half, g_read; static const char GAMES[] = "/system/games.cfg"; int web_game(int v); void web_game_size(int v, int w, int h); void tiles_play(const char *name, int on); int tiles_bare(void);
 static void games_look(void) {
-    static int sw[VIEWS], sh[VIEWS]; int v; char n[16], *t, b[20]; if (!g_read) { g_read = 1; if ((t = read_file(GAMES, 0))) { if (cfg_get(t, "shape", b, 20)) g_shape = atoi(b) % 3; if (cfg_get(t, "half", b, 20)) g_half = atoi(b) == 1; free(t); } if (g_shape < 0) g_shape = 0; }
+    int v; char n[16], *t, b[20]; if (!g_read) { g_read = 1; if ((t = read_file(GAMES, 0))) { if (cfg_get(t, "shape", b, 20)) g_shape = atoi(b) % 3; if (cfg_get(t, "half", b, 20)) g_half = atoi(b) == 1; free(t); } if (g_shape < 0) g_shape = 0; }
     for (v = 1; v < VIEWS; v++) {
         int on = web_on() && is_on(v) && web_game(v), w = 0, h = 0; vname(n, v); if (on && tab_find(n) < 0) on = 0;
         if (on != plays[v]) { plays[v] = on; sw[v] = sh[v] = 0; tiles_play(n, on); klog("steam: %s %s\n", n, on ? "is a game and gets the whole screen" : "is no game any more"); redraw(); }
-        if (!on) continue; if (front() == STEAM_ && fview() == v && tiles_bare()) { w = sys.xres; h = sys.yres; if (g_shape && (i64)w * (g_shape == 1 ? 27 : 9) > (i64)h * (g_shape == 1 ? 64 : 16)) w = h * (g_shape == 1 ? 64 : 16) / (g_shape == 1 ? 27 : 9); if (g_half) w /= 2, h /= 2; w &= ~1; h &= ~1; } else if (front() == STEAM_ && fview() == v) ; else continue;
+        if (!on) continue; if (front() == STEAM_ && fview() == v && tiles_bare()) { w = sys.xres; h = sys.yres; if (g_shape && (i64)w * (g_shape == 1 ? 27 : 9) > (i64)h * (g_shape == 1 ? 64 : 16)) w = h * (g_shape == 1 ? 64 : 16) / (g_shape == 1 ? 27 : 9); if (g_half) w /= 2, h /= 2; w &= ~1; h &= ~1; } else if (front() == STEAM_ && fview() == v && !sw[v]) ; else continue;      /* as one window among others it goes on drawing as large as before, and its picture is made smaller: some games do not grow again */
         if (w != sw[v] || h != sh[v]) { sw[v] = w; sh[v] = h; web_game_size(v, w, h); if (w) klog("steam: the game draws %d x %d\n", w, h); }
     }
 }
