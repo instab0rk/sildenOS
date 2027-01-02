@@ -5,6 +5,9 @@
 - **Each screen has nine workspaces of its own.** Start+1 to 9 and Start+Ctrl+Alt+arrows change the screen with the keys; the other ones stay as they are. When a screen goes off its windows come to the one that stays, and they go back when it is there again.
 - **The names of microphones and outputs** really appear in Discord and other programs: in 2.29 the sound server could not read them.
 - **Start+E** opens FILES.
+- **Icons of Steam and Discord in the top bar** while they run, also when their window is closed, and of Firefox when it goes on without one. A click shows the window; the right button gives Open and Quit.
+- **Ctrl+Alt+Del** opens SILDSCOPE, as Ctrl+Shift+Esc does.
+- `neofetch` says in MB how much memory is in use.
 
 ## 2.29
 - **All keys work in games.** sildenOS describes its keyboards (US, Norwegian, Apple's) to programs, and left out the names of the levels. The X server that games use then took every letter and number for a key without a meaning: only Space, Esc and the like did something.

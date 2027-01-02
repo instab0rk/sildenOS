@@ -29,12 +29,14 @@ void tray_draw(void) {                                             /* at the end
     int r; if (!tray_on) return; scroll_off(); if (tray_on != 4) { hotspot_only_bar(0); return; } hotspot_only_bar(!strcmp(win_name(), "power")); drawn = ticks_ms();
     if (fresh && !wren_busy(win[cur].ref)) { fresh = 0; if (!wren_open(win[cur].ref, arg_)) { broken(); return; } } r = wren_draw(win[cur].ref, rect(0, 0, sys.cols, sys.rows)); if (!r) broken();
 }
+void spot_command(const char *c, int show);
 static int bar_open(int key) {
-    static const char *const part[] = { "power", "network", "load", "heat", "battery", "clock", "quick", "bluetooth", "bar" }; const char *n = part[key - K_POWER]; int ok = key == K_POWER || key == K_BARQUICK || key == K_BARBT ? win_open(n, "") : win_open("menu", n); if (ok) part_ = key; return 1;
+    static const char *const part[] = { "power", "network", "load", "heat", "battery", "clock", "quick", "bluetooth", "firefox", "steam", "discord", "bar" }; const char *n = part[key - K_POWER]; int ok = key == K_POWER || key == K_BARQUICK || key == K_BARBT ? win_open(n, "") : win_open("menu", n); if (ok) part_ = key; return 1;
 }
 /* before anything else gets the key. 1: done with it */
 int tray_key(Key k) {
-    int i, r; shut[0] = 0; if (k.key == K_RCLICK && strcmp(win_name(), "power") && (i = hotspot_at(sys.mx, sys.my)) >= K_POWER) k.key = i;      /* the right button does the same as the left one */
+    int i, r, right = k.key == K_RCLICK; shut[0] = 0; if (k.key == K_RCLICK && strcmp(win_name(), "power") && (i = hotspot_at(sys.mx, sys.my)) >= K_POWER) k.key = i;      /* the right button does the same as the left one */
+    if (!right && k.key >= K_APPWEB && k.key <= K_APPDISCORD) { void firefox_open(const char *what); tray_on = 0; if (k.key == K_APPWEB) firefox_open(0); else spot_command(k.key == K_APPSTEAM ? "steam" : "discord", 0); return 1; }      /* the icon of a program: its window; the right button: a menu */
     if (k.key >= K_POWER && k.key <= K_BAR) { if (tray_on && part_ == k.key) { if (ticks_ms() - opened > 450) tray_on = 0; return 1; } return bar_open(k.key); }      /* a double click does not close it again */
     if (!tray_on) return 0; if (tray_on != 4) return 1; if (k.key == K_F12 || k.key == K_ZOOMIN || k.key == K_ZOOMOUT) return 0;
     if (k.logo || k.key == K_SEARCH || (k.key >= K_F1 && k.key <= K_F11)) { strcpy(shut, win_name()); tray_on = 0; return 0; }      /* that key goes somewhere else */

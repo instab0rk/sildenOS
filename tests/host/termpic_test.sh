@@ -7,7 +7,7 @@ mkdir $B/i; cat > $B/i/kernel.h <<'X'
 #include <stdlib.h>
 #include <string.h>
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned u32; typedef unsigned long long u64; typedef long long i64;
-enum { C_BACK }; extern struct Sys { int fw, fh; } sys; u32 theme_rgb(int i); int spawn(int (*f)(void *), void *a), task_done(int i), task_join(int i); void invalidate(void), redraw(void);
+enum { C_BACK, C_NODE }; extern struct Sys { int fw, fh; } sys; u32 theme_rgb(int i); int spawn(int (*f)(void *), void *a), task_done(int i), task_join(int i); void invalidate(void), redraw(void);
 X
 { echo "#pragma once"; echo "#include \"kernel.h\""; cat src/kernel/termpic.h; } > $B/i/termpic.h
 python3 -I - src/kernel/term.c tests/host/termpic_test.c > $B/test.c <<'X'

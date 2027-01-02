@@ -43,6 +43,15 @@ class UI {
     }
     var tooth = Sys.bluetooth                            // 0 not in use, 1 on, 2 something is connected
     if (tooth >= 0) part(1, [Color.line, Color.text, Color.hi][tooth], "ᛒ", "bluetooth")
+    // the programs that go on without a window, and Steam and Discord always: a click shows the window, the right button a menu. try: a kernel before 2.30 does not know them
+    var apps = Fiber.new { Sys.apps }.try()
+    if (apps is List) {
+      for (a in apps) {
+        if (a[0] == "firefox" && a[1]) continue
+        part(2, a[1] ? Color.text : Color.hi, { "firefox": "Fx", "steam": "St", "discord": "Di" }[a[0]], a[0])
+        Screen.icon(_end, 0, a[0])                       // over the letters, if it can be shown
+      }
+    }
     var mic = Sys.listens                                // something listens: never without this sign
     if (mic > 0) part(3, mic == 1 ? Color.bad : Color.gw, "MIC", "quick")
     var test = Sys.testLink                              // another PC may use this one (testlink.c): 1 on, 2 it does so now

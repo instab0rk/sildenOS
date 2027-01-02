@@ -1178,6 +1178,9 @@ programs may say either name.
 Everything is a window: the terminals, files, the editor, Firefox, programs. The windows of a workspace fill the screen as tiles, beside and below each other; a new one comes last and the others make room.
 The one with the bright frame has the keys. There are nine workspaces, on each screen when there are several, and the top bar has the numbers of those in use.
 
+**Icons in the top bar** show which of the larger programs for Linux run: Steam and Discord always, Firefox while it goes on without a window. Closing the window of one of them only hides it. A click on the icon brings the window back, the right button gives
+a menu with Open and Quit. The pictures are the programs' own, from their files on this PC; without them there are two letters. Signs of other programs (the "StatusNotifierItem" of Linux) are not shown yet. `linux_app` and `linux_icon` in `src/kernel/linux.c`, `program` in `src/live/menus.wren`.
+
 | | |
 |---|---|
 | Start+H | all the keys |
@@ -1192,7 +1195,7 @@ The one with the bright frame has the keys. There are nine workspaces, on each s
 | Start and the left mouse button | the same: the window gets smaller and floats at the pointer. Let it go over another one, also on the other screen, and it drops in there; the bright frame shows where |
 | Start and the right mouse button | moves the nearest edge of the window: wider, narrower, higher, lower. What is in it follows all the time, also Firefox, Discord and the windows of Steam |
 | Start+F | this window alone on the whole screen, and back. Meanwhile Start and the arrows left and right show the others one by one, and up and down lead to a screen that stands there |
-| Ctrl+Shift+Esc | SILDSCOPE floats in the middle of the screen, also above a game; once more puts it away |
+| Ctrl+Shift+Esc, or Ctrl+Alt+Del | SILDSCOPE floats in the middle of the screen, also above a game; once more puts it away |
 | Start+V | the window floats above the others, and back among them. Start and the left mouse button, or Start+Shift+arrows, move it; Start and the right button change its size |
 | Start+1 to 9 | that workspace |
 | Start+Shift+1 to 9 | sends the window to that workspace; you stay where you are |
