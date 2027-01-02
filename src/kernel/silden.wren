@@ -175,6 +175,7 @@ class Screen {
   foreign static pixels(x, y, w, h, list)           // raw pixels, 0xRRGGBB numbers
   foreign static picture(x, y, w, h, path, stamp)   // a picture file, as large as fits: gives its size as text, "" while it is still being read, null when it is
                                                     // not one that can be shown. stamp: any text that changes with the file
+  foreign static icon(x, y, program)                 // "firefox", "steam" or "discord": its icon in two cells of the top bar; false when there is none
   foreign static isPicture(path)                    // by its name
   foreign static view_
   static view { Rect.new(view_[0], view_[1], view_[2], view_[3]) }   // where the active tab draws
@@ -229,6 +230,7 @@ class Sys {
   foreign static graphics                            // null without an NVIDIA card, or [name, °C, watts, percent at work, percent of the fan]; -1: not known
   foreign static claudeActive                        // Claude Code is at work: 1 for somebody at this PC, 2 from claude.ai/code, 3 both; 0 it is not
   foreign static bluetooth                           // 0 not in use, 1 on, 2 a device is connected; -1 not in this start
+  foreign static apps                                // the larger programs for Linux that run: ["steam", true] and so on; false: without a window that one could see
   foreign static listens                             // a microphone (mic.c): 0 off, 1 something listens, 2 something wants to and hears only silence
   foreign static testLink                            // 0 off, 1 another PC may use this one (testlink on), 2 it does so now
   foreign static volume                              // 0 to 100, -1 when it is muted; null without sound

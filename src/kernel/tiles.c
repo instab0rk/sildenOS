@@ -115,6 +115,7 @@ int tiles_count(void) { return sp[mine].full ? 1 : sp[mine].n == 1 && sp[mine].w
 Rect tiles_area(void) { return area(); }
 /* is this tab to be seen, on one of the screens? here: only on the one with the keys */
 int tile_shown(int t, int here) { Win w; int s, i; if (t < 0 || t >= sys.ntabs) return 0; if (!t) return 1; w = of_tab(t); return find(&w, &s, &i) && (s == mine || (!here && side_on && other(s))) && (!sp[s].full || sp[s].at == i); }
+int tile_has(const char *name) { Win w; int s, i; memset(&w, 0, sizeof w); snprintf(w.name, 16, "%s", name); return find(&w, &s, &i); }      /* a window on one of the workspaces */
 int tile_front(void) { return tile_on ? tile_real : sys.tab; }
 int tile_term(void) { return sp[mine].n && sp[mine].w[sp[mine].at].term && !pend; }      /* a terminal has the keys, and it is the one that writes */
 /* number s, from 0, of this screen's own. 0: nothing is there, 1: there are windows, 2: the screen shows it */

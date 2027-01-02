@@ -115,6 +115,13 @@ class Menu is Popup {
     if (Commands.has("clock")) show("Big clock", "clock")
     show("Is there a new version?", "update")
   }
+  // Firefox, Steam or Discord, by the icon
+  program(name, start, quit) {
+    tell(name)
+    line()
+    does("Open", false, start)
+    does("Quit %(name)", false, Fn.new { Later.run(quit) })
+  }
   bar() {
     does("New terminal", false, Fn.new { Term.open() })
     window("Search ...", "search")
@@ -138,6 +145,9 @@ class Menu is Popup {
     if (part == "heat") heat()
     if (part == "battery") battery()
     if (part == "clock") clock()
+    if (part == "firefox") program("Firefox", Fn.new { Sys.openFirefox() }, "browser close")
+    if (part == "steam") program("Steam", Fn.new { Later.run("steam") }, "steam close")
+    if (part == "discord") program("Discord", Fn.new { Later.run("discord") }, "discord close")
     if (part == "bar") bar()
     place(Sys.mouseX - 2, 1)
   }

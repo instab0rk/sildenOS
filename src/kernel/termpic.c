@@ -8,7 +8,7 @@
 #define MOST (32 << 20)                                                       /* bytes of one picture, and of what comes in pieces */
 #define ALL (128u << 20)                                                      /* of all of them together; then the one that was not seen for the longest time goes */
 int image_fit(const u8 *d, int n, int w, int h, u32 back, u32 *o, int *iw, int *ih);
-typedef struct { u32 id; u64 who; int code, fmt, sw, sh, cols, rows, pw, ph, fw, fh, bad, want; u32 ver; u32 back, *px; u8 *src; size_t n; u64 used; } Pic;      /* who: the program it belongs to. fmt: 100 a file of its own kind, 24 and 32 bare pixels. px: made for cells of fw x fh */
+typedef struct { u32 id; u64 who; int code, fmt, sw, sh, cols, rows, pw, ph, fw, fh, bad, want, bar; u32 ver; u32 back, *px; u8 *src; size_t n; u64 used; } Pic;      /* who: the program it belongs to. fmt: 100 a file of its own kind, 24 and 32 bare pixels. px: made for cells of fw x fh */
 static Pic pics[NPIC]; static int codes; static u64 uses;
 static struct { u32 ver; int code, fmt, n, sw, sh, w, h, fw, fh; u8 *src; u32 *px, back; } J; static int job = -1;      /* what the other thread works on: its own copy, for the picture may go meanwhile */
 typedef struct { u64 who, used; char key[200]; u8 *b; size_t n, cap; } Part; static Part parts[6];      /* those that come in pieces: one for each program, for several may send at the same time */
@@ -28,6 +28,11 @@ static Pic *make(u64 who, u32 id) {
     do p->code = 0, i = PIC0 + codes++ % (PIC1 - PIC0 + 1); while (by_code(i)); p->code = i; p->id = id; p->who = who; p->used = ++uses; return p; }
 /* the code for a cell of that picture. Cells may be written before the picture comes, so there is always one */
 int pic_code(u64 who, u32 id) { return make(who, id)->code; }
+/* The icon of a program for the top bar, one row high: who gives its file once (it is kept and freed here), and gets the code of its cells from then on, 0 when there is none or it cannot be shown */
+#define ICON(n) (~0ULL - (n))
+int pic_icon(int n, int cols) { Pic *p = by_id(ICON(n), 1); return p && p->src && !p->bad && p->cols == cols ? p->code : 0; }
+void pic_icon_is(int n, int cols, u8 *d, size_t len) { Pic *p = make(ICON(n), 1); empty(p); p->src = d; p->n = len; p->fmt = 100; p->cols = cols; p->rows = 1; p->bar = p->want = 1; p->ver++; }
+static u32 behind(Pic *p) { return theme_rgb(p && p->bar ? C_NODE : C_BACK); }
 int pic_high(int code, int v) { Pic *p = by_code(code); return p && v ? pic_code(p->who, (p->id & 0xffffff) | (u32)v << 24) : code; }
 
 /* bare pixels, s of them to a row, into the middle of w x h: each is the mean of what lies under it */
@@ -43,11 +48,11 @@ void termpic_tick(void) {                                                     /*
         if (p && p->cols * J.fw == J.w && p->rows * J.fh == J.h && p->src) { free(p->px); p->px = 0; if (p->ver == J.ver) p->want = 0; p->bad = !ok; if (ok) p->px = J.px, p->pw = J.w, p->ph = J.h, p->fw = J.fw, p->fh = J.fh, p->back = J.back, J.px = 0; lighten(p); invalidate(); redraw(); }
         free(J.px); free(J.src); J.px = 0; J.src = 0; return; }
     for (i = 0; i < NPIC && !(pics[i].code && pics[i].want && pics[i].src && !pics[i].bad); i++); if (i == NPIC) return; p = &pics[i]; p->want = 0;
-    J.ver = p->ver; J.code = p->code; J.fmt = p->fmt; J.n = (int)p->n; J.sw = p->sw; J.sh = p->sh; J.fw = sys.fw; J.fh = sys.fh; J.w = p->cols * sys.fw; J.h = p->rows * sys.fh; J.back = theme_rgb(C_BACK); if ((size_t)J.w * J.h > 8 << 20) { p->bad = 1; return; }
+    J.ver = p->ver; J.code = p->code; J.fmt = p->fmt; J.n = (int)p->n; J.sw = p->sw; J.sh = p->sh; J.fw = sys.fw; J.fh = sys.fh; J.w = p->cols * sys.fw; J.h = p->rows * sys.fh; J.back = behind(p); if ((size_t)J.w * J.h > 8 << 20) { p->bad = 1; return; }
     J.src = malloc(p->n); J.px = malloc((size_t)J.w * J.h * 4); if (J.src && J.px) { memcpy(J.src, p->src, p->n); if ((job = spawn(work, 0)) >= 0) return; } free(J.src); free(J.px); J.src = 0; J.px = 0; }
 /* the pixels of one cell, w numbers to a row. 0: they are not there (yet) */
 int pic_cell(u32 *d, int w, int code, int row, int col) {
-    Pic *p = by_code(code); int x, y, fw = sys.fw, fh = sys.fh; u32 b = theme_rgb(C_BACK); if (p && p->src && row < p->rows && col < p->cols) { p->used = ++uses; if (!p->px || p->fw != fw || p->fh != fh || p->back != b) p->want = 1;
+    Pic *p = by_code(code); int x, y, fw = sys.fw, fh = sys.fh; u32 b = behind(p); if (p && p->src && row < p->rows && col < p->cols) { p->used = ++uses; if (!p->px || p->fw != fw || p->fh != fh || p->back != b) p->want = 1;
         if (p->px) { for (y = 0; y < fh; y++, d += w) { const u32 *s = p->px + (size_t)(row * p->fh + y * p->fh / fh) * p->pw + col * p->fw; if (p->fw == fw) memcpy(d, s, fw * 4); else for (x = 0; x < fw; x++) d[x] = s[x * p->fw / fw]; } return 1; } }
     for (y = 0; y < fh; y++, d += w) for (x = 0; x < fw; x++) d[x] = b; return 0; }
 

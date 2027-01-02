@@ -71,6 +71,7 @@ int linux_scan(int sc, int e0, int up) {
     if (!kfocus() || screen_hold) return 0; game = s == STEAM_ && (steam_game || plays[kview()]); if (sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45) ; else if (logo || (!e0 && ((sc >= 0x3B && sc <= 0x44) || sc == 0x57 || sc == 0x58) && !(game && kbig()))) return 0;      /* the Start key stays with sildenOS, and F1 to F12 when no game runs */
     if (e0) { if (sc == 0x2A || sc == 0x36) return 1; for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) c = ext[i][1]; } else if (sc <= 0x58) c = sc;
     if (c == 1 && !e0 && !up && (downs[s][29] || downs[s][97]) && (downs[s][42] || downs[s][54]) && !downs[s][56]) { all_up_to(s); return 0; }      /* Ctrl+Shift+Esc is SILDSCOPE, everywhere */
+    if ((c == 111 || c == 83) && !up && (downs[s][29] || downs[s][97]) && (downs[s][56] || downs[s][100]) && !downs[s][42] && !downs[s][54]) { all_up_to(s); return 0; }      /* and Ctrl+Alt+Del */
     if (c && !up && !game && !downs[s][c] && c != 42 && c != 54 && c != 29 && c != 97 && c != 56 && c != 100 && c != 58 && c != 69 && kbd_waits()) return 0;      /* a key for sildenOS still waits (the main core was busy): F1 and then a word are for the terminal. This one waits behind it, and comes back in typed() when Linux is still in front */
     if (c && !up) tell(); if (c == 16 && !up && !game && (downs[s][29] || downs[s][97])) return no_quit();
     if (c && !up && c != 42 && c != 54 && c != 29 && c != 97 && c != 56 && c != 100 && c != 58 && c != 69 && !downs[s][29] && !downs[s][97] && !downs[s][56]) { void gesture_typed(u64 t); gesture_typed(ticks_ms()); }      /* hands on the touchpad while typing */
@@ -152,6 +153,18 @@ static void rest_tick(void) {
     web_freeze(1); klog("firefox: rests\n");
 }
 static void close_(void) { again = 0; if (!web_on() || bye) return; wake(); bye = ticks_ms(); linux_quit(); set_status(C_TEXT, "%s is being closed", NAME); }
+size_t strcspn_(const char *s, const char *of);
+/* ---- the icons in the top bar. k: 0 Firefox, 1 Steam, 2 Discord. 0: it does not run, 1: it does, but has no window to be seen, 2: it has one */
+int tile_has(const char *name), pic_icon(int n, int cols); void pic_icon_is(int n, int cols, u8 *d, size_t len);
+int linux_app(int k) { return k < 0 || k > DISCORD_ || !web_on_(k) ? 0 : tile_has(tabs_[k]) ? 2 : 1; }
+/* draws the program's own icon, which comes from its files on this PC, into two cells. 0: there is none (yet) */
+int linux_icon(int k, int x, int y) {
+    static u64 next[3]; char p[200]; int c, i; if (k < 0 || k > DISCORD_) return 0;
+    if (!(c = pic_icon(k, 2))) { size_t n = 0; u8 *d; char *v; if (next[k] && ticks_ms() < next[k]) return 0; next[k] = ticks_ms() + 60000;
+        if (k == DISCORD_) { v = read_file("/home/.discord/version", 0); snprintf(p, sizeof p, "/home/.discord/app/app-%.*s/discord.png", v ? (int)strcspn_(v, "\r\n") : 0, v ? v : ""); free(v); } else strcpy(p, k ? "/home/.games/steam/.local/share/Steam/public/steam_tray_posix.png" : "/home/.firefox/app/browser/chrome/icons/default/default64.png");
+        if (strstr(p, "..") || exists(p) != 1 || !(d = (u8 *)read_file(p, &n))) return 0; if (n < 16 || n > 1 << 20) { free(d); return 0; } pic_icon_is(k, 2, d, n); if (!(c = pic_icon(k, 2))) return 0; }
+    for (i = 0; i < 2; i++) put(x + i, y, c, 0, i); return 1;
+}
 void firefox_open(const char *what) {                                          /* an address or words to search for, or nothing */
     char m[420]; go_tab("WEB"); if (!firefox_) { redraw(); return; } wake(); if (bye) { again = 1; set_status(C_TEXT, "Firefox is just being closed, and opens again then"); redraw(); return; } address[0] = 0; if (what && *what && !own_file(what, address, sizeof address)) safe_address(what, address, 230); if (!version[0]) { redraw(); return; }
     if (!web_on()) begin(0); else if (address[0] && seen_it) { snprintf(m, sizeof m, "open %s\n", address); web_say(m); address[0] = 0; } redraw();
