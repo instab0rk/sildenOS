@@ -399,8 +399,8 @@ static void work(void *a) {
 }
 static void died(void *a) { cancel_ = asked_ = adding = wish_ = 0; job = starting = pumping = 0; pairing = 0; knocks = 0; want_op = 0; next_try = ticks_ms() + 60000; }
 static void begin(int j) { Fib *f; job_ok = 0; job = j; f = fib_go(work, 0); if (f) fib_dead(f, died); else work(0); }
-/* An MT7902 is one chip for both. It took the program for Wi-Fi each time just after its Bluetooth had been started and stopped again, by hand and by itself. With Bluetooth on, twelve tries in a row got no answer, and once it gave none before Bluetooth had
- * been started at all, after a restart of the PC. Bluetooth coming up later does not disturb Wi-Fi. So wifi.c asks for a rest whenever it starts that card, and Bluetooth, which comes first when the PC starts, comes back afterwards. again_: also when nothing is paired */
+/* An MT7902 is one chip for both, and often does not answer when Wi-Fi's program is to be loaded. With Bluetooth on, twelve tries in a row got no answer, and the first one without it did; but it also failed four times just after Bluetooth had been stopped, and
+ * worked then with Bluetooth running. So Bluetooth is not the whole reason, which is not known. wifi.c asks for a rest whenever it starts that card, but not for the later tries (gentle). again_: Bluetooth comes back also when nothing is paired */
 static int rest_, again_; int fib_run(void);
 void bt_rest(int on) {
     u64 end; if (!on) { if (rest_ && again_) next_try = 0; rest_ = 0; return; } rest_ = 1; if (sys.safemode || sys.installer) return;
