@@ -399,9 +399,9 @@ static void work(void *a) {
 }
 static void died(void *a) { cancel_ = asked_ = adding = wish_ = 0; job = starting = pumping = 0; pairing = 0; knocks = 0; want_op = 0; next_try = ticks_ms() + 60000; }
 static void begin(int j) { Fib *f; job_ok = 0; job = j; f = fib_go(work, 0); if (f) fib_dead(f, died); else work(0); }
-/* An MT7902 is one chip for both, and takes the program for Wi-Fi only while its Bluetooth does not run: with Bluetooth on, twelve tries got no answer, and the first one without it did. The other way round is fine. So wifi.c asks for a rest:
- * at the start of the PC Bluetooth comes second (wifi_first), and later it is stopped for a moment. again_: it is to come back, also when nothing is paired */
-static int rest_, again_; int wifi_first(void), fib_run(void);
+/* An MT7902 is one chip for both. It took the program for Wi-Fi each time just after its Bluetooth had been started and stopped again, by hand and by itself. With Bluetooth on, twelve tries in a row got no answer, and once it gave none before Bluetooth had
+ * been started at all, after a restart of the PC. Bluetooth coming up later does not disturb Wi-Fi. So wifi.c asks for a rest whenever it starts that card, and Bluetooth, which comes first when the PC starts, comes back afterwards. again_: also when nothing is paired */
+static int rest_, again_; int fib_run(void);
 void bt_rest(int on) {
     u64 end; if (!on) { if (rest_ && again_) next_try = 0; rest_ = 0; return; } rest_ = 1; if (sys.safemode || sys.installer) return;
     for (end = ticks_ms() + 8000; (job || adding) && ticks_ms() < end; ) if (fib_on()) fib_sleep(ticks_ms() + 5); else fib_run(), drowse(1000);
@@ -417,7 +417,7 @@ void xhci_watch(void);
 #endif
 void bt_tick(void) {
     static int read_, caps = -1; static u64 at; int i, want = 0; xhci_watch(); if (sys.safemode || sys.installer) return; if (!read_) { if (ticks_ms() < 2500 && !early_) return; read_ = 1; load(); if (!strcmp(state_, "trying")) { state_[0] = 0; on_ = 0; save(); klog("bluetooth: the last start stopped while the chip was started, so it is off now\n"); if (bonds() || chip_) notify(C_GW, "bluetooth window", "Bluetooth", "The last start of the PC stopped while Bluetooth was starting, so it is off now"), printf(T_GW "Bluetooth: the last start stopped while starting the chip; type " T_HI "bluetooth on" T_GW " to try again." T_TEXT "\n"); return; } }
-    { static int was = -1; int s = bt_state(); if (s != was) { was = s; redraw(); } } if (!up) { if (early_ && chip_) again_ = 1; early_ = 0; if (!job && on_ && !rest_ && (bonds() || again_) && ticks_ms() > next_try && !wifi_first()) again_ = 0, begin(J_START); return; } pump(); bt_feed(); if (adding && ticks_ms() > alive + 5000) adding = pairing_ends();      /* the command was stopped with Ctrl+C */
+    { static int was = -1; int s = bt_state(); if (s != was) { was = s; redraw(); } } if (!up) { if (early_ && chip_) again_ = 1; early_ = 0; if (!job && on_ && !rest_ && (bonds() || again_) && ticks_ms() > next_try) again_ = 0, begin(J_START); return; } pump(); bt_feed(); if (adding && ticks_ms() > alive + 5000) adding = pairing_ends();      /* the command was stopped with Ctrl+C */
     if (job || adding) return;
     if (btusb_lost()) { klog("bluetooth: the chip is gone\n"); for (i = 0; i < CONS; i++) if (con[i].on) gone(&con[i], 0x16); btusb_close(); up = scanning_ = 0; next_try = ticks_ms() + 5000; return; }
     if (knocks) { begin(J_KNOCK); return; } for (i = 0; i < CONS; i++) if (con[i].on && !con[i].b && con[i].interval >= 0) { con[i].interval = -1; drop(&con[i], 0x13); }      /* came after we had given up */

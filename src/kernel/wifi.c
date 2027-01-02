@@ -1126,8 +1126,6 @@ void wifi_tick(void) {
 
 /* the card is on its way, or will be in a moment: nothing else that is large should start meanwhile (nv_auto) */
 int wifi_starting(void) { if (sys.safemode || sys.installer || started) return 0; return job == J_START || (!tried && ticks_ms() < 5000); }
-/* for bluetooth.c: an MT7902 is being started, or will be in a moment, and Bluetooth has to wait for that */
-int wifi_first(void) { static int seen = -1; if (!wifi_starting()) return 0; if (seen < 0) seen = find_card() && is7902(); return seen; }
 int wifi_begun(void) { return tried || started || ticks_ms() > 5000; }      /* the card is being started, or will not be */
 /* for the log: is there nothing more to wait for? Connected, not found twice, or no network to join */
 int wifi_settled(void) {
