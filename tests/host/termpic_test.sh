@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pictures in a terminal, without sildenOS: tests/host/termpic_test.sh [what a program wrote]
+# Pictures in a terminal, without sildenOS: tests/host/termpic_test.sh [what a program wrote] [how many cells wide, 8]
 cd "$(dirname "$0")/../.."; B=$(mktemp -d); trap 'rm -rf "$B"' EXIT
 mkdir $B/i; cat > $B/i/kernel.h <<'X'
 #pragma once
@@ -21,4 +21,4 @@ int image_fit(const u8 *d, int n, int w, int h, u32 back, u32 *o, int *iw, int *
 X
 sed -n 1,999p src/kernel/vt.h > $B/vt.h; cp src/kernel/vtseq.h $B/; cp src/kernel/termpic.c $B/tp.c
 gcc -std=gnu11 -O1 -g -w -fsanitize=address,undefined -I$B/i -I$B $B/test.c $B/tp.c $B/rest.c -o $B/t 2>$B/e || gcc -std=gnu11 -O1 -g -w -I$B/i -I$B $B/test.c $B/tp.c $B/rest.c -o $B/t || exit 1
-ASAN_OPTIONS=detect_leaks=0 timeout 40 $B/t ${1:+"$1"}
+ASAN_OPTIONS=detect_leaks=0 timeout 40 $B/t ${1:+"$1"} ${2:+"$2"}

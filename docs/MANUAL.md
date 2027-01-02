@@ -626,7 +626,7 @@ The first start takes a few minutes, and Steam's window closes and opens again o
 **This is new.** What was tried is the client up to its window for signing in, and small Windows programs with Wine (32 and 64 bits, Direct3D 11 and 12), not a game out of Steam's library. Everything is drawn by the processor so far: light games may work, large ones are too slow.
 Programs of Linux with 32 bits do not run, and neither do games whose copy protection or cheat protection needs more of Linux than there is; nothing is done to get around these.
 
-**Games on a Windows drive in the same PC:** `drives` shows its number, `drives add <number>` adds it, and from its next start on Steam has the libraries on it (a folder with `steamapps` in it, at most three folders deep). Steam sees these folders and nothing else of the drive. The drive is only read. What Steam and the games change or
+**Games on a Windows drive in the same PC:** `drives` shows its number (`3.1` is the first thing on disk 3), `drives add 3.1` adds it, and from its next start on Steam has the libraries on it (a folder with `steamapps` in it, at most three folders deep). Steam sees these folders and nothing else of the drive. The drive is only read. What Steam and the games change or
 delete goes to `/home/.games/steam/drives` instead and lies on top, so an update of a large game takes that room there, and Windows keeps its own version. Steam may want to check a game before it starts it. When the drive is not there, Steam does not hear of its library, and what was changed stays for the next time. What is under Windows' own
 folders and `Users` is not looked through. New: no game out of such a library has been started yet. Files: `gamelib.c`, and "other drives" in `lxfs.c`; tests: `tests/host/gamelib_test.sh`, `tests/vm/gamelib.py`.
 
@@ -655,7 +655,7 @@ In a game:
 What to expect: the processor does all the drawing, so light games work and large ones are too slow. A lower resolution in the game helps most. Windows games run through Proton, which Steam
 fetches by itself. Games with protection against cheating often refuse a virtual PC. Games in which the mouse turns the view are untested, and controllers do not work yet.
 
-**Games on a Windows drive in the same PC:** `drives` shows its number, `drives add <number>` adds it, and from its next start on Steam has the libraries on it (a folder with `steamapps` in it, at most three folders deep). The drive is only read. What Steam
+**Games on a Windows drive in the same PC:** `drives` shows its number (`3.1` is the first thing on disk 3), `drives add 3.1` adds it, and from its next start on Steam has the libraries on it (a folder with `steamapps` in it, at most three folders deep). The drive is only read. What Steam
 and the games change goes to the disk of sildenOS instead, so an update of a large game takes that room there, and Windows keeps its own version. Up to four drives with NTFS. Where Steam does not start a game at once, it wants to check it first.
 Games whose cheat protection refuses Linux, such as Valorant, do not run.
 
@@ -949,7 +949,7 @@ pretend ACPI tables, I2C controller, touchpad and firmware driver, since the emu
 
 `F2` is the file manager; your own files belong in `/home`.
 
-- It begins with **the drives**: your files (`/home`), the system, drives in this PC that you added (`drives add`) and USB drives, each with a bar that shows how full it is; yellow from 80 %, red from 92 %. Enter or a double-click opens one, Backspace in its first folder or `P` goes back to them.
+- It begins with **the drives**, each with the number of its disk, the same one as in `disks` and `drives`, and what disk that is. Disks of which nothing is open are there too: your files (`/home`), the system, drives in this PC that you added (`drives add`) and USB drives, each with a bar that shows how full it is; yellow from 80 %, red from 92 %. Enter or a double-click opens one, Backspace in its first folder or `P` goes back to them.
 - **`G` changes between a list and folders** with a picture for each thing. sildenOS remembers it. All else is in the menu: `M` or the right mouse button.
 
 **Logs** do not fill the disk. sildenOS's own always have the same size. Those of programs (files such as `.log` and `.dmp` and folders called `logs`, in the hidden folders of `/home`) are counted ten minutes after the start and every six hours. When they are larger than 20 GB together, the oldest are deleted, but none that was written to in the last day.
@@ -969,7 +969,7 @@ itself. A system that was installed before 1.77 has `/home` on FAT32, and the re
 | `stdfs` | how large it is, how much is free, whether damage was seen |
 | `stdfs check` | reads everything and compares all sums |
 | `stdfs speed` | writes and reads 256 MB and 300 small files, in `/home` and on FAT32 |
-| `stdfs tidy` | deletes the old copy of `/home` |
+| `stdfs tidy` | deletes the old copies of `/home` and `/src` on FAT32. It asks for each |
 | `stdfs on` | opens `/home` in safe mode, or tries again when it could not be opened |
 
 How it works (`src/kernel/stdfs.c`, about 360 lines; `src/kernel/home.c` puts it in its place):
@@ -981,9 +981,29 @@ How it works (`src/kernel/stdfs.c`, about 360 lines; `src/kernel/home.c` puts it
 - The heads are there sixteen times, at both ends; the map of free blocks twice.
 - Names keep their upper and lower case, but `Note.txt` and `note.txt` are the same file, as on FAT32.
 
+**The source is there too, since 2.26.** When `/home` is on STDfs, the first start of 2.26 copies `/src` there, compares every file, and uses the new place from then on. No partition changes. The source of each new snapshot (`/system/snap/<name>/src`) goes there as well; the paths
+stay the same. On FAT32 stay the boot manager, the kernels, the settings, the password and the large images, because the boot manager and safe mode read them before STDfs is open. The old `/src` on FAT32 stays too: a version before 2.26 looks for it there, and the boot manager may go back
+to one by itself. `stdfs tidy` deletes it; `rollback` to such a version makes it again. `/system/src.cfg` says which copy has been taken over. When an older version or the USB stick has put another one on FAT32, that one comes to STDfs at the next start, and a different one that was there
+is kept in `/home/before-move`. In safe mode, `stdfs on` opens the source. Without it, `rollback` still chooses the kernel, and `/src` stays as it is.
+
 If it cannot be opened, sildenOS starts anyway, says why, and does not touch it. `/home` is then the old folder. Versions before 1.77 do not know STDfs: after a `rollback` to one, `/home` holds a note about it,
 and the files are there again in a newer version. The system itself (`/efi`, `/system`, `/src`, Linux for Firefox) stays on FAT32, which is all that the firmware of a PC can read.
 There is no encryption and there are no snapshots of `/home` yet. On Linux, `tests/host/stdfs_look.c` lists, reads and checks such a disk.
+
+### NVMe drives, asked directly
+
+The firmware's driver asks a drive for one thing at a time. `src/kernel/nvme.c` adds a pair of queues of its own to an NVMe drive and has up to 32 requests on their way at once; the firmware keeps the drive and its own queues.
+At the start 24 places are read in both ways and compared. Only then is it used, and at first only for reading. After an error or a silence the same is asked through the firmware. A PC that stood still meanwhile starts without it the next time.
+
+| Command | |
+|---|---|
+| `disk` | which drives are asked directly, how much came that way, and how long the slowest took |
+| `disk test` | writes and reads 64 MB, both ways, in free room that STDfs lends for it; no file is there |
+| `disk own read` | reading directly, writing through the firmware. That is so at first |
+| `disk own all` | writing directly too |
+| `disk own off` | everything through the firmware. Each of the three counts from the next start on |
+
+Test: `tests/host/nvme_test.sh`, with a drive that is only pretended.
 
 ### When the firmware refuses memory
 
@@ -1159,7 +1179,7 @@ The one with the bright frame has the keys. There are nine workspaces, and the t
 | Start+D | to the terminals, from everywhere |
 | Start+arrows, or a click | another window gets the keys. The wheel turns the one under the pointer, whoever has them |
 | Start+Shift+arrows | the window changes places with the one beside it |
-| Start and the left mouse button | the same: drag the window onto another one, also on the other screen |
+| Start and the left mouse button | the same: the window gets smaller and floats at the pointer. Let it go over another one, also on the other screen, and it drops in there; the bright frame shows where |
 | Start and the right mouse button | moves the nearest edge of the window: wider, narrower, higher, lower. What is in it follows all the time, also Firefox, Discord and the windows of Steam |
 | Start+F | this window alone on the whole screen, and back. Meanwhile Start+arrows show the others one by one |
 | Start+1 to 9 | that workspace |
@@ -1200,7 +1220,7 @@ files up to 4 GB. NTFS can only be read. ext4 and encrypted drives (BitLocker, L
 | Command | What it does |
 |---|---|
 | `drives` | the USB drives, their size and free space, and below them the drives inside this PC with a number each |
-| `drives add <number>` | makes a drive inside this PC a folder in `/drives`, now and after every start |
+| `drives add 2.1` | makes a drive inside this PC a folder in `/drives`, now and after every start. 2 is the disk, numbered as in `disks` and in FILES, 1 the first thing on it |
 | `drives remove <number>` | takes it away again. What is on it stays as it is |
 | `eject [<name> \| all]` | writes everything down and lets go: then pull it out. Eject is in the menu of FILES too |
 

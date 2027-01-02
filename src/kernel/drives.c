@@ -3,6 +3,7 @@
  * fs.c asks here for everything in /usb and /drives (drive_path), so programs, FILES and commands use a drive like any other folder.
  * "eject" writes everything down and lets go. A drive that is pulled out without it is noticed within a second; a file is complete as soon as it is closed. Test: tests/vm/drives.py */
 #include "kernel.h"
+int disk_number(EFI_HANDLE dev);      /* install.c */
 EFI_FILE *exfat_open(EFI_HANDLE dev, EFI_BLK *b, int *ro); void exfat_rest(EFI_FILE *root, int now); void exfat_shut(EFI_FILE *root); EFI_FILE *ntfs_open(EFI_HANDLE dev, EFI_BLK *b, int *dirty); void ntfs_shut(EFI_FILE *root); void notify(int col, const char *cmd, const char *title, const char *f, ...); EFI_FILE *open_root(EFI_HANDLE h);
 typedef struct { EFI_HANDLE h; void *p; EFI_FILE *root; EFI_BLK *b; char name[40]; int ex, ro, in; u64 size; u8 id[16]; } Drive;      /* ex: 0 FAT, 1 exFAT, 2 NTFS. in: inside the PC; id: its partition */
 static const char *const kind_[] = { "FAT", "exFAT", "NTFS" };
@@ -25,6 +26,8 @@ static int info(Drive *d, u64 *b) { u64 n = 640; return !EFI_ERR(d->root->GetInf
 int drive_in(int in, int i, char *name, u64 *size, u64 *free_, int *ex, int *ro) {
     int k; u64 b[80]; for (k = 0; k < MAXD; k++) if (dv[k].root && dv[k].in == in && !i--) { if (!alive(&dv[k])) { gone(&dv[k]); return -1; } strcpy(name, dv[k].name); *size = dv[k].size; *ex = dv[k].ex; *ro = dv[k].ro; *free_ = info(&dv[k], b) ? ((EFI_FS_INFO *)b)->FreeSpace : ~(u64)0; return 1; } return 0;
 }
+/* and the disk that it is on */
+int drive_disk(int in, int i) { int k; for (k = 0; k < MAXD; k++) if (dv[k].root && dv[k].in == in && !i--) return disk_number(dv[k].h); return 0; }
 int drive_get(int i, char *name, u64 *size, u64 *free_, int *ex, int *ro) { return drive_in(0, i, name, size, free_, ex, ro); }
 /* for Steam: number i of the drives in the PC with NTFS. name: at most 19 bytes and a 0 */
 int drive_raw(int i, EFI_HANDLE *h, EFI_BLK **b, char *name) { int k, n; for (k = 0; k < MAXD; k++) if (dv[k].root && dv[k].in && dv[k].ex == 2 && alive(&dv[k]) && !i--) { *h = dv[k].h; *b = dv[k].b; memset(name, 0, 20); strcpy(name, "game-"); for (n = strlen(dv[k].name); n > 14 || (n && n < (int)strlen(dv[k].name) && (dv[k].name[n] & 0xC0) == 0x80); n--); memcpy(name + 5, dv[k].name, n); return 1; } return 0; }
@@ -100,21 +103,21 @@ static int wanted(const u8 *id) {
 }
 static int want_save(void) { char b[MAXD * 40 + 1]; int i, k, n = 0; b[0] = 0; for (i = 0; i < nwant; i++) { n += sprintf(b + n, "add="); for (k = 0; k < 16; k++) n += sprintf(b + n, "%02x", want_[i][k]); b[n++] = '\n'; b[n] = 0; } return write_file(CFG, b, n); }
 static void let_go(Drive *d) { klog("drives: %s let go\n", d->name); if (d->ex) shut(d); else d->root->Flush(d->root), d->root->Close(d->root); memset(d, 0, sizeof *d); if (inside(sys.cwd)) strcpy(sys.cwd, "/home"); }
-typedef struct { EFI_HANDLE h; u8 id[16]; char what[16], name[40]; u64 size; int at, sys_; } Inner;      /* at: which of ours it is, or -1. sys_: a PC starts from it */
+typedef struct { EFI_HANDLE h; u8 id[16]; char what[16], name[40]; u64 size; int at, sys_, disk, part; } Inner;      /* disk, part: its number, as 2.1: the first thing on disk 2. at: which of ours it is, or -1. sys_: a PC starts from it */
 static const char *other(EFI_BLK *b);
 static int inner(Inner *o, int max) {                                 /* those that somebody may want to see, in the order of the firmware */
     EFI_HANDLE *h; u64 n = 0, i; int k = 0, j; EFI_GUID g = gb; wake_(); if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) return 0;
     for (i = 0; i < n && k < max; i++) {
         EFI_BLK *b = proto(h[i], gb); EFI_DP *p = proto(h[i], gd); Inner *e = &o[k]; const char *w; if (!b || !p || !b->Media->Present || is_usb(p) || own_disk(p) || !part_id(p, e->id)) continue; e->h = h[i]; e->size = (b->Media->LastBlock + 1) * b->Media->BlockSize; e->name[0] = 0; e->sys_ = 0; for (j = 0; j < MAXD && !(dv[j].root && dv[j].in && !memcmp(dv[j].id, e->id, 16)); j++); e->at = j < MAXD ? j : -1;
         w = other(b); if (e->at >= 0) w = kind_[dv[j].ex], strcpy(e->name, dv[j].name); else if (!*w && proto(h[i], gs)) { EFI_FILE *r = open_root(h[i]), *x; static u16 efi[] = { 'E', 'F', 'I', 0 }; w = "FAT"; if (r) { if (!EFI_ERR(r->Open(r, &x, efi, 1, 0))) x->Close(x), e->sys_ = 1; r->Close(r); } }
-        if (!*w || e->size < 64 << 20 || e->sys_) continue; snprintf(e->what, sizeof e->what, "%s", w); if (e->at < 0 && !strcmp(w, "NTFS")) { int z; EFI_FILE *r = ntfs_open(h[i], b, &z); u64 q[80], m = sizeof q; Drive t; memset(&t, 0, sizeof t); if (r) { t.in = 1; if (!EFI_ERR(r->GetInfo(r, (EFI_GUID *)&gi, &m, q))) call_it(&t, ((EFI_FS_INFO *)q)->Label); strcpy(e->name, t.name); ntfs_shut(r); } } k++;
+        if (!*w || e->size < 64 << 20 || e->sys_) continue; snprintf(e->what, sizeof e->what, "%s", w); if (e->at < 0 && !strcmp(w, "NTFS")) { int z; EFI_FILE *r = ntfs_open(h[i], b, &z); u64 q[80], m = sizeof q; Drive t; memset(&t, 0, sizeof t); if (r) { t.in = 1; if (!EFI_ERR(r->GetInfo(r, (EFI_GUID *)&gi, &m, q))) call_it(&t, ((EFI_FS_INFO *)q)->Label); strcpy(e->name, t.name); ntfs_shut(r); } } e->disk = disk_number(h[i]); for (e->part = 1, j = 0; j < k; j++) e->part += o[j].disk == e->disk; k++;
     }
     BS->FreePool(h); return k;
 }
 static void inner_list(void) {
     static Inner e[24]; int i, n = inner(e, 24); char a[24]; if (!n) return; printf("\nInside this PC:\n");
-    for (i = 0; i < n; i++) { sized(a, e[i].size); printf(T_HI "  %-3d" T_TEXT "%-20s %8s  %-10s ", i + 1, e[i].name[0] ? e[i].name : "(no name)", a, e[i].what); if (e[i].at >= 0) printf(T_OK "/drives/%s" T_TEXT "%s\n", e[i].name, dv[e[i].at].ro ? T_SUB ", only read" T_TEXT : ""); else printf(T_SUB "%s" T_TEXT "\n", !strcmp(e[i].what, "NTFS") || !strcmp(e[i].what, "exFAT") || !strcmp(e[i].what, "FAT") ? "not added" : "cannot be read"); }
-    printf(T_SUB "drives add <number> makes one a folder in /drives, drives remove <number> takes it away. What is on it stays as it is." T_TEXT "\n");
+    for (i = 0; i < n; i++) { sized(a, e[i].size); char nr[16]; sprintf(nr, "%d.%d", e[i].disk, e[i].part); printf(T_HI "  %-5s" T_TEXT "%-20s %8s  %-10s ", nr, e[i].name[0] ? e[i].name : "(no name)", a, e[i].what); if (e[i].at >= 0) printf(T_OK "/drives/%s" T_TEXT "%s\n", e[i].name, dv[e[i].at].ro ? T_SUB ", only read" T_TEXT : ""); else printf(T_SUB "%s" T_TEXT "\n", !strcmp(e[i].what, "NTFS") || !strcmp(e[i].what, "exFAT") || !strcmp(e[i].what, "FAT") ? "not added" : "cannot be read"); }
+    printf(T_SUB "The number before the dot is that of the disk, as in the command disks. drives add 2.1 makes one a folder in /drives, drives remove 2.1 takes it away. What is on it stays as it is." T_TEXT "\n");
 }
 static void hex_id(char *o, const u8 *id) { int k; for (k = 0; k < 16; k++) sprintf(o + k * 2, "%02x", id[k]); }
 /* for devices.c: how: 0 the disk of sildenOS, 1 on USB, 2 inside and in /drives, 3 inside and not there. id: "/name" on USB, the number of the partition inside */
@@ -125,7 +128,7 @@ int drives_all(int i, char *name, char *what, u64 *size, int *how, char *id) {
 }
 static int inner_set(int c, char **v) {
     static Inner e[24]; int n = inner(e, 24), i, k, add = v[1][0] == 'a'; if (sys.installer || sys.readonly) { printf("Not on this disk: it is read-only.\n"); return 1; } if (c < 3) { printf("Which one? The numbers: " T_HI "drives" T_TEXT "\n"); return 1; }
-    i = strlen(v[2]) < 4 ? atoi(v[2]) - 1 : -1; if (i < 0) for (i = 0; i < n; i++) { char x[33]; hex_id(x, e[i].id); if (!strcmp(x, v[2])) break; } if (i < 0 || i >= n) for (i = 0; i < n && stricmp(e[i].name, v[2]); i++); if (i >= n) { printf("There is no drive %s in this PC. The numbers: " T_HI "drives" T_TEXT "\n", v[2]); return 1; } k = wanted(e[i].id);
+    i = -1; if (strlen(v[2]) < 6 && v[2][0] >= '1' && v[2][0] <= '9') { const char *q = strchr(v[2], '.'); int d = atoi(v[2]), p = q ? atoi(q + 1) : 0, m = 0; for (k = 0; k < n; k++) if (e[k].disk == d && (!q || e[k].part == p)) m++, i = k; if (m > 1) { printf("There is more than one thing on disk %d: %d.1 to %d.%d. " T_HI "drives" T_TEXT " shows what they are.\n", d, d, d, m); return 1; } if (!m) i = n; } if (i < 0) for (i = 0; i < n; i++) { char x[33]; hex_id(x, e[i].id); if (!strcmp(x, v[2])) break; } if (i < 0 || i >= n) for (i = 0; i < n && stricmp(e[i].name, v[2]); i++); if (i >= n) { printf("There is no drive %s in this PC. The numbers: " T_HI "drives" T_TEXT "\n", v[2]); return 1; } k = wanted(e[i].id);
     if (!add) { if (k < 0) { printf("It was not added.\n"); return 0; } memcpy(want_[k], want_[--nwant], 16); if (e[i].at >= 0) let_go(&dv[e[i].at]); want_save(); printf("%s is no longer in /drives. Nothing on it was changed.\n", e[i].name[0] ? e[i].name : "It"); return 0; }
     if (e[i].at >= 0) { printf("It is in /drives/%s already.\n", e[i].name); return 0; } if (k < 0) { if (nwant == MAXD) { printf("No more than %d can be added.\n", MAXD); return 1; } memcpy(want_[nwant++], e[i].id, 16); if (!want_save()) { nwant--; printf(T_BAD "The disk cannot be written." T_TEXT "\n"); return 1; } }
     for (k = 0; k < nk; k++) if (known[k].h == e[i].h) known[k--] = known[--nk];      /* it may have been looked at before */

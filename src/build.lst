@@ -22,6 +22,7 @@ kernel/nv.c
 kernel/show.c
 kernel/fatmap.c
 kernel/disk.c
+kernel/nvme.c
 kernel/vmdev.c
 kernel/share.c
 kernel/linux.c

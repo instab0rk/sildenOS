@@ -37,17 +37,28 @@ class Files {
     if (_all == null || Sys.ticks - _allAt > 3000) {
       _allAt = Sys.ticks
       _all = Fiber.new { Drives.all }.try()           // try: a kernel before 2.25 does not know it
-      if (!(_all is List)) _all = [["Your files", "/home", Sys.diskTotal, Sys.diskFree, "", false, "home"]]
+      if (!(_all is List)) _all = [["Your files", "/home", Sys.diskTotal, Sys.diskFree, "", false, "home", 0]]
+      // and the disks of which nothing is open
+      _disks = Fiber.new { Drives.disks }.try()
+      if (_disks is List) {
+        for (k in _disks) if (!_all.any {|e| e.count > 7 && e[7] == k[0] }) _all.add([k[1], "", k[3], -1, k[4], true, "closed", k[0]])
+      }
     }
     return _all
   }
   // the one that a folder is on
   driveOf(dir) {
     var d = Text.lower(dir)
-    for (e in drives) if (e[1] != "/" && (d == Text.lower(e[1]) || d.startsWith(Text.lower(e[1]) + "/"))) return e
+    for (e in drives) if (e[1] != "/" && e[1] != "" && (d == Text.lower(e[1]) || d.startsWith(Text.lower(e[1]) + "/"))) return e
     if (d.startsWith("/usb") || d.startsWith("/drives")) return null
     for (e in drives) if (e[1] == "/") return e
     return null
+  }
+  // the number of its disk, as in the command disks
+  static nr(d) { d.count > 7 && d[7] > 0 ? "%(d[7])" : "" }
+  enter(d) {
+    if (d[1] != "") return open(d[1])
+    _message = "Nothing on disk %(Files.nr(d)) is open. The command  drives  shows what is on it and how to add it"
   }
   static big(b) {
     if (b < 1073741824) return Text.size(b)
@@ -63,31 +74,82 @@ class Files {
     Screen.fill(x, y, w, 1, " ", Color.text, Color.line)
     if (n > 0) Screen.fill(x, y, n, 1, " ", Color.text, p >= 92 ? Color.bad : (p >= 80 ? Color.gw : Color.pc))
   }
-  startColumns(v) { v.w >= 124 ? 2 : 1 }
-  startWidth(v) { startColumns(v) == 2 ? ((v.w - 5) / 2).floor.min(90) : (v.w - 2).min(90) }
+  // one box for each disk, and in it what is on it: [number, title, [which of drives, ...]]
+  boxes {
+    var o = []
+    for (i in 0...drives.count) {
+      var d = drives[i]
+      var nr = d.count > 7 ? d[7] : 0
+      var b = null
+      for (e in o) if (e[0] == nr) b = e
+      if (b == null) {
+        b = [nr, Files.title(nr, _disks), []]
+        var at = 0
+        while (at < o.count && nr > 0 && o[at][0] > 0 && o[at][0] < nr) at = at + 1
+        o.insert(nr > 0 ? at : o.count, b)
+      }
+      b[2].add(i)
+    }
+    return o
+  }
+  static title(nr, disks) {
+    if (disks is List) for (k in disks) if (k[0] == nr) {
+      var n = (k[3] / 100000000).round                 // as it is written on the disk: thousands, not 1024
+      return "%(nr)  %(k[1])  %(k[2]), " + (n >= 10000 ? "%((n / 10000).floor).%((n / 1000).floor % 10) TB" : "%((n / 10).round) GB")
+    }
+    return nr > 0 ? "%(nr)" : "Other drives"
+  }
+  // where everything stands: _places has [which of drives, x, y, width, column] of each, _frames [x, y, width, height, title, chosen]. What does not fit is left out from above, as far as the chosen one needs it
+  arrange(v) {
+    var n = v.w >= 124 ? 2 : 1
+    var w = n == 2 ? ((v.w - 5) / 2).floor.min(96) : (v.w - 2).min(96)
+    var high = List.filled(n, 0)
+    var frames = []
+    var places = []
+    for (b in boxes) {
+      var c = n == 2 && high[1] < high[0] ? 1 : 0
+      var h = b[2].count * 4 + 1
+      frames.add([v.x + 1 + c * (w + 2), high[c], w, h, b[1], b[2].contains(_pick)])
+      for (i in 0...b[2].count) places.add([b[2][i], v.x + 2 + c * (w + 2), high[c] + 1 + i * 4, w - 2, c])
+      high[c] = high[c] + h + 1
+    }
+    var room = (v.h - 6).max(4)
+    var off = 0
+    for (p in places) if (p[0] == _pick && p[2] + 4 > room) off = p[2] + 4 - room
+    _high = high.reduce {|a, b| a.max(b) } - off
+    _frames = frames.map {|f| [f[0], f[1] - off + v.y + 2] + f[2..-1] }.toList
+    _places = places.map {|p| [p[0], p[1], p[2] - off + v.y + 2, p[3], p[4]] }.toList
+    return v.y + 2 + room
+  }
   startDraw(v) {
     var l = drives
     _pick = _pick.min(l.count - 1).max(0)
     Screen.clear(v)
     Screen.text(v.x + 1, v.y, Color.hi, "DRIVES")
-    var n = startColumns(v)
-    var w = startWidth(v)
-    var rows = ((v.h - 7) / 5).floor.max(1)            // how many fit below each other
-    var first = ((_pick / n).floor - rows + 1).max(0)
-    _first = first
-    for (i in 0...l.count) {
-      var row = (i / n).floor - first
-      if (row < 0 || row >= rows) continue
-      var d = l[i]
-      var x = v.x + 1 + (i % n) * (w + 2)
-      var y = v.y + 2 + row * 5
-      var bg = i == _pick ? Color.input : Color.back
-      Screen.fill(x, y, w, 4, " ", Color.text, bg)
-      var what = {"home": "in /home", "system": "the system itself, in /", "in": "in this PC", "usb": "USB"}[d[6]]
-      Screen.text(x + 1, y, i == _pick ? Color.hi : Color.pc, bg, Text.cut((i == _pick ? "> " : "  ") + d[0], w - 34))
-      var kind = what + (d[4] == "" ? "" : ", " + d[4]) + (d[5] ? ", read-only" : "")
+    var end = arrange(v)
+    for (f in _frames) {
+      if (f[1] < v.y + 2 || f[1] + f[3] > end) {         // only a part of it: without the frame
+        if (f[1] >= v.y + 1 && f[1] < end) Screen.text(f[0], f[1], Color.sub, Text.cut(f[4], f[2]))
+        continue
+      }
+      Screen.box(Rect.new(f[0], f[1], f[2], f[3]), f[5] ? Color.hi : Color.line, Text.cut(f[4], f[2] - 6))
+    }
+    for (q in _places) {
+      var d = l[q[0]]
+      var x = q[1]
+      var y = q[2]
+      var w = q[3]
+      if (y < v.y + 2 || y + 3 > end) continue
+      var on = q[0] == _pick
+      var bg = on ? Color.input : Color.back
+      Screen.fill(x, y, w, 3, " ", Color.text, bg)
+      var what = {"home": "in /home", "system": "the system itself, in /", "in": "in /drives", "usb": "in /usb", "closed": ""}[d[6]]
+      var kind = what + (what == "" || d[4] == "" ? "" : ", ") + d[4] + (d[5] && d[6] != "closed" ? ", read-only" : "")
       Screen.text(x + w - 1 - kind.count, y, Color.sub, bg, kind)
-      if (d[3] < 0) {
+      Screen.text(x + 1, y, on ? Color.hi : Color.pc, bg, Text.cut((on ? "> " : "  ") + (d[6] == "closed" ? "not open" : d[0]), w - kind.count - 4))
+      if (d[6] == "closed") {
+        Screen.text(x + 3, y + 1, Color.sub, bg, "Enter says how to open it")
+      } else if (d[3] < 0) {
         Screen.text(x + 3, y + 2, Color.sub, bg, Files.big(d[2]))
       } else {
         bar(x + 3, y + 1, w - 5, d)
@@ -97,34 +159,49 @@ class Files {
         Screen.text(x + w - 2 - used.count, y + 2, p >= 92 ? Color.bad : (p >= 80 ? Color.gw : Color.sub), bg, used)
       }
     }
-    var end = v.y + 2 + rows.min(((l.count + n - 1) / n).floor - first) * 5
     var logs = Fiber.new { Drives.logs }.try()
-    if (end < v.y + v.h - 3) Screen.text(v.x + 2, end, Color.sub, Text.cut(logs is List ? "Logs take %(Files.big(logs[0])) of at most %(Files.big(logs[1])). The command  logs  shows the largest" : "Other drives in this PC: the command  drives  shows and adds them", v.w - 4))
+    var y = v.y + 2 + _high
+    if (y < v.y + v.h - 3) Screen.text(v.x + 2, y, Color.sub, Text.cut(logs is List ? "Logs take %(Files.big(logs[0])) of at most %(Files.big(logs[1])). The command  logs  shows the largest" : "The command  drives  shows what is on the disks, and opens it", v.w - 4))
     for (x in 0...v.w) Screen.put(v.x + x, v.y + v.h - 3, "─", Color.line, Color.back)
     Screen.text(v.x + 1, v.y + v.h - 2, Color.gw, Jobs.busy ? Jobs.line : _message)
     hints(v, [["Enter", "open"], ["H", "home"], ["U", "USB"], ["E", "eject a USB drive"], ["B", "trash"]])
   }
+  // the next one in that direction: up and down in the same column, left and right the one at the same height
+  walk(dx, dy) {
+    var me = null
+    for (p in _places) if (p[0] == _pick) me = p
+    if (me == null) return
+    var best = null
+    var far = 0
+    for (p in _places) {
+      if (dy != 0 ? p[4] != me[4] || (p[2] - me[2]) * dy <= 0 : p[4] - me[4] != dx) continue
+      var z = (p[2] - me[2]).abs
+      if (best == null || z < far) {
+        best = p
+        far = z
+      }
+    }
+    if (best != null) _pick = best[0]
+  }
   startKey(k) {
     var l = drives
     var v = Screen.view
-    var n = startColumns(v)
+    arrange(v)
     if (k.isMouse) {
       if (k.name == "wheelup" || k.name == "wheeldown") {
-        _pick = (_pick + (k.name == "wheelup" ? -n : n)).min(l.count - 1).max(0)
+        walk(0, k.name == "wheelup" ? -1 : 1)
         return true
       }
       if (k.name != "click" && k.name != "doubleclick" && k.name != "rightclick" && k.name != "hold") return true
-      var w = startWidth(v)
-      var c = ((Sys.mouseX - v.x - 1) / (w + 2)).floor
-      var r = ((Sys.mouseY - v.y - 2) / 5).floor
-      var i = (r + (_first || 0)) * n + c
-      if (c < 0 || c >= n || r < 0 || Sys.mouseY >= v.y + v.h - 3 || i >= l.count) return true
+      var i = null
+      for (p in _places) if (Sys.mouseX >= p[1] && Sys.mouseX < p[1] + p[3] && Sys.mouseY >= p[2] && Sys.mouseY < p[2] + 3) i = p[0]
+      if (i == null || Sys.mouseY >= v.y + v.h - 3 || Sys.mouseY < v.y + 2) return true
       var again = Sys.touch && i == _pick
       _pick = i
-      if (k.name == "doubleclick" || (again && k.name == "click")) open(l[i][1])
+      if (k.name == "doubleclick" || (again && k.name == "click")) enter(l[i])
       if (k.name == "rightclick" || k.name == "hold") {
         var d = l[i]
-        var items = [[d[0], null], ["Open", Fn.new { open(d[1]) }]]
+        var items = [[d[0], null], ["Open", Fn.new { enter(d) }]]
         if (d[6] == "usb") items.add(["Eject", Fn.new { eject(d[0]) }])
         Popup.show(items, Sys.mouseX + 1, Sys.mouseY)
       }
@@ -134,15 +211,15 @@ class Files {
     if (k.ctrl || k.alt) return false
     var c = Text.lower(k.char)
     if (k.name == "up") {
-      if (_pick >= n) _pick = _pick - n
+      walk(0, -1)
     } else if (k.name == "down") {
-      if (_pick + n < l.count) _pick = _pick + n
+      walk(0, 1)
     } else if (k.name == "left") {
-      _pick = (_pick - 1).max(0)
+      walk(-1, 0)
     } else if (k.name == "right") {
-      _pick = (_pick + 1).min(l.count - 1)
+      walk(1, 0)
     } else if (k.name == "enter") {
-      open(l[_pick][1])
+      enter(l[_pick])
     } else if (c == "e") {
       if (l[_pick][6] == "usb") {
         eject(l[_pick][0])
@@ -341,7 +418,7 @@ class Files {
     var h = lines(v)
     Screen.clear(v)
     var d = driveOf(_dir)
-    var room = d == null || d[3] < 0 ? "" : "%(Files.big(d[3])) free of %(Files.big(d[2]))" + (d[5] ? ", read-only" : "")
+    var room = d == null || d[3] < 0 ? "" : (Files.nr(d) == "" ? "" : "disk %(Files.nr(d)): ") + "%(Files.big(d[3])) free of %(Files.big(d[2]))" + (d[5] ? ", read-only" : "")
     var space = listWidth - 2 - (_clip == null ? 0 : 34)
     if (room != "" && space < room.count + 30) room = ""
     Screen.text(v.x + 1, v.y, Color.hi, Text.cut(_dir, space - (room == "" ? 0 : room.count + 15)))

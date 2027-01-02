@@ -118,6 +118,7 @@ void smp_serve(void) {
 }
 /* the same, for the loop that waits for keys: a program that starts asks for one file after another, and each question used to wait for a whole round of the loop (network, touchpad, picture).
  * So after an answer it stays for the next question: 0.1 ms, and 6 ms altogether */
+int smp_asked(void) { return nreq || pager_work; }      /* somebody waits for the main core */
 void smp_serve_more(void) {
     u64 ms = tsc_ms(), t0 = rdtsc_(), last; if (!nreq && !pager_work) return;
     do { smp_serve(); last = rdtsc_(); while (!nreq && !pager_work && rdtsc_() - last < ms / 10) pause_(); } while ((nreq || pager_work) && rdtsc_() - t0 < 6 * ms);
@@ -345,6 +346,7 @@ void parallel(void (*fn)(void *arg, int i), void *arg, int n) {
 /* a program was stopped half-way (guarded() in cpu.c): its helpers must not go on with memory that is gone */
 void fib_unwind(int depth);
 void smp_unwind(int depth) { int i; fib_unwind(depth); heap_drop(); if (!p_on || p_depth < depth) return; P.next = P.n; kill_tasks(1, 0, 0); for (i = 0; i < MAXTASK; i++) if (task[i].par && task[i].state != RUNNING) task[i].state = FREE; p_on = 0; }
+int parallel_free(void) { return !p_on && !me(); }      /* may parallel() be used here? Not while another one goes on */
 int spawn(int (*fn)(void *), void *arg) {
     Task *k; int id;
     if (!me()) start();

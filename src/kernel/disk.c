@@ -12,7 +12,7 @@ static int high(void *p, u64 n) { int k; for (k = 0; k < 2; k++) if (low[k] && (
 static void tell(const char *what, EFI_STATUS s, void *p, u64 n, EFI_STATUS then) { if (said < 12) { said++; klog("disk: %s of %d KB, memory at %llx: the firmware refuses (%d); through memory below 4 GB: %s (%d)\n", what, (int)(n >> 10), (u64)p, (int)(s & 255), EFI_ERR(then) ? "refused too" : "done", (int)(then & 255)); } }
 static EFI_STATUS one(Rw f, EFI_BLK *b, u32 id, u64 lba, u64 n, void *p) { return test && high(p, n) ? 1ull << 63 | 3 : f(b, id, lba, n, p); }
 static EFI_STATUS both(void *me, u32 id, u64 lba, u64 n, void *p, int wr) {
-    EFI_BLK *b = me; Rw f; EFI_STATUS s, r = 0; u64 at = 0; u32 bs = b->Media->BlockSize; int i; for (i = 0; i < ndk && dk[i].b != b; i++); if (i == ndk) return 1ull << 63 | 7; f = wr ? dk[i].w : dk[i].r;
+    EFI_BLK *b = me; int ssd_io(EFI_BLK *b, int wr, u64 lba, u64 n, void *p); Rw f; EFI_STATUS s, r = 0; u64 at = 0; u32 bs = b->Media->BlockSize; int i; for (i = 0; i < ndk && dk[i].b != b; i++); if (i == ndk) return 1ull << 63 | 7; f = wr ? dk[i].w : dk[i].r; if (n && id == b->Media->MediaId && ssd_io(b, wr, lba, n, p)) return 0;      /* straight to an NVMe drive (nvme.c), if that works here */
     s = one(f, b, id, lba, n, p); if (!worth(s) || !high(p, n) || !low[0] || busy[0] || test == 2) return s; busy[0] = 1;
     while (at < n && !EFI_ERR(r)) { u64 k = n - at > LOW ? LOW : n - at; if (wr) memcpy(low[0], (u8 *)p + at, k); r = f(b, id, lba + at / bs, k, low[0]); if (!wr && !EFI_ERR(r)) memcpy((u8 *)p + at, low[0], k); at += k; }
     busy[0] = 0; tell(wr ? "writing" : "reading", s, p, n, r); return r;

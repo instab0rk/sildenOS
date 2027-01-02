@@ -8,4 +8,5 @@ one() { gcc "${F[@]}" '-Dasm(...)=' -c tests/host/names_test.c -o "$O/$1.o" "${@
 one new; [ -z "${OLD:-}" ] || one old -DOLD_CODE "-DLXFS=\"$(realpath "$OLD")\""
 run() { mkdir -p "$O/r_$1_$2/home/.games"; "$O/$1" "$O/r_$1_$2" "$2" > "$O/$1_$2" 2> "$O/$1_$2.log" || { tail -12 "$O/$1_$2"; echo "FAILED: seed $2"; return 1; }; }
 for ((s = A; s < A + N; s++)); do run new $s || exit 1; if [ -n "${OLD:-}" ]; then run old $s || exit 1; cmp "$O/new_$s" "$O/old_$s" || { diff "$O/new_$s" "$O/old_$s" | head; echo "FAILED: seed $s: other answers"; exit 1; }; diff -r "$O/r_new_$s" "$O/r_old_$s" || { echo "FAILED: seed $s: other files"; exit 1; }; fi; done; echo "  ok   seeds $A to $((A + N - 1)), 4000 steps each"
+mkdir -p "$O/big/home/.games"; "$O/new" "$O/big" 5 big 2> "$O/big.log" | tail -2; [ "${PIPESTATUS[0]}" = 0 ] || { tail -5 "$O/big.log"; exit 1; }
 for x in new ${OLD:+old}; do mkdir -p "$O/fast_$x/home/.games"; echo "  $x: $("$O/$x" "$O/fast_$x" 1 fast | tail -1)"; done
