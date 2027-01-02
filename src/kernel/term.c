@@ -225,6 +225,7 @@ void term_paste(void) {
 }
 int wren_tick(void);
 static char *shell_prompt(void) { static char p[400]; extern char user_name[]; snprintf(p, sizeof p, T_PC "%s@sildenOS" T_SUB ":" T_TEXT "%s" T_SUB " [%s%s]" T_HI "$ ", user_name, sys.cwd, sys.snapshot, sys.dirty ? "*" : ""); return p; }
+int claude_due(void), claude_wait(int w); static int typed_;      /* the command was put there by sildenOS itself, and is done without Enter */
 /* prompt 0: a command for the shell, from whichever terminal Enter is pressed in; that one is the current one then */
 char *read_line(const char *prompt) {
     static char out[3100]; int i, j; asked = 0;
@@ -244,12 +245,13 @@ again:
         cy = sy; cx = sx; LEN(cy) = sx; fg = C_HI;
         for (i = 0; i <= ln; i++) { if (cx >= width()) wrap(); if (i == lp) px = cx, py = cy; if (i < ln) putch(lb[i]); }
         fg = C_TEXT; cux = px; cuy = py; cur_on = 1; }
+        if (typed_) { typed_ = 0; if (!j && !prompt) break; }
         /* Keys that are already waiting are handled before the screen is drawn again, so a held arrow key
            never falls behind; the screen still updates at least every 40 ms. */
         if (ticks_ms() - drawn < 40 && ((k = getkey(0)).ch || k.key)) ;
-        else { int w; u64 t0 = ticks_us(); redraw(); slow_step("drawing", t0); t0 = ticks_us(); drawn = ticks_ms(); w = wren_tick(); slow_step("a program's timer", t0); out = term_out; at_prompt = 1; { int ask_wait(int w); k = getkey(ask_wait(w)); } at_prompt = 0; if (term_out != out && !k.ch && !k.key) goto again; }      /* a message came: the prompt goes below it */
+        else { int w; u64 t0 = ticks_us(); redraw(); slow_step("drawing", t0); t0 = ticks_us(); drawn = ticks_ms(); w = wren_tick(); slow_step("a program's timer", t0); out = term_out; at_prompt = 1; { int ask_wait(int w); k = getkey(claude_wait(ask_wait(w))); } at_prompt = 0; if (term_out != out && !k.ch && !k.key) goto again; }      /* a message came: the prompt goes below it */
         cur_on = 0; if (j) { brk_flag = 0; if (sys.tab == 0 && lx_break(j, k)) continue; }
-        { int ask_key(void); if ((k.ch || k.key) && ask_key()) continue; } if (!k.ch && !k.key) { void ask_tick(void); zoom_tick(); ask_tick(); if (sys.tick) sys.tick(); continue; }
+        { int ask_key(void); if ((k.ch || k.key) && ask_key()) continue; } if (!k.ch && !k.key) { void ask_tick(void); zoom_tick(); ask_tick(); if (sys.tick) sys.tick(); if (!prompt && !j && !ln && sys.tab == 0 && claude_due()) { from8("claude boot now"); typed_ = 1; } continue; }
         if (!sys.confirmed) snap_confirm();
         was = s_on && whole == cur + 1; may = !prompt; i = handle_global_key(k); may = 0; if (prompt_again || !asked) goto again; if (i) continue;                     /* not asked: a terminal that has no prompt yet */
         if (sys.tab != 0) {
