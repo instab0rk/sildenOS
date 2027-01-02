@@ -84,7 +84,8 @@ static const char *find_id(Page *p, const char *id, int n, int *len, char *vb, N
 }
 static int name_at(const char *s, const char *w) { int n = (int)strlen(w); return !strnicmp(s, w, n) && !isalnum((u8)s[n]) && s[n] != '-'; }
 char *svg_text(Page *p, Node *n, u32 color, float *w, float *h) {
-    int cap = n->len * 2 + 4000, k = 0, i, depth = 0; char *o = malloc(cap), col[10], vb[128] = "", vb2[128]; const char *s = n->text ? n->text : "", *e = s + n->len, *av = attr(n, A_viewBox), *f; float vw = 0, vh = 0; int fa = atom("fill", 4), sa = atom("stroke", 6);
+    int have = n->text ? n->len : 0, cap = have * 2 + 4000, k = 0,      /* one that a script has made has no text, whatever its length says */
+        i, depth = 0; char *o = malloc(cap), col[10], vb[128] = "", vb2[128]; const char *s = n->text ? n->text : "", *e = s + have, *av = attr(n, A_viewBox), *f; float vw = 0, vh = 0; int fa = atom("fill", 4), sa = atom("stroke", 6);
     sprintf(col, "#%06x", color & 0xffffff); if (av) snprintf(vb, sizeof vb, "%.100s", av); f = attr(n, fa);
 #define ROOM(x) do { if (k + (x) + 300 > cap) o = realloc(o, cap = (k + (x) + 300) * 2); } while (0)
     k = 1000;                                                          /* the head is written last, when the box is known */
