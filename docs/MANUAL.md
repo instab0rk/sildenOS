@@ -951,6 +951,8 @@ pretend ACPI tables, I2C controller, touchpad and firmware driver, since the emu
 `F2` is the file manager; your own files belong in `/home`.
 
 - It begins with **the drives**, each with the number of its disk, the same one as in `disks` and `drives`, and what disk that is. Disks of which nothing is open are there too: your files (`/home`), the system, drives in this PC that you added (`drives add`) and USB drives, each with a bar that shows how full it is; yellow from 80 %, red from 92 %. Enter or a double-click opens one, Backspace in its first folder or `P` goes back to them.
+- **sildenOS** among them opens `/drives/sildenOS`, with its two partitions as they are: `STDfs` (your files, `/src`, the source of new snapshots, the trash) and `FAT32` (the boot manager, the kernels, the settings, the large images). They are only for looking and copying out; change things in
+  `/home`, `/src` and `/system`. **S** opens `/`, where both are one.
 - **`G` changes between a list and folders** with a picture for each thing. sildenOS remembers it. All else is in the menu: `M` or the right mouse button.
 
 **Logs** do not fill the disk. sildenOS's own always have the same size. Those of programs (files such as `.log` and `.dmp` and folders called `logs`, in the hidden folders of `/home`) are counted ten minutes after the start and every six hours. When they are larger than 20 GB together, the oldest are deleted, but none that was written to in the last day.

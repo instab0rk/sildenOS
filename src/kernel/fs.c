@@ -56,20 +56,22 @@ static EFI_FILE *fopen_in(EFI_FILE *r, const char *path, u64 mode, u64 attr) {
 #ifdef BOOTMGR
 static int drive_path(const char *a, EFI_FILE **r, const char **rest, int *ro) { return 0; }
 static int drive_in(int in, int i, char *name, u64 *size, u64 *free_, int *ex, int *ro) { return 0; }
-static int home_path(const char **a) { return 0; } static int home_lists(const char *a) { return 0; } static void home_above(const char *a) { } static EFI_FILE *home_root; static int stdfs_hold;
+static int home_path(const char **a) { return 0; } static int home_lists(const char *a) { return 0; } static void home_above(const char *a) { } static int own_view(const char *a, EFI_FILE **r, const char **q) { return 0; } static EFI_FILE *home_root; static int stdfs_hold;
 EFI_STATUS file_rw(EFI_FILE *f, u64 *n, void *p, int wr) { return wr ? f->Write(f, n, p) : f->Read(f, n, p); }      /* the kernel has a longer one (disk.c) */
 static void disk_test(void) { }
 static Clock today(void) { Clock c; memset(&c, 0, sizeof c); return c; }
 #else
 #define today now
 void disk_test(void);                                                          /* disk.c */
-int home_path(const char **a), home_lists(const char *a); void home_above(const char *a); extern EFI_FILE *home_root; extern int stdfs_hold;      /* home.c, stdfs.c */
+int home_path(const char **a), home_lists(const char *a); void home_above(const char *a); int own_view(const char *a, EFI_FILE **r, const char **rest); extern EFI_FILE *home_root; extern int stdfs_hold;      /* home.c, stdfs.c */
 int drive_path(const char *a, EFI_FILE **r, const char **rest, int *ro); int drive_in(int in, int i, char *name, u64 *size, u64 *free_, int *ex, int *ro);
 #endif
 /* which disk a whole path is on: ours, the one of /home (home.c), or one in /usb or /drives (drives.c); *a is then the path there. 0: on none */
 static EFI_FILE *disk_of(const char **a) { EFI_FILE *r; const char *q; if (!drive_path(*a, &r, &q, 0)) return home_path(a) ? home_root : root; *a = q; return r; }
 int path_ro(const char *p) { char a[512]; EFI_FILE *r; const char *q; int ro; abs_path(a, p); return drive_path(a, &r, &q, &ro) ? !r || ro : sys.readonly; }
-static EFI_FILE *fo(const char *p, u64 mode, u64 attr) { char a[512]; const char *q = a; EFI_FILE *r; abs_path(a, p); r = disk_of(&q); return fopen_in(r, q, mode, attr); }
+/* the same, for what is going to be changed */
+static EFI_FILE *writes_to(const char **a) { return own_view(*a, 0, 0) ? 0 : disk_of(a); }
+static EFI_FILE *fo(const char *p, u64 mode, u64 attr) { char a[512]; const char *q = a; EFI_FILE *r; abs_path(a, p); if ((mode & 2) && own_view(a, 0, 0)) return 0; r = disk_of(&q); return fopen_in(r, q, mode, attr); }
 static int info(EFI_FILE *f, EFI_FILE_INFO *i, u64 cap) { return !EFI_ERR(f->GetInfo(f, &gfi, &cap, i)); }
 
 static char *slurp(EFI_FILE *f, size_t *len) {
@@ -84,7 +86,7 @@ static char *slurp(EFI_FILE *f, size_t *len) {
 EFI_FILE *file_open(const char *path, int write) { return write == 1 ? fo(path, 0x8000000000000003ULL, 0) : fo(path, write ? 3 : 1, 0); }     /* write 2: only if it is there */
 /* also into another folder of the same disk; the new name must be free */
 int file_rename(const char *from, const char *to) {
-    char a[512], b[512]; u64 u[200]; EFI_FILE_INFO *i = (void *)u; EFI_FILE *f; int ok = 0, n, same, k; abs_path(a, from); abs_path(b, to); if (!(f = fo(a, 3, 0))) return 0; { const char *x = a, *y = b; EFI_FILE *ra = disk_of(&x), *rb = disk_of(&y); if (ra != rb) { f->Close(f); return rb && copy_between(ra, x, rb, y, 0) && remove_path(a); } if (!*x || !*y) { f->Close(f); return 0; } to = y; }
+    char a[512], b[512]; u64 u[200]; EFI_FILE_INFO *i = (void *)u; EFI_FILE *f; int ok = 0, n, same, k; abs_path(a, from); abs_path(b, to); if (!(f = fo(a, 3, 0))) return 0; { const char *x = a, *y = b; EFI_FILE *ra = disk_of(&x), *rb = writes_to(&y); if (ra != rb) { f->Close(f); return rb && copy_between(ra, x, rb, y, 0) && remove_path(a); } if (!*x || !*y) { f->Close(f); return 0; } to = y; }
     k = (int)(strrchr(a, '/') - a); same = k == (int)(strrchr(b, '/') - b) && !strnicmp(a, b, k); if (info(f, i, sizeof u)) { to16(i->Name, same ? b + k + 1 : to, 1); for (n = 0; i->Name[n]; n++); i->Size = 80 + 2 * (n + 1); ok = !EFI_ERR(f->SetInfo(f, &gfi, i->Size, i)); } f->Close(f);
     if (!ok && !same && copy_tree(a, b, 1)) ok = remove_path(a); return ok;
 }
@@ -106,7 +108,7 @@ static int write_in(EFI_FILE *r, const char *path, const void *d, size_t len) {
     f = fopen_in(r, path, 0x8000000000000003ULL, 0);
     return f ? spill(f, d, len) : 0;
 }
-static int write_at(const char *a, const void *d, size_t len) { EFI_FILE *r = disk_of(&a); return r && write_in(r, a, d, len); }
+static int write_at(const char *a, const void *d, size_t len) { EFI_FILE *r = writes_to(&a); return r && write_in(r, a, d, len); }
 int write_file_raw(const char *path, const void *d, size_t len) { char a[512]; int ok; abs_path(a, path); many++; ok = write_at(a, d, len); many--; return ok; }
 static int over(const char *a, const void *d, size_t len) { EFI_FILE *f = fo(a, 3, 0); u64 n = len; int ok; if (!f) return 0; ok = !EFI_ERR(f->Write(f, &n, (void *)d)) && n == len && !EFI_ERR(f->Flush(f)); if (EFI_ERR(f->Close(f))) ok = 0; return ok; }
 /* a note that changes at every start ("trying", "ok"): empty lines make it always as long */
@@ -157,9 +159,10 @@ static int list_in(EFI_FILE *d, Entry **out) {
 }
 int list_dir(const char *path, Entry **out) {
     EFI_FILE *d; int n, i, k = 0, ex, ro; char a[512], name[40]; const char *q; u64 s, f; abs_path(a, path);
-    if (drive_path(a, &d, &q, 0) == 1) { Entry *e = calloc(16, sizeof *e); for (i = 0; k < 16 && (n = drive_in(a[1] == 'd' || a[1] == 'D', i, name, &s, &f, &ex, &ro)); i++) if (n > 0) { Clock c = today(); e[k].dir = 1; strcpy(e[k].name, name); e[k].mod = c; k++; } *out = e; return k; }
+    if (drive_path(a, &d, &q, 0) == 1) { Entry *e = calloc(18, sizeof *e); if (own_view(a, 0, 0)) { strcpy(e[0].name, "FAT32"); strcpy(e[1].name, "STDfs"); k = home_root ? 2 : 1; for (i = 0; i < k; i++) e[i].dir = 1, e[i].mod = today(); *out = e; return k; }
+        if (a[1] == 'd' || a[1] == 'D') { strcpy(e[0].name, "sildenOS"); e[0].dir = 1; e[0].mod = today(); k = 1; } for (i = 0; k < 16 && (n = drive_in(a[1] == 'd' || a[1] == 'D', i, name, &s, &f, &ex, &ro)); i++) if (n > 0) { Clock c = today(); e[k].dir = 1; strcpy(e[k].name, name); e[k].mod = c; k++; } *out = e; return k; }
     if (exists(a) != 2 || !(d = fo(a, 1, 0))) return -1; n = list_in(d, out); d->Close(d);
-    if (!strcmp(a, "/")) for (k = 0; k < 2; k++) if (drive_in(k, 0, name, &s, &f, &ex, &ro)) { static const char *const at_[] = { "usb", "drives" }; for (i = 0; i < n && stricmp((*out)[i].name, at_[k]); i++); if (i == n) { *out = realloc(*out, (n + 1) * sizeof **out); memset(&(*out)[n], 0, sizeof **out); strcpy((*out)[n].name, at_[k]); (*out)[n].dir = 1; (*out)[n++].mod = today(); } }      /* the drives stand in the first folder too */
+    if (!strcmp(a, "/")) for (k = 0; k < 2; k++) if (k || drive_in(k, 0, name, &s, &f, &ex, &ro)) { static const char *const at_[] = { "usb", "drives" }; for (i = 0; i < n && stricmp((*out)[i].name, at_[k]); i++); if (i == n) { *out = realloc(*out, (n + 1) * sizeof **out); memset(&(*out)[n], 0, sizeof **out); strcpy((*out)[n].name, at_[k]); (*out)[n].dir = 1; (*out)[n++].mod = today(); } }      /* the drives stand in the first folder too */
     if (n >= 0 && home_lists(a)) { for (i = 0; i < n && stricmp((*out)[i].name, "src"); i++); if (i == n) { *out = realloc(*out, (n + 1) * sizeof **out); memset(&(*out)[n], 0, sizeof **out); strcpy((*out)[n].name, "src"); (*out)[n].dir = 1; (*out)[n++].mod = today(); } }      /* the source is on STDfs (home.c), and its folder stands here all the same */
     return n;
 }
@@ -195,10 +198,10 @@ int copy_between(EFI_FILE *from, const char *src, EFI_FILE *to, const char *dst,
     return ok;
 }
 /* from another disk to where that path is here */
-int copy_here(EFI_FILE *from, const char *src, const char *b) { char y[512]; const char *q = y; EFI_FILE *to; abs_path(y, b); home_above(y); to = disk_of(&q); return to && *q && copy_between(from, src, to, q, 0); }
+int copy_here(EFI_FILE *from, const char *src, const char *b) { char y[512]; const char *q = y; EFI_FILE *to; abs_path(y, b); home_above(y); to = writes_to(&q); return to && *q && copy_between(from, src, to, q, 0); }
 /* and the other way */
 int copy_out(const char *a, EFI_FILE *to, const char *dst) { char x[512]; const char *p = x; EFI_FILE *from; abs_path(x, a); from = disk_of(&p); return from && copy_between(from, p, to, dst, 0); }
-int copy_tree(const char *a, const char *b, int quiet) { char x[512], y[512]; const char *p = x, *q = y; EFI_FILE *from, *to; abs_path(x, a); abs_path(y, b); home_above(y); from = disk_of(&p); to = disk_of(&q); return from && to && *q && copy_between(from, p, to, q, 0); }
+int copy_tree(const char *a, const char *b, int quiet) { char x[512], y[512]; const char *p = x, *q = y; EFI_FILE *from, *to; abs_path(x, a); abs_path(y, b); home_above(y); from = disk_of(&p); to = writes_to(&q); return from && to && *q && copy_between(from, p, to, q, 0); }
 
 void fs_stat(void) {
     u64 b[80], n = sizeof b; EFI_FS_INFO *i = (void *)b;

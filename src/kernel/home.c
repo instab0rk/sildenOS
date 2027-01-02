@@ -69,7 +69,12 @@ int home_open(EFI_HANDLE dev) { u8 id[16]; EFI_FILE *r; why_[0] = 0; if (!noted(
 void home_close(void) { void swap_lost(void); if (home_root) swap_lost(), stdfs_shut(home_root); home_root = home_for = 0; moved = 0; nfat = -1; }
 /* is the folder src of this folder ("/" or /system/snap/<name>) here, so that a list of it has to name it? */
 int home_lists(const char *a) { const char *p; char t[200]; if (!moved || !home_root || root != home_for || every || strlen(a) > 180) return 0; snprintf(t, sizeof t, "%s/src", strcmp(a, "/") ? a : ""); p = t; if (strcmp(a, "/") && !snap_here(t)) return 0; return exists(t) == 2; }
-static void src_move(void); void home_init(void) { EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED); u64 o[8]; int k; if (sys.installer || sys.safemode) return; k = home_open(li->Device); if (k == 1) { stdfs_facts(home_root, o); klog("home: on STDfs, %d GB, state %d\n", (int)(o[0] / 1000000000), (int)o[2]); src_move(); } }
+static void src_move(void); /* /drives/sildenOS: what is on each of the two partitions, as it lies there: STDfs and FAT32. Only to look at (fs.c, writes_to): a wrong key there could take the boot manager away. 1: that folder itself, 2: something in it, and r is 0 when there is no such one */
+int own_view(const char *a, EFI_FILE **r, const char **rest) {
+    static const char *const n[] = { "/STDfs", "/FAT32" }; int i, l; if (!in_(a, "/drives/sildenOS")) return 0; for (a += 16; *a == '/' && (!a[1] || a[1] == '/'); a++); if (r) *r = 0; if (rest) *rest = ""; if (!*a) return 1;
+    for (i = 0; i < 2; i++) if (in_(a, n[i])) { l = (int)strlen(n[i]); if (r) *r = i ? root : home_root; if (rest) *rest = a + l; } return 2;
+}
+void home_init(void) { EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED); u64 o[8]; int k; if (sys.installer || sys.safemode) return; k = home_open(li->Device); if (k == 1) { stdfs_facts(home_root, o); klog("home: on STDfs, %d GB, state %d\n", (int)(o[0] / 1000000000), (int)o[2]); src_move(); } }
 void home_tick(void) { static int told; static u64 at; u64 o[8], t = ticks_ms(); const char *w; if (!told && why_[0] && t > 8000 && !home_root) { told = 1; notify(C_BAD, "", "Your files", "/home could not be opened: %s. Nothing on it was changed. The command stdfs says more", why_); } if (!home_root || t - at < 200) return; at = t; if (!stdfs_rest(home_root, 0) && !told) { told = 1; w = stdfs_facts(home_root, o); if (*w) notify(C_BAD, "", "Your files", "/home can only be read now: %s. stdfs check looks closer", w); } }
 EFI_BLK *stdfs_blk(EFI_FILE *root); EFI_BLK *home_blk(void) { return home_root ? stdfs_blk(home_root) : 0; }
 void home_sync(void) { if (home_root) stdfs_rest(home_root, 1); }

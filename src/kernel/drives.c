@@ -16,8 +16,9 @@ static void shut(Drive *d) { if (d->ex == 1) exfat_shut(d->root); else if (d->ex
 static int alive(Drive *d) { return d->root && proto(d->h, d->ex ? gb : gs) == d->p; }
 static void gone(Drive *d) { klog("drives: %s is gone\n", d->name); shut(d); memset(d, 0, sizeof *d); if (inside(sys.cwd)) strcpy(sys.cwd, "/home"); }      /* the firmware's own root folder went with its driver: closing it now could end badly */
 /* 0: not about drives; 1: /usb or /drives itself; 2: a drive or something on it, and then rest is the path there, or r is 0 */
+int own_view(const char *a, EFI_FILE **r, const char **rest);      /* home.c: our own two partitions */
 int drive_path(const char *a, EFI_FILE **r, const char **rest, int *ro) {
-    int i, n, in = inside(a); if (!in) return 0; *r = 0; *rest = ""; if (ro) *ro = 1; for (a += in == 2 ? 7 : 4; *a == '/'; a++); if (!*a) return 1; for (n = 0; a[n] && a[n] != '/'; n++);
+    int i, n, in = inside(a); if (!in) return 0; *r = 0; *rest = ""; if (ro) *ro = 1; if (in == 2 && (i = own_view(a, r, rest))) return i; for (a += in == 2 ? 7 : 4; *a == '/'; a++); if (!*a) return 1; for (n = 0; a[n] && a[n] != '/'; n++);
     for (i = 0; i < MAXD; i++) if (dv[i].root && dv[i].in == in - 1 && !strnicmp(dv[i].name, a, n) && !dv[i].name[n]) { if (!alive(&dv[i])) { gone(&dv[i]); break; } *r = dv[i].root; *rest = a + n; if (ro) *ro = dv[i].ro; break; } return 2;
 }
 int drive_large(const char *a) { EFI_FILE *r; const char *q; int i; if (drive_path(a, &r, &q, 0) == 2) for (i = 0; i < MAXD; i++) if (r && dv[i].root == r) return dv[i].ex; return 0; }      /* files above 4 GB */
@@ -41,6 +42,7 @@ static int own_disk(EFI_DP *p) { EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED);
 static void call_it(Drive *d, const u16 *l) {
     char *o = d->name; int i, k; for (; l && *l && o - d->name < 26; l++) { if (*l < 32 || (*l < 128 && strchr("\\/:*?\"<>|'", *l))) continue; if (*l == ' ') *o++ = '-'; else if (*l < 0x80) *o++ = (char)*l; else if (*l < 0x800) *o++ = 0xC0 | *l >> 6, *o++ = 0x80 | (*l & 63); else *o++ = 0xE0 | *l >> 12, *o++ = 0x80 | (*l >> 6 & 63), *o++ = 0x80 | (*l & 63); }
     while (o > d->name && (o[-1] == '-' || o[-1] == '.')) o--; *o = 0; if (d->name[0] == '.' || !d->name[0] || !strcmp(d->name, "NO-NAME")) strcpy(d->name, d->in ? "DRIVE" : "USB"), o = d->name + strlen(d->name);
+    if (d->in && !stricmp(d->name, "sildenOS")) { strcpy(d->name, "sildenOS-2"); o = d->name + 8; }      /* that is what ours is called */
     for (k = 2; k < 20; k++) { for (i = 0; i < MAXD && (&dv[i] == d || !dv[i].root || dv[i].in != d->in || stricmp(dv[i].name, d->name)); i++); if (i == MAXD) return; sprintf(o, "-%d", k); }
 }
 static void sized(char *o, u64 n) { if (n >> 30 >= 10) sprintf(o, "%d GB", (int)(n / 1000000000)); else if (n >> 20) sprintf(o, "%d MB", (int)(n / 1000000)); else sprintf(o, "%d KB", (int)(n / 1000)); }
