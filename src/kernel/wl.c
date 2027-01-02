@@ -83,7 +83,9 @@ static int cut(Box *a, int x, int y, int w, int h) { int r = a->x + a->w, b = a-
 static void join(Box *a, int x, int y, int w, int h) { int r, b; if (w <= 0 || h <= 0) return; if (a->w <= 0) { a->x = x; a->y = y; a->w = w; a->h = h; return; } r = a->x + a->w > x + w ? a->x + a->w : x + w; b = a->y + a->h > y + h ? a->y + a->h : y + h; if (x < a->x) a->x = x; if (y < a->y) a->y = y; a->w = r - a->x; a->h = b - a->y; }
 static void where_(Surf *s, int *x, int *y) { int i; *x = *y = 0; for (i = 0; s && i < 40; i++) { *x += s->x; *y += s->y; if (s->ismenu) { *x -= s->hasgeo ? s->geo.x : 0; *y -= s->hasgeo ? s->geo.y : 0; if (s->up && s->up->hasgeo) *x += s->up->geo.x, *y += s->up->geo.y; } s = s->up; } }
 static void blend(u32 *d, const u32 *s, int n) { while (n--) { u32 a = *s >> 24, p = *s++; if (a == 255) *d = p; else if (p) { u32 q = *d, k = 256 - a - (a >> 7); *d = p + ((q & 0xFF00FF) * k >> 8 & 0xFF00FF) + ((q >> 8 & 0xFF00FF) * k & 0xFF00FF00); } d++; } }
-static void draw(Surf *s, int x, int y, Box c) { int i, k; if (!s->px || !cut(&c, x, y, s->w, s->h)) return; for (k = c.y; k < c.y + c.h; k++) { u32 *from = s->px + (size_t)(k - y) * s->w + (c.x - x), *to = wl_pic + (size_t)k * wl_w + c.x; if (s->opaque) memcpy(to, from, c.w * 4); else blend(to, from, c.w); } (void)i; }
+/* where the picture is being made: the one that is seen, or a strip beside it (compose) */
+static u32 *to_; static int toy_;
+static void draw(Surf *s, int x, int y, Box c) { int i, k; if (!s->px || !cut(&c, x, y, s->w, s->h)) return; for (k = c.y; k < c.y + c.h; k++) { u32 *from = s->px + (size_t)(k - y) * s->w + (c.x - x), *to = to_ + (size_t)(k - toy_) * wl_w + c.x; if (s->opaque) memcpy(to, from, c.w * 4); else blend(to, from, c.w); } (void)i; }
 static WlView *view_of(Surf *s);
 /* a game that has the whole screen: its window is made as large as fits, in its own shape */
 static int zooms(Surf *s) { return s->role && s->role->kind == O_TOPLEVEL && !s->up && !s->of && s->view && view_of(s)->gw > 0; }
@@ -93,12 +95,19 @@ static WlView *view_of(Surf *s) { int i; for (i = 0; s && s->up && i < 40; i++) 
 static void tree(Surf *s, int x, int y, Box c) { int i; for (i = 0; i < s->nsub; i++) if (s->sub[i]->below && !s->sub[i]->ismenu) tree(s->sub[i], x + s->sub[i]->x, y + s->sub[i]->y, c); draw(s, x, y, c); for (i = 0; i < s->nsub; i++) if (!s->sub[i]->below && !s->sub[i]->ismenu) tree(s->sub[i], x + s->sub[i]->x, y + s->sub[i]->y, c); }
 static void menus(Surf *s, Box c) { int i, x, y; for (i = 0; i < s->nsub; i++) { if (s->sub[i]->ismenu) { if (!s->sub[i]->mapped) continue; where_(s->sub[i], &x, &y); tree(s->sub[i], x, y, c); } menus(s->sub[i], c); } }
 static int covers(Surf *s, Box c) { int i, x, y; where_(s, &x, &y); if (s->px && s->opaque && c.x >= x && c.y >= y && c.x + c.w <= x + s->w && c.y + c.h <= y + s->h) return 1; for (i = 0; i < s->nsub; i++) if (!s->sub[i]->ismenu && covers(s->sub[i], c)) return 1; return 0; }
+/* While a large part is made the lock is open, and the main core may show the picture at any moment. So where the background or something that is not solid comes first, it is made in a strip of 64 rows beside it, and copied when it is complete. Until then Steam's window flickered */
 static void compose(Box all) {
+    static u32 *strip; static int cap;
     int i, j, k, x, y, v, big; Box c = all; if (!wl_pic || !cut(&c, 0, 0, wl_w, wl_h)) return; all = c; big = c.w * c.h > 16384; if (big) wlx_free(1);
     for (v = 0; v < WL_VIEWS; v++) { WlView *q = &V_[v]; if (!q->on && v) continue; c = all; if (!cut(&c, 0, q->y, q->w, q->h)) continue;      /* nothing of a window gets out of its view */
         for (i = ntop - 1; i >= 0 && !(top[i]->mapped && view_of(top[i]) == q && covers(top[i], c)); i--);
-        if (i < 0) { for (k = c.y; k < c.y + c.h; k++) { u32 *d = wl_pic + (size_t)k * wl_w + c.x; for (j = 0; j < c.w; j++) d[j] = q->gw > 0 ? 0xFF000000 : wl_back; } i = 0; } for (; i < ntop; i++) if (top[i]->mapped && view_of(top[i]) == q) { where_(top[i], &x, &y); tree(top[i], x, y, c); menus(top[i], c); }
-        if (drag.on && drag.icon && py_ >= q->y && py_ < q->y + q->h) tree(drag.icon, px_ + drag.icon->x, py_ + drag.icon->y, c); }
+        { int from = i < 0 ? 0 : i, y0 = c.y, end = c.y + c.h, rows = 64; Box b = c; int alone = i >= 0 && !top[i]->nsub && top[i]->opaque && !drag.on; for (j = i + 1; alone && j < ntop; j++) if (top[j]->mapped && view_of(top[j]) == q) alone = 0;      /* one solid window over all of it, a game: straight there */
+          if (cap < wl_w) { free(strip); cap = (strip = malloc((size_t)wl_w * 64 * 4)) ? wl_w : 0; } if (!strip || alone) rows = c.h;
+          for (; y0 < end; y0 += rows) { b.y = y0; b.h = end - y0 < rows ? end - y0 : rows; to_ = strip && !alone ? strip : wl_pic; toy_ = strip && !alone ? y0 : 0;
+            if (i < 0) for (k = b.y; k < b.y + b.h; k++) { u32 *d = to_ + (size_t)(k - toy_) * wl_w + b.x; for (j = 0; j < b.w; j++) d[j] = q->gw > 0 ? 0xFF000000 : wl_back; }
+            for (j = from; j < ntop; j++) if (top[j]->mapped && view_of(top[j]) == q) { where_(top[j], &x, &y); tree(top[j], x, y, b); menus(top[j], b); }
+            if (drag.on && drag.icon && py_ >= q->y && py_ < q->y + q->h) tree(drag.icon, px_ + drag.icon->x, py_ + drag.icon->y, b);
+            if (strip && !alone) for (k = b.y; k < b.y + b.h; k++) memcpy(wl_pic + (size_t)k * wl_w + b.x, strip + (size_t)(k - y0) * wl_w + b.x, (size_t)b.w * 4); } } }
     if (big) wlx_free(0); dirty(all.y, all.y + all.h); wl_pictures++;
 }
 static void around(Surf *s, Box *b) { int i, x, y; where_(s, &x, &y); if (s->px) join(b, x, y, s->w, s->h); for (i = 0; i < s->nsub; i++) around(s->sub[i], b); }

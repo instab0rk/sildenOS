@@ -137,6 +137,7 @@ static const char STEAM_RUN[] =
     "  sh|bash) [ \"$2\" = -c ] || break; eval \"set -- $3\";;\n"
     "  steam-runtime-supervisor|steam-launch-wrapper|reaper|_v2-entry-point) shift; skip \"$@\"; set -- \"${rest[@]}\";;\n"
     "  *) break;; esac; done 2>> $L\n"
+    "p=$STEAM_COMPAT_DATA_PATH/pfx; w=$p/drive_c/windows/system32/kernel32.dll; if [ -n \"$STEAM_COMPAT_DATA_PATH\" ] && [ -e \"$w\" ] && [ ! -s \"$w\" ]; then o=$STEAM_COMPAT_DATA_PATH/before-sildenOS-$(date +%s); echo \"the Windows folder is from another Linux, its links are empty here: it is made anew. drive_c/users stays, the rest is kept in $o\" >> $L; mkdir -p \"$o\" && for f in \"$p/drive_c/windows\" \"$p/drive_c/Program Files\" \"$p/drive_c/Program Files (x86)\" \"$p/drive_c/ProgramData\" \"$p/drive_c/openxr\" \"$p/drive_c/vrclient\" \"$p/dosdevices\" \"$p\"/*.reg \"$p/.update-timestamp\" \"$p/creation_sync_guard\" \"$p/../version\" \"$p/../config_info\" \"$p/../tracked_files\"; do [ ! -e \"$f\" ] || mv \"$f\" \"$o/\" 2>> $L; done; fi\n"
     "unset LD_PRELOAD; export LD_LIBRARY_PATH=; [ ! -d /home/.games/card/lib ] || export LD_LIBRARY_PATH=/home/.games/card/lib\n"
     "[ ! -e /home/.games/launch.env ] || . /home/.games/launch.env\n"
     "{ echo \"$n changes of its surroundings\"; env | grep -E \"^(STEAM_COMPAT|Steam|DISPLAY|HOME|PATH|PROTON|SDL|VK)\" | cut -c1-200; echo \"starting:\"; printf '[%s] ' \"$@\"; echo; } >> $L\n"
