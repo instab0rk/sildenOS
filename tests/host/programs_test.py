@@ -452,6 +452,14 @@ draw.call()
 key.call("enter", false)
 T.see("nothing open", Windows.closed && Did.take == "")
 ''')
+_c = (R/'src/live/config.wren').read_text()
+good &= go('COLOURS OF A THEME', 'class Config {\n' + _c[_c.index('  static color(s) {'):_c.index('  static themes_() {')] + '}\n', r'''
+T.see("#40ff80, as the manual has it", Config.color("#40ff80") == 0x40ff80 && Config.color("FFB000") == 0xffb000 && Config.color("#000000") == 0)
+T.see("what is none", Config.color("#40ff8") == null && Config.color("#40ff8g") == null && Config.color("0x40ff") == null && Config.color("") == null)
+''')
+# strtod of sildenOS (src/lib/lib.c) knows no hex, the one of this PC does: so a test here would not notice
+_x = [str(f.relative_to(R)) for d in ('src/live', 'src/kernel', 'src/config', 'programs') for f in (R/d).rglob('*.wren') if 'fromString("0x' in re.sub(r'//.*', '', f.read_text())]
+print('ok   nothing leans on hex in Num.fromString' if not _x else f'FAIL hex in Num.fromString: {_x}'); good &= not _x
 good &= go('THE FIELD', cls('Input') + r'''
 class X {
   construct new(n, c, ctrl, shift) {
