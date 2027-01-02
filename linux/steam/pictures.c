@@ -28,15 +28,15 @@
 #define DFN(X) X(DestroyDevice) X(GetDeviceQueue) X(GetDeviceQueue2) X(QueueSubmit) X(QueueSubmit2) X(QueueSubmit2KHR) X(QueueBindSparse) X(QueueWaitIdle) X(DeviceWaitIdle) X(CreateSwapchainKHR) X(DestroySwapchainKHR) X(GetSwapchainImagesKHR) \
     X(AcquireNextImageKHR) X(AcquireNextImage2KHR) X(QueuePresentKHR) X(GetDeviceGroupSurfacePresentModesKHR) X(SetDebugUtilsObjectNameEXT) X(CreateImage) X(DestroyImage) X(GetImageMemoryRequirements) X(BindImageMemory) X(CreateBuffer) \
     X(DestroyBuffer) X(GetBufferMemoryRequirements) X(BindBufferMemory) X(AllocateMemory) X(FreeMemory) X(MapMemory) X(InvalidateMappedMemoryRanges) X(CreateCommandPool) X(DestroyCommandPool) X(AllocateCommandBuffers) X(BeginCommandBuffer) \
-    X(EndCommandBuffer) X(CmdPipelineBarrier) X(CmdCopyImageToBuffer) X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(GetMemoryHostPointerPropertiesEXT)
+    X(EndCommandBuffer) X(CmdPipelineBarrier) X(CmdCopyImageToBuffer) X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(GetMemoryHostPointerPropertiesEXT) X(CreateGraphicsPipelines) X(CreateComputePipelines)
 #define DECL(n) PFN_vk##n n;
 typedef struct Inst { struct Inst *next; void *key; VkInstance h; PFN_vkGetInstanceProcAddr gipa; uint32_t api; IFN(DECL) } Inst;
 typedef struct Dev { struct Dev *next; void *key; VkDevice h; VkPhysicalDevice phys; Inst *in; PFN_vkGetDeviceProcAddr gdpa; PFN_vkSetDeviceLoaderData own; VkPhysicalDeviceMemoryProperties mem; VkQueue q; pthread_mutex_t ql;      /* q: the queue that says "this picture is free"; ql: only one at a time may use it */
     int host; struct { VkQueue q; uint32_t fam; } qs[64]; int nq; DFN(DECL) } Dev;
 typedef struct Surf { struct Surf *next; xcb_connection_t *x; xcb_window_t win; int shm; } Surf;
 enum { FREE, TAKEN, WAITS };                                                    /* a picture: free, with the program, on its way to the screen */
-typedef struct { VkImage img; VkDeviceMemory mem, bmem; VkBuffer buf; VkFence done; VkCommandBuffer cmd; uint32_t fam; int st, submitted; uint8_t *map, *shm; xcb_shm_seg_t seg; size_t len; int straight; } Pic;      /* straight: the card writes into what the X server reads */
-typedef struct Sc { struct Sc *next; Dev *d; Surf *s; int w, h, depth, n, fifo, quit, retired, lost, other; xcb_gcontext_t gc; Pic *p; uint32_t *line; int nline, coherent; VkCommandPool pool[16]; pthread_mutex_t l; pthread_cond_t c; pthread_t t; uint64_t per, slot; struct { uint32_t shown, left; uint64_t wait, copy, put, born, said; } st; } Sc;
+typedef struct { VkImage img; VkDeviceMemory mem, bmem; VkBuffer buf; VkFence done; VkCommandBuffer cmd; uint32_t fam; int st, submitted; uint8_t *map, *shm; xcb_shm_seg_t seg; size_t len; int straight; uint64_t came, gap; } Pic;      /* straight: the card writes into what the X server reads */
+typedef struct Sc { struct Sc *next; Dev *d; Surf *s; int w, h, depth, n, fifo, quit, retired, lost, other; xcb_gcontext_t gc; Pic *p; uint32_t *line; int nline, coherent; VkCommandPool pool[16]; pthread_mutex_t l; pthread_cond_t c; pthread_t t; uint64_t per, slot; struct { uint32_t shown, left; uint64_t wait, copy, put, born, said, came, seen; int lines; } st; } Sc;
 static Inst *insts; static Dev *devs; static Surf *surfs; static Sc *scs; static pthread_mutex_t big = PTHREAD_MUTEX_INITIALIZER; static int hz = 60, say, plain, nostraight;
 static uint64_t now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000ull + t.tv_nsec; }
 #define FIND(T, list, test) ({ T *f_; pthread_mutex_lock(&big); for (f_ = list; f_ && !(test); f_ = f_->next); pthread_mutex_unlock(&big); f_; })
@@ -153,20 +153,32 @@ static void how(Sc *c) {
     uint32_t n = c->st.shown; if (!n) return;
     fprintf(stderr, "pictures: %d x %d, %u shown and %u left out in %u ms; each: %u us for the card, %u us to copy, %u us for the X server; %s\n", c->w, c->h, n, c->st.left, (unsigned)((now() - c->st.born) / 1000000), (unsigned)(c->st.wait / 1000 / (n + c->st.left)), (unsigned)(c->st.copy / 1000 / n), (unsigned)(c->st.put / 1000 / n), c->p[0].straight ? "straight into the X server's memory" : c->p[0].shm ? "copied" : "sent");
 }
+/* With SILDEN_PICTURES_SAY also each picture that comes late, and what there was to do meanwhile: pipelines (shaders) that were made and memory of the card that was asked for, in all threads together */
+static uint64_t made_n, made_ns, mem_n, mem_ns, mem_b;
+#define ADD_(v, x) __atomic_fetch_add(&(v), (x), __ATOMIC_RELAXED)
+#define TAKE_(v) __atomic_exchange_n(&(v), 0, __ATOMIC_RELAXED)
+static VkResult AllocateMemory(VkDevice h, const VkMemoryAllocateInfo *i, const VkAllocationCallbacks *a, VkDeviceMemory *o) { uint64_t t = now(); VkResult r = dev_of(h)->AllocateMemory(h, i, a, o); ADD_(mem_ns, now() - t); ADD_(mem_n, 1); ADD_(mem_b, i->allocationSize); return r; }
+static VkResult CreateGraphicsPipelines(VkDevice h, VkPipelineCache k, uint32_t n, const VkGraphicsPipelineCreateInfo *i, const VkAllocationCallbacks *a, VkPipeline *o) { uint64_t t = now(); VkResult r = dev_of(h)->CreateGraphicsPipelines(h, k, n, i, a, o); ADD_(made_ns, now() - t); ADD_(made_n, n); return r; }
+static VkResult CreateComputePipelines(VkDevice h, VkPipelineCache k, uint32_t n, const VkComputePipelineCreateInfo *i, const VkAllocationCallbacks *a, VkPipeline *o) { uint64_t t = now(); VkResult r = dev_of(h)->CreateComputePipelines(h, k, n, i, a, o); ADD_(made_ns, now() - t); ADD_(made_n, n); return r; }
+static void late(Sc *c, Pic *p, uint64_t card, uint64_t copy, uint64_t put_) {      /* under c->l */
+    uint64_t t = now(), d = t - c->st.seen, mn = TAKE_(made_n), mt = TAKE_(made_ns), gn = TAKE_(mem_n), gt = TAKE_(mem_ns), gb = TAKE_(mem_b); int first = !c->st.seen; c->st.seen = t; if (first || d < 30000000ull || c->st.lines >= 3000) return; c->st.lines++;
+#define MS(x) (unsigned)((x) / 1000000)
+    fprintf(stderr, "late: at %u.%03u s, %u ms after the one before; the program took %u, %u from there to the screen, the card was waited for %u, copy %u, X server %u; %u pipelines %u ms, memory %u times %u MB %u ms\n", MS(t) / 1000, MS(t) % 1000, MS(d), MS(p->gap), MS(t - p->came), MS(card), MS(copy), MS(put_), (unsigned)mn, MS(mt), (unsigned)gn, (unsigned)(gb >> 20), MS(gt));
+}
 /* The thread of a window: waits until the card is done with a picture, and until it is its turn, and gives it to the X server. With vsync every picture is shown, one after the other; without, the newest one each time */
 static void *shower(void *v) {
-    Sc *c = v; Dev *d = c->d; uint64_t t, u; Pic *p; int i; VkResult r;
+    Sc *c = v; Dev *d = c->d; uint64_t t, u, card; Pic *p; int i; VkResult r;
     pthread_mutex_lock(&c->l);
     for (;;) {
         while (!c->nline && !c->quit) pthread_cond_wait(&c->c, &c->l); if (c->quit) break;
         i = c->line[0]; p = &c->p[i]; c->nline--; memmove(c->line, c->line + 1, c->nline * sizeof *c->line); pthread_mutex_unlock(&c->l);
-        t = now(); while ((r = d->WaitForFences(d->h, 1, &p->done, 1, 200000000ull)) == VK_TIMEOUT && !c->quit); c->st.wait += now() - t;
+        t = now(); while ((r = d->WaitForFences(d->h, 1, &p->done, 1, 200000000ull)) == VK_TIMEOUT && !c->quit); card = now() - t; c->st.wait += card;
         pthread_mutex_lock(&c->l); if (r) { if (r < 0) c->lost = r; if (c->quit) break; goto free_; } p->submitted = 0;
         while (!c->quit && !c->retired && (t = now()) < c->slot && (c->fifo || !c->nline)) { struct timespec w = { c->slot / 1000000000, c->slot % 1000000000 }; pthread_cond_clockwait(&c->c, &c->l, CLOCK_MONOTONIC, &w); }
         if (c->quit) break; if (c->retired || c->lost || (!c->fifo && c->nline && now() < c->slot)) { c->st.left++; goto free_; }
         t = now(); c->slot = t - c->slot < c->per ? c->slot + c->per : t + c->per; pthread_mutex_unlock(&c->l);
         if (!p->straight) { if (!c->coherent) { VkMappedMemoryRange m = { VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, 0, p->bmem, 0, VK_WHOLE_SIZE }; d->InvalidateMappedMemoryRanges(d->h, 1, &m); } if (p->shm) memcpy(p->shm, p->map, (size_t)c->w * c->h * 4); }
-        u = now(); r = put(c, p); pthread_mutex_lock(&c->l); c->st.copy += u - t; c->st.put += now() - u; c->st.shown++; if (r < 0) c->lost = r; c->other = r == VK_SUBOPTIMAL_KHR; if (say && now() - c->st.said > 2000000000ull) { how(c); c->st.said = now(); }
+        u = now(); r = put(c, p); pthread_mutex_lock(&c->l); c->st.copy += u - t; c->st.put += now() - u; c->st.shown++; if (say) late(c, p, card, u - t, now() - u); if (r < 0) c->lost = r; c->other = r == VK_SUBOPTIMAL_KHR; if (say && now() - c->st.said > 2000000000ull) { how(c); c->st.said = now(); }
     free_: p->st = FREE; pthread_cond_broadcast(&c->c);
     }
     pthread_mutex_unlock(&c->l); return 0;
@@ -217,7 +229,7 @@ static VkResult QueuePresentKHR(VkQueue q, const VkPresentInfoKHR *i) {
         Sc *c = sc_of(i->pSwapchains[k]); Pic *p; VkResult r = VK_ERROR_SURFACE_LOST_KHR; if (!c) goto next; p = &c->p[i->pImageIndices[k]]; pthread_mutex_lock(&c->l); r = c->retired ? VK_ERROR_OUT_OF_DATE_KHR : c->lost; pthread_mutex_unlock(&c->l);
         { int no = r < 0; VkSubmitInfo s = { VK_STRUCTURE_TYPE_SUBMIT_INFO, 0, k ? 0 : i->waitSemaphoreCount, i->pWaitSemaphores, st, 1, &p->cmd }; if (s.waitSemaphoreCount > 32) { r = VK_ERROR_INITIALIZATION_FAILED; no = 1; s.waitSemaphoreCount = 32; } if (no) s.commandBufferCount = 0; else if ((r = record(c, p, fam)) || (r = d->ResetFences(d->h, 1, &p->done))) goto next;
             pthread_mutex_lock(&d->ql); { VkResult e = d->QueueSubmit(q, 1, &s, no ? 0 : p->done); if (e) r = e, no = 1; } pthread_mutex_unlock(&d->ql);                              /* also without a window: the semaphores have to be used up */
-            pthread_mutex_lock(&c->l); if (no) p->st = FREE; else { p->st = WAITS; p->submitted = 1; c->line[c->nline++] = i->pImageIndices[k]; r = c->other ? VK_SUBOPTIMAL_KHR : VK_SUCCESS; } pthread_cond_broadcast(&c->c); pthread_mutex_unlock(&c->l); }
+            pthread_mutex_lock(&c->l); if (no) p->st = FREE; else { p->st = WAITS; p->submitted = 1; p->came = now(); p->gap = c->st.came ? p->came - c->st.came : 0; c->st.came = p->came; c->line[c->nline++] = i->pImageIndices[k]; r = c->other ? VK_SUBOPTIMAL_KHR : VK_SUCCESS; } pthread_cond_broadcast(&c->c); pthread_mutex_unlock(&c->l); }
     next: if (i->pResults) i->pResults[k] = r; if (r < 0 ? all >= 0 : r > 0 && !all) all = r;
     }
     return all;
@@ -268,10 +280,11 @@ static PFN_vkVoidFunction GetDeviceProcAddr(VkDevice h, const char *n);
 typedef struct { const char *name; PFN_vkVoidFunction f; } Entry;
 static const Entry of_dev[] = { ENTRY(GetDeviceProcAddr) ENTRY(DestroyDevice) ENTRY(GetDeviceQueue) ENTRY(GetDeviceQueue2) ENTRY(QueueSubmit) ENTRY(QueueSubmit2) ENTRY(QueueSubmit2KHR) ENTRY(QueueBindSparse) ENTRY(QueueWaitIdle) ENTRY(DeviceWaitIdle) ENTRY(CreateSwapchainKHR) ENTRY(DestroySwapchainKHR)
     ENTRY(GetSwapchainImagesKHR) ENTRY(AcquireNextImageKHR) ENTRY(AcquireNextImage2KHR) ENTRY(QueuePresentKHR) ENTRY(GetDeviceGroupSurfacePresentModesKHR) ENTRY(SetDebugUtilsObjectNameEXT) { 0, 0 } };
+static const Entry of_say[] = { ENTRY(AllocateMemory) ENTRY(CreateGraphicsPipelines) ENTRY(CreateComputePipelines) { 0, 0 } };      /* only to measure */
 static const Entry of_inst[] = { ENTRY(CreateInstance) ENTRY(DestroyInstance) ENTRY(CreateDevice) ENTRY(EnumerateDeviceExtensionProperties) ENTRY(CreateXlibSurfaceKHR) ENTRY(CreateXcbSurfaceKHR) ENTRY(DestroySurfaceKHR) ENTRY(GetPhysicalDeviceXlibPresentationSupportKHR) ENTRY(GetPhysicalDeviceXcbPresentationSupportKHR)
     ENTRY(GetPhysicalDeviceSurfaceSupportKHR) ENTRY(GetPhysicalDeviceSurfaceCapabilitiesKHR) ENTRY(GetPhysicalDeviceSurfaceFormatsKHR) ENTRY(GetPhysicalDeviceSurfacePresentModesKHR) ENTRY(GetPhysicalDeviceSurfaceCapabilities2KHR) ENTRY(GetPhysicalDeviceSurfaceFormats2KHR) ENTRY(GetPhysicalDevicePresentRectanglesKHR) { 0, 0 } };
 static PFN_vkVoidFunction look(const Entry *e, const char *n) { for (; e->name; e++) if (!strcmp(e->name, n)) return e->f; return 0; }
-static PFN_vkVoidFunction GetDeviceProcAddr(VkDevice h, const char *n) { Dev *d = dev_of(h); PFN_vkVoidFunction f = look(of_dev, n), down; if (!d) return 0; down = d->gdpa(h, n); return down && f ? f : down; }      /* what the driver lacks is not there with us either */
+static PFN_vkVoidFunction GetDeviceProcAddr(VkDevice h, const char *n) { Dev *d = dev_of(h); PFN_vkVoidFunction f = look(of_dev, n), down; if (!d) return 0; if (!f && say) f = look(of_say, n); down = d->gdpa(h, n); return down && f ? f : down; }      /* what the driver lacks is not there with us either */
 static PFN_vkVoidFunction GetInstanceProcAddr(VkInstance h, const char *n) {              /* static, as everything here: a program may bring functions with the same names */
     PFN_vkVoidFunction f = look(of_inst, n), down; Inst *in; if (!strcmp(n, "vkGetInstanceProcAddr")) return (PFN_vkVoidFunction)GetInstanceProcAddr; if (!f) f = look(of_dev, n); if (!h || !(in = inst_of(h))) return f;      /* not known: the loader asks for vkCreateInstance with something of its own */
     down = in->gipa(h, n); return down && f ? f : down;
