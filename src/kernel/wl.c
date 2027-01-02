@@ -160,11 +160,13 @@ static void pfocus_to(Surf *s, int ox, int oy) {
 }
 static void drag_over(void); static void drag_end(int drop);
 static void repoint(void) { int ox = 0, oy = 0; Surf *s; if (nheld || drag.on) return; s = under(px_, py_, &ox, &oy); pfocus_to(s, ox, oy); }
-/* how far the hand went, whatever the pointer can do */
-static int went(int dx, int dy) { int n = 0; if (!pfocus || (!dx && !dy)) return 0; EACH(pfocus, O_REL) { u64 t = (u64)wlx_ms() * 1000; ev(pfocus->o->c, ID, 0, "uuuuuu", (u32)(t >> 32), (u32)t, dx * 256, dy * 256, dx * 256, dy * 256); n++; } return n; }
-void wl_relative(int dx, int dy) { if (went(dx, dy)) pframe(pfocus); }
-void wl_motion(int x, int y) {
-    int ox, oy, far; Surf *s; far = DK(ax) < 0 ? 0 : went(x - DK(ax), y - DK(ay)); DK(ax) = x; DK(ay) = y; if (wl_holds()) { if (far) pframe(pfocus); return; } if (x == px_ && y == py_ && pfocus) return; if (drag.on) { if (drag.icon) { Box b; memset(&b, 0, sizeof b); join(&b, px_ + drag.icon->x, py_ + drag.icon->y, drag.icon->w, drag.icon->h); px_ = x; py_ = y; join(&b, px_ + drag.icon->x, py_ + drag.icon->y, drag.icon->w, drag.icon->h); compose(b); } px_ = x; py_ = y; drag_over(); return; }
+/* how far the hand went, whatever the pointer can do, in 1/256 pixels */
+static int went(int dx, int dy) { int n = 0; if (!pfocus || (!dx && !dy)) return 0; EACH(pfocus, O_REL) { u64 t = (u64)wlx_ms() * 1000; ev(pfocus->o->c, ID, 0, "uuuuuu", (u32)(t >> 32), (u32)t, dx, dy, dx, dy); n++; } return n; }
+int wl_held(void) { return DK(lock) ? DK(lock)->u.lock.confine ? 2 : 1 : 0; }
+void wl_motion(int x, int y) { wl_move(x, y, 0, 0); }
+/* dx, dy: the way of the hand, also where the pointer stands at the edge of the screen or is held. Nothing is known of it: then it is how far the pointer went */
+void wl_move(int x, int y, int dx, int dy) {
+    int ox, oy, far; Surf *s; far = dx || dy ? went(dx, dy) : DK(ax) < 0 ? 0 : went((x - DK(ax)) * 256, (y - DK(ay)) * 256); DK(ax) = x; DK(ay) = y; if (wl_holds()) { if (far) pframe(pfocus); return; } if (x == px_ && y == py_ && pfocus) { if (far) pframe(pfocus); return; } if (drag.on) { if (drag.icon) { Box b; memset(&b, 0, sizeof b); join(&b, px_ + drag.icon->x, py_ + drag.icon->y, drag.icon->w, drag.icon->h); px_ = x; py_ = y; join(&b, px_ + drag.icon->x, py_ + drag.icon->y, drag.icon->w, drag.icon->h); compose(b); } px_ = x; py_ = y; drag_over(); return; }
     px_ = x; py_ = y; if (nheld && held) { where_(held, &ox, &oy); s = held; } else { if (!(s = under(x, y, &ox, &oy))) { pfocus_to(0, 0, 0); return; } if (s != pfocus) { pfocus_to(s, ox, oy); return; } } EACH(s, O_POINTER) ev(s->o->c, ID, 2, "uuu", wlx_ms(), inx(s, x - ox), iny(s, y - oy)); pframe(s);
 }
 void wl_button(int code, int on) {

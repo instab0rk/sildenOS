@@ -84,6 +84,7 @@ static int desktop_key(Key k) {
     if (k.key == K_SEARCH || (c == ' ' && k.logo && !k.alt)) { win_toggle("search"); return 1; }
     if (k.key >= K_SPACE1 && k.key <= K_SPACE9) { tiles_go(k.key - K_SPACE1); return 1; }
     if (k.logo && k.ctrl && k.alt && !k.shift && arrow) { tiles_step(k.key == K_LEFT || k.key == K_UP ? -1 : 1); return 1; }
+    if (k.key == K_ESC && k.ctrl && k.shift && !k.alt && !k.logo) { void tiles_over(const char *name, const char *cmd); tiles_over("SILDSCOPE", "programs open SILDSCOPE"); return 1; }
     if (!k.logo || k.ctrl || k.alt) return 0;
     if (arrow) { tiles_arrow(k.key, k.shift); return 1; }
     if ((n = digit(k, &up))) { if (up) tiles_send(n - 1); else tiles_go(n - 1); return 1; }

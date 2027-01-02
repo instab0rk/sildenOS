@@ -7,7 +7,7 @@ typedef struct Wl Wl;
 void wl_start(int w, int h, int mhz, const char *keymap); void wl_stop(void); void wl_resize(int view, int w, int h); void wl_rate(int mhz);
 Wl *wl_new(int desk); void wl_in(Wl *c, const unsigned char *b, int n, void **f, int nf); int wl_out(Wl *c, unsigned char *b, int cap, void **f, int *nf); int wl_waits(Wl *c), wl_dead(Wl *c); void wl_gone(Wl *c);
 void wl_key(int code, int on), wl_motion(int x, int y), wl_button(int code, int on), wl_wheel(int across, int v120, int smooth), wl_finger(int id, int state, int x, int y), wl_leave(void), wl_focus(int on);
-void wl_relative(int dx, int dy); int wl_holds(void);                       /* a program holds the pointer (a game that looks around with it): then only its way counts, not where it is */
+void wl_move(int x, int y, int dx, int dy); int wl_held(void); int wl_holds(void);                       /* a program holds the pointer (a game that looks around with it): then only its way counts, not where it is */
 int wl_tick(void); int wl_news(int *y0, int *y1); int wl_windows(void); void wl_close_top(int view); const char *wl_title(void); int wl_cursor(const unsigned **px, int *w, int *h, int *hx, int *hy);
 void wl_copy(const char *mime, const void *d, unsigned n);                  /* something was copied outside */
 /* There are several pictures, one for each tab that shows such programs (fox.h: DESKS), and each has its own windows, keys, pointer and clipboard. What is above and below is about
