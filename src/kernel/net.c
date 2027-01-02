@@ -27,6 +27,17 @@ void random_bytes(void *p, int n) {
     while (n > 0) { u64 r = 0; if (has) for (i = 0; i < 10 && !rdrand_(&r); i++); s ^= rdtsc_() + r; s ^= s << 13; s ^= s >> 7; s ^= s << 17; r ^= s * 0x9E3779B97F4A7C15ULL; for (i = 0; i < 8 && n > 0; i++, n--) *b++ = (u8)(r >> i * 8); }
 }
 
+/* ---- the cable as a second network ---- */
+#define CABLE "/system/cable.cfg"
+void lxnet_pump(void); int lxnet_busy(void); static int is_wifi(void); static int parse_ip(const char *s, u32 *ip);
+static struct { Nic *nic; u8 mac[6]; u32 ip, mask; int up, read; u64 rx, tx, clash; } lan; static int via;      /* via: what is sent just now goes over the cable */
+static void lan_read(void) { char *t, *e; u32 v = 0, a[5]; int i; if (lan.read || sys.safemode) return; lan.read = 1; if (!(t = read_file(CABLE, 0))) return; for (e = t, i = 0; i < 5; i++) { a[i] = (u32)strtoul(e, &e, 10); if (*e) e++; } for (i = 0; i < 4; i++) v |= (a[i] & 255) << i * 8; if (v && a[4] >= 8 && a[4] <= 30) lan.ip = v, lan.mask = HL(~0u << (32 - a[4])); free(t); }
+int lan_wanted(void) { lan_read(); return lan.ip != 0; }
+/* When both networks have the same numbers, the smaller one wins, and of two alike the one with the internet */
+int net_lan(u32 ip) { if (!lan.ip || !lan.up || ((ip ^ lan.ip) & lan.mask)) return 0; return net.state != 2 || ((ip ^ net.ip) & net.mask) || HL(lan.mask) > HL(net.mask); }
+int net_can(u32 ip) { return net.state == 2 || net_lan(ip); }
+u32 net_mine(u32 ip) { return net_lan(ip) ? lan.ip : net.ip; }
+
 /* ---- Ethernet, ARP, IP ---- */
 #define NARP 128
 static struct { u32 ip; u8 mac[6]; u64 t; } arp[NARP];
@@ -42,30 +53,31 @@ static void arp_put(u32 ip, const u8 *m) {
 static struct { u32 ip; u64 t; } asked[64]; static int nasked;
 static int arp_asked(u32 ip) { int i; for (i = 0; i < 64; i++) if (asked[i].ip == ip && asked[i].t && ticks_ms() - asked[i].t < 3000) return i + 1; return 0; }
 static void arp_answer(u32 ip, const u8 *m) { int i = arp_asked(ip); if (!i) { if (!arp_get(ip) || memcmp(arp_get(ip), m, 6)) fw_arp(ip); return; } asked[i - 1].t = 0; arp_put(ip, m); }
-static void arp_met(u32 ip, const u8 *m) { if (ip != net.gw && ip != net.dns && ip != net.ip && !arp_get(ip)) arp_put(ip, m); }
-static int eth_send(const u8 *dst, int type, u8 *f, int len) { memcpy(f, dst, 6); memcpy(f + 6, net.mac, 6); f[12] = type >> 8; f[13] = type; if (len < 60) memset(f + len, 0, 60 - len), len = 60; net.tx += len; return nic_ok() ? net.nic->send(net.nic, f, len) : 0; }
+static void arp_met(u32 ip, const u8 *m) { if (ip != net.gw && ip != net.dns && ip != net.ip && ip != lan.ip && !arp_get(ip)) arp_put(ip, m); }
+static int eth_send(const u8 *dst, int type, u8 *f, int len) { memcpy(f, dst, 6); memcpy(f + 6, via ? lan.mac : net.mac, 6); f[12] = type >> 8; f[13] = type; if (len < 60) memset(f + len, 0, 60 - len), len = 60; if (via) { lan.tx += len; return lan.nic && lan.up ? lan.nic->send(lan.nic, f, len) : 0; } net.tx += len; return nic_ok() ? net.nic->send(net.nic, f, len) : 0; }
 static const u8 bcast[6] = { 255, 255, 255, 255, 255, 255 };
-static void arp_send(int op, const u8 *to, u32 ip, const u8 *tmac) { u8 f[64]; memset(f, 0, 64); f[15] = 1; f[16] = 8; f[18] = 6; f[19] = 4; f[21] = op; memcpy(f + 22, net.mac, 6); *(u32 *)(f + 28) = net.ip; if (tmac) memcpy(f + 32, tmac, 6); *(u32 *)(f + 38) = ip; eth_send(to, 0x806, f, 42); }
-static void arp_ask(u32 ip) { if (arp_asked(ip) && ticks_ms() - asked[arp_asked(ip) - 1].t < 300) return; { int i = arp_asked(ip); i = i ? i - 1 : nasked++ & 63; asked[i].ip = ip; asked[i].t = ticks_ms(); } arp_send(1, bcast, ip, 0); }
+static void arp_send(int op, const u8 *to, u32 ip, const u8 *tmac) { u8 f[64]; memset(f, 0, 64); f[15] = 1; f[16] = 8; f[18] = 6; f[19] = 4; f[21] = op; memcpy(f + 22, via ? lan.mac : net.mac, 6); *(u32 *)(f + 28) = via ? lan.ip : net.ip; if (tmac) memcpy(f + 32, tmac, 6); *(u32 *)(f + 38) = ip; eth_send(to, 0x806, f, 42); }
+static void arp_ask(u32 ip) { if (arp_asked(ip) && ticks_ms() - asked[arp_asked(ip) - 1].t < 300) return; { int i = arp_asked(ip); i = i ? i - 1 : nasked++ & 63; asked[i].ip = ip; asked[i].t = ticks_ms(); } { int was = via; via = net_lan(ip); arp_send(1, bcast, ip, 0); via = was; } }
 static u32 csum(const void *p, int n, u32 s) { const u8 *b = p; for (; n > 1; n -= 2, b += 2) s += b[0] << 8 | b[1]; if (n) s += b[0] << 8; return s; }
 static u16 cfold(u32 s) { while (s >> 16) s = (s & 0xffff) + (s >> 16); return (u16)~s; }
 static int raw_;                                                 /* a probe, which the firewall has looked at already (netprobe.c) */
 /* f has room for 34 header bytes; payload starts at f+34 */
-static int ip_send(u32 dst, int proto_, u8 *f, int plen, int may_wait) {
-    static u16 id; u8 *ip = f + 14, *m; u32 hop = dst == 0xffffffff || ((dst ^ net.ip) & net.mask) == 0 ? dst : net.gw; int i;
+static int ip_send_(u32 dst, int proto_, u8 *f, int plen, int may_wait) {
+    static u16 id; int on = via; u8 *ip = f + 14, *m; u32 hop = on || dst == 0xffffffff || ((dst ^ net.ip) & net.mask) == 0 ? dst : net.gw; int i;
     if (!raw_ && !fw_out(proto_, dst, f + 34, plen)) return 0;
-    memset(ip, 0, 20); ip[0] = 0x45; *(u16 *)(ip + 2) = H(20 + plen); *(u16 *)(ip + 4) = H(++id); ip[6] = 0x40; ip[8] = ttl_; ip[9] = proto_; *(u32 *)(ip + 12) = net.ip; *(u32 *)(ip + 16) = dst; *(u16 *)(ip + 10) = H(cfold(csum(ip, 20, 0)));
+    memset(ip, 0, 20); ip[0] = 0x45; *(u16 *)(ip + 2) = H(20 + plen); *(u16 *)(ip + 4) = H(++id); ip[6] = 0x40; ip[8] = ttl_; ip[9] = proto_; *(u32 *)(ip + 12) = on ? lan.ip : net.ip; *(u32 *)(ip + 16) = dst; *(u16 *)(ip + 10) = H(cfold(csum(ip, 20, 0)));
     if (dst == 0xffffffff) return eth_send(bcast, 0x800, f, 34 + plen);
     if ((dst & 0xF0) == 0xE0) { u8 mm[6]; mm[0] = 1; mm[1] = 0; mm[2] = 0x5e; mm[3] = dst >> 8 & 127; mm[4] = dst >> 16; mm[5] = dst >> 24; return eth_send(mm, 0x800, f, 34 + plen); }
-    for (i = 0; !(m = arp_get(hop)); i++) { u64 e; if (i == 4) return 0; arp_ask(hop); if (!may_wait) return 0; for (e = ticks_ms() + 400; ticks_ms() < e && !arp_get(hop); ) net_idle(500); }
+    for (i = 0; !(m = arp_get(hop)); i++) { u64 e; if (i == 4) return 0; arp_ask(hop); if (!may_wait) return 0; for (e = ticks_ms() + 400; ticks_ms() < e && !arp_get(hop); ) via = 0, net_idle(500); via = on; }
     for (i = 0; i < NARP; i++) if (arp[i].ip == hop && ticks_ms() - arp[i].t > 60000) { arp_ask(hop); break; }          /* now and then: is that still you? */
     return eth_send(m, 0x800, f, 34 + plen);
 }
+static int ip_send(u32 dst, int proto_, u8 *f, int plen, int may_wait) { int was = via, r; via = dst != 0xffffffff && net_lan(dst); r = via || net.state == 2 || dst == 0xffffffff || (net.nic && !lan.ip) ? ip_send_(dst, proto_, f, plen, may_wait) : 0; via = was; return r; }
 int nat_send(u32 dst, int pr, u8 *f, int len) { return net.state == 2 && ip_send(dst, pr, f, len, 0); }      /* for Linux, with our address; the firewall looks at it as at any other */
 static u32 pseudo(u32 a, u32 b, int pr, int len) { u32 s = csum(&a, 4, 0); s = csum(&b, 4, s); return s + pr + len; }
 u16 net_sum(const void *p, int n, u32 seed) { return cfold(csum(p, n, seed)); } u32 net_pseudo(u32 a, u32 b, int pr, int len) { return pseudo(a, b, pr, len); } void net_arp(u32 ip) { arp_send(1, bcast, ip, 0); }
 int net_raw(u32 dst, int proto, u8 *f, int len, int ttl) { int r; if (net.state != 2) return 0; ttl_ = ttl; raw_ = 1; r = ip_send(dst, proto, f, len, 0); raw_ = 0; ttl_ = 64; return r; }
-static int udp_send(u32 dst, int sp, int dp, const void *d, int len, int wait) { u8 f[1600]; if (len > 1472) return 0; *(u16 *)(f + 34) = H(sp); *(u16 *)(f + 36) = H(dp); *(u16 *)(f + 38) = H(8 + len); *(u16 *)(f + 40) = 0; memcpy(f + 42, d, len); { u16 c = cfold(csum(f + 34, 8 + len, pseudo(net.ip, dst, 17, 8 + len))); *(u16 *)(f + 40) = H(c ? c : 0xffff); } return ip_send(dst, 17, f, 8 + len, wait); }
+static int udp_send(u32 dst, int sp, int dp, const void *d, int len, int wait) { u8 f[1600]; if (len > 1472) return 0; *(u16 *)(f + 34) = H(sp); *(u16 *)(f + 36) = H(dp); *(u16 *)(f + 38) = H(8 + len); *(u16 *)(f + 40) = 0; memcpy(f + 42, d, len); { u16 c = cfold(csum(f + 34, 8 + len, pseudo(net_mine(dst), dst, 17, 8 + len))); *(u16 *)(f + 40) = H(c ? c : 0xffff); } return ip_send(dst, 17, f, 8 + len, wait); }
 
 /* ---- DHCP ---- */
 static u32 offer_ip, offer_srv;
@@ -131,7 +143,7 @@ static void tcp_seg(Tcp *t, int flags, u32 seq, const u8 *d, int len, int wait) 
     if (flags & 2) { p[20] = 2; p[21] = 4; p[22] = MSS >> 8; p[23] = MSS & 255; p[24] = 1; p[25] = 3; p[26] = 3; p[27] = 5; p[28] = 1; p[29] = 1; p[30] = 4; p[31] = 2; h = 32; }        /* windows count in thirty-twos, and we can say which pieces are missing, if the other side can do that too */
     else if (t->noo && t->sack && !len) { int k = t->noo > 3 ? 3 : t->noo; p[20] = p[21] = 1; p[22] = 5; p[23] = 2 + 8 * k; for (i = 0; i < k; i++) *(u32 *)(p + 24 + 8 * i) = HL(t->oo[i].s), *(u32 *)(p + 28 + 8 * i) = HL(t->oo[i].e); h = 24 + 8 * k; }
     p[12] = h / 4 << 4; if (len) memcpy(p + h, d, len);
-    *(u16 *)(p + 16) = H(cfold(csum(p, h + len, pseudo(net.ip, t->ip, 6, h + len)))); t->need_ack = 0;
+    *(u16 *)(p + 16) = H(cfold(csum(p, h + len, pseudo(net_mine(t->ip), t->ip, 6, h + len)))); t->need_ack = 0;
     if (!ip_send(t->ip, 6, f, h + len, wait) && flags == 16) t->need_ack = 1;                /* the card had no room: once more in a moment */
 }
 static void tcp_rexmit(Tcp *t) { int o = 0; if (t->st == 1 || t->st == 3) { tcp_seg(t, t->st == 3 ? 18 : 2, t->una, 0, 0, 0); return; } while (o < t->txn) { int l = t->txn - o > MSS ? MSS : t->txn - o; tcp_seg(t, 24, t->una + o, t->tx + o, l, 0); o += l; if (o >= 4 * MSS) break; } }
@@ -178,29 +190,29 @@ int lxnet_udp(u32 src, int sp, int port, const u8 *p, int len), lxnet_open(void)
 
 /* ---- receive ---- */
 static void rx_frame(u8 *f, int n) {
-    int type = f[12] << 8 | f[13], h, len; u8 *ip = f + 14, *p; u32 src, dst;
-    net.rx += n;
-    if (type == 0x806 && n >= 42) { u32 s = *(u32 *)(f + 28), t = *(u32 *)(f + 38); if (t != net.ip || !t) return; if (f[21] == 2) { if (!probe_arp(s, f + 22) || arp_asked(s)) arp_answer(s, f + 22); } else if (f[21] == 1) { if (((s ^ net.ip) & net.mask) == 0) arp_met(s, f + 22); arp_send(2, f + 22, s, f + 22); } return; }
+    int type = f[12] << 8 | f[13], h, len; u8 *ip = f + 14, *p; u32 src, dst, me = via ? lan.ip : net.ip, mask = via ? lan.mask : net.mask;
+    if (via) lan.rx += n; else net.rx += n;
+    if (type == 0x806 && n >= 42) { u32 s = *(u32 *)(f + 28), t = *(u32 *)(f + 38); if (via ? !net_lan(s) : s && net_lan(s)) return; if (via && s == lan.ip && memcmp(f + 22, lan.mac, 6)) { if (!lan.clash || ticks_ms() - lan.clash > 60000) klog("cable: another device has our address too\n"), set_status(C_GW, "Another device on the cable has the address of this PC too: choose another one with cable <address>/24"); lan.clash = ticks_ms(); return; } if (t != me || !t) return; if (f[21] == 2) { if (!probe_arp(s, f + 22) || arp_asked(s)) arp_answer(s, f + 22); } else if (f[21] == 1) { if (((s ^ me) & mask) == 0) arp_met(s, f + 22); arp_send(2, f + 22, s, f + 22); } return; }
     if (type != 0x800 || n < 34 || ip[0] >> 4 != 4) { fw_other(); return; }
     h = (ip[0] & 15) * 4; len = ip[2] << 8 | ip[3]; if (h < 20 || len < h || len > n - 14 || cfold(csum(ip, h, 0)) || (ip[6] & 0x3f) || ip[7]) return;
-    src = *(u32 *)(ip + 12); dst = *(u32 *)(ip + 16); p = ip + h; len -= h;
-    if (net.state == 2 && dst != net.ip && dst != 0xffffffff) { fw_other(); return; }
+    src = *(u32 *)(ip + 12); dst = *(u32 *)(ip + 16); p = ip + h; len -= h; if (via ? !net_lan(src) || dst != me : net_lan(src)) { fw_other(); return; }      /* who is on one network cannot speak for the other */
+    if (net.state == 2 && dst != me && dst != 0xffffffff) { fw_other(); return; }
     if (net.state == 2 && dst == 0xffffffff && !(ip[9] == 17 && len >= 8 && p[2] == 0 && p[3] == 68)) { fw_other(); return; }          /* calls to everybody: only an answer about our address is for us */
     if (ip[9] == 17 && src == net.dns && len >= 8 && p[0] == 0 && p[1] == 53 && lxnet_open() && (p[4] << 8 | p[5]) >= 8 && (p[4] << 8 | p[5]) <= len && lxnet_udp(0, 53, p[2] << 8 | p[3], p + 8, (p[4] << 8 | p[5]) - 8)) return;      /* to a program of lx.c */
     if (vm_net_in(ip, p, len)) return;                            /* an answer to Linux (vmdev.c), which only gets answers */
     if (ip[9] == 17 && src == net.dns && len >= 8 && (p[2] << 8 | p[3]) < 61000 ? 0 : probe_in(ip[9], src, p, len, ip[8])) return;            /* an answer to a Wren program's question */
     if (!fw_in(ip[9], src, p, len)) return;
-    if (net.state == 2 && ((src ^ net.ip) & net.mask) == 0) arp_met(src, f + 6);
+    if ((via || net.state == 2) && ((src ^ me) & mask) == 0) arp_met(src, f + 6);
     if (ip[9] == 17 && len >= 8) { int ul = p[4] << 8 | p[5], dp = p[2] << 8 | p[3]; if (ul < 8 || ul > len) return; if (dp == 68) dhcp_in(p + 8, ul - 8); else if (src == net.dns && !dns_in(dp, p + 8, ul - 8) && dp < 20000) fw_stray(17, src, dp); else if (src != net.dns) lxnet_udp(src, p[0] << 8 | p[1], dp, p + 8, ul - 8); }
     else if (ip[9] == 6) { if (len >= 20 && cfold(csum(p, len, pseudo(src, dst, 6, len))) == 0) tcp_in(src, p, len); }
     else if (ip[9] == 1 && len >= 8) {
         if (p[0] == 0 && *(u16 *)(p + 4) == H(0x5344) && *(u16 *)(p + 6) == H(ping_seq)) ping_rtt = (int)(ticks_ms() - ping_at);
-        else if (p[0] == 8 && dst == net.ip && len < 1500) { u8 r[1600]; memcpy(r + 34, p, len); r[34] = 0; *(u16 *)(r + 36) = 0; *(u16 *)(r + 36) = H(cfold(csum(r + 34, len, 0))); ip_send(src, 1, r, len, 0); }
+        else if (p[0] == 8 && dst == me && len < 1500) { u8 r[1600]; memcpy(r + 34, p, len); r[34] = 0; *(u16 *)(r + 36) = 0; *(u16 *)(r + 36) = H(cfold(csum(r + 34, len, 0))); ip_send(src, 1, r, len, 0); }
     }
 }
 static int lossy;                                                 /* net lossy 20: loses every 20th packet, for tests */
 int net_inside(void) { return in_poll; }
-void net_poll(void) { static u8 f[2048]; int n, k; if (in_poll || !nic_ok()) return; in_poll = 1; for (k = 0; k < 64 && nic_ok() && (n = net.nic->recv(net.nic, f, 2048)) > 0; k++) if (n >= 14 && !(lossy && rand() % lossy == 0)) rx_frame(f, n); if (k) frames += k, fib_poke(); tcp_timers(); probe_tick(); in_poll = 0; if (lxnet_open()) lxnet_pump(); }
+void net_poll(void) { static u8 f[2048]; int n, k; if (in_poll || (!nic_ok() && !lan.nic)) return; in_poll = 1; if (lan.nic && lan.up) { int j; for (j = 0; j < 64 && (n = lan.nic->recv(lan.nic, f, 2048)) > 0; j++) if (n >= 14 && !(lossy && rand() % lossy == 0)) via = 1, rx_frame(f, n), via = 0; if (j) frames += j, fib_poke(); } for (k = 0; k < 64 && nic_ok() && (n = net.nic->recv(net.nic, f, 2048)) > 0; k++) if (n >= 14 && !(lossy && rand() % lossy == 0)) rx_frame(f, n); if (k) frames += k, fib_poke(); tcp_timers(); probe_tick(); in_poll = 0; if (lxnet_open()) lxnet_pump(); }
 
 static int is_wifi(void) { return net.nic && !strncmp(net.nic->kind, "MT79", 4); }
 static char passed[64]; static u64 taken, link_at;                  /* an adapter that was given up; since when this one is in use, and when it last had a cable in it */
@@ -216,7 +228,7 @@ static void nic_better(u64 t) {
 }
 /* for devices.c: what the network cable goes into (0: nothing, or Wi-Fi is used); and once more from the start, after the cable was switched on or off */
 int net_wired(char *o, int n) { if (!net.nic || is_wifi()) return 0; snprintf(o, n, "%s", net.nic->name); return 1; }
-void net_again(void) { if (net.nic) klog("NET %s is let go\n", net.nic->name); net.nic = 0; net.state = 0; net.ip = 0; strcpy(net.why, "the network cable is switched off: devices"); next_scan = 0; }
+void net_again(void) { lan.nic = 0; lan.up = 0; if (net.nic) klog("NET %s is let go\n", net.nic->name); net.nic = 0; net.state = 0; net.ip = 0; strcpy(net.why, "the network cable is switched off: devices"); next_scan = 0; }
 int testlink_busy(void);
 /* A sign of life over Wi-Fi. An access point forgets who says nothing for some minutes, and need not tell: it goes on answering when asked whether it is there. So the router is asked for its address
  * every 20 seconds, and if it always answered and does not any more, the connection is made anew. */
@@ -226,11 +238,27 @@ static void alive_(u64 t) {
     if (who != net.gw || t - seen > 5000) who = net.gw, miss = once = 0, put = 0, at = t + 5000; seen = t; if (t < at) return; for (i = 0; i < NARP; i++) if (arp[i].ip == net.gw) heard = arp[i].t;
     if (put && heard >= put) miss = 0, once = 1; else if (put) miss++; at = t + (miss ? 2000 : 20000); if (miss > 5 && once) { miss = once = 0; put = 0; at = t + 20000; wifi_gone("the router does not answer any more"); return; } put = t; arp_ask(net.gw);
 }
+/* the cable, when it has an address of its own: is there one, and is somebody at the other end? */
+static void lan_tick(u64 t) {
+    static u64 last, polled; int w, up, device_off(const char *); Nic *rtl_nic(int *wait); if (!lan_wanted()) return; if (lan.nic && !net.nic && t - polled >= (lxnet_busy() ? 1 : 10)) polled = t, net_poll(); if (t - last < 500) return; last = t;
+    if (!lan.nic) { if (device_off("cable") || !(lan.nic = rtl_nic(&w))) return; memcpy(lan.mac, lan.nic->mac, 6); klog("cable: its own network, %d.%d.%d.%d\n", IP4(lan.ip)); if (net.nic && !is_wifi() && !memcmp(net.nic->mac, lan.mac, 6)) { net.nic = 0; net.state = 0; net.ip = 0; next_scan = 0; } }
+    up = lan.nic->alive(lan.nic) && lan.nic->link(lan.nic); if (up != lan.up) { int i; lan.up = 1; for (i = 0; i < NARP; i++) if (arp[i].ip && net_lan(arp[i].ip)) arp[i].ip = 0; if ((lan.up = up)) { int was = via; via = 1; arp_send(1, bcast, lan.ip, 0); via = was; } klog("cable: %s\n", up ? "connected" : "nothing at the other end"); }      /* with the question for our own address: has anybody else got it? */
+}
+/* cable: the network on the cable. cable 10.0.0.1/24, cable off */
+int c_cable(int c, char **v) {
+    char b[60], *s; u32 ip; int n = 24, i; void rtl_say(void); lan_read(); if (c > 1 && !strcmp(v[1], "off")) { remove_path(CABLE); if (lan.nic) klog("cable: no network of its own any more\n"); memset(&lan, 0, sizeof lan); lan.read = 1; next_scan = 0; printf("The cable is an ordinary connection again: it asks for an address when the PC starts.\n"); return 0; }
+    if (c > 1) { snprintf(b, sizeof b, "%s", v[1]); if ((s = strchr(b, '/'))) *s++ = 0, n = atoi(s); i = parse_ip(b, &ip) ? ip & 255 : 0; if (!i || i == 127 || i >= 224 || n < 8 || n > 30 || !(HL(ip) & ~(~0u << (32 - n))) || (HL(ip) | ~0u << (32 - n)) == ~0u) { printf("usage: cable                 how the network on the cable is\n       cable 10.0.0.1/24     this PC gets that address there, beside Wi-Fi. The others need addresses that begin in the same way\n       cable off             an ordinary connection again\n"); return 1; }
+        snprintf(b, sizeof b, "%d.%d.%d.%d/%d\n", IP4(ip), n); if (!write_file(CABLE, b, strlen(b))) { printf(T_BAD "That could not be saved." T_TEXT "\n"); return 1; } { Nic *k = lan.nic; memset(&lan, 0, sizeof lan); lan.read = 1; lan.ip = ip; lan.mask = HL(~0u << (32 - n)); (void)k; } { u64 e = ticks_ms() + 4000; while (!lan.up && ticks_ms() < e) { net_tick(); drowse(2000); } } }
+    if (!lan.ip) { printf("The cable has no network of its own. " T_HI "cable 10.0.0.1/24" T_TEXT " gives this PC an address there, beside Wi-Fi.\n"); return 0; } for (n = 0, ip = lan.mask; ip; ip &= ip - 1) n++;
+    printf(T_SUB "%-10s" T_TEXT "%d.%d.%d.%d/%d\n" T_SUB "%-10s" "%s" T_TEXT "\n" T_SUB "%-10s" T_TEXT "%d KB in, %d KB out\n", "address", IP4(lan.ip), n, "cable", lan.up ? T_OK "connected" : T_GW "nothing at the other end", "traffic", (int)(lan.rx >> 10), (int)(lan.tx >> 10)); rtl_say();
+    if (net.state == 2 && !((lan.ip ^ net.ip) & net.mask) && !(HL(lan.mask) > HL(net.mask))) printf(T_GW "Wi-Fi has the same numbers, so it is always taken first. Choose others for the cable." T_TEXT "\n");
+    for (i = 0; i < NARP; i++) if (arp[i].ip && net_lan(arp[i].ip)) printf(T_SUB "%-10s" T_TEXT "%d.%d.%d.%d  %02x:%02x:%02x:%02x:%02x:%02x\n", "heard", IP4(arp[i].ip), arp[i].mac[0], arp[i].mac[1], arp[i].mac[2], arp[i].mac[3], arp[i].mac[4], arp[i].mac[5]); return 0;
+}
 /* called whenever the system waits for a key: finds adapters, gets an address, notices unplugging */
 void net_tick(void) {
     u64 t = ticks_ms(); static u64 lastp;
     if (sys.safemode || in_poll) return;
-    wifi_tick();
+    wifi_tick(); lan_tick(t);
     if (!net.nic) {
         if (t < next_scan) return;
         if (!scanned) { scanned = 1; nic_connect(); }
@@ -316,9 +344,9 @@ int tcp_pull(Tcp *t, void *d, int n) { return t->rt == t->rh ? 0 : tcp_recv(t, d
 void tcp_fin(Tcp *t) { if (t->st == 2) tcp_seg(t, 17, t->nxt, 0, 0, 0), t->nxt++; }
 int udp_ask(int sp, const void *d, int n) { return udp_send(net.dns, sp, 53, d, n, 0); } int udp_to(u32 ip, int sp, int dp, const void *d, int n) { return udp_send(ip, sp, dp, d, n, 0); }
 static int ping_done(void *a) { return ping_rtt >= 0; }
-int net_ping(u32 ip, int ms) { u8 f[128]; int i; memset(f + 34, 0, 40); f[34] = 8; *(u16 *)(f + 38) = H(0x5344); *(u16 *)(f + 40) = H(++ping_seq); for (i = 8; i < 40; i++) f[34 + i] = 'a' + i % 26; *(u16 *)(f + 36) = H(cfold(csum(f + 34, 40, 0))); ping_rtt = -1; ping_at = ticks_ms(); if (!ip_send(ip, 1, f, 40, 1)) return -1; net_wait(ping_done, 0, ms); return ping_rtt; }
+int net_ping(u32 ip, int ms) { u8 f[128]; int i; if (!net_can(ip)) return -1; memset(f + 34, 0, 40); f[34] = 8; *(u16 *)(f + 38) = H(0x5344); *(u16 *)(f + 40) = H(++ping_seq); for (i = 8; i < 40; i++) f[34 + i] = 'a' + i % 26; *(u16 *)(f + 36) = H(cfold(csum(f + 34, 40, 0))); ping_rtt = -1; ping_at = ticks_ms(); if (!ip_send(ip, 1, f, 40, 1)) return -1; net_wait(ping_done, 0, ms); return ping_rtt; }
 
-void net_wake(const u8 *d, int n) { u8 f[200]; if (net.state != 2 || n > 120) return; memcpy(f + 14, d, n); eth_send(bcast, 0x842, f, 14 + n); }         /* Wake-on-LAN, straight to everybody on the cable */
+void net_wake(const u8 *d, int n) { u8 f[200]; if (n > 120) return; if (lan.up) { memcpy(f + 14, d, n); via = 1; eth_send(bcast, 0x842, f, 14 + n); via = 0; } if (net.state != 2) return; memcpy(f + 14, d, n); eth_send(bcast, 0x842, f, 14 + n); }         /* Wake-on-LAN, straight to everybody on the cable */
 /* ---- commands ---- */
 int c_net(int c, char **v) {
     char s[32];
@@ -327,6 +355,7 @@ int c_net(int c, char **v) {
     net_up(5000); net_status(s, 32);
     printf(T_SUB "%-10s" "%s%s" T_TEXT "\n", "state", net.state == 2 ? T_OK : T_GW, net.state == 2 ? "online" : s);
     if (net.nic) printf(T_SUB "%-10s" T_TEXT "%s, %s\n" T_SUB "%-10s" T_TEXT "%02x:%02x:%02x:%02x:%02x:%02x\n", "adapter", net.nic->name, net.nic->kind, "hardware", net.mac[0], net.mac[1], net.mac[2], net.mac[3], net.mac[4], net.mac[5]);
+    if (lan.ip) printf(T_SUB "%-10s" T_TEXT "%d.%d.%d.%d on the cable, %s (" T_HI "cable" T_TEXT ")\n", "beside it", IP4(lan.ip), lan.up ? "connected" : "nothing at the other end");
     if (passed[0] && is_wifi()) printf(T_SUB "%-10s" T_TEXT "%s: nothing answers there, so Wi-Fi is used\n", "left out", passed);
     if (net.state == 2) printf(T_SUB "%-10s" T_TEXT "%d.%d.%d.%d\n" T_SUB "%-10s" T_TEXT "%d.%d.%d.%d\n" T_SUB "%-10s" T_TEXT "%d.%d.%d.%d\n" T_SUB "%-10s" T_TEXT "%d KB in, %d KB out\n", "address", IP4(net.ip), "gateway", IP4(net.gw), "dns", IP4(net.dns), "traffic", (int)(net.rx >> 10), (int)(net.tx >> 10));
     if (net.state != 2 || c > 1) {

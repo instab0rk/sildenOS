@@ -346,6 +346,10 @@ Tests: `tests/vm/power.py` (a laptop made of numbers, then a pretend Ryzen), `te
 
 A cable comes before Wi-Fi. When it gives no address within 6 seconds, or is pulled, Wi-Fi takes over; `net` then says what was left out. Tests: `tests/vm/twonets.py`, and `tests/vm/netpull.py` for a dock that is unplugged. Realtek's ports on the mainboard (RTL8111/8168, RTL8125) have a driver of their own, `src/kernel/rtl.c`, so the firmware's network stack need not be on; the log says which card there is. Tests with a pretended card and a pretended server: `tests/host/rtl_test.sh`, `tests/host/net_test.sh`.
 
+**The cable as a network of its own.** Without a router nobody hands out addresses, so a cable to a switch with a few other computers brings none, and Wi-Fi takes over. `cable 10.0.0.1/24` gives this PC an address there, and then both are in use: what begins like that address goes over the cable, everything else over Wi-Fi.
+The others need addresses that begin in the same way, each another one. `cable` shows who has been heard, `cable off` makes it an ordinary connection again; it is kept in `/system/cable.cfg`. The firewall lets ssh (TCP 22) out to that network and ping both ways, and nobody there can connect to this PC, or speak for
+somebody on the other network. Should both have the same numbers, the one with the internet comes first, unless the cable's is the smaller one. Test: `tests/host/lan_test.sh`.
+
 iPhone tethering does not work. Commands: `web`, `get`, `ping`, `dns`, `net`, `firewall`, `cookies`.
 
 ### Firewall
@@ -357,6 +361,7 @@ Always on, and everything is closed except this short list (`src/kernel/firewall
 | out | TCP 80, 443 | web pages and `get` |
 | out | UDP 53, only to the network's own name server | looking up names |
 | out | UDP 67, answers only within 12 seconds of asking | getting an address (DHCP) |
+| out | TCP 22, only to the network on the cable, when it has one of its own (`cable`) | ssh |
 | both | ICMP (at most 20 pings a second are answered; redirects are ignored) | `ping` |
 | in | answers on connections we opened | |
 | in | TCP 4747 from your own network, only while `testlink` is on | another PC that tests this one |

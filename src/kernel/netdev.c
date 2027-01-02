@@ -248,7 +248,7 @@ Nic *nic_find(void) {
     wifi_nic();
 #endif
     nic_note(); { int device_off(const char *); if (device_off("cable")) { snp_drop(); return nic_wifi(); } }
-    { Nic *rtl_nic(int *wait), *r; int wait; static u64 since; if ((r = rtl_nic(&wait))) { one = *r; return &one; } if (wait && (!since || ticks_ms() - since < 5000)) { if (!since) since = ticks_ms(); return 0; } }      /* rtl.c: the port on the board. A few seconds until the cable is ready */
+    { Nic *rtl_nic(int *wait), *r; int wait; static u64 since; if (lan_wanted()) ; else if ((r = rtl_nic(&wait))) { one = *r; return &one; } else if (wait && (!since || ticks_ms() - since < 5000)) { if (!since) since = ticks_ms(); return 0; } }      /* rtl.c: the port on the board. A few seconds until the cable is ready */
     for (again = 0; again < 2; again++) {
         if (!EFI_ERR(BS->LocateHandleBuffer(2, &gu, 0, &n, &h))) {
             for (i = 0; i < (int)n; i++) { memset(&one, 0, sizeof one); if (usb_open(h, (int)n, i, &one)) { BS->FreePool(h); return &one; } }

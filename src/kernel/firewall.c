@@ -21,7 +21,7 @@ static u64 asked_dhcp; static u32 shut_in, shut_out, other, echo_n; static u64 e
 static void defaults(void) { nrule = sizeof standard / sizeof *standard; memcpy(rule, standard, sizeof standard); }
 static const char *pname(int p) { return p == TCP ? "tcp" : p == UDP ? "udp" : p == ICMP ? "icmp" : p ? "other" : "arp"; }
 static int is_open(int proto, u32 ip, int port) {
-    int i; if (nrule < 0) defaults();
+    int i; if (nrule < 0) defaults(); if (proto == TCP && port == 22 && net_lan(ip)) return 1;      /* ssh to what hangs on the cable, when that is a network of its own ("cable") */
     for (i = 0; i < nrule; i++) if (rule[i].proto == proto && port >= rule[i].lo && port <= rule[i].hi && (!rule[i].ip || rule[i].ip == ip)) return 1;
     return 0;
 }
@@ -81,7 +81,7 @@ int fw_in(int proto, u32 src, const u8 *p, int len) {
         if (P16(p) != 67) return shut(1, UDP, src, 68, "not an address server");
         return asked_dhcp && ticks_ms() + 1 - asked_dhcp < 12000 ? 1 : shut(1, UDP, src, 68, "an address nobody asked for");
     }
-    if (net.state != 2) { other++; return 0; }
+    if (!net_can(src)) { other++; return 0; }
     if (!src || a == 127 || a >= 224 || src == net.ip) return shut(1, proto, src, 0, "false sender address");
     if (proto == ICMP) {
         int t = len ? p[0] : 255;
@@ -188,7 +188,7 @@ int c_firewall(int c, char **v) {
     printf(T_SUB "%-10s" "%s" T_TEXT "\n\n", "firewall", off ? T_BAD "OFF until the next start" : T_OK "on");
     printf(T_HI "Out, and the answers back in" T_TEXT "\n");
     for (i = 0; i < nrule; i++) { show(rule + i, s, 48); printf("  %-26s" T_SUB "%s" T_TEXT "\n", s, use(rule + i)); }
-    printf("  %-26s" T_SUB "names, only to this network's name server" T_TEXT "\n  %-26s" T_SUB "getting an address, only when we ask" T_TEXT "\n  %-26s" T_SUB "calls in Discord, only with who it has written to" T_TEXT "\n  %-26s" T_SUB "the same: the server of the call, encrypted" T_TEXT "\n", "udp 53", "udp 67", "udp 1024-65535", "tcp 2053 ... 8443");
+    printf("  %-26s" T_SUB "names, only to this network's name server" T_TEXT "\n  %-26s" T_SUB "getting an address, only when we ask" T_TEXT "\n  %-26s" T_SUB "calls in Discord, only with who it has written to" T_TEXT "\n  %-26s" T_SUB "the same: the server of the call, encrypted" T_TEXT "\n", "udp 53", "udp 67", "udp 1024-65535", "tcp 2053 ... 8443"); if (lan_wanted()) printf("  %-26s" T_SUB "ssh, only to the network on the cable" T_TEXT "\n", "tcp 22");
     printf(T_HI "In" T_TEXT "\n  %s\n\n", "nothing else: nobody can connect to this machine");
     printf("Blocked: %u in, %u out" T_SUB "   (%u packets between others passed by)" T_TEXT "\n", shut_in, shut_out, other);
     for (i = 0; i < nhit && i < 12; i++) {
