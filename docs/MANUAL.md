@@ -517,7 +517,7 @@ draws a page into a picture, to compare with another browser.
 them the colour of sildenOS' theme, also when that changes. In the terminal: `lights`, `lights all static ff8800`, `lights 1 wave`, `lights all off`.
 
 **How many LEDs there are** nobody has to guess. `lights scan` (A in the window) lets the chip ask each header; strips and fans of the newer kind ("ARGB Gen2") answer one by one with their number. The older kind cannot answer, since its wire leads only one way, whatever program one uses. For those, M in the window walks a white LED along: when it stands
-on the last one, Enter. That is kept in `/system/lights.cfg`, and set again at each start. Nothing is sent to the chip before you have used it, and nothing is ever written into its own memory. Lights of memory and graphics cards are not reached yet. `src/kernel/rgb.c`, `src/live/lights.wren`; test: `tests/host/rgb_test.sh`.
+on the last one, Enter; everything else is dark meanwhile. A wave always goes over all headers together, as the chip has it. That is kept in `/system/lights.cfg`, and set again at each start. Nothing is sent to the chip before you have used it, and nothing is ever written into its own memory. Lights of memory and graphics cards are not reached yet. `src/kernel/rgb.c`, `src/live/lights.wren`; test: `tests/host/rgb_test.sh`.
 
 ## Programs (F6) and NETWORK_TOOL
 
