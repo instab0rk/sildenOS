@@ -947,7 +947,15 @@ pretend ACPI tables, I2C controller, touchpad and firmware driver, since the emu
 
 ## Files and aliases
 
-`F2` is the file manager; your own files belong in `/home`. `alias ll="ls /home"` makes a command that is kept after
+`F2` is the file manager; your own files belong in `/home`.
+
+- It begins with **the drives**: your files (`/home`), the system, drives in this PC that you added (`drives add`) and USB drives, each with a bar that shows how full it is; yellow from 80 %, red from 92 %. Enter or a double-click opens one, Backspace in its first folder or `P` goes back to them.
+- **`G` changes between a list and folders** with a picture for each thing. sildenOS remembers it. All else is in the menu: `M` or the right mouse button.
+
+**Logs** do not fill the disk. sildenOS's own always have the same size. Those of programs (files such as `.log` and `.dmp` and folders called `logs`, in the hidden folders of `/home`) are counted ten minutes after the start and every six hours. When they are larger than 20 GB together, the oldest are deleted, but none that was written to in the last day.
+`logs` shows how much they take and the largest ones, `logs limit 5` sets another limit in GB. Chats with Claude Code count, but are never deleted, and nothing is in your own folders. If that is not enough, a notification says so. The code is `src/kernel/logs.c`.
+
+`alias ll="ls /home"` makes a command that is kept after
 restarts (in `/system/aliases.cfg`), `unalias ll` removes it. `;` separates commands, `command > file` saves what it prints and `>>` adds it to the end.
 
 ## STDfs, the file system of /home

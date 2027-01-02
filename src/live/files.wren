@@ -1,10 +1,15 @@
-// FILES tab: a file manager with a preview on the right. Your own files belong in /home.
+// FILES tab: a file manager. It begins with the drives and how full they are; then a list or folders (G), with a preview on the right. Your own files belong in /home.
 import "silden" for Screen, Sys, Color, Rect, Text, File, Tabs, Commands, Session, Key, Popup, Jobs, Drives
 
 class Files {
   construct new() {
     var saved = Session.get("files.dir")
     _dir = (saved != null && File.isDir(saved)) ? saved : "/home"
+    _start = saved == null || saved == ""             // the drives are shown, not a folder
+    _pick = 0                                         // which one of them
+    _all = null
+    _allAt = 0
+    _grid = File.read("/system/files.cfg", 20) == "folders"
     _sel = 0
     _top = 0
     _clip = null        // path waiting to be pasted
@@ -25,7 +30,217 @@ class Files {
     load(null)
   }
 
-  dir { _dir }
+  dir { _start ? "" : _dir }
+
+  // ---- the drives and how full they are ----
+  drives {
+    if (_all == null || Sys.ticks - _allAt > 3000) {
+      _allAt = Sys.ticks
+      _all = Fiber.new { Drives.all }.try()           // try: a kernel before 2.25 does not know it
+      if (!(_all is List)) _all = [["Your files", "/home", Sys.diskTotal, Sys.diskFree, "", false, "home"]]
+    }
+    return _all
+  }
+  // the one that a folder is on
+  driveOf(dir) {
+    var d = Text.lower(dir)
+    for (e in drives) if (e[1] != "/" && (d == Text.lower(e[1]) || d.startsWith(Text.lower(e[1]) + "/"))) return e
+    if (d.startsWith("/usb") || d.startsWith("/drives")) return null
+    for (e in drives) if (e[1] == "/") return e
+    return null
+  }
+  static big(b) {
+    if (b < 1073741824) return Text.size(b)
+    var t = b >= 1099511627776
+    var n = (b * 10 / (t ? 1099511627776 : 1073741824)).floor
+    return (n < 1000 ? "%((n / 10).floor).%(n % 10)" : "%((n / 10).floor)") + (t ? " TB" : " GB")
+  }
+  static percent(d) { d[2] > 0 && d[3] >= 0 ? ((d[2] - d[3]) * 100 / d[2]).round.max(0).min(100) : 0 }
+  bar(x, y, w, d) {
+    var p = Files.percent(d)
+    var n = (w * p / 100).round
+    if (n == 0 && p > 0) n = 1
+    Screen.fill(x, y, w, 1, " ", Color.text, Color.line)
+    if (n > 0) Screen.fill(x, y, n, 1, " ", Color.text, p >= 92 ? Color.bad : (p >= 80 ? Color.gw : Color.pc))
+  }
+  startColumns(v) { v.w >= 124 ? 2 : 1 }
+  startWidth(v) { startColumns(v) == 2 ? ((v.w - 5) / 2).floor.min(90) : (v.w - 2).min(90) }
+  startDraw(v) {
+    var l = drives
+    _pick = _pick.min(l.count - 1).max(0)
+    Screen.clear(v)
+    Screen.text(v.x + 1, v.y, Color.hi, "DRIVES")
+    var n = startColumns(v)
+    var w = startWidth(v)
+    var rows = ((v.h - 7) / 5).floor.max(1)            // how many fit below each other
+    var first = ((_pick / n).floor - rows + 1).max(0)
+    _first = first
+    for (i in 0...l.count) {
+      var row = (i / n).floor - first
+      if (row < 0 || row >= rows) continue
+      var d = l[i]
+      var x = v.x + 1 + (i % n) * (w + 2)
+      var y = v.y + 2 + row * 5
+      var bg = i == _pick ? Color.input : Color.back
+      Screen.fill(x, y, w, 4, " ", Color.text, bg)
+      var what = {"home": "in /home", "system": "the system itself, in /", "in": "in this PC", "usb": "USB"}[d[6]]
+      Screen.text(x + 1, y, i == _pick ? Color.hi : Color.pc, bg, Text.cut((i == _pick ? "> " : "  ") + d[0], w - 34))
+      var kind = what + (d[4] == "" ? "" : ", " + d[4]) + (d[5] ? ", read-only" : "")
+      Screen.text(x + w - 1 - kind.count, y, Color.sub, bg, kind)
+      if (d[3] < 0) {
+        Screen.text(x + 3, y + 2, Color.sub, bg, Files.big(d[2]))
+      } else {
+        bar(x + 3, y + 1, w - 5, d)
+        var p = Files.percent(d)
+        Screen.text(x + 3, y + 2, Color.text, bg, "%(Files.big(d[3])) free of %(Files.big(d[2]))")
+        var used = "%(p)\% used"
+        Screen.text(x + w - 2 - used.count, y + 2, p >= 92 ? Color.bad : (p >= 80 ? Color.gw : Color.sub), bg, used)
+      }
+    }
+    var end = v.y + 2 + rows.min(((l.count + n - 1) / n).floor - first) * 5
+    var logs = Fiber.new { Drives.logs }.try()
+    if (end < v.y + v.h - 3) Screen.text(v.x + 2, end, Color.sub, Text.cut(logs is List ? "Logs take %(Files.big(logs[0])) of at most %(Files.big(logs[1])). The command  logs  shows the largest" : "Other drives in this PC: the command  drives  shows and adds them", v.w - 4))
+    for (x in 0...v.w) Screen.put(v.x + x, v.y + v.h - 3, "─", Color.line, Color.back)
+    Screen.text(v.x + 1, v.y + v.h - 2, Color.gw, Jobs.busy ? Jobs.line : _message)
+    hints(v, [["Enter", "open"], ["H", "home"], ["U", "USB"], ["E", "eject a USB drive"], ["B", "trash"]])
+  }
+  startKey(k) {
+    var l = drives
+    var v = Screen.view
+    var n = startColumns(v)
+    if (k.isMouse) {
+      if (k.name == "wheelup" || k.name == "wheeldown") {
+        _pick = (_pick + (k.name == "wheelup" ? -n : n)).min(l.count - 1).max(0)
+        return true
+      }
+      if (k.name != "click" && k.name != "doubleclick" && k.name != "rightclick" && k.name != "hold") return true
+      var w = startWidth(v)
+      var c = ((Sys.mouseX - v.x - 1) / (w + 2)).floor
+      var r = ((Sys.mouseY - v.y - 2) / 5).floor
+      var i = (r + (_first || 0)) * n + c
+      if (c < 0 || c >= n || r < 0 || Sys.mouseY >= v.y + v.h - 3 || i >= l.count) return true
+      var again = Sys.touch && i == _pick
+      _pick = i
+      if (k.name == "doubleclick" || (again && k.name == "click")) open(l[i][1])
+      if (k.name == "rightclick" || k.name == "hold") {
+        var d = l[i]
+        var items = [[d[0], null], ["Open", Fn.new { open(d[1]) }]]
+        if (d[6] == "usb") items.add(["Eject", Fn.new { eject(d[0]) }])
+        Popup.show(items, Sys.mouseX + 1, Sys.mouseY)
+      }
+      return true
+    }
+    _message = ""
+    if (k.ctrl || k.alt) return false
+    var c = Text.lower(k.char)
+    if (k.name == "up") {
+      if (_pick >= n) _pick = _pick - n
+    } else if (k.name == "down") {
+      if (_pick + n < l.count) _pick = _pick + n
+    } else if (k.name == "left") {
+      _pick = (_pick - 1).max(0)
+    } else if (k.name == "right") {
+      _pick = (_pick + 1).min(l.count - 1)
+    } else if (k.name == "enter") {
+      open(l[_pick][1])
+    } else if (c == "e") {
+      if (l[_pick][6] == "usb") {
+        eject(l[_pick][0])
+      } else {
+        _message = "Only USB drives can be taken out"
+      }
+    } else if (c == "b") {
+      _start = false
+      _binSel = 0
+      _bin = File.trashList
+    } else if (c == "h") {
+      open("/home")
+    } else if (c == "u") {
+      goUsb()
+    } else {
+      return false
+    }
+    return true
+  }
+  toStart() {
+    var d = driveOf(_dir)
+    _start = true
+    _all = null
+    _message = ""
+    for (i in 0...drives.count) if (d != null && drives[i][1] == d[1]) _pick = i
+  }
+  goUsb() {
+    open("/usb")
+    if (_entries.count == 1) open("/usb/" + _entries[0].name)
+  }
+  // as many keys as there is room for; the menu (M, or a right-click) has all of them
+  hints(v, keys) {
+    var x = v.x + 1
+    for (k in keys) {
+      if (x + k[0].count + k[1].count + 1 > v.x + v.w) break
+      x = Screen.text(x, v.y + v.h - 1, Color.sub, Color.ink(Color.hi) + k[0] + Color.ink(Color.sub) + " " + k[1]) + 2
+    }
+  }
+
+  // ---- folders instead of a list: _top is then the first row of them ----
+  static wide { 16 }
+  static high { 6 }
+  listWidth(v) { v.w > 100 ? (v.w / 2).floor : v.w }
+  columns(v) { ((listWidth(v) - 2) / Files.wide).floor.max(1) }
+  rows(v) { ((lines(v) + 1) / Files.high).floor.max(1) }
+  grid(v) {
+    var n = columns(v)
+    var r = rows(v)
+    var row = (_sel / n).floor
+    if (row < _top) _top = row
+    if (row >= _top + r) _top = row - r + 1
+    for (i in _top * n...((_top + r) * n).min(_entries.count)) {
+      var e = _entries[i]
+      var on = i == _sel
+      var x = v.x + 1 + (i % n) * Files.wide
+      var y = v.y + 2 + ((i / n).floor - _top) * Files.high
+      var bg = on ? Color.input : Color.back
+      Screen.fill(x, y, Files.wide - 1, 5, " ", Color.text, bg)
+      if (e.isDir) {
+        Screen.text(x + 4, y, Color.pc, bg, "▄▄▄")
+        Screen.fill(x + 4, y + 1, 7, 2, " ", Color.text, Color.pc)
+      } else {
+        var dot = e.name.split(".")
+        var kind = dot.count > 1 && dot[-1].count < 5 ? dot[-1] : ""
+        Screen.text(x + 4, y, Color.sub, bg, "┌─────┐")
+        Screen.text(x + 4, y + 1, Color.sub, bg, "│" + Color.ink(Color.text) + Text.left((kind.count < 4 ? " " : "") + kind, 5) + Color.ink(Color.sub) + "│")
+        Screen.text(x + 4, y + 2, Color.sub, bg, "└─────┘")
+      }
+      var w = Files.wide - 3
+      var a = Text.cut(e.name, w)
+      var b = e.name.count > w ? e.name.skip(w).join() : ""
+      if (b.count > w) b = b.take(w - 2).join() + ".."
+      var fg = on ? Color.hi : (e.isDir ? Color.pc : Color.text)
+      Screen.text(x + 1 + ((w - a.count) / 2).floor, y + 3, fg, bg, a)
+      Screen.text(x + 1 + ((w - b.count) / 2).floor, y + 4, fg, bg, b)
+    }
+    if (_entries.count > r * n) Screen.text(v.x + 3 + "FOLDERS".count, v.y + 1, Color.sub, "  row %(row + 1) of %(((_entries.count + n - 1) / n).floor)")
+  }
+  swap() {
+    _grid = !_grid
+    _top = 0
+    File.write("/system/files.cfg", _grid ? "folders" : "list")
+  }
+  // the entry under the mouse, or -1
+  hit(v) {
+    var x = Sys.mouseX - v.x
+    var y = Sys.mouseY - v.y - 2
+    if (x < 0 || x >= listWidth(v) || y < 0 || y >= lines(v)) return -1
+    var i = _top + y
+    if (_grid) {
+      var n = columns(v)
+      var c = ((x - 1) / Files.wide).floor
+      var r = (y / Files.high).floor
+      if (c < 0 || c >= n || r >= rows(v)) return -1
+      i = (_top + r) * n + c
+    }
+    return i < _entries.count ? i : -1
+  }
 
   path(name) { _dir == "/" ? "/" + name : _dir + "/" + name }
 
@@ -47,6 +262,7 @@ class Files {
   }
 
   open(dir) {
+    _start = false
     _dir = dir
     _sel = 0
     _top = 0
@@ -55,6 +271,7 @@ class Files {
 
   // the folder of a file, with that one chosen
   show(file) {
+    _start = false
     var parts = file.split("/")
     if (parts.count > 1) {
       open(parts.count == 2 ? "/" : parts[0...-1].join("/"))
@@ -65,7 +282,8 @@ class Files {
   }
 
   up() {
-    if (_dir == "/") return
+    var d = driveOf(_dir)
+    if (_dir == "/" || (d != null && Text.lower(d[1]) == Text.lower(_dir))) return toStart()      // above a drive are all drives
     var parts = _dir.split("/")
     var was = parts[-1]
     parts.removeAt(-1)
@@ -116,32 +334,29 @@ class Files {
   draw(v) {
     if (_bin != null) return binDraw(v)
     if (Jobs.count != _jobs) ended()
+    if (_start) return startDraw(v)
     if (_mode == null && Sys.ticks - _checked > 2000) load(selected == null ? null : selected.name)   // notice changes made elsewhere
-    var listWidth = v.w > 100 ? (v.w / 2).floor : v.w
+    var listWidth = listWidth(v)
     var nameWidth = listWidth - 34
     var h = lines(v)
     Screen.clear(v)
-    var d = drive
-    Screen.text(v.x + 1, v.y, Color.hi, _dir + (d == null || d[2] < 0 ? "" : Color.ink(Color.sub) + "   %(Text.size(d[2])) free of %(Text.size(d[1]))" + (d[4] ? ", read-only" : "")))
-    if (_clip != null) Screen.text(v.x + listWidth - 32, v.y, Color.gw, (_cutting ? "moving: " : "copying: ") + Text.cut(_clip.split("/")[-1], 22))
-    Screen.text(v.x + 1, v.y + 1, Color.sub, "  " + Text.left("NAME", nameWidth) + " " + Text.right("SIZE", 9) + "  CHANGED")
-    if (_sel < _top) _top = _sel
-    if (_sel >= _top + h) _top = _sel - h + 1
-    if (_entries.count == 0) Screen.text(v.x + 3, v.y + 3, Color.sub, _dir == "/usb" ? "No USB drive is plugged in" : _dir == "/drives" ? "No drive in this PC was added yet. The command drives shows them" : "empty")
-    Screen.scrollBegin(v.x + 1, v.y + 2, listWidth - 2, h, _top, _entries.count)
-    var i = (_top - 1).max(0)
-    while (i < _entries.count && i <= _top + h) {
-      var e = _entries[i]
-      var on = i == _sel
-      var bg = on ? Color.input : Color.back
-      var fg = on ? Color.hi : (e.isDir ? Color.pc : Color.text)
-      var y = v.y + 2 + i - _top
-      Screen.fill(v.x + 1, y, listWidth - 2, 1, " ", fg, bg)
-      Screen.text(v.x + 1, y, fg, bg, (on ? "> " : "  ") + Text.left(e.name, nameWidth))
-      Screen.text(v.x + listWidth - 30, y, fg, bg, Text.right(e.isDir ? "dir" : Text.size(e.size), 9) + "  " + e.changed)
-      i = i + 1
+    var d = driveOf(_dir)
+    var room = d == null || d[3] < 0 ? "" : "%(Files.big(d[3])) free of %(Files.big(d[2]))" + (d[5] ? ", read-only" : "")
+    var space = listWidth - 2 - (_clip == null ? 0 : 34)
+    if (room != "" && space < room.count + 30) room = ""
+    Screen.text(v.x + 1, v.y, Color.hi, Text.cut(_dir, space - (room == "" ? 0 : room.count + 15)))
+    if (room != "") {
+      bar(v.x + space - 12, v.y, 12, d)
+      Screen.text(v.x + space - 13 - room.count, v.y, Color.sub, room)
     }
-    Screen.scrollEnd()
+    if (_clip != null) Screen.text(v.x + listWidth - 32, v.y, Color.gw, (_cutting ? "moving: " : "copying: ") + Text.cut(_clip.split("/")[-1], 22))
+    Screen.text(v.x + 1, v.y + 1, Color.sub, _grid ? "  FOLDERS" : "  " + Text.left("NAME", nameWidth) + " " + Text.right("SIZE", 9) + "  CHANGED")
+    if (_entries.count == 0) Screen.text(v.x + 3, v.y + 3, Color.sub, _dir == "/usb" ? "No USB drive is plugged in" : _dir == "/drives" ? "No drive in this PC was added yet. The command drives shows them" : "empty")
+    if (_grid) {
+      grid(v)
+    } else {
+      list(v, listWidth, nameWidth, h)
+    }
     if (listWidth < v.w) {
       for (y in 0...v.h - 3) Screen.put(v.x + listWidth, v.y + y, "│", Color.line, Color.back)
       preview(Rect.new(v.x + listWidth + 2, v.y, v.w - listWidth - 3, v.h - 3))
@@ -159,12 +374,26 @@ class Files {
     } else {
       Screen.text(v.x + 1, y, Color.gw, Jobs.busy ? Jobs.line + Color.ink(Color.sub) + "  Esc stops it" : _message)
     }
-    var keys = [["Enter", "open"], ["Backspace", "up"], ["M", "menu"], ["N", "folder"], ["T", "text file"], ["R", "rename"], ["C", "copy"], ["X", "cut"], ["V", "paste"], ["Del", "delete"], ["^Z", "undo"], ["B", "trash"], ["H", "home"], ["U", "USB"]]
-    var x = v.x + 1
-    for (k in keys) {                                  // as many as there is room for; the menu (M, or a right-click) has all of them
-      if (x + k[0].count + k[1].count + 1 > v.x + v.w) break
-      x = Screen.text(x, y + 1, Color.sub, Color.ink(Color.hi) + k[0] + Color.ink(Color.sub) + " " + k[1]) + 2
+    hints(v, [["Enter", "open"], ["Backspace", "up"], ["M", "menu"], ["G", _grid ? "list" : "folders"], ["P", "drives"], ["N", "folder"], ["T", "text file"], ["R", "rename"], ["C", "copy"], ["X", "cut"], ["V", "paste"], ["Del", "delete"], ["^Z", "undo"], ["B", "trash"], ["H", "home"], ["U", "USB"]])
+  }
+
+  list(v, listWidth, nameWidth, h) {
+    if (_sel < _top) _top = _sel
+    if (_sel >= _top + h) _top = _sel - h + 1
+    Screen.scrollBegin(v.x + 1, v.y + 2, listWidth - 2, h, _top, _entries.count)
+    var i = (_top - 1).max(0)
+    while (i < _entries.count && i <= _top + h) {
+      var e = _entries[i]
+      var on = i == _sel
+      var bg = on ? Color.input : Color.back
+      var fg = on ? Color.hi : (e.isDir ? Color.pc : Color.text)
+      var y = v.y + 2 + i - _top
+      Screen.fill(v.x + 1, y, listWidth - 2, 1, " ", fg, bg)
+      Screen.text(v.x + 1, y, fg, bg, (on ? "> " : "  ") + Text.left(e.name, nameWidth))
+      Screen.text(v.x + listWidth - 30, y, fg, bg, Text.right(e.isDir ? "dir" : Text.size(e.size), 9) + "  " + e.changed)
+      i = i + 1
     }
+    Screen.scrollEnd()
   }
 
   // Del: /home and /src have a trash, so nobody has to be asked. Elsewhere, and with Shift, it is for good
@@ -369,6 +598,8 @@ class Files {
       var name = drive[0]
       items.add(["Eject " + name, Fn.new { eject(name) }])
     }
+    items.add([_grid ? "Show as a list" : "Show as folders", Fn.new { swap() }])
+    items.add(["All drives", Fn.new { toStart() }])
     if (_dir != "/usb") items.add(["USB drives", press.call("u")])
     if (_dir != "/drives") items.add(["Drives in this PC", Fn.new { open("/drives") }])
     items.add(["Trash", press.call("b")])
@@ -395,7 +626,8 @@ class Files {
       _message = "Files are still being copied. Wait until that is done"
       return
     }
-    if (_dir.startsWith("/usb/")) open("/usb")
+    if (!_start && _dir.startsWith("/usb/")) open("/usb")
+    _all = null
     var wrong = Drives.eject(name)
     _message = wrong == null ? "%(name) can be pulled out" : "%(name): %(wrong)"
     load(null)
@@ -404,21 +636,21 @@ class Files {
   // the mouse: click a row to select it, double-click to open it; the wheel or two fingers scroll the list
   mouse(k) {
     var v = Screen.view
-    if (k.name == "wheelup" || k.name == "wheeldown") {      // the list moves; the selected line stays in sight
+    if (_grid && (k.name == "wheelup" || k.name == "wheeldown")) {
+      var n = columns(v)
+      var to = _sel + (k.name == "wheelup" ? -n : n)
+      if (to >= 0 && to < _entries.count) _sel = to
+    } else if (k.name == "wheelup" || k.name == "wheeldown") {      // the list moves; the selected line stays in sight
       var h = lines(v)
       _top = (_top + (k.name == "wheelup" ? -Sys.scrollLines : Sys.scrollLines)).min(_entries.count - h).max(0)
       _sel = _sel.max(_top).min(_top + h - 1).min(_entries.count - 1).max(0)
     } else if (k.name == "rightclick" || k.name == "hold") {
-      var listWidth = v.w > 100 ? (v.w / 2).floor : v.w
-      var row = Sys.mouseY - (v.y + 2)
-      var on = Sys.mouseX >= v.x && Sys.mouseX < v.x + listWidth && row >= 0 && row < lines(v) && _top + row < _entries.count
-      if (on) _sel = _top + row
+      var on = hit(v) >= 0
+      if (on) _sel = hit(v)
       menu(Sys.mouseX + 1, Sys.mouseY, on)
     } else if (k.name == "click" || k.name == "doubleclick") {
-      var listWidth = v.w > 100 ? (v.w / 2).floor : v.w
-      var i = _top + Sys.mouseY - (v.y + 2)
-      if (Sys.mouseX < v.x || Sys.mouseX >= v.x + listWidth || Sys.mouseY < v.y + 2 || Sys.mouseY >= v.y + 2 + lines(v)) return true
-      if (i < 0 || i >= _entries.count) return true
+      var i = hit(v)
+      if (i < 0) return true
       var again = Sys.touch && i == _sel            // a finger: one tap selects, the next one opens
       _sel = i
       if (again || k.name == "doubleclick") return key(Key.new_("", "enter", false, false, false))
@@ -442,11 +674,22 @@ class Files {
     }
     if (_bin != null) return binKey(k)
     if (_mode != null) return k.isMouse || askKey(k)
+    if (_start) return startKey(k)
     if (k.isMouse) return mouse(k)
 
     _message = ""
     var h = Screen.view.h - 5
-    if (k.name == "up") {
+    var n = _grid ? columns(Screen.view) : 1
+    if (_grid) h = rows(Screen.view) * n
+    if (_grid && k.name == "up") {
+      if (_sel >= n) _sel = _sel - n
+    } else if (_grid && k.name == "down") {
+      _sel = (_sel + n).min(_entries.count - 1).max(0)
+    } else if (_grid && k.name == "left") {
+      _sel = (_sel - 1).max(0)
+    } else if (_grid && k.name == "right") {
+      _sel = (_sel + 1).min(_entries.count - 1).max(0)
+    } else if (k.name == "up") {
       _sel = (_sel - 1).max(0)
     } else if (k.name == "down") {
       _sel = (_sel + 1).min(_entries.count - 1).max(0)
@@ -492,11 +735,14 @@ class Files {
     } else if (k.name == "escape" && Jobs.busy) {
       Jobs.stop()
     } else if (k.char == "u" || k.char == "U") {
-      open("/usb")
-      if (_entries.count == 1) open("/usb/" + _entries[0].name)
+      goUsb()
+    } else if (k.char == "g" || k.char == "G") {
+      swap()
+    } else if (k.char == "p" || k.char == "P") {
+      toStart()
     } else if (k.char == "m" || k.char == "M") {
       var v = Screen.view
-      menu(v.x + 12, v.y + 3 + _sel - _top, selected != null)
+      menu(v.x + 12 + (_grid ? _sel % n * Files.wide : 0), v.y + 3 + (_grid ? ((_sel / n).floor - _top) * Files.high : _sel - _top), selected != null)
     } else if (k.char == "h" || k.char == "H") {
       open("/home")
     } else if (k.char == "n" || k.char == "N") {

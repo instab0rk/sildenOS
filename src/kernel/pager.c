@@ -71,7 +71,7 @@ static u32 pager_out(u32 want, u32 most) {
         /* the hand moves on through this program until it has a pack */
         for (k = mm_after(m, ha); n < PACK && seen < most; ) {
             Vma *v; u64 a, *t; if (k >= m->nv) { ha = UTOP; break; } v = &m->v[k]; if (ha < v->s) ha = v->s; if (v->flags & 1) { ha = v->e; k++; continue; } a = ha; if (!(t = leaf(m, &a, v->e))) { ha = v->e; k++; continue; }
-            do { u64 *q = &t[a >> 12 & 511]; a += 4096; seen++; if (!(*q & 1) || pg_refs(*q & ADDR) != 1) continue; if (*q & 0x20) *q &= ~0x20ULL; else filed[n] = v->node != 0, pick[n++] = q; } while (a < v->e && a >> 12 & 511 && n < PACK); ha = a; if (ha >= v->e) k++;
+            do { u64 *q = &t[a >> 12 & 511]; a += 4096; seen++; if (!(*q & 1) || *q & P_DEV || pg_refs(*q & ADDR) != 1) continue; if (*q & 0x20) *q &= ~0x20ULL; else filed[n] = v->node != 0, pick[n++] = q; } while (a < v->e && a >> 12 & 511 && n < PACK); ha = a; if (ha >= v->e) k++;
         }
         if (n) { mm_out(m);                                                   /* nobody runs in there any more, and who comes back finds the new tables */
             for (i = 0; i < n; i++) { u64 *q = pick[i], p = *q & ADDR; u32 s = pg_slot(p); if (*q & 0x20) continue; if (s && *q & 0x40) pg_slot_set(p, 0), pager_drop(s - 1), s = 0;      /* changed since it came back */
@@ -130,7 +130,7 @@ int pager_back(char *why, int n) {
     for (laps = 0; laps < 4 && !bad; laps++) {                                /* more than once: a program may have started another one, or moved its memory, while the lock was open */
         for (hm = mm_first, ha = 0; hm && !bad; ) {
             Mm *m = hm; int i = mm_after(m, ha); Vma *v; u64 *t; if (i >= m->nv) { hm = m->nx; ha = 0; continue; } v = &m->v[i]; if (ha < v->s) ha = v->s; if (v->flags & 1 || !(t = leaf(m, &ha, v->e))) { ha = v->e; continue; }
-            do { u64 *q = &t[ha >> 12 & 511], p = *q & ADDR; u32 s; u8 *f; ha += 4096; if (*q & 1) { if ((s = pg_slot(p))) pg_slot_set(p, 0), pager_drop(s - 1); continue; } if (!IS_SWAPPED(*q)) continue; s = SLOT_OF(*q);
+            do { u64 *q = &t[ha >> 12 & 511], p = *q & ADDR; u32 s; u8 *f; ha += 4096; if (*q & P_DEV) continue; if (*q & 1) { if ((s = pg_slot(p))) pg_slot_set(p, 0), pager_drop(s - 1); continue; } if (!IS_SWAPPED(*q)) continue; s = SLOT_OF(*q);
                 if (!(f = here_(s))) { In *b = &in_[NIN]; in_for(b, s); if (do_read(b)) f = b->d + (u64)(s % WIN) * 4096; } if (!f || bring(m, v, q, s, f, 0) <= 0) bad = 1; else k++; } while (!bad && ha < v->e && ha >> 12 & 511);
             if (k >= 512) { k = 0; lx_unlock(); smp_serve(); lx_lock(); } } if (!sw.used) break; }
     if (!bad) pg_slots_clear(); if (bad || sw.used) { sw.lim = sw.have; sw.grows = grows; snprintf(why, n, "Not everything could be read back; see log"); lx_unlock(); return 0; }
@@ -149,7 +149,7 @@ int pager_fit(int tight) { if (mv.st || !sw.on || sw.bad || !sw.have) return 0; 
 /* some of the page tables. 1: that was the last of them */
 static int mv_walk(void) {
     int k, i; for (k = 0; k < 32; k++) { Mm *m = mv.m; Vma *v; u64 *t; if (!m) return 1; if ((i = mm_after(m, mv.a)) >= m->nv) { mv.m = m->nx; mv.a = 0; continue; } v = &m->v[i]; if (mv.a < v->s) mv.a = v->s; if (v->flags & 1 || !(t = leaf(m, &mv.a, v->e))) { mv.a = v->e; continue; }
-        do { u64 *q = &t[mv.a >> 12 & 511], p = *q & ADDR; u32 s, d; mv.a += 4096; if (*q & 1) { if ((s = pg_slot(p))) pg_slot_set(p, 0), pager_drop(s - 1); continue; } if (mv.st != 3 || !IS_SWAPPED(*q) || (s = SLOT_OF(*q)) < mv.to * PIECE_SLOTS) continue;
+        do { u64 *q = &t[mv.a >> 12 & 511], p = *q & ADDR; u32 s, d; mv.a += 4096; if (*q & P_DEV) continue; if (*q & 1) { if ((s = pg_slot(p))) pg_slot_set(p, 0), pager_drop(s - 1); continue; } if (mv.st != 3 || !IS_SWAPPED(*q) || (s = SLOT_OF(*q)) < mv.to * PIECE_SLOTS) continue;
             if ((d = mv.now[s - mv.to * PIECE_SLOTS])) *q = SWAPPED(d - 1), sw.refs[d - 1]++, pager_drop(s); } while (mv.a < v->e && mv.a >> 12 & 511); }
     return 0;
 }

@@ -96,14 +96,14 @@ enum { PR = 1, PW = 2, PX = 4 };                                             /* 
 Mm *mm_first;
 Mm *mm_new(void) { Mm *m = calloc(1, sizeof *m); if (!m) return 0; m->refs = 1; if (!(m->top = (u64 *)pg_new(1))) { free(m); return 0; } m->next = 0x7F0000000000ULL; m->nx = mm_first; mm_first = m; return m; }
 u64 *mm_pte(Mm *m, u64 a, int make) { u64 *t = m->top; int s; if (a >= UTOP) return 0; for (s = 39; s > 12; s -= 9) { u64 *e = &t[a >> s & 511]; if (!*e) { u64 p; if (!make || !(p = pg_new(1))) return 0; *e = p | 7; } t = (u64 *)(*e & ADDR); } return &t[a >> 12 & 511]; }
-static void tables_free(u64 *t, int level) { int i; for (i = 0; i < (level == 4 ? 256 : 512); i++) if (t[i] & 1) { if (level > 1) tables_free((u64 *)(t[i] & ADDR), level - 1); else pg_free(t[i] & ADDR); } else if (level == 1 && t[i]) pager_drop(SLOT_OF(t[i])); pg_free((u64)t); }
+static void tables_free(u64 *t, int level) { int i; for (i = 0; i < (level == 4 ? 256 : 512); i++) if (t[i] & 1) { if (level > 1) tables_free((u64 *)(t[i] & ADDR), level - 1); else if (!(t[i] & P_DEV)) pg_free(t[i] & ADDR); } else if (level == 1 && t[i]) pager_drop(SLOT_OF(t[i])); pg_free((u64)t); }
 void mm_free(Mm *m) { int i; if (!m || --m->refs) return; { Mm **q; pager_gone(m); for (q = &mm_first; *q && *q != m; q = &(*q)->nx); if (*q) *q = m->nx; } for (i = 0; i < m->nv; i++) node_put(m->v[i].node); tables_free(m->top, 4); free(m->v); free(m); }
 static int at_or_after(Mm *m, u64 a) { int lo = 0, hi = m->nv; while (lo < hi) { int c = (lo + hi) / 2; if (m->v[c].e <= a) lo = c + 1; else hi = c; } return lo; }      /* the first one that ends behind a */
 int mm_after(Mm *m, u64 a) { return at_or_after(m, a); }
 Vma *mm_at(Mm *m, u64 a) { int i = at_or_after(m, a); return i < m->nv && m->v[i].s <= a ? &m->v[i] : 0; }
 static int vma_put(Mm *m, int i, Vma x) { if (m->nv == m->cap) { Vma *n = realloc(m->v, (m->cap + 64) * sizeof *n); if (!n) return 0; m->v = n; m->cap += 64; } memmove(m->v + i + 1, m->v + i, (m->nv - i) * sizeof *m->v); m->v[i] = x; m->nv++; return 1; }
 static int split(Mm *m, u64 a) { Vma *v = mm_at(m, a), x; if (!v || v->s == a) return 1; x = *v; x.off += a - x.s; x.s = a; if (!vma_put(m, (int)(v - m->v) + 1, x)) return 0; if (x.node) x.node->refs++; m->v[at_or_after(m, a - 1)].e = a; return 1; }
-static void pages_out(Mm *m, u64 a, u64 e) { while (a < e) { u64 *t = m->top, *p = 0; int s; for (s = 39; s > 12; s -= 9) { u64 x = t[a >> s & 511]; if (!x) { a = (a | ((1ull << s) - 1)) + 1; break; } t = (u64 *)(x & ADDR); if (s == 21) p = t; } if (!p) continue; do { u64 *q = &p[a >> 12 & 511]; if (*q & 1) pg_free(*q & ADDR), m->pages -= m->pages != 0; else if (*q) pager_drop(SLOT_OF(*q)); *q = 0; a += 4096; } while (a < e && a >> 12 & 511); } }
+static void pages_out(Mm *m, u64 a, u64 e) { while (a < e) { u64 *t = m->top, *p = 0; int s; for (s = 39; s > 12; s -= 9) { u64 x = t[a >> s & 511]; if (!x) { a = (a | ((1ull << s) - 1)) + 1; break; } t = (u64 *)(x & ADDR); if (s == 21) p = t; } if (!p) continue; do { u64 *q = &p[a >> 12 & 511]; if (*q & P_DEV) ; else if (*q & 1) pg_free(*q & ADDR), m->pages -= m->pages != 0; else if (*q) pager_drop(SLOT_OF(*q)); *q = 0; a += 4096; } while (a < e && a >> 12 & 511); } }
 int mm_unmap(Mm *m, u64 a, u64 e) { int i, n; i = at_or_after(m, a); if (i >= m->nv || m->v[i].s >= e) return 1; mm_quiet(m); if (!split(m, a) || !split(m, e)) return 0; i = at_or_after(m, a); for (n = i; n < m->nv && m->v[n].s < e; n++) node_put(m->v[n].node); if (n > i) { memmove(m->v + i, m->v + n, (m->nv - n) * sizeof *m->v); m->nv -= n - i; pages_out(m, a, e); } return 1; }
 u64 mm_room(Mm *m, u64 n) { u64 a = m->next; int i; for (;;) { if (a < n + 0x10000) return 0; i = at_or_after(m, a - n); if (i >= m->nv || m->v[i].s >= a) { m->next = a - n; return a - n; } a = m->v[i].s; } }      /* downwards, as Linux does */
 u64 mm_low(Mm *m, u64 n) { u64 a = 0x80000000ULL; int i; for (;;) { if (a < n + 0x10000) return 0; i = at_or_after(m, a - n); if (i >= m->nv || m->v[i].s >= a) return a - n; a = m->v[i].s; } }      /* below 2 GB, for 32-bit code (MAP_32BIT) */
@@ -115,13 +115,13 @@ u64 mm_map(Mm *m, u64 a, u64 n, int prot, int flags, Node *f, u64 off) {
 #define SOFT_RO 0x200ULL                                                     /* could be written, but somebody else uses this page too: a copy first */
 int mm_protect(Mm *m, u64 a, u64 e, int prot) {
     u64 p; int i; mm_quiet(m); if (!split(m, a) || !split(m, e)) return 0; for (p = a, i = at_or_after(m, a); p < e; i++) { if (i >= m->nv || m->v[i].s > p) return 0; m->v[i].prot = prot; p = m->v[i].e; }
-    for (p = a; p < e; p += 4096) { u64 *t = mm_pte(m, p, 0); if (!t) { p |= 0x1FF000; continue; } if (!(*t & 1)) continue; if (!prot) { *t = (*t & ~5ULL) | 1; continue; } { Vma *v = mm_at(m, p); u64 x = *t & ADDR; int sh = v->flags & 1; *t = x | 5 | (*t & 0x60) | (prot & PX ? 0 : NX) | (prot & PW ? (sh || pg_refs(x) == 1 ? 2 : SOFT_RO) : 0); } } return 1;
+    for (p = a; p < e; p += 4096) { u64 *t = mm_pte(m, p, 0); if (!t) { p |= 0x1FF000; continue; } if (!(*t & 1)) continue; if (!prot) { *t = (*t & ~5ULL) | 1; continue; } if (*t & P_DEV) { *t = (*t & ~(2 | NX)) | 5 | (prot & PX ? 0 : NX) | (prot & PW && !(*t & SOFT_RO) ? 2 : 0); continue; } { Vma *v = mm_at(m, p); u64 x = *t & ADDR; int sh = v->flags & 1; *t = x | 5 | (*t & 0x60) | (prot & PX ? 0 : NX) | (prot & PW ? (sh || pg_refs(x) == 1 ? 2 : SOFT_RO) : 0); } } return 1;
 }
 /* the program touched a that way. 0: it may not (or there is no memory left) */
 int mm_fault(Mm *m, u64 a, int write, int exec) {
     Vma *v; u64 *t, p, x; if (a >= UTOP) return 0; pager_need(); v = mm_at(m, a);
     if (!v) { int i = at_or_after(m, a); if (i < m->nv && m->v[i].flags & 2 && m->v[i].s - (a & ~4095ULL) <= 8 << 20 && m->v[i].e - a < 64 << 20 && (!i || m->v[i - 1].e <= (a & ~4095ULL))) { m->v[i].s = a & ~4095ULL; v = &m->v[i]; } else return 0; }
-    if (!v->prot || (write && !(v->prot & PW)) || (exec && !(v->prot & PX))) return 0; a &= ~4095ULL; if (!(t = mm_pte(m, a, 1))) return 0; x = 5 | (v->prot & PX ? 0 : NX); if (IS_SWAPPED(*t)) return pager_in(m, v, a, t);
+    if (!v->prot || (write && !(v->prot & PW)) || (exec && !(v->prot & PX))) return 0; a &= ~4095ULL; if (!(t = mm_pte(m, a, 1))) return 0; x = 5 | (v->prot & PX ? 0 : NX); if (v->node && v->node->kind == N_DEV) return (*t & 5) == 5 && (!write || *t & 2); if (IS_SWAPPED(*t)) return pager_in(m, v, a, t);
     if (*t & 1) { p = *t & ADDR; if (write && !(*t & 2)) { if (!(v->flags & 1) && pg_refs(p) > 1) { u64 q = pg_new(0); if (!q) return 0; mm_quiet(m); memcpy((void *)q, (void *)p, 4096); pg_free(p); p = q; } x |= 2; } else x |= *t & (2 | SOFT_RO); *t = p | x | (*t & 0x40) | 0x20; return 1; }
     if (v->node) { if (!(p = node_page(v->node, (v->off + a - v->s) >> 12, v->flags & 1))) return 0;      /* the page of the file itself; who writes to a private one gets a copy */
         if (v->flags & 1) { pg_ref(p); if (v->prot & PW) v->node->dirty = v->node->mapped = 1, x |= 2;
@@ -132,19 +132,21 @@ int mm_fault(Mm *m, u64 a, int write, int exec) {
 }
 Mm *mm_copy(Mm *m) {                                                          /* for fork: both use the same pages until one of them writes */
     Mm *n; int i; u64 a; pager_need(); if (!(n = mm_new())) return 0; mm_quiet(m); n->brk0 = m->brk0; n->brk = m->brk; n->next = m->next; if (!(n->v = malloc((m->nv + 64) * sizeof(Vma)))) { mm_free(n); return 0; } n->cap = m->nv + 64; n->nv = m->nv; memcpy(n->v, m->v, m->nv * sizeof(Vma)); for (i = 0; i < n->nv; i++) if (n->v[i].node) n->v[i].node->refs++;
-    for (i = 0; i < m->nv; i++) for (a = m->v[i].s; a < m->v[i].e; a += 4096) { u64 *t = mm_pte(m, a, 0), *u; if (!t) { a |= 0x1FF000; continue; } if (IS_SWAPPED(*t)) { if (!(u = mm_pte(n, a, 1))) { mm_free(n); return 0; } pager_share(SLOT_OF(*t)); *u = *t; continue; } if (!(*t & 1)) continue; if (!(m->v[i].flags & 1) && *t & 2) *t = (*t & ~2ULL) | SOFT_RO; if (!(u = mm_pte(n, a, 1))) { mm_free(n); return 0; } pg_ref(*t & ADDR); *u = *t; }
+    for (i = 0; i < m->nv; i++) if (!m->v[i].node || m->v[i].node->kind != N_DEV) for (a = m->v[i].s; a < m->v[i].e; a += 4096) { u64 *t = mm_pte(m, a, 0), *u; if (!t) { a |= 0x1FF000; continue; } if (IS_SWAPPED(*t)) { if (!(u = mm_pte(n, a, 1))) { mm_free(n); return 0; } pager_share(SLOT_OF(*t)); *u = *t; continue; } if (!(*t & 1)) continue; if (!(m->v[i].flags & 1) && *t & 2) *t = (*t & ~2ULL) | SOFT_RO; if (!(u = mm_pte(n, a, 1))) { mm_free(n); return 0; } pg_ref(*t & ADDR); *u = *t; }
     n->pages = m->pages; return n;
 }
 /* from the program's memory (out: into it). Pages are brought in as if it had touched them itself */
 int ucopy(Mm *m, void *own, u64 a, u64 n, int out) {
     u8 *o = own; if (a + n < a || a + n > UTOP) return 0; while (n) { u64 *t = mm_pte(m, a, 0), k = 4096 - (a & 4095); u8 *p; if (k > n) k = n; if (!t || (*t & 5) != 5 || (out && !(*t & 2))) { if (!mm_fault(m, a, out, 0)) return 0; t = mm_pte(m, a, 0); if (!t || (*t & 5) != 5) return 0; }
-        p = (u8 *)(*t & ADDR) + (a & 4095); *t |= out ? 0x60 : 0x20; if (out) memcpy(p, o, k); else memcpy(o, p, k); o += k; a += k; n -= k; } return 1;
+        if (*t & P_IO) return 0; p = (u8 *)(*t & ADDR) + (a & 4095); *t |= out ? 0x60 : 0x20; if (out) memcpy(p, o, k); else memcpy(o, p, k); o += k; a += k; n -= k; } return 1;
 }
 int uget(Mm *m, void *own, u64 a, u64 n) { return ucopy(m, own, a, n, 0); }
 int uput(Mm *m, u64 a, const void *own, u64 n) { return ucopy(m, (void *)own, a, n, 1); }
 int ustr(Mm *m, char *own, u64 a, int cap) { int i, k; for (i = 0; i < cap; ) { k = 4096 - (int)(a & 4095); if (k > cap - i) k = cap - i; if (!uget(m, own + i, a, k)) return -14; for (; k; k--, i++, a++) if (!own[i]) return i; } return -36; }      /* EFAULT, ENAMETOOLONG */
 
 /* ---- the lock ---- */
+/* may a program's page collect its writes (the entry 5 of this core's table of kinds, wc.c)? */
+int box_wc(void) { return (rdmsr_(0x277) >> 40 & 255) == 1; }
 static void gate(u8 *idt, int n, u64 to, u32 sel, int ist, int dpl) { u64 *g = (u64 *)(idt + n * 16); g[0] = (to & 0xffff) | (u64)sel << 16 | (u64)ist << 32 | (u64)(0x8E | dpl << 5) << 40 | (to >> 16 & 0xffff) << 48; g[1] = to >> 32; }
 int box_on(void) {
     int id = thread_id(), i; Lock *l = &locks[id]; u8 *p; u32 c[4]; u64 *g; struct { u16 lim; u16 b[4]; } r, idt; if (!id || l->on) return 0;

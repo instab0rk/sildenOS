@@ -755,6 +755,8 @@ class Notes {
 // USB drives and SD cards. Each is a folder in /usb.
 class Drives {
   foreign static list                                // [[name, size, free (-1: not known), "FAT" or "exFAT", true when it can only be read], ...]
+  foreign static all                                 // with their room, the PC's own first: [[name, folder, size, free (-1: not known), file system, true when it can only be read, "home", "system", "in" (the PC) or "usb"], ...]
+  foreign static logs                                // [what logs take, what they may take], or null: not counted yet
   foreign static eject(name)                         // before it is pulled out: null, or what is wrong
 }
 

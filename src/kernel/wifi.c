@@ -1074,10 +1074,11 @@ Nic *wifi_nic(void) {
 }
 /* Starting the card, joining and listening take seconds, most of it waiting: that is done by a fiber (fiber.c), so keys, the screen and Firefox go
  * on. While it is at work (job), nobody else gives the card orders. */
-enum { J_START = 1, J_AGAIN, J_LOOK }; static int job, fails;
+enum { J_START = 1, J_AGAIN, J_LOOK, J_LATE }; static int job, fails, late_;
 static void work(void *a) {
     if (job == J_START) { int ok = start(0) && join_saved(0); if (!ok) fails = 1; next_try = ticks_ms() + (ok ? 20000 : 2000); }      /* the first time is often just too early */
     else if (job == J_AGAIN) { if (join_saved(1)) backoff = 30000; else { if (fails++ > 1 && (backoff *= 2) > 60000) backoff = 60000; } next_try = ticks_ms() + backoff; }
+    else if (job == J_LATE) { int ok = start(1); wlog("the card was started once more, number %d: %s\n", late_, ok ? "it is there" : W.why); if (ok) printf(T_OK "Wi-Fi: the card is there now." T_TEXT "\n"), join_saved(1); log_save(); next_try = ticks_ms() + (ok ? 5000 : late_ < 4 ? 10000u << late_ : 120000); }
     else do_scan(3000, 0, 0);
     job = 0;
 }
@@ -1099,7 +1100,8 @@ void wifi_tick(void) {
         begin(J_START);
         return;
     }
-    if (!W.up) return;
+    /* a card that did not start is not given up: asked a while later it does (seen on the Gigabyte B650E EAGLE WIFI6E, where the graphics card was being started at the same time) */
+    if (!W.up) { if (pci && S.have && S.auto_on && late_ < 10 && t > (next_try > 15000 ? next_try : 15000)) late_++, begin(J_LATE); return; }
     rx_poll(); ba_tick();
     if (eapol_len && W.state == 3) { static u8 e[600]; int l = eapol_len, r; memcpy(e, eapol_pend, l); eapol_len = 0; r = eapol_rx(e, l); if (r) install_keys(r); }
     if (W.state == 3 && W.bl_at && !W.lost) {                       /* beacons lost? ask the access point before giving up */
@@ -1121,6 +1123,8 @@ void wifi_tick(void) {
     if (W.state == 0 && S.have && S.auto_on && t > next_try) begin(J_AGAIN);      /* try again: 30 s, later every minute */
 }
 
+/* the card is on its way, or will be in a moment: nothing else that is large should start meanwhile (nv_auto) */
+int wifi_starting(void) { if (sys.safemode || sys.installer || started) return 0; return job == J_START || (!tried && ticks_ms() < 5000); }
 int wifi_begun(void) { return tried || started || ticks_ms() > 5000; }      /* the card is being started, or will not be */
 /* for the log: is there nothing more to wait for? Connected, not found twice, or no network to join */
 int wifi_settled(void) {
