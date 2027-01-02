@@ -24,7 +24,8 @@ typedef int Rect; enum { C_OK, C_BAD, C_GW }; static int tray_on; static void no
 #include "btview_part.h"
 int bt_state(void); const char *win_name(void) { return ""; } int thread_id(void) { return 0; } int win_open(const char *a, const char *b) { return 1; } void usb_ports(void) { } void bt_window(void) { } void bt_window_tick(void) { }
 int kbd_caps; int kbd_ready(void) { return 1; } void kbd_feed(int b) { keys_in++; } void mouse_input(int x, int y, int w, int b) { moves_in++; } static void drowse(int us);
-int btusb_open(char *s, int n, int *b) { *b = 0; s[0] = 0; return 1; } int btusb_listen(int o) { return 1; } int btusb_ready(void (*f)(int)) { return 1; } int btusb_lost(void) { return 0; } int btusb_deaf(void) { return R() % 2; } void btusb_poll(void) { } void fib_doing(const char *w) { } int fib_held(const char **w) { *w = ""; return 0; } void fib_yield(void) { } void btusb_name(char *o, int n) { snprintf(o, n, "paper"); } void btusb_close(void) { } char btusb_why[8];
+static int opened, wfirst; int wifi_first(void) { return wfirst; }
+int btusb_open(char *s, int n, int *b) { opened++; *b = 0; s[0] = 0; return 1; } int btusb_listen(int o) { return 1; } int btusb_ready(void (*f)(int)) { return 1; } int btusb_lost(void) { return 0; } int btusb_deaf(void) { return R() % 2; } void btusb_poll(void) { } void fib_doing(const char *w) { } int fib_held(const char **w) { *w = ""; return 0; } void fib_yield(void) { } void btusb_name(char *o, int n) { snprintf(o, n, "paper"); } void btusb_close(void) { } char btusb_why[8];
 int btusb_command(const u8 *p, int n); int btusb_data(const u8 *p, int n);
 static int vway; int btusb_voice(int wide, int again) { return vway = R() % 4 ? wide ? again ? 1 : 6 : 2 : 0; } void btusb_voice_off(void) { vway = 0; } int btusb_voiced(char *o, int n) { snprintf(o, n, "-"); return 0; } int btusb_voice_there(void) { return vway && R() % 50; } void btusb_ways(char *o, int n) { *o = 0; }
 static int heard_n; void mic_put(int from, const i16 *p, int n, int rate) { int i; volatile i16 x; for (i = 0; i < n; i++) x = p[i]; heard_n += n; } void msbc_reset(void) { } void msbc_pack(const i16 *p, u8 *o) { memset(o, 0xAD, 57); } int msbc_good(const u8 *p) { return p[0] == 0xAD; } int msbc_open(const u8 *p, i16 *o) { memset(o, 0, 240); return 1; }
@@ -88,7 +89,15 @@ static void calls(void) {
     memset(con, 0, sizeof con); memset(&hs, 0, sizeof hs); memset(&tk, 0, sizeof tk); memset(&hf, 0, sizeof hf); memset(&rf, 0, sizeof rf); vo_on = 0; job = 0;
 }
 static void drowse(int us) { now += 1 + us / 1000; if (!calm && budget-- > 0 && R() % 6 == 0) stray(); if (R() % 10 == 0) now += 300; }
-int main(int c, char **v) {
+/* an MT7902 takes the program for Wi-Fi only while Bluetooth does not run: who waits for whom */
+static int must(int ok, const char *what) { if (!ok) fprintf(stderr, "WRONG: %s\n", what); return !ok; }
+static int order(void) {
+    int bad = 0, n; up = 0; job = 0; adding = 0; next_try = 0; bt_tick(); stop_(); memset(bond, 0, sizeof bond); on_ = 1; chip_ = 1; up = 0; again_ = 0; next_try = 0; now = 5000;
+    n = opened; wfirst = 1; bt_boot(); bt_tick(); bad |= must(opened == n && !up, "Bluetooth goes first at the start"); bad |= must(bt_coming(), "nobody knows that it will come"); wfirst = 0; bt_tick(); bad |= must(opened == n + 1, "Bluetooth does not come after Wi-Fi"); now += 1000; n = opened; job = 0; up = 0; next_try = 0; bt_tick(); bad |= must(opened == n, "a chip that is not used is started again and again");
+    up = 1; job = 0; bt_rest(1); bad |= must(!up && on_ && !job, "it does not rest"); now += 1000; bt_tick(); bad |= must(opened == n && !up, "it comes back too early"); bt_rest(0); now += 1000; bt_tick(); bad |= must(opened == n + 1, "it does not come back, with nothing paired");
+    up = 0; job = 0; on_ = 0; n = opened; next_try = 0; bt_rest(1); bt_rest(0); now += 1000; bt_tick(); bad |= must(opened == n && !bt_coming(), "it is switched on by that"); on_ = 1; up = 0; return bad;
+}
+int main(int c, char **v) { if (order()) return 1;
     int seed = c > 1 ? atoi(v[1]) : 1, end = seed + (c > 2 ? atoi(v[2]) : 1000), i, reach = 0, ok = 0; freopen("/dev/null", "w", stdout);
     for (; seed < end; seed++) { rnd_ = seed * 7919; budget = 3000; memset(bond, 0, sizeof bond); memset(con, 0, sizeof con); memset(hid, 0, sizeof hid); up = job = adding = 0; pairing = 0; knocks = 0; on_ = 1; now += 10000; paired_ = 0; quit_ = 0;
         if (!start_()) continue; memset(&target, 0, sizeof target); for (i = 0; i < 6; i++) target.addr[i] = i + 0x40; target.le = R() % 3; target.kind = 1 + R() % 2; if (!target.le && R() % 3 == 0) target.kind = 4; strcpy(target.name, "Paper"); near_[0] = target; nnear = 1; adding = R() % 2; calm = seed % 2; ok += pair_(); calm = 0; adding = R() % 4 == 0; reach += paired_;

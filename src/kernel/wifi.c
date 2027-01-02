@@ -522,13 +522,13 @@ static int power_cycle(void) {
     for (i = 15; i > 0; i--) if (i != 2) pci->PciWrite(pci, 2, i * 4, 1, &c[i]); doze(10); return 1;
 }
 
-extern int bt_chip; enum { TURNS = 1 };                      /* An MT7902 that does not answer does not do so after five more resets either (tried in four starts). Left alone for two seconds and started from the beginning, it did each time: J_LATE. Others are asked twice */
+void bt_rest(int on); static int gentle; extern int bt_chip; enum { TURNS = 1 };                      /* An MT7902 that does not answer does not do so after five more resets either (tried in four starts). Left alone for two seconds and started from the beginning, it did each time: J_LATE. Others are asked twice */
 static int bring_up(void) {
     EFI_STATUS s; u64 attr = 0;
     memset(&W, 0, sizeof W); wln = 0; dbg_lines = 0;
     wlog("sildenOS %s Wi-Fi driver\n", OS_VERSION);
     if (!find_card()) { strcpy(W.why, "no MediaTek MT7921 or MT7902 Wi-Fi card found"); wlog("%s\n", W.why); return 0; }
-    wlog("card %s, 14c3:%04x at PCI %02x:%02x.%x\n", card_name(), pci_dev_id, (int)pci_bus, (int)pci_slot, (int)pci_fn);
+    wlog("card %s, 14c3:%04x at PCI %02x:%02x.%x\n", card_name(), pci_dev_id, (int)pci_bus, (int)pci_slot, (int)pci_fn); if (is7902() && !gentle) bt_rest(1);      /* bluetooth.c */
     pci->Attributes(pci, 4, 0, &attr);
     s = pci->Attributes(pci, 2, attr & 0x600, 0);
     wlog("PCI attributes supported %x, enable memory+bus master: %s\n", (unsigned)attr, EFI_ERR(s) ? "failed" : "ok");
@@ -1026,7 +1026,7 @@ static int start(int quiet) {
     if (W.up) return 1;
     cfg_load();
     snprintf(cfg_state, sizeof cfg_state, "trying"); cfg_save();
-    ok = bring_up();
+    ok = bring_up(); bt_rest(0);
     snprintf(cfg_state, sizeof cfg_state, "ok"); cfg_save();
     log_save();
     if (!ok) { halt_dma(); W.up = 0; if (!quiet) printf(T_BAD "Wi-Fi: %s" T_TEXT "\n", W.why); }
@@ -1078,11 +1078,12 @@ enum { J_START = 1, J_AGAIN, J_LOOK, J_LATE }; static int job, fails, late_;
 static void work(void *a) {
     if (job == J_START) { int ok = start(0) && join_saved(0); if (!ok) fails = 1; next_try = ticks_ms() + (ok ? 20000 : 2000); }      /* the first time is often just too early */
     else if (job == J_AGAIN) { if (join_saved(1)) backoff = 30000; else { if (fails++ > 1 && (backoff *= 2) > 60000) backoff = 60000; } next_try = ticks_ms() + backoff; }
-    else if (job == J_LATE) { int ok = start(1); wlog("the card was started once more, number %d: %s\n", late_, ok ? "it is there" : W.why); if (ok) printf(T_OK "Wi-Fi: the card is there now." T_TEXT "\n"), join_saved(1); log_save(); next_try = ticks_ms() + (ok ? 5000 : late_ < 4 ? 2000 : late_ < 7 ? 15000 : 120000); }
+    else if (job == J_LATE) { int ok; gentle = late_ > 3; ok = start(1); gentle = 0;      /* after three times Bluetooth is not the reason, and is left alone */
+        wlog("the card was started once more, number %d: %s\n", late_, ok ? "it is there" : W.why); if (ok) printf(T_OK "Wi-Fi: the card is there now." T_TEXT "\n"), join_saved(1); log_save(); next_try = ticks_ms() + (ok ? 5000 : late_ < 4 ? 2000 : late_ < 7 ? 15000 : 120000); }
     else do_scan(3000, 0, 0);
     job = 0;
 }
-static void died(void *a) { job = in_mcu = want_seq = W.scanning = 0; if (W.state < 3) W.state = 0; started = 1; next_try = ticks_ms() + 60000; }      /* it crashed, or was stopped with Ctrl+C */
+static void died(void *a) { gentle = 0; bt_rest(0); job = in_mcu = want_seq = W.scanning = 0; if (W.state < 3) W.state = 0; started = 1; next_try = ticks_ms() + 60000; }      /* it crashed, or was stopped with Ctrl+C */
 static void begin(int j) { Fib *f; job = j; f = fib_go(work, 0); if (f) fib_dead(f, died); else work(0); }
 /* from reboot(): the PC goes off as it should, in the middle of a start of the card. That is no reason to leave the card alone next time */
 void wifi_note(void) { if (!strcmp(cfg_state, "trying")) { snprintf(cfg_state, sizeof cfg_state, "ok"); cfg_save(); } }
@@ -1125,6 +1126,8 @@ void wifi_tick(void) {
 
 /* the card is on its way, or will be in a moment: nothing else that is large should start meanwhile (nv_auto) */
 int wifi_starting(void) { if (sys.safemode || sys.installer || started) return 0; return job == J_START || (!tried && ticks_ms() < 5000); }
+/* for bluetooth.c: an MT7902 is being started, or will be in a moment, and Bluetooth has to wait for that */
+int wifi_first(void) { static int seen = -1; if (!wifi_starting()) return 0; if (seen < 0) seen = find_card() && is7902(); return seen; }
 int wifi_begun(void) { return tried || started || ticks_ms() > 5000; }      /* the card is being started, or will not be */
 /* for the log: is there nothing more to wait for? Connected, not found twice, or no network to join */
 int wifi_settled(void) {
