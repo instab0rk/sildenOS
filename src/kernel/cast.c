@@ -9,6 +9,7 @@
 enum { OFF, ASKED, NO, ON }; static volatile int st, want; enum { ASK = 1, STOP = 2 }; static int screen_, opened_; static u64 asked_at, cap; static u32 *mem; static volatile int maps;      /* maps: how many programs have it; changed only with the layer's lock */
 void *share_g; u32 *share_px; int share_w, share_h; u32 *share_seq;                       /* for share_tap(): the screen that is copied, and where to */
 void *share_disp(int i, int *w, int *h); int web_on_(int k), win_open(const char *name, const char *arg); const char *win_name(void); extern int tray_on, locked;
+extern u32 late_n, late_most; extern u64 late_sum; int share_due(void);      /* lxsock.c, screen.c */
 int share_state(void) { return st; } int share_screen(void) { return screen_; }
 
 /* ---- for the programs of Discord, on any thread (lx.c) ---- */
@@ -19,13 +20,13 @@ int share_fill(Mm *m, u64 a, Node *n) { u64 k, *t; mm_quiet(m); for (k = 0; k < 
 int share_unmap(Node *n) { if (!n->path || strcmp(n->path, "/dev/share")) return 0; maps--; free(n->path); free(n); return 1; }
 
 /* ---- the main core ---- */
-static void end_(const char *why) { int was = st; share_px = 0; share_g = 0; st = OFF; if (mem) { mem[4] = 0; mem[1]++; if (was == ON) memset((u8 *)mem + 4096, 0, (u64)share_w * share_h * 4); } if (was == ON) klog("share: ended, %s\n", why), set_status(C_TEXT, "Discord does not see the screen any more"), redraw(); }
+static void end_(const char *why) { int was = st; share_px = 0; share_g = 0; st = OFF; if (mem) { mem[4] = 0; mem[1]++; if (was == ON) memset((u8 *)mem + 4096, 0, (u64)share_w * share_h * 4); } if (was == ON) klog("share: ended, %s. %u changes; what Discord sent waited %u us for the main core, at most %u\n", why, mem[1], late_n ? (u32)(late_sum / late_n) : 0, late_most), set_status(C_TEXT, "Discord does not see the screen any more"), redraw(); }
 static int begin_(int i) {
     int w, h; void *g = share_disp(i, &w, &h); u64 n; if (!g || w < 16 || h < 16) return 0; n = 4096 + (u64)w * h * 4; if (n > cap) { if (mem && !maps) page_free(mem, cap); cap = 0; if (!(mem = page_alloc(n))) return 0; cap = n; }      /* an old one that a program still has stays */
-    memset(mem, 0, n); mem[0] = 0x31524853; mem[2] = w; mem[3] = h; mem[4] = 1; screen_ = i; share_w = w; share_h = h; share_seq = mem + 1; share_g = g; share_px = mem + 1024; __asm__("mfence"); st = ON; if (tray_on && !strcmp(win_name(), "share")) tray_on = 0; klog("share: Discord sees screen %d, %dx%d\n", i + 1, w, h); invalidate(); redraw(); return 1;
+    memset(mem, 0, n); mem[0] = 0x31524853; mem[2] = w; mem[3] = h; mem[4] = 1; screen_ = i; share_w = w; share_h = h; share_seq = mem + 1; share_g = g; share_px = mem + 1024; late_n = late_most = 0; late_sum = 0; __asm__("mfence"); st = ON; if (tray_on && !strcmp(win_name(), "share")) tray_on = 0; klog("share: Discord sees screen %d, %dx%d\n", i + 1, w, h); invalidate(); redraw(); return 1;
 }
 void share_tick(void) {
-    int w, h, q = want; if (q) want = 0; if (q == STOP) end_("Discord has stopped"); if (q == ASK) { if (share_px) { share_px = 0; share_g = 0; mem[4] = 0; } st = ASKED; asked_at = ticks_ms(); opened_ = !locked && win_open("share", ""); if (!opened_) st = NO; else redraw(); }
+    int w, h, q = want; static u64 said; if (q) want = 0; if (share_due()) redraw(); if (st != ON) said = ticks_ms(); else if (ticks_ms() - said > 10000) said = ticks_ms(), klog("share: %u changes; packets waited %u us, at most %u\n", mem[1], late_n ? (u32)(late_sum / late_n) : 0, late_most), late_n = late_most = 0, late_sum = 0; if (q == STOP) end_("Discord has stopped"); if (q == ASK) { if (share_px) { share_px = 0; share_g = 0; mem[4] = 0; } st = ASKED; asked_at = ticks_ms(); opened_ = !locked && win_open("share", ""); if (!opened_) st = NO; else redraw(); }
     if (st == ASKED && !q && (!tray_on || strcmp(win_name(), "share") || ticks_ms() - asked_at > 120000)) st = NO, klog("share: no screen was chosen\n");
     if (st == ON && (share_disp(screen_, &w, &h) != share_g || w != share_w || h != share_h)) end_("the screen has changed"); if (st != OFF && !web_on_(2)) end_("Discord is closed");
 }

@@ -14,7 +14,7 @@ typedef struct { Msg *first, *last; int n, readers, writers, msgs, ends; u32 mov
 enum { S_NEW, S_BOUND, S_LISTEN, S_ON, S_GOES, S_FAILED };
 /* the rings of an internet socket. w: written so far, r: read; each is changed by one side only */
 enum { NRX = 1 << 18, NTX = 1 << 17, NNET = 256 }; enum { W_NOTHING, W_OPEN, W_CLOSE }; enum { N_NEW, N_GOES, N_ON, N_ERR, N_GONE };
-typedef struct Net_ { volatile int want, st, err, eof, shut; u32 ip; int port, lport, udp, call; u8 *rx, *tx; volatile u32 rw, rr, tw, tr; Tcp *t; u64 at; } Net_;
+typedef struct Net_ { volatile int want, st, err, eof, shut; u32 ip; int port, lport, udp, call; u8 *rx, *tx; volatile u64 first; volatile u32 rw, rr, tw, tr; Tcp *t; u64 at; } Net_;
 typedef struct Sock { int dom, type, st, err, passcred, nowait_err; Chan *in, *out; u64 no; char name[108], peer[108]; struct Sock *next; File *wait[64]; int nwait; Net_ *net; u32 ip, lip; int port, lport, loc, pid, peerpid; u64 rto; int shut_r; u32 fip; int fport; } Sock;      /* loc: inside this PC. lip, lport: its own address. fip, fport: where the last datagram came from. pid: whose it is */
 #define SK(f) ((Sock *)(f)->x)
 static Sock *named; static Net_ *volatile nets[NNET]; static int nport;
@@ -63,7 +63,7 @@ static i64 later(File *f, int fl) { return f->flags & 0x800 || fl & M_DONTWAIT ?
 static i64 broken_(int fl) { if (!(fl & M_NOSIGNAL)) sig_to(cur, 13); return -EPIPE; }
 /* in the rings before every datagram: its length, and the port and address of the other side */
 typedef struct { u16 n, port; u32 ip; } Dgram;
-static i64 udp_put(Sock *s, u32 ip, int port) { u8 b[1500]; Net_ *n; Dgram h; if (!s->net) { if (!(s->net = net_new(ip, port, 1))) return -ENOMEM; if (s->lport) s->net->lport = s->lport; } n = s->net; if (vv.all > 1472) return -EMSGSIZE; if (n->tw - n->tr > NTX - 1600) return -EAGAIN; h.n = (u16)vv.all; h.port = (u16)port; h.ip = ip; memcpy(b, &h, 8); if (!vec_move(0, b + 8, vv.all, 0)) return -EFAULT; ring_in(n->tx, NTX, &n->tw, n->tr, b, h.n + 8); lx_work++; return (i64)vv.all; }
+static i64 udp_put(Sock *s, u32 ip, int port) { u8 b[1500]; Net_ *n; Dgram h; if (!s->net) { if (!(s->net = net_new(ip, port, 1))) return -ENOMEM; if (s->lport) s->net->lport = s->lport; } n = s->net; if (vv.all > 1472) return -EMSGSIZE; if (n->tw - n->tr > NTX - 1600) return -EAGAIN; h.n = (u16)vv.all; h.port = (u16)port; h.ip = ip; if (n->tw == n->tr) n->first = now_ns(); memcpy(b, &h, 8); if (!vec_move(0, b + 8, vv.all, 0)) return -EFAULT; ring_in(n->tx, NTX, &n->tw, n->tr, b, h.n + 8); lx_work++; return (i64)vv.all; }
 /* ---- netlink: which addresses this PC has (getifaddrs of glibc, and Chromium, which also wants to be told when that changes) ----
  * Only for looking, and not for Firefox, which has always lived without it and would look into much more */
 static u8 nl_[1024]; static int nl_n; static void nl_attr(int type, const void *d, int n) { *(u16 *)(nl_ + nl_n) = (u16)(4 + n); *(u16 *)(nl_ + nl_n + 2) = (u16)type; memcpy(nl_ + nl_n + 4, d, n); nl_n += (4 + n + 3) & ~3; }
@@ -231,11 +231,16 @@ int udp_to(u32 ip, int sp, int dp, const void *d, int n);
 int lxnet_udp(u32 src, int sp, int port, const u8 *p, int len) { int i; for (i = 0; i < NNET; i++) { Net_ *n = nets[i]; if (n && n->udp && n->want == W_OPEN && n->lport == port) { Dgram h; u8 b[1510]; if (len > 1500 || NRX - (n->rw - n->rr) < (u32)len + 8) return 1; h.n = (u16)len; h.port = (u16)sp; h.ip = src; memcpy(b, &h, 8); memcpy(b + 8, p, len); ring_in(n->rx, NRX, &n->rw, n->rr, b, len + 8); lx_wake(); return 1; } } return 0; }
 int lxnet_open(void) { int i, n = 0; for (i = 0; i < NNET; i++) n += nets[i] != 0; return n; }
 u64 lxnet_in, lxnet_out; static u64 moved_at; void lxnet_moved(void) { moved_at = ticks_ms(); } int lxnet_busy(void) { return moved_at && ticks_ms() - moved_at < 300; }      /* pages are coming: the main core looks after the network every millisecond */
+/* Datagrams. A call measures by how evenly they arrive how much the line can carry, and sends less when they come in clumps. So they also go out between the rows while a large picture is drawn (flush_one in screen.c): a game keeps the
+ * main core busy for many milliseconds, a hundred times a second. late_: how long the first of each clump has waited, in microseconds, for cast.c to tell */
+static int in_pump; u32 late_n, late_most; u64 late_sum; int net_inside(void);
+static void udp_out(Net_ *n) { static u8 b[1600]; if (n->tw != n->tr && n->first) { u64 w = (now_ns() - n->first) / 1000; late_n++; late_sum += w; if (w > late_most) late_most = (u32)w; } while (n->tw != n->tr) { Dgram h; moved_at = ticks_ms(); ring_out(n->tx, NTX, n->tw, &n->tr, (u8 *)&h, 8); if (h.n > sizeof b) { n->tr = n->tw; break; } ring_out(n->tx, NTX, n->tw, &n->tr, b, h.n); if (h.port == 53) udp_ask(n->lport, b, h.n); else if (fw_talk(h.ip, h.port, n->lport)) udp_to(h.ip, n->lport, h.port, b, h.n); } }
+void lxnet_burst(void) { static u64 last; u64 t; int i; if (in_pump || thread_id() || net_inside() || (t = now_ns()) - last < 300000) return; last = t; in_pump = 1; for (i = 0; i < NNET; i++) if (nets[i] && nets[i]->udp && nets[i]->want == W_OPEN && nets[i]->tw != nets[i]->tr) udp_out(nets[i]); in_pump = 0; }
 void lxnet_pump(void) {
-    static u8 b[16384]; static int in; int i, k, woke = 0; if (in) return; in = 1;
+    static u8 b[16384]; int i, k, woke = 0; if (in_pump) return; in_pump = 1;
     for (i = 0; i < NNET; i++) {
         Net_ *n = nets[i]; int st; if (!n) continue; if (n->want == W_CLOSE) { if (n->t && tcp_state(n->t) == 2 && (n->tw != n->tr || !tcp_idle(n->t)) && ticks_ms() - (n->at ? n->at : (n->at = ticks_ms())) < 5000) ; else { if (n->t) tcp_close(n->t); nets[i] = 0; free(n->rx); free(n->tx); free(n); continue; } }
-        if (n->udp) { while (n->tw != n->tr) { Dgram h; moved_at = ticks_ms(); ring_out(n->tx, NTX, n->tw, &n->tr, (u8 *)&h, 8); ring_out(n->tx, NTX, n->tw, &n->tr, b, h.n); if (h.port == 53) udp_ask(n->lport, b, h.n); else if (fw_talk(h.ip, h.port, n->lport)) udp_to(h.ip, n->lport, h.port, b, h.n); } continue; }
+        if (n->udp) { udp_out(n); continue; }
         if (!n->t) { char why[100]; moved_at = ticks_ms(); if (n->st != N_NEW) continue; if (net.state != 2 || !((n->call && fw_call(n->ip, n->port)) || fw_ask(6, n->ip, n->port, why, sizeof why)) || !(n->t = tcp_begin(n->ip, n->port))) { n->err = net.state != 2 ? ENETUNREACH : EACCES; n->st = N_ERR; woke = 1; continue; } n->st = N_GOES; n->at = 0; }
         st = tcp_state(n->t); if (n->st == N_GOES && st != 1) { n->st = st == 2 ? N_ON : N_ERR; if (st != 2) n->err = st < 0 ? ECONNREFUSED : ETIMEDOUT; woke = 1; }
         if (n->st == N_ON || n->want == W_CLOSE) {
@@ -243,5 +248,5 @@ void lxnet_pump(void) {
             while ((k = NRX - (int)(n->rw - n->rr)) > 0 && (k = tcp_pull(n->t, b, k < (int)sizeof b ? k : (int)sizeof b)) > 0) ring_in(n->rx, NRX, &n->rw, n->rr, b, k), lxnet_in += k, woke = 1;
             if (!n->eof && tcp_ended(n->t)) n->eof = 1, woke = 1; if (n->st == N_ON && st != 2 && tcp_ended(n->t)) { if (st < 0) n->err = ECONNRESET; n->st = N_GONE; woke = 1; } }
     }
-    if (woke) moved_at = ticks_ms(), lx_wake(); in = 0;
+    if (woke) moved_at = ticks_ms(), lx_wake(); in_pump = 0;
 }
