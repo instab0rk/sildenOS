@@ -16,7 +16,7 @@ t = out(v, 'linux test', 'came back', 120); good(t, 2); print(t); v.shot('linux'
 time.sleep(1); t = out(v, 'cores test', 'all threads', 200); v.wait('$ '); time.sleep(3); t = clean(v.text()); t = t[t.rindex('The same calc'):]; assert 'WRONG' not in t and t.count('times as fast') == 2, t; ok('all threads belong to sildenOS again')
 for i in range(20 if 'long' in sys.argv else 2): t = out(v, 'linux test all', 'core 1 ', 120); good(t, 2); time.sleep(.5)
 ok('again and again, with everything that Linux writes')
-m = len(v.text()); v.run('linux test all'); v.wait('Hello', 60); time.sleep(3); v.key('ctrl', 'c'); v.wait('stopped with Ctrl', 10); v.wait('$ '); ok('Ctrl+C')
+m = len(v.text()); v.run('linux test all'); v.wait('Hello', 60); time.sleep(.5); v.key('ctrl', 'c'); v.wait('stopped with Ctrl', 10); v.wait('$ '); ok('Ctrl+C')
 t = out(v, 'linux test cores=1', 'core 0 ', 120); good(t, 1); ok('one core'); time.sleep(1)
 t = out(v, 'linux test cores=3', 'core 2 ', 200); good(t, 3); ok('three cores'); time.sleep(1)
 t = out(v, 'linux test mb=4000', 'came back', 120); good(t, 2); ok('a limit above what the PC has: it only takes what it needs')

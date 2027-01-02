@@ -4,7 +4,7 @@ import re, sys
 from PIL import Image
 from vm import *
 def ok(s): print('  ok  ', s, flush=True)
-subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); v = VM('usb', '--full', '--kbd', 'ps2'); v.wait('READY', 120); v.wait('$ '); time.sleep(3); v.run('keymap us', '$ '); time.sleep(1)
+subprocess.run([str(ROOT/'run.sh'), 'reset'], stdout=subprocess.DEVNULL); v = VM('usb', '--full', '--kbd', 'ps2'); v.wait('READY', 120); v.wait('$ '); time.sleep(3); v.run('keymap us', '$ '); v.run('clear', '$ '); time.sleep(1)
 def ev(*e): v.cmd('input-send-event', events=list(e))
 def rel(dx, dy):
     while dx or dy: a = max(-6, min(6, dx)); b = max(-6, min(6, dy)); ev(*[{'type': 'rel', 'data': {'axis': x, 'value': n}} for x, n in (('x', a), ('y', b))]); dx -= a; dy -= b; time.sleep(.02)

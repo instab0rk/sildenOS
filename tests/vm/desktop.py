@@ -24,7 +24,7 @@ v.key('meta_l', 'up'); assert where() == '/system'; v.key('meta_l', 'left'); v.k
 assert where() == '/src/kernel'
 ok('Start+arrows go from one to the next; a half-typed line is still there'); 
 v.key('meta_l', 'up'); assert where() == '/home'; ok('every terminal keeps its folder')
-v.key('f2'); time.sleep(.4); assert (n := frames('de_5')) == 5, n; v.key('meta_l', 'd'); time.sleep(.3); assert where() == '/home'; ok('a program is a tile among them; Start+D leads back from it')
+v.key('f2'); time.sleep(.4); v.key('h'); time.sleep(.4); assert (n := frames('de_5')) == 5, n; v.key('meta_l', 'd'); time.sleep(.3); assert where() == '/home'; ok('a program is a tile among them; Start+D leads back from it')
 v.key('f2'); time.sleep(.4); v.key('meta_l', 'ret'); time.sleep(.4); assert frames('de_r') == 6; assert where() == '/home'; v.key('meta_l', 'q'); time.sleep(.4); ok('Start+Enter there opens one more too')
 v.key('f2'); time.sleep(.4); v.key('meta_l', 'q'); time.sleep(.4); assert frames('de_q') == 4; ok('Start+Q there closes it, and no terminal')
 v.key('meta_l', 'b'); time.sleep(1.5); v.shot('de_web'); v.key('meta_l', 'd'); time.sleep(.3); assert where() == '/home'; ok('Start+B: the browser, Start+D back'); v.key('f5'); time.sleep(.4); v.key('meta_l', 'q'); time.sleep(.4)

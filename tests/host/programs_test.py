@@ -290,4 +290,48 @@ w.key(K.new("down", ""))
 w.key(K.new("enter", ""))
 T.see("None only closes", Did.take == "closed")
 ''')
+good &= go('LIGHTS', '''
+class Lights {
+  static state { [__s || 0, "IT5711-GIGABYTE"] }
+  static state=(v) { __s = v }
+  static zones { [["ARGB 1", "static", "ff0000", 5, 100, 43, 1, [8, 8, 27]], ["ARGB 2", "wave", "0040ff", 5, 50, 30, 2, []], ["ARGB 3", "static", "123456", 5, 100, 0, 0, []], ["LED strip", "off", "ff0000", 5, 100, -1, 0, []]] }
+  static theme { false }
+  static walk { [1, 30] }
+}
+class Windows {
+  static add(n, w, t) { __w = w }
+  static it { __w }
+}
+''' + cls('Window') + live('lights.wren')[live('lights.wren').index('class LightsWindow'):], r'''
+Grid.new_(160, 40)
+var w = Windows.it
+var key = Fn.new {|n, c| w.key(K.new(n, c)) }
+var draw = Fn.new { w.draw(Rect.new(0, 0, 160, 40)) }
+w.open("")
+draw.call()
+T.see("what each has, and who says how many", Grid.all.contains("43 LEDs, found: 8 + 8 + 27") && Grid.all.contains("30 LEDs, measured") && Grid.all.contains("LEDs: not known yet") && Grid.all.contains("one colour for all of it") && Grid.all.contains("123456"))
+T.see("opening it changes nothing", Did.take == "")
+key.call("right", "")
+T.see("an effect for all", Did.take == "lights all pulse")
+key.call("down", "")
+key.call("down", "")
+key.call("", "c")
+T.see("the next colour for one of them", Did.take == "lights 2 wave 8000ff")
+key.call("", "-")
+T.see("darker", Did.take == "lights 2 bright 40")
+key.call("", "a")
+key.call("", "m")
+T.see("asking and measuring", Did.take == "lights scan; lights walk 2")
+Lights.state = 2
+draw.call()
+T.see("the window for measuring", Grid.all.contains("HOW MANY LEDS?") && Grid.all.contains("LED 30"))
+key.call("pagedown", "")
+key.call("right", "")
+key.call("enter", "")
+key.call("escape", "")
+T.see("  moves, and ends", Did.take == "lights walk 2 20; lights walk 2 31; lights walk ok; lights walk off")
+Lights.state = -1
+draw.call()
+T.see("no chip: it says so", Grid.all.contains("No lights"))
+''')
 print('ALL PASSED' if good else 'FAILED'); raise SystemExit(not good)
