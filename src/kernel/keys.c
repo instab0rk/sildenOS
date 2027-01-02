@@ -5,7 +5,7 @@
 static const struct { const char *name, *keys, *what; int scope; } acts[] = {
     { "search", "Start+Space", "the search window" }, { "shortcuts", "Start+H", "all the keys" }, { "terminal", "Start+Enter", "one more terminal" }, { "close", "Start+Q", "closes the window" },
     { "desktop", "Start+D", "back to the terminals" }, { "browser", "Start+B", "Firefox or sildenWEB" }, { "quick", "Start+A", "quick settings" }, { "calendar", "Start+C", "the calendar" },
-    { "bluetooth", "Start+K", "the Bluetooth window" }, { "power", "Start+P", "lock, sleep, restart, power off" }, { "lock", "Start+L", "locks the PC" },
+    { "bluetooth", "Start+K", "the Bluetooth window" }, { "sildscope", "Ctrl+Shift+Esc", "SILDSCOPE in the middle of the screen, and away again" }, { "power", "Start+P", "lock, sleep, restart, power off" }, { "lock", "Start+L", "locks the PC" },
     { "next workspace", "Start+Ctrl+Alt+Right, Ctrl+PgDn", "the next workspace" }, { "previous workspace", "Start+Ctrl+Alt+Left, Ctrl+PgUp", "the workspace before" },
     { "left window", "Start+Left", "the window to the left gets the keys" }, { "right window", "Start+Right", "the window to the right" }, { "upper window", "Start+Up", "the window above" }, { "lower window", "Start+Down", "the window below" },
     { "float", "Start+V", "lets the window float above the others, or puts it back among them" }, { "move left", "Start+Shift+Left", "takes the window to the left" }, { "move right", "Start+Shift+Right", "takes it to the right" }, { "move up", "Start+Shift+Up", "takes it up" }, { "move down", "Start+Shift+Down", "takes it down" }, { "whole screen", "Start+F", "this window alone, and back" },

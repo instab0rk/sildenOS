@@ -152,16 +152,27 @@ void tiles_play(const char *name, int on) {
     memset(&w, 0, sizeof w); snprintf(w.name, 16, "%s", name); snprintf(game_, 16, "%s", name); if (!find(&w, &s, &i)) return; sp[s].at = i; sp[s].full = 2; show(&w); invalidate(); }
 int tiles_big(void) { return sp[mine].full == 2; }                  /* a game has the entire screen, not one window among others */
 void tiles_full(void) { if (game_[0] && sp[mine].n && !sp[mine].w[sp[mine].at].term && !strcmp(sp[mine].w[sp[mine].at].name, game_)) { sp[mine].full = sp[mine].full == 2 ? 0 : 2; apply(); invalidate(); set_status(C_TEXT, "Start+F: the game has the whole screen again"); return; } if (steam_game && steam_tab() && !gpu_on()) { if (sp[mine].full == 2) sp[mine].full = 0; else sp[mine].full = 2; apply(); set_status(C_TEXT, "Start+F: the game has the whole screen again"); return; } if (sp[mine].n < 2) return; sp[mine].full = !sp[mine].full; apply(); set_status(C_TEXT, sp[mine].full ? "This window has the whole screen. Start+F: all of them again" : "All windows"); }
+/* in the middle, about half as large as the screen, k: a little beside the ones before */
+static Rect middle(int k) { Rect a = area(), r; r.h = a.h * 5 / 8; r.w = r.h * sys.fh * 16 / 9 / sys.fw; if (r.w > a.w * 3 / 4) r.w = a.w * 3 / 4; if (r.w < 30) r.w = 30; if (r.h < 8) r.h = 8; r.x = (a.w - r.w) / 2 + k * 4; r.y = a.y + (a.h - r.h) / 2 + k * 2; return r; }
 /* Start+V: the window floats above the others, in the middle and about half as large as the screen, or goes back among them */
 void tiles_float(void) {
-    Win w; Rect a = area(); int i = sp[mine].at; if (!sp[mine].n) { set_status(C_GW, "There is no window here"); return; } w = sp[mine].w[i]; if (!w.fl && sp[mine].full == 2) return; sp[mine].full = 0;
+    Win w; int i = sp[mine].at; if (!sp[mine].n) { set_status(C_GW, "There is no window here"); return; } w = sp[mine].w[i]; if (!w.fl && sp[mine].full == 2) return; sp[mine].full = 0;
     if (w.fl && !fits(mine, tiled(mine) + 1)) { set_status(C_GW, "There is no room among the others"); return; } w.fl = !w.fl;
-    if (w.fl) { int k = (sp[mine].n - tiled(mine)) % 5; w.r.h = a.h * 5 / 8; w.r.w = w.r.h * sys.fh * 16 / 9 / sys.fw; if (w.r.w > a.w * 3 / 4) w.r.w = a.w * 3 / 4; if (w.r.w < 30) w.r.w = 30; if (w.r.h < 8) w.r.h = 8; w.r.x = (a.w - w.r.w) / 2 + k * 4; w.r.y = a.y + (a.h - w.r.h) / 2 + k * 2; }
+    if (w.fl) w.r = middle((sp[mine].n - tiled(mine)) % 5);
     drop(mine, i); add(mine, &w, 1); apply(); invalidate(); set_status(C_TEXT, w.fl ? "It floats: Start and the left button move it, the right one changes its size. Start+V puts it back" : "It is among the others again");
 }
 /* Start+Enter: one more terminal, whatever has the keys; on another workspace when there is no room */
 void tiles_enter(void) {
     Win w; if (!fits(mine, sp[mine].n + 1) && free_space(0) < 0) { set_status(C_GW, "There is no room for one more terminal"); return; } if (term_new()) w = of_tab(0), show(&w);
+}
+/* Ctrl+Shift+Esc: a program's window in the middle, above all others; once more puts it away. A game that had the entire screen has it again then */
+int run_command(const char *line); void capture(char **t, size_t *n); void free(void *p); static int over_;
+void tiles_over(const char *name, const char *cmd) {
+    Win w, *q; int s, i; char *t = 0; size_t n; memset(&w, 0, sizeof w); snprintf(w.name, 16, "%s", name);
+    if (find(&w, &s, &i) && s == mine && i == sp[s].at && sp[s].w[i].fl && !sp[s].full) { tiles_close(); q = &sp[mine].w[sp[mine].at]; if (over_ == mine + 1 && sp[mine].n && !q->term && game_[0] && !strcmp(q->name, game_)) sp[mine].full = 2, apply(); over_ = 0; invalidate(); return; }
+    over_ = sp[mine].full == 2 ? mine + 1 : 0; if (tab_find(name) < 0) { capture(0, 0); run_command(cmd); capture(&t, &n); free(t); if (tab_find(name) < 0) { set_status(C_GW, "%s did not start", name); return; } }
+    if (find(&w, &s, &i)) w = sp[s].w[i], lose(s, i); if (sp[mine].n == MOST) { set_status(C_GW, "There is no room for one more window"); tiles_sync(); return; }
+    w.fl = 1; w.r = middle(0); add(mine, &w, 1); apply(); invalidate();
 }
 void tiles_home(void) { Win w = of_tab(0); show(&w); }
 void tiles_close(void) {

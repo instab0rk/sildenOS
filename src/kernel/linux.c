@@ -66,6 +66,7 @@ int linux_scan(int sc, int e0, int up) {
     if (up) { int l = 0; if (!e0) l = sc <= 0x58 ? sc : 0; else for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) l = ext[i][1]; if (l) for (i = 0; i < SEATS; i++) if (downs[i][l]) key_to(i, l, 0); }      /* let go: Linux hears it also when a window of sildenOS is in front by now, or the key would stay down there */
     if (!linux_focus() || screen_hold) return 0; game = s == STEAM_ && (steam_game || plays[fview()]); if (sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45) ; else if (logo || (!e0 && ((sc >= 0x3B && sc <= 0x44) || sc == 0x57 || sc == 0x58) && !(game && tiles_big()))) return 0;      /* the Start key stays with sildenOS, and F1 to F12 when no game runs */
     if (e0) { if (sc == 0x2A || sc == 0x36) return 1; for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) c = ext[i][1]; } else if (sc <= 0x58) c = sc;
+    if (c == 1 && !e0 && !up && (downs[s][29] || downs[s][97]) && (downs[s][42] || downs[s][54]) && !downs[s][56]) { all_up_to(s); return 0; }      /* Ctrl+Shift+Esc is SILDSCOPE, everywhere */
     if (c && !up && !downs[s][c] && c != 42 && c != 54 && c != 29 && c != 97 && c != 56 && c != 100 && c != 58 && c != 69 && kbd_waits()) return 0;      /* a key for sildenOS still waits (the main core was busy): F1 and then a word are for the terminal. This one waits behind it, and comes back in typed() when Linux is still in front */
     if (c && !up) tell(); if (c == 16 && !up && !game && (downs[s][29] || downs[s][97])) return no_quit();
     if (c && !up && c != 42 && c != 54 && c != 29 && c != 97 && c != 56 && c != 100 && c != 58 && c != 69 && !downs[s][29] && !downs[s][97] && !downs[s][56]) { void gesture_typed(u64 t); gesture_typed(ticks_ms()); }      /* hands on the touchpad while typing */
@@ -99,11 +100,15 @@ void linux_pinch(int r, int x, int y) { static int s; int w, k = front(); if (r 
 static int over_(int x, int y) { return view_at(x, y) >= 0; } int linux_over(int x, int y) { int k = front(); return k >= 0 && canvas_seat_at(k + SEATS * fview(), x, y); }
 /* the one that the pointer is on */
 int linux_wheel(int d) { int k, w = seat_, r = 0; for (k = 0; k < SEATS && !r; k++) { web_seat(k); if (here_() && (over_(sys.mx, sys.my) || (front() == k && !canvas_over(sys.mx, sys.my)))) wheel(d), web_input(1, 0, 0, 0), r = 1; } web_seat(w); return r; }
+void web_way(int dx, int dy); int web_held(void), kbd_logo(void); int way_x, way_y;      /* pointer.c: how far the hand went, in 1/256 pixels, whatever the pointer did */
 static int pointer_(int x, int y, int moved, int b, int notches, int smooth) {
     if (!here_() || (!buttons && !over_(x / sys.fw, y / sys.fh))) return 0;
-    if (!moved && b < 0 && !notches && !smooth) return 0; if (b > 0 && tiles_touch(x / sys.fw, y / sys.fh)) redraw(); if (b > 0) tell(); place(x, y); if (b >= 0) press(b); if (notches) web_input(1, 2, 8, notches), web_input(1, 2, 11, notches * 120); if (smooth) wheel(smooth); web_input(1, 0, 0, 0); return 1;
+    if (!moved && b < 0 && !notches && !smooth) return 0; if (b > 0 && tiles_touch(x / sys.fw, y / sys.fh)) redraw(); if (b > 0) tell(); web_way(way_x, way_y); place(x, y); if (b >= 0) press(b); if (notches) web_input(1, 2, 8, notches), web_input(1, 2, 11, notches * 120); if (smooth) wheel(smooth); web_input(1, 0, 0, 0); return 1;
 }
 int linux_pointer(int x, int y, int moved, int b, int notches, int smooth, int touch) { int k, i, w = seat_, r = 0; if (touch) return 0; for (i = 0; i < SEATS * 2 && !r; i++) { web_seat(k = i % SEATS); if (i >= SEATS || buttons) r = pointer_(x, y, moved, b, notches, smooth); } web_seat(w); return r; }      /* first the one that a button is down in */
+/* Does the program with the keys hold the pointer? 1: it stays where it is. 2: it stays in the window, r in pixels. Games do that, to look around with the mouse; without it the pointer stood at the edge of the screen, or went to the other one, and the
+ * view did not turn any more. While Start is down the pointer is free */
+int linux_held(Rect *r) { int k = front(), v = fview(), w, n = 0, at; if (k < 0 || !linux_focus() || kbd_logo()) return 0; w = web_seat(k); n = web_held(); if (n) { canvas_seat_place(k + SEATS * v, &r->x, &r->y); if (!web_view(v, &at, &r->w, &r->h) || r->w < 1 || r->h < 1) n = 0; } web_seat(w); return n; }
 /* ---- starting ---- */
 static u64 begun; extern u64 lx_diskt; extern volatile u64 lx_joined, lx_diskn; static struct { char what[16]; int ms; } stage[12]; static int nstage, st_cpu, st_disk, st_mb, st_all, st_mem, st_memn; extern u64 lx_memt; extern u32 lx_memn;
 /* how long each step of the start took, for "browser report" */

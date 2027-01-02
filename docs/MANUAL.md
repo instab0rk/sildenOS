@@ -1190,6 +1190,7 @@ The one with the bright frame has the keys. There are nine workspaces, and the t
 | Start and the left mouse button | the same: the window gets smaller and floats at the pointer. Let it go over another one, also on the other screen, and it drops in there; the bright frame shows where |
 | Start and the right mouse button | moves the nearest edge of the window: wider, narrower, higher, lower. What is in it follows all the time, also Firefox, Discord and the windows of Steam |
 | Start+F | this window alone on the whole screen, and back. Meanwhile Start+arrows show the others one by one |
+| Ctrl+Shift+Esc | SILDSCOPE floats in the middle of the screen, also above a game; once more puts it away |
 | Start+V | the window floats above the others, and back among them. Start and the left mouse button, or Start+Shift+arrows, move it; Start and the right button change its size |
 | Start+1 to 9 | that workspace |
 | Start+Shift+1 to 9 | sends the window to that workspace; you stay where you are |

@@ -24,7 +24,7 @@ const App app_[APPS + 1] = { { "Firefox", "firefox", "/home/.firefox", "/home/.f
 #define NR(k) ((k) == 3 ? 3 : (k) == 2 ? 1 : (k) == 1 ? 2 : 0)
 #define HAS(k) ((k) != 1 || steam_direct)
 #define APP (app_[AT])
-static struct Now { int runs, installing, rests, asked; u64 off, kill; char ended[200], first[400], more[6][400]; u32 drawn; int nmore, x, y, moved, zooms; u64 since, sized[VIEWS], late; } now__[APPS + 1];      /* more: addresses that wait until Firefox has a window and the one before is through */
+static struct Now { int runs, installing, rests, asked; u64 off, kill; char ended[200], first[400], more[6][400]; u32 drawn; int nmore, x, y, moved, zooms, dx, dy; u64 since, sized[VIEWS], late; } now__[APPS + 1];      /* more: addresses that wait until Firefox has a window and the one before is through */
 #define NOW (now__[AT])
 #define up NOW.runs
 #define installing_ NOW.installing
@@ -209,7 +209,7 @@ static void fx_say(const char *s) {
 /* as from a keyboard and a tablet: Linux's numbers */
 static void fx_input(int dev, int type, int code, int val) {
     struct Now *q = &NOW; if (!up) return; if (type == 1 && code == 125) q->zooms = val;
-#define MOVED if (q->moved) ev(FE_MOVE, q->x, q->y, 0, 0), q->moved = 0
+#define MOVED if (q->moved) ev(FE_MOVE, q->x, q->y, q->dx, q->dy), q->moved = q->dx = q->dy = 0
     if (type == 1) { if (code >= 0x110) { MOVED; ev(FE_BUTTON, code, val, 0, 0); } else ev(FE_KEY, code, val, 0, 0); }
     else if (type == 3) { FoxPic *p = DESK->pic; if (!p) return; if (code == 0) q->x = (int)(((i64)val * (p->w - 1) + 16383) / 32767); else q->y = (int)(((i64)val * (p->h - 1) + 16383) / 32767); q->moved = 1; }
     else if (type == 2 && code == 11) { MOVED; ev(FE_WHEEL, -val, q->zooms ? 2 : val % 120 != 0, 0, 0); }      /* 2: as from a wheel with very small notches. Firefox does not zoom with two fingers that scroll */
@@ -220,6 +220,8 @@ static int fx_screen(int *w, int *h) { FoxPic *p = DESK->pic; if (!up || !p || (
 static u32 *vrow_(int i, int v, int y, int *w) { FoxPic *p = fox_[i].pic; if (!now__[i].runs || !p || !p->px || (v && !p->v[v].on) || y < 0 || y >= p->v[v].h) return 0; *w = p->v[v].w; return p->px + (u64)(p->v[v].y + y) * p->w; } static u32 *row_(int i, int y) { int w; return vrow_(i, 0, y, &w); }
 static int fx_news(int *y0, int *y1) { int r = 0; FoxDesk *f = DESK; if (!up || f->y0 >= f->y1) return 0; while (xchg_(&fox_lock, 1)) pause_(); if (f->y0 < f->y1) *y0 = f->y0, *y1 = f->y1, r = 1; f->y0 = f->y1 = 0; xchg_(&fox_lock, 0); return r; }
 int web_windows(void) { return DESK->windows; }
+/* the way of the hand, in 1/256 pixels, for the next movement; and whether a program holds the pointer (fox.h) */
+void web_way(int dx, int dy) { if (fx()) NOW.dx += dx, NOW.dy += dy; } int web_held(void) { return fx() ? DESK->held : 0; }
 /* how many windows programs from terminals have. Their place is there from the start, so that they can connect; its picture is small until a window is shown */
 int web_programs(void) { FoxDesk *f = &fox_[3]; struct Now *q = &now__[3]; if (!f->w) f->w = 1280, f->h = 720; f->sw = sys.xres; f->sh = sys.yres; if (!q->runs && f->windows) memset(q, 0, sizeof *q), q->drawn = f->drawn, q->runs = 1; else if (!f->windows) q->runs = 0; return f->windows; }
 int web_title(char *o, int n) { static u32 seen[DESKS]; if (PC || DESK->titles == seen[AT]) return 0; while (xchg_(&fox_lock, 1)) pause_(); seen[AT] = DESK->titles; snprintf(o, n, "%s", DESK->title); xchg_(&fox_lock, 0); return 1; }      /* 1: the window in front has another title now */
