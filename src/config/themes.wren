@@ -72,15 +72,3 @@ Themes.add("noir", 0, {
   "back": 0x000000, "node": 0x0f0f0f, "text": 0xcfcfcf, "sub": 0x8c8c8c, "line": 0x444444, "inet": 0xffffff, "gw": 0xff3b3b,
   "pc": 0xffffff, "ok": 0xe6e6e6, "unk": 0x2b2b2b, "bad": 0xff3b3b, "hi": 0xffffff, "input": 0x262626
 })
-Themes.add("paper", 0, {
-  "back": 0xf4f1ea, "node": 0xffffff, "text": 0x1d2a38, "sub": 0x5b6b7a, "line": 0xc9c2b4, "inet": 0x000000, "gw": 0xb35c00,
-  "pc": 0x0063b1, "ok": 0x1d7a3a, "unk": 0xd9d3c6, "bad": 0xc62828, "hi": 0x000000, "input": 0xffffff
-})
-Themes.add("sakura", 0, {
-  "back": 0xfdf1f4, "node": 0xffffff, "text": 0x4a2a3a, "sub": 0x8a5a70, "line": 0xe6b7c8, "inet": 0x1f0d16, "gw": 0xbf3a75,
-  "pc": 0x2a6796, "ok": 0x2f7339, "unk": 0xf0d3dc, "bad": 0xc62828, "hi": 0x1f0d16, "input": 0xffffff
-})
-Themes.add("pocket", 12, {
-  "back": 0x9bbc0f, "node": 0x8fb00d, "text": 0x0f380f, "sub": 0x23541c, "line": 0x4a7a1c, "inet": 0x082408, "gw": 0x6b2400,
-  "pc": 0x0f380f, "ok": 0x0f380f, "unk": 0x7f9f0e, "bad": 0x7a1200, "hi": 0x051a05, "input": 0xb4d23a
-})
