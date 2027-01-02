@@ -606,7 +606,7 @@ It is not a part of sildenOS: the PC fetches it from Discord when you ask for it
   minute. `firewall` shows how many there are at the moment.
 - **Showing a screen** in a call: when Discord asks, a window of sildenOS asks you which screen it may be; closing it means none. Until you have chosen, Discord has no way to a picture, and it only ever gets that one screen. SHARING stands in the top bar
   meanwhile; a click there, or `share stop`, ends it. Everything on that screen is seen, also messages that come in. A screen wider than 2560 pixels is sent at half its size. Single windows and the sound of programs cannot be shared yet. Linux has a portal and PipeWire for this; here two small
-  programs speak for them (`linux/share`, finished in `src/share`), and `src/kernel/cast.c` copies what is drawn. Tests: `linux/share/test.sh`, `tests/host/cast_test.sh`.
+  programs speak for them (`linux/share`, finished in `src/share`), and `src/kernel/cast.c` copies what is drawn. While a screen is shared, `log` says every ten seconds how long the datagrams of the call have waited for the main core. Tests: `linux/share/test.sh`, `tests/host/cast_test.sh`, `tests/host/burst_test.sh`.
 - **Updates**: Discord fetches them by itself when it starts.
 - **Safety, please read this**: Discord is built on Chromium, which normally locks up the part that shows messages, pictures and pages in a "sandbox" of its own. That sandbox is made of parts of Linux that sildenOS does not have, so
   **it is switched off**. If somebody finds a hole in Discord and sends you something that uses it, there is no second wall inside Discord: they could do all that Discord can, which is to use your Discord sign-in, read and change

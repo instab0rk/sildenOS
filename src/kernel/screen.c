@@ -74,7 +74,11 @@ static void to_other(Disp *d, u32 *buf, int op, int x, int y, int w, int h) {
 #ifndef BOOTMGR
 /* what is drawn on the screen that Discord may see goes into its copy too (cast.c). op 0: one colour */
 extern void *share_g; extern u32 *share_px, *share_seq; extern int share_w, share_h;
-static void share_tap(const u32 *buf, int op, int x, int y, int w, int h) { int i, j, x0 = x < 0 ? -x : 0, x1 = x + w > share_w ? share_w - x : w, y0 = y < 0 ? -y : 0, y1 = y + h > share_h ? share_h - y : h; if (x1 <= x0) return; for (j = y0; j < y1; j++) { u32 *d = share_px + (size_t)(y + j) * share_w + x + x0; if (op) memcpy(d, buf + (size_t)j * w + x0, (size_t)(x1 - x0) * 4); else for (i = x0; i < x1; i++) *d++ = *buf; } __asm__("mfence"); ++*share_seq; }
+/* A game draws more pictures a second than are sent: not every one is copied. What was left out is noted by rows (of letters), and drawn again when it is time (share_begin, share_tick in cast.c) */
+static int share_wait, share_left; static u64 share_at; static u8 share_miss[512]; static Cell *shown; static int oy;
+static void share_tap(const u32 *buf, int op, int x, int y, int w, int h) { if (share_wait) { int r = (y - oy) / sys.fh, e = (y + h - 1 - oy) / sys.fh; if (r < 0) r = 0; for (; r <= e && r < 512; r++) share_miss[r] = 1; share_left = 1; return; } int i, j, x0 = x < 0 ? -x : 0, x1 = x + w > share_w ? share_w - x : w, y0 = y < 0 ? -y : 0, y1 = y + h > share_h ? share_h - y : h; if (x1 <= x0) return; for (j = y0; j < y1; j++) { u32 *d = share_px + (size_t)(y + j) * share_w + x + x0; if (op) memcpy(d, buf + (size_t)j * w + x0, (size_t)(x1 - x0) * 4); else for (i = x0; i < x1; i++) *d++ = *buf; } __asm__("mfence"); ++*share_seq; }
+static void share_begin(void) { int y; if (!share_px || (void *)gop != share_g) return; if (ticks_ms() - share_at < 12) { share_wait = 1; return; } share_at = ticks_ms(); if (!share_left) return; share_left = 0; for (y = 0; y < sys.rows && y < 512; y++) if (share_miss[y]) share_miss[y] = 0, memset(shown + y * sys.cols, 0xff, (size_t)sys.cols * sizeof *shown); }
+int share_due(void) { return share_px && share_left && ticks_ms() - share_at >= 12; }
 /* screen i, counted as the window for the screens does */
 void *share_disp(int i, int *w, int *h) { Disp *d = nth(i); if (!d || !d->g || !d->g->Mode->Info) return 0; *w = d->g->Mode->Info->HRes; *h = d->g->Mode->Info->VRes; return d->g; }
 #endif
@@ -1036,7 +1040,7 @@ static void flush_one(void) {
     u32 *pal = themes[cur].c;
 #ifndef BOOTMGR
     { int is = walled(); if (is != wall_was) wall_was = is, memset(shown, 0xff, (size_t)cols * sys.rows * sizeof *shown); }      /* the same letters look different now. Kept for each screen: one for all meant that everything was drawn anew each time as long as only one of two had its picture */
-    fl_place(); arrow_place(); pane_check();
+    share_begin(); fl_place(); arrow_place(); pane_check();
 #endif
     for (y = 0; y < sys.rows; y++) {
 #ifndef BOOTMGR
@@ -1047,6 +1051,7 @@ static void flush_one(void) {
         for (x = 0; x < cols; x++) {
             int s, e, i, w, lim = cols;
 #ifndef BOOTMGR
+            if (!x) { void lxnet_burst(void); lxnet_burst(); }
             if (pane_row(y)) { if (x >= sa.r.x && x < sa.r.x + sa.r.w) { x = sa.r.x + sa.r.w - 1; continue; } if (x < sa.r.x) lim = sa.r.x; }
 #endif
             if (*(u32 *)(a + x) == *(u32 *)(b + x)) continue;
@@ -1065,7 +1070,7 @@ static void flush_one(void) {
         }
     }
 #ifndef BOOTMGR
-    if (pane) pane_show();
+    if (pane) pane_show(); share_wait = 0;
 #endif
 }
 void flush(void) {

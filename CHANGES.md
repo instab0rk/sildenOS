@@ -1,6 +1,7 @@
 # What is new
 
 ## 2.31
+- **Sharing a game in Discord is meant to stutter no more.** What a call sends had to wait until a whole picture of the game was drawn, and left in clumps; Discord took that for a slow line and sent only a few pictures a second. It goes out in between now. Fewer pictures are copied for it too.
 - The themes sakura, paper and pocket are gone: their light backgrounds were hard to read. Seventeen dark ones are left, and you can still add your own. Who used one of the three gets another theme.
 
 ## 2.30
