@@ -78,7 +78,7 @@ void claude_tick(void) {
 void claude_rest(void) { if (job_) { next_at = ticks_ms() + 5000; tries = 0; lx_service_end(job_); st = wanted == 1 ? WAITS_NET : OFF; } }
 /* for the window: what it does, a sentence about that, the address, and whether it is wanted */
 int claude_state(const char **w, const char **more, const char **at, int *on, int *secs) { *w = words[st]; *more = st >= AGAIN ? said : ""; *at = st == UP && url[0] ? url : "https://claude.ai/code"; *on = wanted == 1; *secs = st == UP ? (int)((ticks_ms() - since) / 1000) : 0; return st; }
-/* "claude boot on" (SETTINGS, Programs): after the start of the PC the first terminal opens Claude Code with the last chat, as if "claude boot now" had been typed there (term.c asks claude_due). Once somebody has signed in, and when the network is
+/* "claude boot on" (SETTINGS, Startup programs): after the start of the PC the first terminal opens Claude Code with the last chat, as if "claude boot now" had been typed there (term.c asks claude_due). Once somebody has signed in, and when the network is
  * there or half a minute has passed. A command typed before that stops it, and after a crash it is left out once, so that it can never keep the PC from starting. /system/claude-boot.cfg: "on" */
 #define BOOT_ "/system/claude-boot.cfg"
 static int boot_ = -1; static u64 boot_at; int log_crashed(void);

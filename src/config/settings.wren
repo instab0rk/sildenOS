@@ -94,7 +94,7 @@ class Item {
 }
 
 class Settings {
-  static groups { ["Appearance", "Screens", "Mouse and touchpad", "Keyboard", "Sound", "Power and cooling", "Network and updates", "Browser", "User and lock", "Start with the PC"] }
+  static groups { ["Appearance", "Screens", "Mouse and touchpad", "Keyboard", "Sound", "Power and cooling", "Network and updates", "Browser", "User and lock", "Startup programs"] }
   static words { ["appearance", "screens", "mouse", "keyboard", "sound", "power", "network", "browser", "lock", "start"] }
   static all {
     if (__all != null) return __all
@@ -148,7 +148,6 @@ class Settings {
       Item.new(7, "share", "Firefox may use", "browser share \%", "home|downloads|off", "/home|only /home/downloads|none of your files", "Counts from the next start of Firefox"),
       Item.new(7, "js", "JavaScript in sildenWEB", "js \%", "on|off", null, "From the next page on. Firefox has its own settings"),
       Item.new(7, "claude", "Claude Code connected", "claude stay \%", "on|off", null, "claude.ai/code can choose this PC, after every start too. The first time: claude connect, in the terminal"),
-      Item.new(7, "claude-boot", "Open Claude Code with the PC", "claude boot \%", "on|off", null, "In the first terminal, with the last chat, as claude --continue does"),
       Item.new(7, "claude-window", "Claude Code", "claude window", null, null, "Enter opens its window: how it is, signing in, and opening it here"),
       Item.new(8, "lock-after", "Lock by itself", "lock after \%", "off|1|2|5|10|15|30|60", "never|after 1 minute|after 2 minutes|after 5 minutes|after 10 minutes|after 15 minutes|after 30 minutes|after an hour", "When nobody uses the PC"),
       Item.new(8, "lock-now", "Lock now", "lock", null, null, "Enter locks the PC. Also Start+L"),
@@ -161,10 +160,10 @@ class Settings {
   static find(id) { all.where {|i| i.id == id }.toList[0] }
   static group(g) { g == 9 ? programs : all.where {|i| i.group == g }.toList }
 
-  // the programs, and which of them start with the PC
+  // what starts with the PC: Claude Code, and the programs in /home/programs
   static programs {
     if (__programs == null) {
-      __programs = Programs.names.map {|n| Item.new(9, "program", n, "programs boot \"%(n)\" \%", "on|off", "starts with the PC|only when you open it", "Programs in /home/programs") }.toList
+      __programs = [Item.new(9, "claude-boot", "Claude Code", "claude boot \%", "on|off", "starts with the PC|only when you open it", "In the first terminal, with the last chat, as claude --continue does")] + Programs.names.map {|n| Item.new(9, "program", n, "programs boot \"%(n)\" \%", "on|off", "starts with the PC|only when you open it", "Programs in /home/programs") }.toList
     }
     return __programs
   }
@@ -182,7 +181,7 @@ class Settings {
         "pointer": "pointer", "speed": "pointer speed", "scroll": "scroll direction", "scroll-speed": "scroll speed", "gestures": "gestures", "touchpad": "touchpad", "firmware-mice": "firmware mice",
         "layout": "layout", "keyboard": "driver", "power": "speed", "fan": "fan", "lid": "lid", "cores": "threads", "swap": "swap",
         "wifi": "wi-fi", "bluetooth": "bluetooth", "country": "country", "firewall": "firewall", "updates": "look for updates",
-        "browser": "browser", "firefox-boot": "start with the pc", "share": "firefox files", "js": "javascript", "claude": "claude code", "claude-boot": "claude code with the pc", "lock-after": "lock after"
+        "browser": "browser", "firefox-boot": "start with the pc", "share": "firefox files", "js": "javascript", "claude": "claude code", "lock-after": "lock after"
       }
     }
     return __keys
