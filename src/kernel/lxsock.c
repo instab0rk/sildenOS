@@ -14,7 +14,7 @@ typedef struct { Msg *first, *last; int n, readers, writers, msgs, ends; u32 mov
 enum { S_NEW, S_BOUND, S_LISTEN, S_ON, S_GOES, S_FAILED };
 /* the rings of an internet socket. w: written so far, r: read; each is changed by one side only */
 enum { NRX = 1 << 18, NTX = 1 << 17, NNET = 256 }; enum { W_NOTHING, W_OPEN, W_CLOSE }; enum { N_NEW, N_GOES, N_ON, N_ERR, N_GONE };
-typedef struct Net_ { volatile int want, st, err, eof, shut; u32 ip; int port, lport, udp; u8 *rx, *tx; volatile u32 rw, rr, tw, tr; Tcp *t; u64 at; } Net_;
+typedef struct Net_ { volatile int want, st, err, eof, shut; u32 ip; int port, lport, udp, call; u8 *rx, *tx; volatile u32 rw, rr, tw, tr; Tcp *t; u64 at; } Net_;
 typedef struct Sock { int dom, type, st, err, passcred, nowait_err; Chan *in, *out; u64 no; char name[108], peer[108]; struct Sock *next; File *wait[64]; int nwait; Net_ *net; u32 ip, lip; int port, lport, loc, pid, peerpid; u64 rto; int shut_r; u32 fip; int fport; } Sock;      /* loc: inside this PC. lip, lport: its own address. fip, fport: where the last datagram came from. pid: whose it is */
 #define SK(f) ((Sock *)(f)->x)
 static Sock *named; static Net_ *volatile nets[NNET]; static int nport;
@@ -34,7 +34,7 @@ int sk_line(File *f, int udp, char *b, int cap, int k) { Sock *s = SK(f); int on
 
 /* ---- the internet, seen from the helpers ---- */
 static int net_slot(Net_ *n) { int i; for (i = 0; i < NNET; i++) if (!nets[i]) { nets[i] = n; return 1; } return 0; }
-static Net_ *net_new(u32 ip, int port, int udp) { Net_ *n = calloc(1, sizeof *n); if (!n) return 0; n->rx = malloc(NRX); n->tx = malloc(NTX); n->ip = ip; n->port = port; n->udp = udp; n->lport = 61000 + nport++ % 4000; n->want = W_OPEN; if (!n->rx || !n->tx || !net_slot(n)) { free(n->rx); free(n->tx); free(n); return 0; } lx_work++; return n; }
+static Net_ *net_new(u32 ip, int port, int udp) { Net_ *n = calloc(1, sizeof *n); if (!n) return 0; n->rx = malloc(NRX); n->tx = malloc(NTX); n->ip = ip; n->port = port; n->udp = udp; n->call = !udp && job[cur->job].desk == 1; n->lport = 61000 + nport++ % 4000; n->want = W_OPEN; if (!n->rx || !n->tx || !net_slot(n)) { free(n->rx); free(n->tx); free(n); return 0; } lx_work++; return n; }
 static void net_drop(Sock *s) { if (s->net) s->net->want = W_CLOSE, s->net = 0, lx_work++; }      /* the main core gives it back */
 static u32 ring_in(u8 *ring, u32 size, volatile u32 *w, u32 r, const u8 *d, u32 n) { u32 done = 0, at = *w; if (n > size - (at - r)) n = size - (at - r); while (done < n) { u32 p = at % size, k = size - p; if (k > n - done) k = n - done; memcpy(ring + p, d + done, k); at += k; done += k; } *w = at; return n; }
 static u32 ring_out(const u8 *ring, u32 size, u32 w, volatile u32 *r, u8 *d, u32 n) { u32 done = 0, at = *r; if (n > w - at) n = w - at; while (done < n) { u32 p = at % size, k = size - p; if (k > n - done) k = n - done; memcpy(d + done, ring + p, k); at += k; done += k; } *r = at; return n; }
@@ -225,7 +225,7 @@ static void sk_chores_(u64 now, u64 *next) {
 }
 
 /* ---- the internet, from the main core ---- */
-Tcp *tcp_begin(u32 ip, int port); int tcp_state(Tcp *t), tcp_push(Tcp *t, const void *d, int n), tcp_pull(Tcp *t, void *d, int n), tcp_room(Tcp *t), tcp_ended(Tcp *t), tcp_idle(Tcp *t); void tcp_close(Tcp *t), tcp_fin(Tcp *t); int udp_ask(int sp, const void *d, int n);
+int fw_call(u32 ip, int port); Tcp *tcp_begin(u32 ip, int port); int tcp_state(Tcp *t), tcp_push(Tcp *t, const void *d, int n), tcp_pull(Tcp *t, void *d, int n), tcp_room(Tcp *t), tcp_ended(Tcp *t), tcp_idle(Tcp *t); void tcp_close(Tcp *t), tcp_fin(Tcp *t); int udp_ask(int sp, const void *d, int n);
 int udp_to(u32 ip, int sp, int dp, const void *d, int n);
 /* a datagram for one of ours (net.c). src 0: from the name server */
 int lxnet_udp(u32 src, int sp, int port, const u8 *p, int len) { int i; for (i = 0; i < NNET; i++) { Net_ *n = nets[i]; if (n && n->udp && n->want == W_OPEN && n->lport == port) { Dgram h; u8 b[1510]; if (len > 1500 || NRX - (n->rw - n->rr) < (u32)len + 8) return 1; h.n = (u16)len; h.port = (u16)sp; h.ip = src; memcpy(b, &h, 8); memcpy(b + 8, p, len); ring_in(n->rx, NRX, &n->rw, n->rr, b, len + 8); lx_wake(); return 1; } } return 0; }
@@ -236,7 +236,7 @@ void lxnet_pump(void) {
     for (i = 0; i < NNET; i++) {
         Net_ *n = nets[i]; int st; if (!n) continue; if (n->want == W_CLOSE) { if (n->t && tcp_state(n->t) == 2 && (n->tw != n->tr || !tcp_idle(n->t)) && ticks_ms() - (n->at ? n->at : (n->at = ticks_ms())) < 5000) ; else { if (n->t) tcp_close(n->t); nets[i] = 0; free(n->rx); free(n->tx); free(n); continue; } }
         if (n->udp) { while (n->tw != n->tr) { Dgram h; moved_at = ticks_ms(); ring_out(n->tx, NTX, n->tw, &n->tr, (u8 *)&h, 8); ring_out(n->tx, NTX, n->tw, &n->tr, b, h.n); if (h.port == 53) udp_ask(n->lport, b, h.n); else if (fw_talk(h.ip, h.port, n->lport)) udp_to(h.ip, n->lport, h.port, b, h.n); } continue; }
-        if (!n->t) { char why[100]; moved_at = ticks_ms(); if (n->st != N_NEW) continue; if (net.state != 2 || !fw_ask(6, n->ip, n->port, why, sizeof why) || !(n->t = tcp_begin(n->ip, n->port))) { n->err = net.state != 2 ? ENETUNREACH : EACCES; n->st = N_ERR; woke = 1; continue; } n->st = N_GOES; n->at = 0; }
+        if (!n->t) { char why[100]; moved_at = ticks_ms(); if (n->st != N_NEW) continue; if (net.state != 2 || !((n->call && fw_call(n->ip, n->port)) || fw_ask(6, n->ip, n->port, why, sizeof why)) || !(n->t = tcp_begin(n->ip, n->port))) { n->err = net.state != 2 ? ENETUNREACH : EACCES; n->st = N_ERR; woke = 1; continue; } n->st = N_GOES; n->at = 0; }
         st = tcp_state(n->t); if (n->st == N_GOES && st != 1) { n->st = st == 2 ? N_ON : N_ERR; if (st != 2) n->err = st < 0 ? ECONNREFUSED : ETIMEDOUT; woke = 1; }
         if (n->st == N_ON || n->want == W_CLOSE) {
             while (n->tw != n->tr && (k = tcp_room(n->t)) > 0) { u32 r = n->tr; if (k > (int)sizeof b) k = sizeof b; k = (int)ring_out(n->tx, NTX, n->tw, &r, b, k); if (tcp_push(n->t, b, k) != k) break; n->tr = r; lxnet_out += k; woke = 1; } if (n->shut == 1 && n->tw == n->tr) n->shut = 2, tcp_fin(n->t);

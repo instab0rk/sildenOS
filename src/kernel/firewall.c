@@ -1,6 +1,7 @@
 /* The firewall. Everything is closed except what is opened here, in both directions:
  *   out  web (tcp 80 and 443), ping, name lookups to the network's own name server, and asking for an address (DHCP)
  *   in   answers to what we asked for ourselves, and ping. Nobody can open a connection to this machine.
+ *   Before a call Discord asks its voice server over TCP, encrypted, at one of the other ports for that (2053, 2083, 2087, 2096, 8443): fw_call() lets that one server through, for Discord only.
  *   A call in Discord goes over UDP, to whatever server and port Discord's servers name: fw_talk() lets those through that Discord itself has written to, in the last minute, and nobody else.
  * A Wren program may also ask devices on the own network, at any port (fw_probe, fw_home). Web pages may not.
  * net.c shows it every packet: fw_out() before one is sent, fw_in() before one is read. The list of open ports is kept in
@@ -41,6 +42,15 @@ int fw_talk(u32 ip, int port, int ours) {
     int i, k = 0, a = ip & 255, b = ip >> 8 & 255; if (off || is_open(UDP, ip, port)) return 1; if (net.state != 2 || !(((ip ^ net.ip) & net.mask)) || port < 1024 || !a || a == 127 || a >= 224 || a == 10 || (a == 192 && b == 168) || (a == 172 && b >> 4 == 1) || (a == 169 && b == 254)) return shut(0, UDP, ip, port, "the port is closed");
     for (i = 0; i < 64; i++) { if (talk[i].ip == ip && talk[i].port == port && talk[i].ours == ours) { k = i; break; } if (talk[i].until < talk[k].until) k = i; } talk[k].ip = ip; talk[k].port = port; talk[k].ours = ours; talk[k].until = ticks_ms() + 60000; return 1;
 }
+static int outside(u32 ip) { int a = ip & 255, b = ip >> 8 & 255; return net.state == 2 && ((ip ^ net.ip) & net.mask) && a && a != 127 && a < 224 && a != 10 && !(a == 192 && b == 168) && !(a == 172 && b >> 4 == 1) && !(a == 169 && b == 254); }
+/* the voice servers that Discord has connected to. Open for two minutes after the last packet to them. lxsock.c asks for Discord's own connections only, and refuses those of other programs by fw_ask() as before */
+static struct { u32 ip; u16 port; u64 until; } call_[16];
+static int is_call(u32 ip, int port) { int i; for (i = 0; i < 16; i++) if (call_[i].until > ticks_ms() && call_[i].ip == ip && call_[i].port == port) { return i + 1; } return 0; }
+int fw_call(u32 ip, int port) {
+    int i, k = 0; if (!outside(ip) || (port != 2053 && port != 2083 && port != 2087 && port != 2096 && port != 8443)) return 0;
+    if ((i = is_call(ip, port))) k = i - 1; else for (i = 0; i < 16; i++) if (call_[i].until < call_[k].until) k = i; call_[k].ip = ip; call_[k].port = port; call_[k].until = ticks_ms() + 120000; return 1;
+}
+static int call_goes_on(u32 ip, int port) { int i = is_call(ip, port); if (i) call_[i - 1].until = ticks_ms() + 120000; return i; }
 /* "testlink" (testlink.c): its port, and only for the own network */
 extern int listening; static int linked(u32 ip, int ours) { return listening && ours == listening && net.state == 2 && ip != net.ip && !((ip ^ net.ip) & net.mask); }
 /* may this be sent? p: the TCP, UDP or ICMP part */
@@ -52,7 +62,7 @@ int fw_out(int proto, u32 dst, const u8 *p, int len) {
     if ((proto != TCP && proto != UDP) || len < 8) return shut(0, proto, dst, 0, "unknown kind of packet");
     port = P16(p + 2);
     if (proto == UDP && ((port == 53 && dst == net.dns) || is_talk(dst, port, P16(p)))) return 1;
-    return is_open(proto, dst, port) || (proto == TCP && (is_home(dst, port, P16(p)) || linked(dst, P16(p)))) ? 1 : shut(0, proto, dst, port, "the port is closed");
+    return is_open(proto, dst, port) || (proto == TCP && (call_goes_on(dst, port) || is_home(dst, port, P16(p)) || linked(dst, P16(p)))) ? 1 : shut(0, proto, dst, port, "the port is closed");
 }
 /* the same question before anything is sent, with the answer in words */
 int fw_ask(int proto, u32 ip, int port, char *why, int n) {
@@ -87,7 +97,7 @@ int fw_in(int proto, u32 src, const u8 *p, int len) {
       if (!f || (f & 3) == 3 || (f & 6) == 6) return shut(1, TCP, src, dp, "impossible packet (a scan?)");
       if (linked(src, dp)) return 1;
       if ((f & 18) == 2) return shut(1, TCP, src, dp, "tried to connect to us"); }
-    return is_open(TCP, src, sp) || is_home(src, sp, dp) ? 1 : shut(1, TCP, src, dp, "the port is closed");
+    return is_open(TCP, src, sp) || is_call(src, sp) || is_home(src, sp, dp) ? 1 : shut(1, TCP, src, dp, "the port is closed");
 }
 /* May a program's probe (netprobe.c) go there? To the own network yes, and to name and time servers; elsewhere where the port is open anyway */
 int fw_probe(int proto, u32 ip, int port) {
@@ -178,7 +188,7 @@ int c_firewall(int c, char **v) {
     printf(T_SUB "%-10s" "%s" T_TEXT "\n\n", "firewall", off ? T_BAD "OFF until the next start" : T_OK "on");
     printf(T_HI "Out, and the answers back in" T_TEXT "\n");
     for (i = 0; i < nrule; i++) { show(rule + i, s, 48); printf("  %-26s" T_SUB "%s" T_TEXT "\n", s, use(rule + i)); }
-    printf("  %-26s" T_SUB "names, only to this network's name server" T_TEXT "\n  %-26s" T_SUB "getting an address, only when we ask" T_TEXT "\n  %-26s" T_SUB "calls in Discord, only with who it has written to" T_TEXT "\n", "udp 53", "udp 67", "udp 1024-65535");
+    printf("  %-26s" T_SUB "names, only to this network's name server" T_TEXT "\n  %-26s" T_SUB "getting an address, only when we ask" T_TEXT "\n  %-26s" T_SUB "calls in Discord, only with who it has written to" T_TEXT "\n  %-26s" T_SUB "the same: the server of the call, encrypted" T_TEXT "\n", "udp 53", "udp 67", "udp 1024-65535", "tcp 2053 ... 8443");
     printf(T_HI "In" T_TEXT "\n  %s\n\n", "nothing else: nobody can connect to this machine");
     printf("Blocked: %u in, %u out" T_SUB "   (%u packets between others passed by)" T_TEXT "\n", shut_in, shut_out, other);
     for (i = 0; i < nhit && i < 12; i++) {

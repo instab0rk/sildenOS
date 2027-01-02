@@ -60,6 +60,8 @@ int main(void) {
     /* a call: that server and that port, from and to that port of ours, for a minute; never a low port, and nobody at home */
     T(!fw_out(UDP, web, P(40000, 50000, 0), 20)); T(fw_talk(web, 50000, 40000)); T(fw_out(UDP, web, P(40000, 50000, 0), 20)); T(fw_in(UDP, web, P(50000, 40000, 0), 20)); T(!fw_in(UDP, web, P(50001, 40000, 0), 20)); T(!fw_in(UDP, web, P(50000, 40001, 0), 20)); T(!fw_in(UDP, bad1, P(50000, 40000, 0), 20)); T(!fw_in(TCP, web, P(50000, 40000, 2), 20)); T(!fw_out(TCP, web, P(40000, 50000, 2), 20)); T(!fw_out(UDP, web, P(40001, 50000, 0), 20));
     T(!fw_talk(bad1, 50000, 40000)); T(!fw_talk(dns, 50000, 40000)); T(!fw_talk(net.ip, 50000, 40000)); T(!fw_talk(0xffffffff, 50000, 40000)); T(!fw_talk(IP(10, 1, 2, 3), 50000, 40000)); T(!fw_talk(IP(224, 0, 0, 1), 50000, 40000)); T(!fw_talk(web, 53, 40000)); T(!fw_talk(web, 1023, 40000));
+    /* Discord's voice server: TCP at the other ports for https, only after fw_call() */
+    T(!fw_out(TCP, web, P(40000, 2087, 2), 20)); T(!fw_in(TCP, web, P(2087, 40000, 18), 20)); T(fw_call(web, 2087)); T(fw_out(TCP, web, P(40000, 2087, 2), 20)); T(fw_in(TCP, web, P(2087, 40000, 18), 20)); T(!fw_in(TCP, web, P(2087, 40000, 2), 20)); T(!fw_out(TCP, web, P(40000, 2096, 2), 20)); T(!fw_call(web, 22)); T(!fw_call(web, 2088)); T(!fw_call(IP(10, 1, 2, 3), 2087)); T(!fw_call(net.ip ^ 0x01000000, 2087));
     now += 61000; T(!fw_in(UDP, web, P(50000, 40000, 0), 20)); T(!fw_out(UDP, web, P(40000, 50000, 0), 20));
     /* the command */
     T(!cmd("firewall allow tcp 8080")); T(fw_out(TCP, web, P(1, 8080, 2), 20)); T(!fw_out(TCP, web, P(1, 8081, 2), 20)); T(!fw_out(UDP, web, P(1, 8080, 2), 20)); T(!fw_in(TCP, web, P(1, 8080, 2), 20));

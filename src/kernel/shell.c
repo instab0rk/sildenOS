@@ -103,6 +103,7 @@ static int desktop_key(Key k) {
     if (c == 'w' && (k.shift || k.ch == 'W')) { if (!sys.safemode && !sys.installer) wall_next(1); return 1; }
     if (c == '\n') { tiles_enter(); return 1; }
     if (c == 'b') { for (int i = 0; i < sys.ntabs; i++) if (!strcmp(sys.tabs[i].name, "WEB")) { firefox_open(0); return 1; } set_status(C_GW, "There is no browser in this start of sildenOS"); return 1; }
+    if (c == 'e') { if ((n = tab_find("FILES")) > 0) sys.tab = n, snap_refresh(); else set_status(C_GW, "FILES is not there in this start of sildenOS"); return 1; }
     if (c == 'q') { tiles_close(); return 1; }
     return 0;
 }
