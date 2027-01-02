@@ -50,8 +50,8 @@ static void move(int src, int dx16, int dy16, int wheel, int b) {
     u64 t = BS->RaiseTPL(16), now = ticks_ms(); int w = sys.cols * sys.fw, dt = (int)(now - src_t[src]), ax = dx16 < 0 ? -dx16 : dx16, ay = dy16 < 0 ? -dy16 : dy16, v, m, all, cap;
     if (w <= 0) w = 1280;
     if (ax > 16 * 2000) ax = 0, dx16 = 0; if (ay > 16 * 2000) ay = 0, dy16 = 0;                 /* no finger does that */
-    if (src_t[src] == 0 || dt > 100) dt = 100; if (dt < 8) dt = 8;
-    v = (ax > ay ? ax : ay) * 1000 / 16 / dt;                                                   /* counts per second */
+    /* how fast, in counts per second: over 8 ms at least, as some mice say something every eighth of a millisecond */
+    { static int sum[3], fast[3]; static u64 from[3]; u64 f = from[src]; if (!src_t[src] || dt > 100) sum[src] = 0, f = now - 100; sum[src] += ax > ay ? ax : ay; dt = (int)(now - f); if (dt >= 8) fast[src] = sum[src] * 1000 / 16 / dt, sum[src] = 0, f = now; from[src] = f; v = fast[src]; }
     m = v <= 600 ? 256 : v >= 3500 ? 614 : 256 + (v - 600) * 358 / 2900;
     dx16 = (int)((i64)dx16 * speed * w / 1600 * m / 256); dy16 = (int)((i64)dy16 * speed * w / 1600 * m / 256);     /* now 1/256 pixel */
     cap = w * 256 / 8; if (dx16 > cap) dx16 = cap; if (dx16 < -cap) dx16 = -cap; if (dy16 > cap) dy16 = cap; if (dy16 < -cap) dy16 = -cap;

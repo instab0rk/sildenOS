@@ -31,6 +31,7 @@ void usbport_place(Part *p) {
     for (i = 0; i < nct; i++) if ((n = below(d, proto(ct[i].h, g))) > 0) { e = (EFI_DP *)((u8 *)d + n); if (e->Type == 3 && e->SubType == 5) p->ctl = i, p->port = ((u8 *)e)[4]; break; }
     for (e = d; e->Type != 0x7f && e->Len >= 4; e = (EFI_DP *)((u8 *)e + e->Len)) if (e->Type == 3 && e->SubType == 5) last = e; if (!last) return; for (q = (u8 *)d; q < (u8 *)last + 5; q++) x = (x ^ *q) * 1099511628211ULL; p->dev = x | 1;      /* all but the number of the part */
 }
+EFI_HANDLE usbport_ctl(Part *p) { return p->ctl < 0 ? 0 : ct[p->ctl].h; }
 void usbport_where(Part *p, char *o, int n) { if (p->ctl < 0) snprintf(o, n, ", at a port that is not known"); else snprintf(o, n, " at port %d of %02x:%02x.%d", p->port + 1, ct[p->ctl].b, ct[p->ctl].d, ct[p->ctl].f); }
 #define NAME(c) (c)->b, (c)->d, (c)->f
 static int quick(u32 s) { return (s >> 10 & 15) > 2; }                  /* high speed: hardly a keyboard, it may be a drive that takes its time. So it gets 15 s, and is left alone while a keyboard works. Super speed is never one */

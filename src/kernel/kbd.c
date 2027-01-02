@@ -318,12 +318,13 @@ void kbd_init(void) {
     { u64 t0 = ticks_ms(); int silent = !start() && strstr(why, "did not answer"); hasty = 0; if (!sys.readonly) write_note("/system/keyboard.cfg", silent ? "keyboard=own\nanswer=no\n" : "keyboard=own\n"); klog("keyboard: %s (%d ms)\n", why, (int)(ticks_ms() - t0)); }
 }
 int kbd_own(void) { return on; } const char *kbd_why(void) { return why; }
-int usbhid_own(int own), hid_keys(void); void usbhid_show(void), usbhid_again(void), usbhid_tick(void);
+int usbhid_own(int own), hid_keys(void), usbhid_fast(int on); void usbhid_show(void), usbhid_again(void), usbhid_tick(void);
 int c_keyboard(int c, char **v) {
     if (c > 2 && !strcmp(v[1], "usb") && (!strcmp(v[2], "own") || !strcmp(v[2], "firmware"))) { usbhid_own(v[2][0] == 'o'); if (!write_file("/system/usb.cfg", v[2], strlen(v[2]))) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n"); return 0; }
+    if (c > 2 && !strcmp(v[1], "usb") && !strcmp(v[2], "fast")) { int n = usbhid_fast(c < 4 ? -1 : !strcmp(v[3], "on")); if (!n) printf("The firmware fetches keys and movements (" T_HI "keyboard usb fast on" T_TEXT ": sildenOS itself).\n"); else if (c > 3) printf("Type something and move the mouse: each goes over while it is used, and back by itself when it is not heard.\n"); else printf("sildenOS fetches keys and movements itself: %d pipes now.\n", n - 1); return 0; }
     if (c > 2 && !strcmp(v[1], "usb") && !strcmp(v[2], "again")) { u64 t = ticks_ms(); int i = usbhid_own(-1); if (!i) { printf("The firmware reads the keyboards on USB now: " T_HI "keyboard usb own" T_TEXT "\n"); return 1; } set_status(C_GW, "Looking for keyboards again ..."); printf("Looking for keyboards again ...\n"); redraw(); usbhid_again(); while (ticks_ms() - t < 6000) { usbhid_tick(); sleep_ms(50); } i = hid_keys(); usbhid_show(); set_status(i ? C_OK : C_GW, i ? "Keyboards: %d. Try to type" : "No keyboard answers. Put it in once more, at another port", i); return !i; }
     if (c > 1) {
-        if (strcmp(v[1], "own") && strcmp(v[1], "firmware")) { printf("usage: keyboard [own | firmware]        the laptop's own\n       keyboard usb own | firmware     keyboards and mice on USB\n       keyboard usb again              looks for them again, when a new one stays dead\n"); return 1; }
+        if (strcmp(v[1], "own") && strcmp(v[1], "firmware")) { printf("usage: keyboard [own | firmware]        the laptop's own\n       keyboard usb own | firmware     keyboards and mice on USB\n       keyboard usb fast on | off      fetched by sildenOS itself, not by the firmware: nothing gets lost while a game runs\n       keyboard usb again              looks for them again, when a new one stays dead\n"); return 1; }
         if (v[1][0] == 'o') { if (!start()) { printf(T_BAD "%s" T_TEXT "\n", why); return 1; } } else stop();
         if (!write_file("/system/keyboard.cfg", v[1][0] == 'o' ? "keyboard=own\n" : "keyboard=firmware\n", v[1][0] == 'o' ? 13 : 18)) printf(T_GW "Not saved (read-only disc)." T_TEXT "\n");
     }

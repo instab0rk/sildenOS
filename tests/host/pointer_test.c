@@ -4,7 +4,7 @@
 #undef printf
 int page_zoom_show(double k, int x, int y) { return 0; } void page_zoom_done(void) {} int touchpad_save(const char *p) { return 0; }
 int printf(const char *, ...);
-int glass_draw; void side_glass(void) {} int touch_turned(void) { return 0; } int linux_wheel(int d) { return 0; } int side_on, screen_hold, locked; void vm_inputs(unsigned *q) {} int side_cross(int *x, int *y) { return 0; } void redraw(void) {} int scroll_way(int d, int *x, int *y) { return 0; } int linux_pointer(int x, int y, int m, int b, int w, int s, int t) { return 0; } void gesture_play(void) {}
+int linux_held(Rect *r) { return 0; } int linux_over(int x, int y) { return 0; } int canvas_over(int x, int y) { return 0; } int way_x, way_y; int glass_draw; void side_glass(void) {} int touch_turned(void) { return 0; } int linux_wheel(int d) { return 0; } int side_on, screen_hold, locked; void vm_inputs(unsigned *q) {} int side_cross(int *x, int *y) { return 0; } void redraw(void) {} int scroll_way(int d, int *x, int *y) { return 0; } int linux_pointer(int x, int y, int m, int b, int w, int s, int t) { return 0; } void gesture_play(void) {}
 Sys sys; EFI_BS *BS; EFI_ST *ST; static u64 us = 5000000; static int flushes, pad_on;
 u64 ticks_ms(void) { return us / 1000; } void klog(const char *f, ...) {} void flush(void) { flushes++; } void con_write(const char *s, size_t n) {}
 char *read_file(const char *p, size_t *n) { return 0; } int write_file(const char *p, const void *d, size_t n) { return 1; } char *cfg_get(const char *t, const char *k, char *o, int n) { return 0; }
