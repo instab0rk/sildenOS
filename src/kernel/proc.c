@@ -27,7 +27,7 @@ enum { CORES = 64 }; u64 busy_all, busy_core[CORES + 1]; u32 load_avg[3]; static
 void load_tick(void) {
     static u64 last; static u32 rest[CORES + 1], rest_all; u64 t = ticks_ms(), d = t - last; int i, n = smp_count() + 1, sum = 0, v[4] = { -1, -1, -1, -1 }, c, k; char g[80] = "", *o; if (d < 1000) return; if (!last || d > 20000) { last = t; return; } last = t; if (n > CORES) n = CORES;
     for (i = 0; i < n; i++) { int l = smp_load(i); u32 x; if (l < 0) l = 0; if (l > 100) l = 100; sum += l; x = rest[i] + (u32)(l * d); busy_core[i] += x / 1000; rest[i] = x % 1000; } { u64 x = rest_all + (u64)sum * d; busy_all += x / 1000; rest_all = (u32)(x % 1000); }
-    for (i = 0; i < 3; i++) { static const int over[3] = { 60, 300, 900 }; int a = (int)load_avg[i]; a += (int)((i64)(sum - a) * (i64)d / (over[i] * 1000)); if (a < 0) a = 0; load_avg[i] = (u32)a; }
+    for (i = 0; i < 3; i++) { static const int over[3] = { 60, 300, 900 }; static i64 fine[3]; fine[i] += ((i64)sum * 100000 - fine[i]) * (i64)d / (over[i] * 1000); if (fine[i] < 0) fine[i] = 0; load_avg[i] = (u32)((fine[i] + 50000) / 100000); }      /* fine: small steps must not get lost */
     o = load_[!load_at]; k = snprintf(o, 300, "cpu %d %% of %d threads\nmemory %d of %d MB\n", cpu_usage(), n, (int)(mem_used() >> 20), (int)(sys.mem_total >> 20)); if ((c = temperature(0)) > 0 && c < 130) k += snprintf(o + k, 300 - k, "cpu-temperature %d C\n", c);
     if (gpu_facts(g, sizeof g, v)) { if (v[2] >= 0) k += snprintf(o + k, 300 - k, "gpu %d %%\n", v[2]); if (v[0] >= 0) k += snprintf(o + k, 300 - k, "gpu-temperature %d C\n", v[0]); if (v[1] >= 0) k += snprintf(o + k, 300 - k, "gpu-power %d W\n", v[1]); } __asm__("mfence"); load_at = !load_at;
 }
