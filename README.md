@@ -36,6 +36,21 @@ The goal is an OS without a part that you cannot change. Do whatever you want wi
 
 ![Firefox beside a terminal that runs a Linux program](docs/pictures/firefox.png)
 
+## Themes
+
+Seventeen come with it. F12 takes the next one, SETTINGS lists them all, and a theme of your own is a few lines in [themes.wren](src/config/themes.wren).
+
+| | |
+|---|---|
+| ![The theme synthwave](docs/pictures/themes/synthwave.png) | ![The theme aurora](docs/pictures/themes/aurora.png) |
+| **synthwave** | **aurora** |
+| ![The theme amber](docs/pictures/themes/amber.png) | ![The theme green](docs/pictures/themes/green.png) |
+| **amber** | **green** |
+| ![The theme miami](docs/pictures/themes/miami.png) | ![The theme neon](docs/pictures/themes/neon.png) |
+| **miami** | **neon** |
+| ![The theme blue](docs/pictures/themes/blue.png) | ![The theme noir](docs/pictures/themes/noir.png) |
+| **blue** | **noir** |
+
 ## What you get
 
 **The desktop**

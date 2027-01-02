@@ -1,5 +1,8 @@
 # What is new
 
+## 2.31
+- The themes sakura, paper and pocket are gone: their light backgrounds were hard to read. Seventeen dark ones are left, and you can still add your own. Who used one of the three gets another theme.
+
 ## 2.30
 - **Voice channels in Discord connect.** Discord asks its voice server at a port of its own (2087 and four like it), which the firewall refused. Discord alone may use them now, and only to servers in the internet.
 - **Discord can show a screen in a call.** sildenOS asks which one, SHARING stands in the top bar all the time, and a click there ends it. Whole screens only so far, without sound.
