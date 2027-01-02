@@ -243,7 +243,7 @@ code runs directly on the processor, and what it asks Linux for is answered by s
   libraries) is the read-only image that comes with Firefox, `/system/linux/system.img`. Without that image only programs that need no libraries work (static ones).
 - **What it cannot reach**: the memory of sildenOS, the hardware, other files. It runs at the processor's lowest level with page tables of its own, in which nothing else exists.
 - **The network** is there: programs can connect to others (TCP) and look up names. Nobody can connect to them from outside. What they do goes through sildenOS' own network and firewall.
-- **The terminal** understands what programs for Linux write to move about in it: the cursor, erasing, parts that scroll, and a screen of their own, after which the text before comes back (`vt.h`, `vtseq.h`; `tests/host/vt_test.py` compares it with another terminal). Colors become the nearest ones of the theme. The image has no descriptions of terminals (terminfo), so `TERM` is `dumb`; a program that draws without them can be told with `TERM=xterm-256color`. The mouse is not passed on, only the wheel, as arrow keys.
+- **The terminal** understands what programs for Linux write to move about in it: the cursor, erasing, parts that scroll, and a screen of their own, after which the text before comes back (`vt.h`, `vtseq.h`; `tests/host/vt_test.py` compares it with another terminal). Colors become the nearest ones of the theme. The image has no descriptions of terminals (terminfo), so `TERM` is `dumb`; a program that draws without them can be told with `TERM=xterm-256color`. The mouse is not passed on, only the wheel, as arrow keys. A program that asks for the mouse gets the wheel (`tests/host/wheel_test.sh`), no clicks yet; one that fills the terminal without asking gets the arrow keys for it.
 - **Not yet**: windows of programs other than Firefox and Discord.
 - **Hard and symbolic links** exist only in `/tmp` and the other places in memory, and every file in `/home` counts as one that can be run. git notices that by itself.
 - **Ctrl+V** gives the clipboard to the program that runs. A picture goes to Claude Code from memory: it gets the key and asks `wl-paste`, which `claude` brings along and which reads `/proc/sildenos/clipboard`. That file is there only for the program in which Ctrl+V was pressed, for 20 seconds. No file is written; Claude Code keeps the picture in its own record of the chat. Other programs take only letters.
@@ -596,7 +596,7 @@ It is not a part of sildenOS: the PC fetches it from Discord when you ask for it
 - **Its own cross only hides it**, so that messages and calls still arrive: the tab goes out of sight, `discord` brings it back, `discord close` ends it. A new message is told in the corner while you do not see Discord.
 - **Links** open in Firefox, if that is installed, and only while you see Discord's tab.
 - **Files**: Discord sees `/home/downloads` and its own folder `/home/.discord`, nothing else of `/home`. To send a file, put it into `/home/downloads` first.
-- **Sound** goes through the same mixer as Firefox' sound, so both can be heard at once. A microphone is there for it as "sildenOSmic", if sildenOS has one.
+- **Sound** goes through the same mixer as Firefox' sound, so both can be heard at once. Each microphone is there under its own name; choose one in Discord and sildenOS listens to that one while Discord does. The standard entry is the one chosen in sildenOS (`sound input`), and says which that is. Where the sound comes out is chosen in sildenOS (`sound output`, or quick settings): it plays in one place at a time.
 - **Calls** need datagrams (UDP). The firewall lets those of Discord out to servers in the internet, from port 1024 on, never to your own network, and lets in only answers from a server that Discord wrote to in the last
   minute. `firewall` shows how many there are at the moment.
 - **Updates**: Discord fetches them by itself when it starts.
@@ -1194,7 +1194,7 @@ The one with the bright frame has the keys. There are nine workspaces, and the t
 | Start+V | the window floats above the others, and back among them. Start and the left mouse button, or Start+Shift+arrows, move it; Start and the right button change its size |
 | Start+1 to 9 | that workspace |
 | Start+Shift+1 to 9 | sends the window to that workspace; you stay where you are |
-| Start+Ctrl+Alt+arrows, or Ctrl+PgUp and Ctrl+PgDn | the next workspace or the one before, as three fingers to the side do: all that are in use, and an empty one |
+| Start+Ctrl+Alt+arrows, or Ctrl+PgUp and Ctrl+PgDn | the next workspace or the one before, as three fingers to the side do: all that are in use, and an empty one. To one that another screen shows, the keys go over to that screen |
 
 A tile is at least 30 characters wide and 6 lines high. When there is no room for one more, it opens on another workspace, and the top bar says which. A program that is open already is
 not opened twice: the keys go to it, wherever it is. `windows` lists what is on every workspace. The widths and heights hold until the number of windows changes, and come back after sleep like
@@ -1373,7 +1373,7 @@ asks for each page whether it may listen.
 
 Each has a switch in the window DEVICES: one that is off is never opened. It works with microphones on the sound chip: a socket, or one in the PC that hangs on that chip. It also works with
 microphones on USB, and boxes with a socket for one, that speak version 1 of the standard for sound on USB (`src/kernel/usbmic.c`), also behind a hub, and `auto` takes them first. It does not yet work with those that only speak version 2, with the ones in many newer AMD
-laptops, which have a way of their own, and with a microphone on another sound chip than the one that plays. Programs read `/dev/mic` through PulseAudio (`src/kernel/lx.c`), Steam does not hear anything yet. `log mic` says what happened. The files are
+laptops, which have a way of their own, and with a microphone on another sound chip than the one that plays. Programs read `/dev/mic` through PulseAudio (`src/kernel/lx.c`), and `/dev/mic1` to `/dev/mic6` are the microphones one by one: one listens at a time, and the last program to begin with one of them decides which (`mic_names` in `src/kernel/mic.c`; `tests/host/micname_test.sh`). Steam does not hear anything yet. `log mic` says what happened. The files are
 `src/kernel/mic.c` and `rec_open` in `src/kernel/audio.c`; tests: `tests/host/usbmic_test.sh` and `tests/host/ears_test.sh` for USB, `tests/vm/mic.py`, which gives the emulator's sound chip a tone to hear, and `tests/vm/micpulse.py`, in which a program for Linux records it.
 
 Firefox is heard too, with the same volume: PulseAudio mixes what it plays and writes it to `/dev/sound` (`src/kernel/lx.c`). In the virtual machine Linux sees a sound card that is

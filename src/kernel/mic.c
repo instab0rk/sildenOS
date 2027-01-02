@@ -24,25 +24,48 @@ void mic_pump(void) {
 }
 
 /* ---- who listens ---- */
-static const char *best(int *way) {                                 /* the chosen one, or what suits: headphones, something plugged in, the one in the PC. 0: none; way -1: over Bluetooth */
-    static char n[60]; char id[40], m[60]; int i, w, k, top = 0; *way = -2; if (strcmp(chosen, "auto") && strcmp(chosen, "air") ? 0 : bt_mic_there(n, 60)) { *way = -1; return n; } audio_look();
+enum { SLOTS = 6 }; static struct { char id[40], name[60]; } slot_[SLOTS + 1]; static volatile int pick_, repick; static char now_id[40];      /* what programs see as /dev/mic1 to 6, and the one of them that a program listens to, 0: the one chosen in sildenOS */
+static const char *wanted(void) { return pick_ && slot_[pick_].id[0] ? slot_[pick_].id : chosen; }
+static const char *best_(int *way, const char *chosen, int look) {                                 /* the chosen one, or what suits: headphones, something plugged in, the one in the PC. 0: none; way -1: over Bluetooth */
+    static char n[60]; char id[40], m[60]; int i, w, k, top = 0; *way = -2; if (strcmp(chosen, "auto") && strcmp(chosen, "air") ? 0 : bt_mic_there(n, 60)) { *way = -1; return n; } if (look) audio_look();
     for (i = 0; audio_way(i, id, m, &w); i++) { if (!(w & 2) || w & 16 || device_off(id)) continue; k = !strcmp(chosen, id) ? 5 : !strncmp(id, "usb:", 4) ? 4 : !strncmp(m, "line in", 7) ? w & 8 ? 1 : 0 : w & 8 ? 3 : !(w & 64) ? 2 : 0; if (k > top) top = k, *way = i, strcpy(n, m); } return top ? n : 0;
 }
+static const char *best(int *way) { return best_(way, wanted(), 1); }
 static void shut(void) { int f = from_; hold(); from_ = 0; blank_at = 0; let(); if (f == CHIP) rec_close(); else if (f == WIRE) usbmic_close(); else if (f == AIR) bt_mic(0); }
 static void open_(void) {
     char id[40], m[60]; int wire, w; int way; const char *n = best(&way); trouble[0] = 0; if (!ring && !(ring = calloc(RING, 2))) return; if (!n) { strcpy(trouble, "there is no microphone that is switched on"); return; }
-    wire = way >= 0 && audio_way(way, id, m, &w) && !strncmp(id, "usb:", 4); if (way == -1 ? bt_mic(1) : wire ? usbmic_open(id, trouble) : rec_open(way, trouble)) { snprintf(now_name, sizeof now_name, "%s", n); hold(); from_ = way == -1 ? AIR : wire ? WIRE : CHIP; let(); klog("mic: %s listens\n", now_name); } else if (way == -1) strcpy(trouble, "the headphones do not give their microphone");
+    id[0] = 0; wire = way >= 0 && audio_way(way, id, m, &w) && !strncmp(id, "usb:", 4); if (way == -1 ? bt_mic(1) : wire ? usbmic_open(id, trouble) : rec_open(way, trouble)) { snprintf(now_name, sizeof now_name, "%s", n); strcpy(now_id, way == -1 ? "air" : id); hold(); from_ = way == -1 ? AIR : wire ? WIRE : CHIP; let(); klog("mic: %s listens\n", now_name); } else if (way == -1) strcpy(trouble, "the headphones do not give their microphone");
 }
 /* bit: 1 programs of lx.c, 2 record. Any thread; the main core opens and closes */
 void mic_want(int bit, int on) { hold(); if (on) wants |= bit; else wants &= ~bit; let(); }
+void mic_pick(int n) { if (n < 0 || n > SLOTS || n == pick_) return; pick_ = n; repick = 1; }      /* a program listens to number n of its list, 0: to what sildenOS has chosen. Any thread */
+void mic_again(void);
 void mic_tick(void) {
     static int was; if (thread_id()) return; if (!wants && was) { i64 n = w_ - heard; shut(); was = 0; klog("mic: off, %d samples came\n", (int)n); redraw(); return; } if (!wants) return; look_up();
-    if (!was) { was = 1; retry = 0; heard = w_; redraw(); } if ((from_ == CHIP && !rec_on()) || (from_ == WIRE && !usbmic_on())) shut(); if (!from_ && (!retry || ticks_ms() - retry > 2000)) { char old[120]; strcpy(old, trouble); open_(); retry = ticks_ms(); if (trouble[0] && strcmp(trouble, old)) { klog("mic: %s\n", trouble); set_status(C_GW, "Something wants to listen, but %s", trouble); } } mic_pump();
+    if (!was) { was = 1; retry = 0; heard = w_; redraw(); } if (repick) { int w, i; char id[40] = "", m[60]; repick = 0; if (from_ && best(&w) && (w == -1 ? strcpy(id, "air"), 1 : audio_way(w, id, m, &i)) && strcmp(id, now_id)) mic_again(); } if ((from_ == CHIP && !rec_on()) || (from_ == WIRE && !usbmic_on())) shut(); if (!from_ && (!retry || ticks_ms() - retry > 2000)) { char old[120]; strcpy(old, trouble); open_(); retry = ticks_ms(); if (trouble[0] && strcmp(trouble, old)) { klog("mic: %s\n", trouble); set_status(C_GW, "Something wants to listen, but %s", trouble); } } mic_pump();
 }
 void mic_again(void) { if (from_) shut(); retry = 0; trouble[0] = 0; }      /* another one was chosen, or one was switched off */
 int mic_state(void) { return !wants ? 0 : from_ ? 1 : 2; }                                     /* for the top bar: 1 something listens, 2 it hears only silence */
 i64 mic_at(void) { return w_; }
 int mic_get(i64 *at, i16 *o, int n) { i64 w = w_; int i; if (*at > w || *at < w - RING / 2) *at = w - RATE / 50 > 0 ? w - RATE / 50 : 0; if (n > w - *at) n = (int)(w - *at); for (i = 0; i < n; i++) o[i] = ring[(*at + i) & (RING - 1)]; *at += n; return n; }
+
+/* ---- what programs for Linux call them ---- */
+/* The names, for PulseAudio (SOUND in fox.c), which reads /proc/sildenos/sounds: "out" and where the sound goes, "in" and what listens unless a program wants another, and a line for each microphone with its number.
+ * A microphone keeps its number as long as it is there. Main core, every two seconds while PulseAudio runs */
+static char names_[2][900]; static volatile int names_at;
+static void plain(char *o, int cap, const char *s) { const u8 *p = (const u8 *)s; int n = 0; for (; *p && n < cap - 1; p++) { int c = *p; if (c == 0xC3 && p[1]) { c = *++p; c = c == 0x98 ? 'O' : c == 0xB8 ? 'o' : c == 0x85 || c == 0x84 ? 'A' : c == 0xA5 || c == 0xA4 ? 'a' : c == 0x96 ? 'O' : c == 0xB6 ? 'o' : c == 0xA9 ? 'e' : 0; } if (c >= 32 && c < 127 && !strchr("\"'\\$`=;{}", c)) o[n++] = (char)c; } while (n && o[n - 1] == ' ') n--; o[n] = 0; if (!n) snprintf(o, cap, "no name"); }
+static int there_(int *at, char *id, char *name) { int w; if (!*at) { ++*at; strcpy(id, "air"); if (bt_mic_there(name, 60) && !device_off(id)) return 1; } for (; audio_way(*at - 1, id, name, &w); ) { ++*at; if (w & 2 && !(w & (16 | 64)) && !device_off(id) && (w & 8 || strncmp(name, "line in", 7))) return 1; } return 0; }
+void mic_names(void) {
+    static u64 next; char id[40], name[60], t[64], b[900]; int i, n, at, w, seen = 0; const char *d; if (thread_id() || ticks_ms() < next) return; next = ticks_ms() + 2000; look_up();
+    for (at = 0; there_(&at, id, name); ) { for (n = 1; n <= SLOTS && strcmp(slot_[n].id, id); n++); if (n <= SLOTS) seen |= 1 << n, snprintf(slot_[n].name, 60, "%s", name); }
+    for (n = 1; n <= SLOTS; n++) if (!(seen >> n & 1)) slot_[n].id[0] = 0;
+    for (at = 0; there_(&at, id, name); ) { for (n = 1; n <= SLOTS && strcmp(slot_[n].id, id); n++); if (n <= SLOTS) continue; for (n = 1; n <= SLOTS && slot_[n].id[0]; n++); if (n <= SLOTS) snprintf(slot_[n].id, 40, "%s", id), snprintf(slot_[n].name, 60, "%s", name); }
+    strcpy(t, "sildenOS"); for (i = 0; audio_way(i, id, name, &w); i++) if (w & 1 && w & 4) { plain(t, 64, name); break; } n = snprintf(b, sizeof b, "out %s, chosen in sildenOS\n", t);
+    d = best_(&w, chosen, 0); if (d) plain(t, 64, d); else strcpy(t, "no microphone"); n += snprintf(b + n, sizeof b - n, "in %s, chosen in sildenOS\n", t);
+    for (i = 1; i <= SLOTS; i++) if (slot_[i].id[0]) plain(t, 64, slot_[i].name), n += snprintf(b + n, sizeof b - n, "%d %s\n", i, t);
+    if (strcmp(b, names_[names_at])) { strcpy(names_[!names_at], b); __asm__("mfence"); names_at = !names_at; }
+}
+char *mic_named(void) { return strdup(names_[names_at]); }
 
 /* ---- choosing ---- */
 int mic_use(int way) { int k; look_up(); return best(&k) && k == way; }                      /* is it the one that listens when something wants to? number as in audio_way, -1 over Bluetooth */

@@ -1,6 +1,10 @@
 # sildenOS
 
-**An operating system for ordinary PCs that is yours to change, all of it.** It looks like a terminal from the eighties on a sharp screen, runs directly on the hardware, and carries its
+> [!CAUTION]
+> **Experimental, and entirely at your own risk. Not for production, nor for a PC or data that you depend on.** sildenOS controls the hardware directly: it can lose your
+> data and could damage the PC. **Installing erases the whole disk you choose.**
+
+**A Unix-like operating system for ordinary PCs that is yours to change, all of it.** It has a kernel of its own, written from scratch, and runs programs made for Linux. It looks like a terminal from the eighties on a sharp screen, runs directly on the hardware, and carries its
 own source code, editor and compiler. Save a file and the change is on the screen. Break something and you go back to the snapshot before.
 
 ![Every window is a tile](docs/pictures/desktop.png)
@@ -63,10 +67,6 @@ Any 64-bit PC with UEFI may start it. These are the ones it is made for:
 Wi-Fi works with MediaTek MT7921 (also sold as AMD RZ608), up to Wi-Fi 6 on 80 MHz, and, untested, MT7902.
 
 ## Try it
-
-> [!CAUTION]
-> **Experimental, and entirely at your own risk. Not for production, nor for a PC or data that you depend on.** sildenOS controls the hardware directly: it can lose your
-> data and could damage the PC. **Installing erases the whole disk you choose.**
 
 1. Get the ISO from [Releases](https://github.com/instab0rk/sildenOS/releases/latest) and write it to a USB stick: `sudo ./write-usb.sh /dev/sdX`
 2. Switch Secure Boot off, start from the stick. Its menu installs, upgrades and repairs.
