@@ -55,8 +55,9 @@ static u32 faded(int i, int zone) {
     for (j = 0; j < 3; j++) { v[j] = ((int)(a >> (16 - 8 * j) & 255) * (256 - f) + (int)(b >> (16 - 8 * j) & 255) * f) >> 8; if (v[j] < lo) lo = v[j]; if (v[j] > hi) hi = v[j]; } j = hi - lo < 80 ? hi - lo : 80; lo = lo * j / 100; for (j = 0; j < 3; j++) c = c << 8 | (u32)((hi > lo ? (v[j] - lo) * hi / (hi - lo) : v[j]) * z[zone].bright / 100); return c;
 }
 static u32 walked(int i, int zone) { (void)zone; return i < at_ - 1 ? 0x0000A0 : i == at_ - 1 ? 0xFFFFFF : 0; }
+void kb_light(u32 c, int bright);      /* kblight.c: a keyboard has the main colour */
 static int set_all(void) {
-    int i, m = 0; if (!open_()) return 0; last_theme = theme_now(); if (C.wave && z[0].effect != WAVE) C.clean = 0; clean_(); counts(0); if (z[0].effect != FADE) rest_(0);
+    int i, m = 0; kb_light(theme_ ? themed(0) : z[0].color, z[0].effect ? z[0].bright : 0); if (!open_()) return 0; last_theme = theme_now(); if (C.wave && z[0].effect != WAVE) C.clean = 0; clean_(); counts(0); if (z[0].effect != FADE) rest_(0);
     if (z[0].effect == WAVE) { slot_(0, C.pid == 0x5711 ? 0x7FF : 0xFF, STATIC, 5, 100, 0); apply(C.pid == 0x5711 ? 0x7FF : 0xFF); slot_(2, 4, WAVE, z[0].speed, z[0].bright, 0); C.wave = 1; return apply(4); }      /* one wave over all of it */
     klog("lights: effects %d %d %d %d, colours %06x %06x %06x %06x, brightness %d %d %d %d\n", z[0].effect, z[1].effect, z[2].effect, z[3].effect, theme_ ? themed(0) : z[0].color, theme_ ? themed(1) : z[1].color, theme_ ? themed(2) : z[2].color, theme_ ? themed(3) : z[3].color, z[0].bright, z[1].bright, z[2].bright, z[3].bright);
     if (z[0].effect == FADE) { rest_(zones[0].mask | zones[1].mask | zones[2].mask); for (i = 0; i < 3; i++) each_(i, z[i].count > 1 ? z[i].count : 256, faded); slot_(zones[3].led, 1 << zones[3].led, STATIC, 5, z[3].bright, theme_ ? themed(0) : z[0].color); return apply(1 << zones[3].led); }
@@ -77,7 +78,9 @@ static void look_up(void) {
 }
 /* main core: the questions to the headers, each of which takes the chip most of a second, and what was chosen once the PC has started */
 static void answer(int i) { u8 b[64]; int k, sum = 0; if (!cmd(zones[i].scan + 2, 0, 0) || !get_(b)) return; z[i].n = b[1] > NPART ? 0 : b[1]; for (k = 0; k < z[i].n; k++) { z[i].part[k] = b[2 + k * 2] | b[3 + k * 2] << 8; sum += z[i].part[k]; } if (z[i].n && sum > 0 && sum <= 1024) z[i].count = sum > 256 ? 256 : sum, z[i].by = 1; else { z[i].n = 0; if (z[i].by == 1) z[i].by = z[i].count = 0; } klog("lights: %s: %d parts, %d LEDs\n", zones[i].name, z[i].n, z[i].n ? sum : 0); }
+void kb_tick(void);
 void rgb_tick(void) {
+    kb_tick();
     static int set; u64 t = ticks_ms(); if (sys.safemode || sys.installer) return; if (!set && t > 9000) { set = 1; look_up(); if (used) set_all(); } if (used && theme_ && walk < 0 && !step_ && last_theme != theme_now()) set_all();
     if (!step_ || t < when) return; { int i = step_ - 1; if (i >= 3) { step_ = 0; C.rest = -1; if (used) set_all(); keep(); redraw(); return; } if (when) answer(i); step_++; if (step_ <= 3) cmd(zones[step_ - 1].scan, 0, 0); when = t + 800; redraw(); }
 }
