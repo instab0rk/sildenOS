@@ -1,6 +1,7 @@
 # What is new
 
 ## 2.33
+- **Playing together in Steam**: games reach the other players through Valve's relays, or directly. Their packets (UDP) were refused, as only Discord was allowed to send any. Only answers from those that the game wrote to come in.
 - Colours of a theme of your own in the config file, like `text = #40ff80`, are taken again. They were refused.
 - **Alt+Tab** shows all windows on all screens and workspaces, with a small map of each screen. Tab goes on, letting go of Alt goes there; the mouse works too, and it works from games and other Linux programs.
 - A Start+arrow pressed in the moment when a game opens does not put the game behind another window any more, and a game that is behind one says so.

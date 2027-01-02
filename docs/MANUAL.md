@@ -682,6 +682,7 @@ Until 2.15 `steam` started this one. It is not developed any further and will be
 In a game:
 
 - It gets the entire screen. **Start+F** goes to your windows and back. F1 to F12 belong to the game while it has the entire screen, and to sildenOS otherwise.
+- **Playing with others** works like calls in Discord: Steam and its games may send datagrams (UDP) to servers and players in the internet, from port 1024 on, never to your own network, and only answers from those that they wrote to in the last minute come in.
 - **Start+Q** asks the game to end, as the cross of a window does; Steam stays open. If it is still there after 5 seconds, sildenOS says so, and the same keys once more end it at once. Ctrl+Q goes to the game like any other key. What was not saved is lost then.
 - An old game whose window has only one size keeps that size.
 
