@@ -8,6 +8,9 @@
 - **Start+arrows lead to the next screen**: at the edge of a screen the keys go over to the window on the one that stands there, as Start+Shift+arrows do with the window itself. Also from an empty screen, and from a game that fills it.
 - **Keys go to the window that is typed in, also with two screens:** a key that came while the other screen was being drawn went to the window there. Beside a game letters were missing in the terminal, and the game got them.
 - **The keys can follow the pointer:** SETTINGS, Mouse and touchpad, "Keys follow it", or `mouse follow on`: the window that the pointer comes into gets the keys without a click. Off as it comes.
+- **Microphones by their names**: Discord, Firefox and other programs for Linux list every microphone with its real name, and choosing one there makes sildenOS listen to that one. The standard entries say which microphone and which way out they lead to. Where the sound comes out is still chosen in sildenOS.
+- **The mouse wheel in programs in a terminal**: a program that understands the mouse, such as Claude Code, gets the wheel itself and scrolls its text. Before, it got the arrow keys, which went through what had been typed earlier.
+- **Workspaces one after the other**: Start+Ctrl+Alt+arrows no longer leave out the workspace that another screen shows. The keys go over to that screen, as with Start and its number.
 
 ## 2.28
 - **Windows for programs of your own.** A program for Linux that is started in a terminal can open windows now, as Firefox, Steam and Discord do. They come beside the terminal as `WINDOW`, `WINDOW 2` and so on, without taking the keys from it, and Start+Q closes them. Pictures of windows only come to the screen when they are complete, against flickering.

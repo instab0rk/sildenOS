@@ -121,8 +121,8 @@ void tiles_go(int s) {
     if (s < 0 || s >= SPACES) return; if (side_on && other(s)) { void pointer_center(void); side_focus(other(s) - 1); pointer_center(); } else mine = s; apply(); snap_refresh();
     klog("workspace: %d %s\n", mine + 1, sys.tab == DESK2 ? "empty" : sys.tabs[sys.tab].name); set_status(C_TEXT, "Workspace %d", mine + 1);
 }
-/* the next one, or the one before: all up to the first empty one after those in use */
-void tiles_step(int d) { int s, last = 0; for (s = 0; s < SPACES; s++) if (sp[s].n || s == mine || (side_on && other(s))) last = s; if (last < SPACES - 1 && sp[last].n) last++; s = mine; do s = (s + d + last + 1) % (last + 1); while (side_on && other(s) && s != mine); slide_way = d; tiles_go(s); }
+/* the next one, or the one before: all up to the first empty one after those in use. To one that another screen shows the keys go over there, as with Start and its number */
+void tiles_step(int d) { int s, last = 0; for (s = 0; s < SPACES; s++) if (sp[s].n || s == mine || (side_on && other(s))) last = s; if (last < SPACES - 1 && sp[last].n) last++; s = (mine + d + last + 1) % (last + 1); if (!side_on || !other(s)) slide_way = d; tiles_go(s); }
 void tiles_send(int s) {
     Win w; if (!sp[mine].n) { set_status(C_GW, "There is no window here"); return; } if (s == mine) { set_status(C_TEXT, "It is on workspace %d already", s + 1); return; } if (!fits(s, sp[s].n + 1)) { set_status(C_GW, "There is no room on workspace %d", s + 1); return; }
     w = sp[mine].w[sp[mine].at]; lose(mine, sp[mine].at); add(s, &w, 1); apply(); klog("workspace: %s to %d\n", title(&w), s + 1); set_status(C_TEXT, "%s is on workspace %d now: Start+%d", title(&w), s + 1, s + 1);

@@ -73,7 +73,10 @@ static struct { int cur, cap, prompt; u32 out; } from_;
 void term_into(int i) { from_.cur = cur; from_.cap = cap_on; from_.prompt = at_prompt; from_.out = term_out; cap_on = at_prompt = 0; behind = 1; (*nobreak)++; to(i); }
 void term_done(void) { tm[cur].job = asked = 0; }
 void term_back(void) { to(from_.cur); cap_on = from_.cap; at_prompt = from_.prompt; term_out = from_.out; behind = 0; (*nobreak)--; if (tm[cur].job) cux = cx, cuy = cy; }
-void term_wheel(int i, Key k) { int c = cur; if (i < 0 || i >= nt) return; to(i); term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); to(c); }
+/* the wheel over terminal i, whose turn it is: a program that fills it gets it, as a mouse when it knows one, otherwise as arrows */
+int lx_wheel(int j, int up, int n, int x, int y); void lx_key(int j, Key k);
+static int wheeled(int i, Key k) { int up = k.key == K_WHEELUP, j = tm[i].job, n = (sys.lines + 2) / 3; Rect r = tm[i].r; Key a; if (!j || !alt) return 0; if (r.w < 1) r = sys.view; if (lx_wheel(j, up, n < 1 ? 1 : n, sys.mx - r.x + 1, sys.my - r.y + 1)) return 1; memset(&a, 0, sizeof a); a.key = up ? K_UP : K_DOWN; for (n = 0; n < 3; n++) lx_key(j, a); return 1; }
+void term_wheel(int i, Key k) { int c = cur; if (i < 0 || i >= nt) return; to(i); if (!wheeled(i, k)) term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); to(c); }
 static int rows_(void) { int h; term_width(cur, &h); return h; }
 void term_where(int *y, int *x) { vt_keep(); *y = cy - vtop() + 1; *x = cx >= width() ? width() : cx + 1; }
 static u64 lastfull, drawn;
@@ -262,7 +265,7 @@ again:
         }
         if (k.key == K_PGUP && !(j && alt)) { term_scroll(sys.view.h / 2); continue; }
         if (k.key == K_PGDN && !(j && alt)) { term_scroll(-sys.view.h / 2); continue; }
-        if (k.key == K_WHEELUP || k.key == K_WHEELDOWN) { if (j && alt) { Key a; memset(&a, 0, sizeof a); a.key = k.key == K_WHEELUP ? K_UP : K_DOWN; for (i = 0; i < 3; i++) lx_key(j, a); } else term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); continue; }
+        if (k.key == K_WHEELUP || k.key == K_WHEELDOWN) { if (!j || !wheeled(cur, k)) term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); continue; }
         if (k.key >= K_CLICK) continue;                            /* clicks do nothing in the terminal */
         top_off = 0; if (j) { lx_key(j, k); continue; }
         if (k.ctrl && k.ch == 'z') { undo(); continue; }
