@@ -215,3 +215,21 @@ test('choosing text: what is left of it', () => {
   expect(cut('hello there', { anchor: 11, head: 6 })).toEqual({ text: 'hello ', cursor: 6 })
   expect(cut('hello there', { anchor: 0, head: 5 }, 'hi')).toEqual({ text: 'hi there', cursor: 2 })
 })
+
+// another plugin that opens its pane, as the one behind /btw does
+const side = { name: 'side', register: ((on: any) => {
+  on('command.run', { command: 'side' }, async ($: any) => ({ text: String((await $.ui.open({ id: 'btw-1' })).isPlaced) }))
+}) as any }
+test('the chat of /btw stays away at the start, and comes when it is asked for', { plugins: [side] }, async ($, on) => {
+  let now = 1000, opened = 0
+  on('clock.now', () => ({ value: now }))
+  on('ui.open', () => { opened += 1; return { value: { isPlaced: true } } })
+  const ask = async () => ((await $.command.run({ command: 'side', args: '' } as never)) as { text?: string }).text
+  expect(await ask()).toBe('false')
+  now = 9000
+  expect(await ask()).toBe('false')
+  expect(opened).toBe(0)
+  now = 20000
+  expect(await ask()).toBe('true')
+  expect(opened).toBe(1)
+})

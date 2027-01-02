@@ -6,7 +6,7 @@ class Sys {
   static tab { "SILDSCOPE" }
   static threads { (0...16).map {|i| [i, (i * 37 + __n * (i % 5)) % 101 * (i % 3 == 1 ? 0 : 1)] }.toList }
   static processes {
-    var l = [[2, "Steam", "linux", 61.2 + __n % 7, 2107 * 1048576, 286800, true], [2, "Firefox", "linux", 20 - __n % 9, 1581 * 1048576, 57000, true], [1, "sildenOS", "system", 11.2, 1259 * 1048576, 49200, true], [100, "sildenOS (Linux)", "background", 90 + __n % 30, 0, 3000000, true]]
+    var l = [[2, "Steam", "program", 61.2 + __n % 7, 2107 * 1048576, 286800, true], [2, "Firefox", "program", 20 - __n % 9, 1581 * 1048576, 57000, true], [1, "sildenOS", "system", 11.2, 1259 * 1048576, 49200, true], [100, "sildenOS (Linux)", "background", 90 + __n % 30, 0, 3000000, true]]
     for (i in 3...30) l.add([i, "program %(i).wren", i % 2 == 0 ? "program" : "interface", 0, i * 40000, i * 1000, false])
     return l.map {|p| P.new(p) }.toList
   }

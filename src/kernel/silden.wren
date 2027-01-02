@@ -466,6 +466,9 @@ class Programs {
   foreign static folder                              // the folder this program is in
   foreign static running                             // the names of those that run
   foreign static names                               // all of them
+  foreign static apps                                // the others on this PC (apps.c): [[what "programs start" takes, name, "program", "game", "game away" (on another drive) or "linux program", it runs], ...]
+  foreign static scan()                              // looks for them anew: how many there are
+  foreign static scanned                             // has anybody looked yet?
 }
 
 // One question to the network; ask  done  now and then. what: "ok", "closed", "timeout", "unreachable", "expired" (ttl), "blocked".

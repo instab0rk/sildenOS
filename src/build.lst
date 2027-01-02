@@ -33,6 +33,7 @@ kernel/swap.c
 kernel/pager.c
 kernel/lxfs.c
 kernel/gamelib.c
+kernel/apps.c
 kernel/lx.c
 kernel/claude.c
 kernel/ask.c

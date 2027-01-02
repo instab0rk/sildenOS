@@ -510,6 +510,10 @@ draws a page into a picture, to compare with another browser.
 
 Every folder in `/home/programs` with a `main.wren` is a program, or with a `main.py`, `main.js`, `main.lua` or `main.c`: these run in the terminal until they end ("Programs in your language"). The PROGRAMS tab lists them; its name in the terminal starts one as well.
 
+PROGRAMS also lists Firefox, Steam, Discord, the games that Steam knows, and programs for Linux (AppImages and others) in `/home/apps`, `/home/downloads` and `/home/.local/bin`. `programs scan` (S) looks for them, `programs start <name>` (Enter) starts one, a game through Steam.
+`programs uninstall <name>` (U) asks first. Programs of your own and files for Linux go to the trash; Firefox, Steam and Discord go for good, with their settings and sign-ins, Steam also with its games on this disk. A game on this disk is uninstalled by Steam, which asks once more;
+one on another drive stays, as sildenOS only reads that drive. Programs for Windows outside of Steam are not listed: sildenOS cannot run them. `src/kernel/apps.c`; tests: `tests/host/apps_test.sh`, `tests/host/programs_test.py`.
+
 - `programs new Weather` makes a small one that works. Change it in the editor and save: it starts again at once, and an error shows its line.
 - `import "Modules/Core/text" for Text` in a program means the file in its own folder. `Tabs.add("NAME", object)` gives it a tab,
   `Timer.every(1000) { ... }` goes on in the background, `Programs.folder` is where it can keep things.
@@ -1179,7 +1183,7 @@ Everything is a window: the terminals, files, the editor, Firefox, programs. The
 The one with the bright frame has the keys. There are nine workspaces, on each screen when there are several, and the top bar has the numbers of those in use.
 
 **Icons in the top bar** show which of the larger programs for Linux run: Steam and Discord always, Firefox while it goes on without a window. Closing the window of one of them only hides it. A click on the icon brings the window back, the right button gives
-a menu with Open and Quit. The pictures are the programs' own, from their files on this PC; without them there are two letters. Signs of other programs (the "StatusNotifierItem" of Linux) are not shown yet. `linux_app` and `linux_icon` in `src/kernel/linux.c`, `program` in `src/live/menus.wren`.
+a menu with Open and Quit, and for Steam its pages (`steam show library`, `friends`, `store`, `downloads`, `settings`). The pictures are the programs' own, from their files on this PC; without them there are two letters. Signs of other programs (the "StatusNotifierItem" of Linux) are not shown yet. `linux_app` and `linux_icon` in `src/kernel/linux.c`, `program` in `src/live/menus.wren`.
 
 | | |
 |---|---|

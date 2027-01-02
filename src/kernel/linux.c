@@ -154,6 +154,10 @@ static void rest_tick(void) {
 }
 static void close_(void) { again = 0; if (!web_on() || bye) return; wake(); bye = ticks_ms(); linux_quit(); set_status(C_TEXT, "%s is being closed", NAME); }
 size_t strcspn_(const char *s, const char *of);
+/* something for Steam: a game to start, a page to show. Steam is started first when it does not run */
+void steam_play(const char *what) { char m[120]; int w; if (!web_on_(STEAM_)) run_command("steam"); else go_tab("STEAM"); if (!web_on_(STEAM_) || !steam_direct) return; w = web_seat(STEAM_); snprintf(m, sizeof m, "open %s\n", what); web_say(m); web_seat(w); set_status(C_TEXT, "Steam is told. It can take a moment"); redraw(); }
+/* uninstalls Firefox: the program, and its profile with bookmarks and passwords */
+int firefox_remove(void) { int w = web_seat(WEB_), on = web_on(), ok; if (on) { web_seat(w); printf("Close Firefox first: " T_HI "browser close" T_TEXT "\n"); return 1; } printf("One moment ...\n"); redraw(); ok = remove_path("/home/.firefox"); version[0] = 0; web_seat(w); printf(ok ? "Firefox is removed. " T_HI "browser install" T_TEXT " fetches it again.\n" : T_BAD "That did not work." T_TEXT "\n"); fs_stat(); return !ok; }
 /* ---- the icons in the top bar. k: 0 Firefox, 1 Steam, 2 Discord. 0: it does not run, 1: it does, but has no window to be seen, 2: it has one */
 int tile_has(const char *name), pic_icon(int n, int cols); void pic_icon_is(int n, int cols, u8 *d, size_t len);
 int linux_app(int k) { return k < 0 || k > DISCORD_ || !web_on_(k) ? 0 : tile_has(tabs_[k]) ? 2 : 1; }
@@ -371,7 +375,7 @@ int c_browser(int c, char **v) {
 #define GAMES "/home/.steam/disk.img"
 static u64 games_size(void) { EFI_FILE *f = file_open(GAMES, 0); u64 s = 0; if (f) { if (EFI_ERR(f->SetPosition(f, ~(u64)0)) || EFI_ERR(f->GetPosition(f, &s))) s = 0; f->Close(f); } return s; }
 int gpu_install(void);
-static int yes(const char *q) { char *a = read_line(q); return *a == 'y' || *a == 'Y'; }
+static int yes(const char *q) { extern int sure_; char *a; if (sure_) return 1; a = read_line(q); return *a == 'y' || *a == 'Y'; }
 /* Steam as Firefox and Discord run, without a virtual machine: this is what "steam" means. The one in the virtual machine ("steam old") has its own folder, and shares nothing with this one. It is not developed any further, and stays only until NVIDIA's files can be fetched and its games be moved without it */
 static int steam_plain(const char *x) {
     char why[300] = ""; int w, ok; static const char there[] = "/home/.games/steam/.local/share/Steam/steamrt64/steam";
@@ -388,6 +392,7 @@ static int steam_plain(const char *x) {
 int c_steam(int c, char **v) {
     int steam_get(void), i; static const char *const tests[] = { "test", "proton", "game", "slow", "trace" }; const char *x = c > 1 ? v[1] : ""; char why[300]; u64 g; int old = !strcmp(x, "old"); if (old || !strcmp(x, "direct")) { c--; v++; x = c > 1 ? v[1] : ""; }      /* direct: as it was called in 2.14 */
     if (!strcmp(x, "close")) { if (!steam_on) { printf("Steam is not running.\n"); return 1; } { int w = web_seat(1); close_(); web_seat(w); } return 0; }
+    if (!strcmp(x, "show") && c > 2) { static const char *const at[][2] = { { "library", "nav/games" }, { "friends", "open/friends" }, { "store", "store" }, { "downloads", "nav/downloads" }, { "settings", "open/settings" } }; for (i = 0; i < 5; i++) if (!stricmp(v[2], at[i][0])) { char u[60]; snprintf(u, sizeof u, "steam://%s", at[i][1]); steam_play(u); return 0; } printf("usage: steam show library | friends | store | downloads | settings\n"); return 1; }
     if (!strcmp(x, "report")) { if (!steam_on) { printf("Steam is not running. %s\n", linux_ended()); return 0; } { int w = web_seat(1), r = report(); web_seat(w); return r; } }
     if (*x == 'i' && c > 2 && !strcmp(v[2], "nvidia")) old = 1; if (!old) return steam_plain(x);
     if (!strcmp(x, "remove")) { if (steam_on) { printf("Close it first: " T_HI "steam close" T_TEXT "\n"); return 1; } g = games_size(); if (!steam_there() && !g) { printf("Steam in the virtual PC is not installed.\n"); return 0; }

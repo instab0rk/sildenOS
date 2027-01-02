@@ -120,6 +120,11 @@ class Menu is Popup {
     tell(name)
     line()
     does("Open", false, start)
+    if (name == "Steam") {
+      line()
+      for (p in ["Library", "Friends", "Store", "Downloads", "Settings"]) does(p, false, Fn.new { Later.run("steam show %(Text.lower(p))") })
+      line()
+    }
     does("Quit %(name)", false, Fn.new { Later.run(quit) })
   }
   bar() {

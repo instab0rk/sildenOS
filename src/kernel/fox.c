@@ -102,6 +102,8 @@ static const char DISCORD[] =
     "\"$a/Discord\" --no-sandbox --no-zygote --ozone-platform=wayland --disable-gpu --ipc-connection-timeout=120 $MORE & p=$!; wait $p; r=$?\n"
     "there() { for i in /proc/[0-9]*/exe; do case $(readlink $i) in $H/app/*) return 0;; esac; done; return 1; }\n"
     "while kill -0 $p 2>/dev/null; do wait $p; r=$?; done; sleep .5; while there; do sleep .5; r=0; done; exit $r\n";
+/* Steam once more, with something to do for the one that runs: that one gets it, and this one ends */
+static const char SPLAY[] = "export HOME=/home/.games/steam XDG_CONFIG_HOME=/run/steam LIBGL_ALWAYS_SOFTWARE=1 STEAM_STEAMRT_RECURSION_GUARD=1 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus-steam DISPLAY=:0; S=$HOME/.local/share/Steam; unset WAYLAND_DISPLAY GDK_BACKEND; cd $S; LD_LIBRARY_PATH=$S/steamrt64:/run/steam/lib ./steamrt64/steam \"$1\" > /dev/null 2>&1; echo \"told Steam: $1, $?\"\n";
 /* its window was closed with its own cross: then it only hides, for the calls, and starting it once more brings it out again */
 static const char DSHOW[] = "a=$(ls -d /home/.discord/app/app-* 2>/dev/null | sort -V | tail -1); exec \"$a/Discord\" --no-sandbox --no-zygote --ozone-platform=wayland --disable-gpu\n";
 /* Steam. Valve's list says which parts there are, with their size and SHA-256. Two small ones are enough to begin with: they are the program that fetches the rest, and keeps it up to date */
@@ -195,13 +197,14 @@ static void fx_tick(void) {
     { u64 *since = &NOW.since; if (!nmore || job[x].state != J_RUNS) *since = 0; else if (!*since) *since = ticks_ms(); else if ((i64)(ticks_ms() - *since) > 5000) klog("firefox: an address waits for the one before\n"), job_say(x), *since = ticks_ms() + 60000; }
     if (nmore && !AT && !asked_off && !installing_ && DESK->windows && job[j].state == J_RUNS && (job[x].state == J_FREE || job[x].state == J_DONE)) { start_(x, "exec /home/.firefox/app/firefox --profile /home/.firefox/profile --new-tab \"$1\"", more_[0], linux_view()); memmove(more_, more_ + 1, sizeof more_ - sizeof *more_); nmore--; }
     if (nmore && AT == 1 && !asked_off && !installing_ && !DESK->windows && job[j].state == J_RUNS && (job[x].state == J_FREE || job[x].state == J_DONE)) start_(x, DSHOW, 0, 0), nmore = 0;
+    if (nmore && AT == 2 && !asked_off && !installing_ && DESK->windows && job[j].state == J_RUNS && (job[x].state == J_FREE || job[x].state == J_DONE)) { start_(x, SPLAY, more_[0], 0); memmove(more_, more_ + 1, sizeof more_ - sizeof *more_); nmore--; }
     if (off_at && ticks_ms() - off_at > (AT == 2 ? 20000 : 8000) && !off_kill) off_kill = ticks_ms(), job[j].sig = 99, lx_wake();
     if (!job_over(j)) return; lines(j);
     if (installing_ && job[j].code == 0 && !off_at) { installing_ = 0; job[j].state = J_FREE; if (run_()) { first_[0] = 0; return; } j = APP.job; }
     if (job[j].why[0]) snprintf(ended, sizeof ended, "%s", job[j].why); else if (job[j].code == -1000) snprintf(ended, sizeof ended, "What runs %s has crashed (log shows more)", APP.name); else if (job[j].code && !asked_off && !installing_) snprintf(ended, sizeof ended, "%s ended unexpectedly (%d)", APP.name, job[j].code); klog("%s: ended (%d)%s%s\n", APP.log, job[j].code, ended[0] ? ", " : "", ended); job[j].state = J_FREE; up = 0; installing_ = 0; nmore = 0;
 }
 static void fx_say(const char *s) {
-    int j = installing_ ? APP.extra : APP.job; if (!up) return; if (AT == 3 && strncmp(s, "clip", 4)) { int v; if (!strcmp(s, "off\n")) for (v = 0; v < VIEWS; v++) ev(FE_CLOSE, v, 0, 0, 0); return; } if (!strncmp(s, "open ", 5)) { char *to = job[J_FOX].state != J_RUNS && !first_[0] ? first_ : nmore < 6 ? more_[nmore++] : 0; if (to) snprintf(to, 400, "%.*s", (int)strcspn_(s + 5, "\n"), s + 5); else klog("firefox: too many addresses at once\n"); }
+    int j = installing_ ? APP.extra : APP.job; if (!up) return; if (AT == 3 && strncmp(s, "clip", 4)) { int v; if (!strcmp(s, "off\n")) for (v = 0; v < VIEWS; v++) ev(FE_CLOSE, v, 0, 0, 0); return; } if (!strncmp(s, "open ", 5)) { char *to = AT != 2 && job[J_FOX].state != J_RUNS && !first_[0] ? first_ : nmore < 6 ? more_[nmore++] : 0; if (to) snprintf(to, 400, "%.*s", (int)strcspn_(s + 5, "\n"), s + 5); else klog("%s: too many addresses at once\n", APP.log); }
     else if (!strncmp(s, "clip", 4)) { int n; const u8 *d = clip_image(&n); FoxClip *c = &DESK->in; if (c->n) return; if (d) { snprintf(c->mime, 40, "image/png"); if (!(c->d = malloc(n))) return; memcpy(c->d, d, n); c->n = n; } else if (*clipboard()) { snprintf(c->mime, 40, "text/plain;charset=utf-8"); c->d = strdup(clipboard()); c->n = (u32)strlen(clipboard()); } else return; ev(FE_CLIP, 0, 0, 0, 0); }
     else if (!strncmp(s, "show", 4)) nmore = AT == 1 && !DESK->windows;
     else if (!strcmp(s, "off\n")) { asked_off = 1; off_at = ticks_ms(); job[j].sig = 15; lx_wake(); }

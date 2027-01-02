@@ -235,7 +235,7 @@ void settings_save(void) {
     if (sys.readonly || sys.safemode) return;
     n = snprintf(b, sizeof b, "theme=%s\nresolution=%s\nfont=%d\nkeymap=%s\nnotify=%s\n", sys.theme, res_word(), font_choice, sys.keymap, notify_wanted ? "on" : "off");
 #ifndef BOOTMGR
-    { const char *letters_word(void); extern int scan_wish; n += snprintf(b + n, sizeof b - n, "letters=%s\nscanlines=%s\n", letters_word(), scan_wish ? "on" : "off"); }
+    { const char *letters_word(void); extern int scan_wish, bar_mid; n += snprintf(b + n, sizeof b - n, "letters=%s\nscanlines=%s\ntopbar=%s\n", letters_word(), scan_wish ? "on" : "off", bar_mid ? "centered" : "edges"); }
 #endif
     write_file("/system/settings.cfg", b, n);
 }
@@ -244,7 +244,7 @@ void settings_load(void) {
     if (!t) t = read_file("/src/config/settings.cfg", 0);
     if (!t) return;
 #ifndef BOOTMGR
-    { extern int scan_wish; if (cfg_get(t, "scanlines", v, 40)) scan_wish = !strcmp(v, "on"); }
+    { extern int scan_wish, bar_mid; if (cfg_get(t, "scanlines", v, 40)) scan_wish = !strcmp(v, "on"); if (cfg_get(t, "topbar", v, 40)) bar_mid = !strcmp(v, "centered"); }
 #endif
     if (cfg_get(t, "font", v, 40)) font_choice = atoi(v);
     if (cfg_get(t, "resolution", v, 40) && (x = strchr(v, 'x'))) { if (!res_load(atoi(v), atoi(x + 1))) set_font(font_choice); } else set_font(font_choice);

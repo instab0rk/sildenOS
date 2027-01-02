@@ -106,6 +106,7 @@ class SearchWindow is Window {
     _sel = 0
     _programs = Programs.names
     _running = Programs.running
+    _apps = Programs.apps
     _small = []
     var l = File.list("/home/programs/built-in")
     if (l != null) {
@@ -126,11 +127,17 @@ class SearchWindow is Window {
       var r = Search.fits(q, n)
       if (r >= 0) hits.add(Hit.new("program", r * 10, n, _running.contains(n) ? "program, running" : "program", Fn.new { Later.run("programs open \"%(n)\"") }))
     }
+    // Firefox, Steam, Discord, games: before everything else that fits as well
+    for (a in _apps) {
+      if (a[0] == "firefox" && !Sys.firefoxTab) continue
+      var r = Search.fits(q, a[1])
+      if (r >= 0 && (typed || a[2] == "program")) hits.add(Hit.new("program", r * 10 - (a[2] == "program" ? 2 : 1), a[1], a[3] ? "program, running" : (a[2].startsWith("game") ? "game in Steam" : "program"), Fn.new { Later.run("programs start \"%(a[0])\"") }))
+    }
     var f = 0
     for (tab in Sys.tabs) {
       f = f + 1
       var n = tab == "WEB" ? (Sys.firefoxTab ? "FIREFOX" : "SILDENWEB") : (tab == "TERMINAL" ? "TERMINALS" : tab)
-      if (_programs.any {|p| Text.lower(p) == Text.lower(tab) }) continue
+      if (_programs.any {|p| Text.lower(p) == Text.lower(tab) } || _apps.any {|a| Text.lower(a[1]) == Text.lower(n) }) continue
       var r = Search.fits(q, n)
       var o = Search.fits(q, tab)
       if (r < 0 || (o >= 0 && o < r)) r = o

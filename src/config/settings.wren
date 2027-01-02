@@ -104,6 +104,7 @@ class Settings {
       Item.new(0, "size", "Text size", "font \%", "auto|14|16|18|20|22|24|28|32|36|40|48", null, "In pixels; auto fits it to the screen. Also Ctrl with + - and 0, or two fingers"),
       Item.new(0, "letters", "Letters", "letters \%", "smooth|pixel", "smooth|pixels, like an old terminal", "A font of your own, with letters of the same width: letters /home/documents/Name.ttf, in the terminal"),
       Item.new(0, "scanlines", "Scan lines", "scanlines \%", "on|off", "on, like a glass tube|off", "Dark lines over everything. They belong to the pixel letters, but go with both"),
+      Item.new(0, "topbar", "Top bar", "topbar \%", "edges|centered", "its contents at the edges of the screen|its contents in the middle", "For a wide screen: from 200 columns on they stay together in the middle"),
       Item.new(0, "video", "Drawing", "video \%", "fast|safe", "fast|safe, through the firmware", "Safe is slower. Only for a screen that shows rubbish"),
       Item.new(0, "toasts", "Notifications", "notify \%", "on|off", "come up in the corner|only go into the list", "The list is in the menu of the clock. Warnings always come up"),
       Item.new(0, "brightness", "Brightness", "brightness \%", 1..100, null, "Of the screen, if the firmware of the PC offers it"),
@@ -176,7 +177,7 @@ class Settings {
   static keys {
     if (__keys == null) {
       __keys = {
-        "theme": "theme", "wallpaper": "wallpaper", "size": "text size", "letters": "letters", "scanlines": "scan lines", "video": "drawing", "toasts": "notifications", "brightness": "brightness",
+        "theme": "theme", "wallpaper": "wallpaper", "size": "text size", "letters": "letters", "scanlines": "scan lines", "topbar": "top bar", "video": "drawing", "toasts": "notifications", "brightness": "brightness",
         "monitor": "monitor", "side": "monitor side", "main": "main screen", "resolution": "resolution", "turn-auto": "turns by itself",
         "sound": "sound", "volume": "volume", "blips": "notifications", "jingle": "jingle",
         "pointer": "pointer", "speed": "pointer speed", "scroll": "scroll direction", "scroll-speed": "scroll speed", "gestures": "gestures", "follow": "keys follow it", "touchpad": "touchpad", "firmware-mice": "firmware mice",
