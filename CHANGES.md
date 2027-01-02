@@ -1,6 +1,7 @@
 # What is new
 
 ## 2.31
+- **Cable and Wi-Fi at the same time**: `cable 10.0.0.1/24` gives this PC an address of its own on the network cable, for devices that hang on it without a router, while Wi-Fi goes on leading to the internet. ssh to them is open, nothing else, and they cannot connect to this PC.
 - **Sharing a game in Discord is meant to stutter no more.** What a call sends had to wait until a whole picture of the game was drawn, and left in clumps; Discord took that for a slow line and sent only a few pictures a second. It goes out in between now. Fewer pictures are copied for it too.
 - The themes sakura, paper and pocket are gone: their light backgrounds were hard to read. Seventeen dark ones are left, and you can still add your own. Who used one of the three gets another theme.
 

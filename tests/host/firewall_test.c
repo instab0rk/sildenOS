@@ -13,6 +13,7 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; 
 #define T_OK ""
 #define T_BAD ""
 #define T_GW ""
+int net_lan(u32 ip), net_can(u32 ip), lan_wanted(void);
 #define IP4(a) (int)((a) & 255), (int)((a) >> 8 & 255), (int)((a) >> 16 & 255), (int)((a) >> 24)
 #define stricmp strcasecmp
 #define printf quiet
@@ -30,6 +31,7 @@ static int bad, all;
 static u8 pk[64]; static const u8 *P(int s, int d, int flags) { memset(pk, 0, 64); pk[0] = s >> 8; pk[1] = s; pk[2] = d >> 8; pk[3] = d; pk[12] = 0x50; pk[13] = flags; return pk; }
 static const u8 *I(int type) { memset(pk, 0, 64); pk[0] = type; return pk; }
 static int cmd(const char *l) { char b[200], *v[9]; int c = 0; char *p; strcpy(b, l); said[0] = 0; for (p = strtok(b, " "); p; p = strtok(0, " ")) v[c++] = p; v[c] = 0; return c_firewall(c, v); }
+static u32 lan_ip; int net_lan(u32 ip) { return lan_ip && !((ip ^ lan_ip) & 0x00ffffff); } int net_can(u32 ip) { return net.state == 2 || net_lan(ip); } int lan_wanted(void) { return 0; }
 int main(void) {
     u32 web = IP(93,184,216,34), dns = IP(192,168,1,1), bad1 = IP(192,168,1,66); int i; char s[100]; net.ip = IP(192,168,1,20); net.dns = dns; net.mask = IP(255,255,255,0); net.state = 2; fw_load();
     /* out */
