@@ -1186,7 +1186,7 @@ The one with the bright frame has the keys. There are nine workspaces, and the t
 | Start+Q | closes the window: ends the program, puts Firefox away. The last terminal stays |
 | Start+D | to the terminals, from everywhere |
 | Start+arrows, or a click | another window gets the keys. The wheel turns the one under the pointer, whoever has them |
-| Start+Shift+arrows | the window changes places with the one beside it |
+| Start+Shift+arrows | the window changes places with the one beside it. At the edge it goes over to the screen that stands there, to the near edge of it, and the next arrow takes it further |
 | Start and the left mouse button | the same: the window gets smaller and floats at the pointer. Let it go over another one, also on the other screen, and it drops in there; the bright frame shows where |
 | Start and the right mouse button | moves the nearest edge of the window: wider, narrower, higher, lower. What is in it follows all the time, also Firefox, Discord and the windows of Steam |
 | Start+F | this window alone on the whole screen, and back. Meanwhile Start+arrows show the others one by one |

@@ -139,9 +139,20 @@ static int beside(int key) {
     return best;
 }
 static void change(int i, int j) { Win w = sp[mine].w[i]; sp[mine].w[i] = sp[mine].w[j]; sp[mine].w[j] = w; }
+/* Start+Shift+arrow at the edge: the window goes over to the screen that stands there, and comes in at the edge that it crossed, so that the next arrow takes it further */
+int side_toward(int way, int at); void pointer_center(void);
+static void over_edge(int key) {
+    int way = key == K_RIGHT ? 0 : key == K_LEFT ? 1 : key == K_UP ? 2 : 3, side = way < 2, from = mine, i = sp[mine].at, k, W = sys.cols * sys.fw, H = sys.rows * sys.fh, fw = sys.fw, fh = sys.fh, at; Win w = sp[mine].w[i]; Rect r = place(mine, i), a;
+    at = side ? (r.y * 2 + r.h) * fh / 2 : (r.x * 2 + r.w) * fw / 2; if ((k = side_toward(way, at)) < 0) return; side_focus(k); if (mine == from) return;
+    if (sp[mine].n == MOST || (!w.fl && !fits(mine, tiled(mine) + 1))) { side_focus(k); set_status(C_GW, "There is no room for one more window on the other screen"); return; }
+    lose(from, i); if (w.fl) { a = area(); r.w = r.w * fw / sys.fw; r.h = r.h * fh / sys.fh; if (r.w > a.w) r.w = a.w; if (r.h > a.h) r.h = a.h; if (side) r.x = way ? a.w - r.w : 0, r.y = (int)((i64)at * sys.rows / H) - r.h / 2; else r.y = way == 2 ? a.y + a.h - r.h : a.y, r.x = (int)((i64)at * sys.cols / W) - r.w / 2; w.r = r; }
+    add(mine, &w, 1); i = sp[mine].at; if (w.fl) sp[mine].w[i].r = place(mine, i); else if (way == 0 || way == 3) { for (w = sp[mine].w[i]; i > 0; i--) sp[mine].w[i] = sp[mine].w[i - 1]; sp[mine].w[0] = w; sp[mine].at = 0; }
+    apply(); invalidate(); pointer_center(); snap_refresh();
+}
 void tiles_arrow(int key, int carry) {
     int j, n = sp[mine].n; Win *w; if (!n) return; w = &sp[mine].w[sp[mine].at];
-    if (carry && w->fl && !sp[mine].full) { w->r = place(mine, sp[mine].at); w->r.x += key == K_LEFT ? -6 : key == K_RIGHT ? 6 : 0; w->r.y += key == K_UP ? -3 : key == K_DOWN ? 3 : 0; w->r = place(mine, sp[mine].at); apply(); return; }
+    if (carry && w->fl && !sp[mine].full) { Rect o = w->r = place(mine, sp[mine].at); w->r.x += key == K_LEFT ? -6 : key == K_RIGHT ? 6 : 0; w->r.y += key == K_UP ? -3 : key == K_DOWN ? 3 : 0; w->r = place(mine, sp[mine].at); if (w->r.x == o.x && w->r.y == o.y) over_edge(key); else apply(); return; }
+    if (carry && !sp[mine].full && beside(key) < 0) { over_edge(key); return; }
     if (sp[mine].full) j = (sp[mine].at + (key == K_LEFT || key == K_UP ? n - 1 : 1)) % n, carry = 0; else if ((j = beside(key)) < 0 && w->fl && tiled(mine)) j = 0; if (j < 0 || (carry && sp[mine].w[j].fl)) return; if (carry) change(sp[mine].at, j); sp[mine].at = j; apply(); snap_refresh(); }
 int tiles_bare(void) { return bare(mine); }
 /* a game begins or ends */
