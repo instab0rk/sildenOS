@@ -954,12 +954,19 @@ void side_focus(int k) { char n[40]; if (!side_on || in_other || screen_hold) re
 void side_glass(void) { int k; if (side_on && lead != own_disp() && (k = slot_of(own_disp())) >= 0) { side_focus(k); redraw(); } }
 /* both show what the other one had */
 void side_exchange(int k) { if (!side_on || in_other) return; tiles_exchange(k < 0 ? side_next() : k); invalidate(); redraw(); }
+/* the screen on that side (0 right, 1 left, 2 above, 3 below) of the one with the keys, the nearest to a place at pixels along the edge; n: how many there are. -1: none */
+static int side_best(int way, int at_, int *n) {
+    int i, best = -1, sw, sh, dw, dh, at, near_ = 0; Disp *s = &disp[lead], *d; *n = 0; size_now(lead, &sw, &sh); at = way < 2 ? s->Y + at_ : s->X + at_;
+    for (i = 0; i < nrest; i++) { int a, b, c, gap; d = &disp[rests[i].lead]; size_now(rests[i].lead, &dw, &dh); if (way < 2 ? d->Y >= s->Y + sh || d->Y + dh <= s->Y : d->X >= s->X + sw || d->X + dw <= s->X) continue; gap = way == 0 ? d->X - s->X - sw : way == 1 ? s->X - d->X - dw : way == 2 ? s->Y - d->Y - dh : d->Y - s->Y - sh; if (gap < 0) continue;
+        ++*n; a = way < 2 ? d->Y : d->X; b = a + (way < 2 ? dh : dw) - 1; c = (at < a ? a - at : at > b ? at - b : 0) * 16 + gap; if (best < 0 || c < near_) best = i, near_ = c; }
+    return best;
+}
+/* for a window that the keys push over the edge (tiles.c): which of the others stands there, for side_focus(). -1: none */
+int side_toward(int way, int at) { int n; return !side_on || in_other || screen_hold ? -1 : side_best(way, at, &n); }
 /* The pointer is at x, y (1/256 pixels), outside of this screen, which is w by h. When another screen is there: the place on that one. When there is only one on that side the whole edge leads over, so nothing depends on sizes */
 int side_cross(int *x, int *y) {
-    int w = sys.cols * sys.fw * 256, h = sys.rows * sys.fh * 256, way, i, n = 0, best = -1, W, H, sw, sh, dw, dh, at, off, near_ = 0; Disp *s = &disp[lead], *d; if (!side_on || in_other || screen_hold || locked || tray_on) return 0;
-    way = *x >= w ? 0 : *x < 0 ? 1 : *y < 0 ? 2 : *y >= h ? 3 : -1; if (way < 0) return 0; size_now(lead, &sw, &sh); at = way < 2 ? s->Y + *y / 256 : s->X + *x / 256;
-    for (i = 0; i < nrest; i++) { int a, b, c, gap; d = &disp[rests[i].lead]; size_now(rests[i].lead, &dw, &dh); if (way < 2 ? d->Y >= s->Y + sh || d->Y + dh <= s->Y : d->X >= s->X + sw || d->X + dw <= s->X) continue; gap = way == 0 ? d->X - s->X - sw : way == 1 ? s->X - d->X - dw : way == 2 ? s->Y - d->Y - dh : d->Y - s->Y - sh; if (gap < 0) continue;
-        n++; a = way < 2 ? d->Y : d->X; b = a + (way < 2 ? dh : dw) - 1; c = (at < a ? a - at : at > b ? at - b : 0) * 16 + gap; if (best < 0 || c < near_) best = i, near_ = c; }
+    int w = sys.cols * sys.fw * 256, h = sys.rows * sys.fh * 256, way, n = 0, best, W, H, off; Disp *s = &disp[lead], *d; if (!side_on || in_other || screen_hold || locked || tray_on) return 0;
+    way = *x >= w ? 0 : *x < 0 ? 1 : *y < 0 ? 2 : *y >= h ? 3 : -1; if (way < 0) return 0; best = side_best(way, (way < 2 ? *y : *x) / 256, &n);
     if (best < 0) return 0; d = &disp[rests[best].lead]; off = way < 2 ? s->Y - d->Y : s->X - d->X; side_focus(best); W = sys.cols * sys.fw * 256; H = sys.rows * sys.fh * 256; if (*x < 0) *x = 0; if (*y < 0) *y = 0; if (*x >= w) *x = w - 1; if (*y >= h) *y = h - 1;
     { i64 X = n > 1 ? *x + (i64)off * 256 : (i64)*x * W / w, Y = n > 1 ? *y + (i64)off * 256 : (i64)*y * H / h; if (X < 0) X = 0; if (Y < 0) Y = 0; if (X >= W) X = W - 1; if (Y >= H) Y = H - 1; *x = way == 0 ? 0 : way == 1 ? W - 1 : (int)X; *y = way == 2 ? H - 1 : way == 3 ? 0 : (int)Y; } return 1;
 }

@@ -1,5 +1,8 @@
 # What is new
 
+## 2.29
+- **Windows go over to the next screen with the keys:** Start+Shift+arrow at the edge of a screen takes the window to the one that stands there, and the next arrow takes it further.
+
 ## 2.28
 - **Windows for programs of your own.** A program for Linux that is started in a terminal can open windows now, as Firefox, Steam and Discord do. They come beside the terminal as `WINDOW`, `WINDOW 2` and so on, without taking the keys from it, and Start+Q closes them. Pictures of windows only come to the screen when they are complete, against flickering.
 - **Network cables in Realtek's ports** (RTL8111/8168 and RTL8125) work with sildenOS's own driver, also where the firmware does not drive them.
