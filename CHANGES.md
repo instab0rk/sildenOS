@@ -1,5 +1,9 @@
 # What is new
 
+## 2.33
+- **Steam, Discord and Firefox can start with the PC**: SETTINGS, Startup programs, or B in PROGRAMS. Steam and Discord come after you have signed in and without their windows; their icons in the top bar show them.
+- **The search window marks text** like the terminal: Shift and Ctrl with the arrows, Ctrl+A, C, X, Ctrl+Backspace, Ctrl+Del, and the mouse. The calendar's field does the same.
+
 ## 2.32
 - LIGHTS has sliders for brightness, speed and the keyboard. What Claude Code asks to be built is built while the PC is locked, too.
 - Friends and Settings in the menu of Steam's icon, and a game started from PROGRAMS, no longer bring Steam's main window along.

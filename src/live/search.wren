@@ -196,9 +196,9 @@ class SearchWindow is Window {
     var x = r.x + 2
     var y = r.y + 1
     var wide = w - 4
-    var e = Screen.text(x, y, Color.hi, node, "> " + Text.tail(_input.text, wide - 4))
+    Screen.text(x, y, Color.hi, node, ">")
+    _input.draw(x + 2, y, wide - 4, Color.hi, node)
     if (_input.text == "") Screen.text(x + 3, y, Color.sub, node, "programs, files, settings, commands, a sum, or the web")
-    if (Sys.cursorShown) Screen.put(e, y, "█", Color.hi, node)
     Screen.fill(r.x + 1, y + 1, w - 2, 1, "─", Color.line, node)
     for (i in 0..._hits.count) {
       var h = _hits[i]
@@ -227,7 +227,10 @@ class SearchWindow is Window {
   key(k) {
     if (k.name == "click" || k.name == "doubleclick") {
       if (!hit) return false
-      pick(Sys.mouseY - rect.y - 3)
+      if (Sys.mouseY == rect.y + 1) _input.mouse(true) else pick(Sys.mouseY - rect.y - 3)
+    } else if (k.name == "drag" || k.name == "drop") {
+      if (Sys.dragY != rect.y + 1) return false
+      if (k.name == "drag") _input.mouse(false)
     } else if (k.name == "up" || k.name == "wheelup") {
       _sel = (_sel - 1).max(0)
     } else if (k.name == "down" || k.name == "wheeldown" || k.name == "tab") {
@@ -235,10 +238,10 @@ class SearchWindow is Window {
     } else if (k.name == "enter") {
       _hits = find()                                  // keys may have come since it was drawn
       pick(_sel.min(_hits.count - 1))
-    } else if (_input.key(k)) {
-      _sel = 0
     } else {
-      return false
+      var was = _input.text
+      if (!_input.key(k)) return false
+      if (_input.text != was) _sel = 0                // what is found is another list
     }
     return true
   }

@@ -530,7 +530,7 @@ back and compares. Another chip, or a file that is not for this keyboard, is ref
 Every folder in `/home/programs` with a `main.wren` is a program, or with a `main.py`, `main.js`, `main.lua` or `main.c`: these run in the terminal until they end ("Programs in your language"). The PROGRAMS tab lists them; its name in the terminal starts one as well.
 
 PROGRAMS also lists Firefox, Steam, Discord, the games that Steam knows, and programs for Linux (AppImages and others) in `/home/apps`, `/home/downloads` and `/home/.local/bin`. `programs scan` (S) looks for them, `programs start <name>` (Enter) starts one, a game through Steam.
-`programs uninstall <name>` (U) asks first. Programs of your own and files for Linux go to the trash; Firefox, Steam and Discord go for good, with their settings and sign-ins, Steam also with its games on this disk. A game on this disk is uninstalled by Steam, which asks once more;
+`programs boot <name> on` (B) starts it with the PC: programs of your own, Firefox, Steam and Discord, also in SETTINGS, Startup programs (`steam boot on`, `discord boot on`, `browser boot on`). Steam and Discord wait until you have signed in and the network is there, and come without their windows. `programs uninstall <name>` (U) asks first. Programs of your own and files for Linux go to the trash; Firefox, Steam and Discord go for good, with their settings and sign-ins, Steam also with its games on this disk. A game on this disk is uninstalled by Steam, which asks once more;
 one on another drive stays, as sildenOS only reads that drive. Programs for Windows outside of Steam are not listed: sildenOS cannot run them. `src/kernel/apps.c`; tests: `tests/host/apps_test.sh`, `tests/host/programs_test.py`.
 
 - `programs new Weather` makes a small one that works. Change it in the editor and save: it starts again at once, and an error shows its line.
@@ -870,7 +870,7 @@ keys. Ctrl+A highlights everything in the editor, and in the terminal the line y
 delete it, Ctrl+C to copy it, Ctrl+X to cut it. This works in every tab: the terminal and the editor highlight their own text, also beyond
 the edge of the screen, the other tabs what is on the screen.
 
-In the line that you are typing in the terminal, Ctrl with the left and right arrow goes a word at a time, Shift with them, or with Home and End, marks, and Ctrl+Shift marks by words. Ctrl+Backspace (or Ctrl+W) deletes the word before the cursor, Ctrl+Del the one after it; what you type or paste, and Backspace and Del, take what is
+In the line that you are typing in the terminal, and in the fields of the search window and the calendar, Ctrl with the left and right arrow goes a word at a time, Shift with them, or with Home and End, marks, and Ctrl+Shift marks by words. Ctrl+Backspace (or Ctrl+W) deletes the word before the cursor, Ctrl+Del the one after it; what you type or paste, and Backspace and Del, take what is
 marked away. Ctrl+X cuts it, Ctrl+C copies it, Ctrl+Z goes back. A path goes piece by piece. Programs for Linux hear the same keys as from other terminals. Tests: `tests/host/term_test.sh`, `tests/host/wordkey_test.sh`.
 
 | | |

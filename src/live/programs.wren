@@ -78,13 +78,14 @@ class ProgramsTab {
       var on = _top + i == sel
       var back = on ? Color.node : Color.back
       if (on) Screen.fill(v.x + 1, y, v.w - 2, 1, " ", Color.text, back)
-      var boot = x[3] == "own" && _boot.contains(x[1])
+      var boot = x[3] == "own" ? _boot.contains(x[1]) : x[3] == "program" && Setting.on(x[0] + "-boot")
       Screen.text(v.x + 2, y, x[4] ? Color.ok : Color.hi, back, (x[4] ? "● " : "  ") + Text.left(Text.cut(x[1], 40.min(v.w - 8).max(1)), 42.min(v.w - 6).max(1)) + (v.w < 60 ? "" : (boot ? Color.ink(Color.gw) + "with the PC  " : "") + Color.ink(Color.text) + Text.cut(x[2], (v.w - 50 - (boot ? 13 : 0)).max(1))))
     }
     if (_list.count == 0) Screen.text(v.x + 2, v.y + 3, Color.text, "No programs yet.  programs new <name>  in the terminal makes one, in the language you like.")
     if (_builtin.count > 0) Screen.text(v.x + 2, v.bottom - 3, Color.sub, Text.cut("Built-in, by name in the terminal:  " + _builtin.join("  "), v.w - 4))
     var k = [["Enter", "open"], ["X", "stop"], ["U", "uninstall"], ["S", "look for programs"]]
-    if (_list.count > 0 && _list[_at][3] == "own") k = k + [["B", "start with the PC"], ["E", "edit"]]
+    if (_list.count > 0 && (_list[_at][3] == "own" || _list[_at][3] == "program")) k.add(["B", "start with the PC"])
+    if (_list.count > 0 && _list[_at][3] == "own") k.add(["E", "edit"])
     Screen.text(v.x + 2, v.bottom - 1, Color.sub, k.map {|p| Color.ink(Color.hi) + p[0] + Color.ink(Color.sub) + " " + p[1] }.join("   "))
     if (_ask != null) question(v)
   }
@@ -176,6 +177,10 @@ class ProgramsTab {
       stop(x)
     } else if (k.char == "u" || k.name == "delete") {
       uninstall(x)
+    } else if (k.char == "b" && x[3] == "program") {
+      var on = Setting.on(x[0] + "-boot")
+      Setting.change("programs boot %(x[0]) %(on ? "off" : "on")", x[1] + (on ? " does not start with the PC any more" : " starts with the PC from now on"))
+      _checked = null
     } else if (k.char == "b" && x[3] == "own") {
       var t = File.read("/system/programs.cfg")
       var on = t != null && t.split("\n").contains(x[1])

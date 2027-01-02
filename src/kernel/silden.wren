@@ -717,20 +717,104 @@ class Popup is Window {
 class Input {
   construct new(most) {
     _most = most
-    _text = ""
+    text = ""
   }
   text { _text }
-  text=(t) { _text = t }
-  // true when the key changed it
+  text=(t) {
+    _text = t
+    _at = t.count                                     // where the cursor is, in letters
+    _mark = null                                      // what is marked goes from here to the cursor
+    _from = 0                                         // the first letter that is shown, and where
+    _x = 0
+    _w = 0
+  }
+  cursor { _at }
+  // [from, to) of what is marked, or null
+  marked { _mark == null || _mark == _at ? null : [_mark.min(_at), _mark.max(_at)] }
+  selected { marked == null ? "" : cut_(marked[0], marked[1]) }
+  cut_(a, b) { a >= b ? "" : _text.skip(a).take(b - a).join("") }
+  put_(a, b, t) {                                     // t instead of the letters a to b
+    _text = cut_(0, a) + t + cut_(b, _text.count)
+    _at = a + t.count
+    _mark = null
+  }
+  static letter(c) {
+    var n = c.codePoints[0]
+    return n > 127 || n == 95 || (n >= 48 && n <= 57) || (n >= 65 && n <= 90) || (n >= 97 && n <= 122)
+  }
+  // the beginning of the word before the cursor, or of the next one
+  word_(way) {
+    var l = _text.toList
+    var p = _at
+    if (way < 0) {
+      while (p > 0 && !Input.letter(l[p - 1])) p = p - 1
+      while (p > 0 && Input.letter(l[p - 1])) p = p - 1
+    } else {
+      while (p < l.count && Input.letter(l[p])) p = p + 1
+      while (p < l.count && !Input.letter(l[p])) p = p + 1
+    }
+    return p
+  }
+  // draws it in one row, as wide as that; what does not fit goes out at the left
+  draw(x, y, wide, fg, bg) {
+    if (_at < _from) _from = _at
+    if (_at - _from > wide - 1) _from = _at - wide + 1
+    _from = _from.min((_text.count - wide + 1).max(0))
+    _x = x
+    _w = wide
+    var m = marked
+    Screen.text(x, y, fg, bg, cut_(_from, (_from + wide).min(_text.count)))
+    if (m != null && m[1] > _from) Screen.text(x + m[0].max(_from) - _from, y, bg, fg, cut_(m[0].max(_from), m[1].min(_from + wide)))
+    if (Sys.cursorShown && m == null) {
+      var c = cut_(_at, _at + 1)
+      Screen.text(x + _at - _from, y, bg, fg, c == "" ? " " : c)
+    }
+  }
+  // the mouse in its row: down puts the cursor there, otherwise it marks up to there
+  mouse(down) {
+    var p = (_from + Sys.mouseX - _x).max(0).min(_text.count)
+    if (down) _mark = null else if (_mark == null) _mark = (_from + Sys.dragX - _x).max(0).min(_text.count)
+    _at = p
+  }
+  // true when the key was for it
   key(k) {
-    if (k.name == "backspace") {
-      _text = Text.cut(_text, _text.count - 1)
+    var m = marked
+    var to = null
+    if (k.name == "left") to = k.ctrl ? word_(-1) : (_at - 1).max(0)
+    if (k.name == "right") to = k.ctrl ? word_(1) : (_at + 1).min(_text.count)
+    if (k.name == "home") to = 0
+    if (k.name == "end") to = _text.count
+    if (to != null) {
+      if (k.alt) return false
+      if (k.shift) {
+        if (_mark == null) _mark = _at
+      } else {
+        if (m != null && !k.ctrl && (k.name == "left" || k.name == "right")) to = m[k.name == "left" ? 0 : 1]
+        _mark = null
+      }
+      _at = to
+    } else if (k.ctrl && k.char == "a") {
+      _mark = 0
+      _at = _text.count
+    } else if (k.ctrl && (k.char == "c" || k.char == "x")) {
+      if (m == null) return false
+      Sys.copy(selected)
+      if (k.char == "x") put_(m[0], m[1], "")
+    } else if (k.name == "backspace" || k.name == "delete" || (k.ctrl && k.char == "w")) {
+      if (m != null) {
+        put_(m[0], m[1], "")
+      } else if (k.name == "delete") {
+        put_(_at, k.ctrl ? word_(1) : (_at + 1).min(_text.count), "")
+      } else {
+        put_(k.ctrl ? word_(-1) : (_at - 1).max(0), _at, "")
+      }
     } else if (k.ctrl && k.char == "u") {
-      _text = ""
-    } else if (k.name == "paste") {
-      _text = Text.cut(_text + Sys.clipboard.replace("\n", " "), _most)
-    } else if (k.isChar && !k.ctrl && !k.alt && _text.count < _most) {
-      _text = _text + k.char
+      text = ""
+    } else if (k.name == "paste" || (k.isChar && !k.ctrl && !k.alt)) {
+      var t = k.name == "paste" ? Sys.clipboard.replace("\n", " ") : k.char
+      var a = m == null ? _at : m[0]
+      var b = m == null ? _at : m[1]
+      put_(a, b, Text.cut(t, (_most - _text.count + b - a).max(0)))
     } else {
       return false
     }

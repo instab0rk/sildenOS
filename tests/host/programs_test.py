@@ -118,11 +118,15 @@ class Sys {
   static statusText { "Something has been said" }
   static statusAge { 100 }
   static statusColor { 1 }
+  static cursorShown { true }
+  static copy(t) { __clip = t }
+  static clipboard { __clip || "" }
 }
 class Later { static run(c) { Did.list.add(c) } }
 class Setting {
   static change(c, s) { Did.list.add(c) }
   static get(n) { __top || "edges" }
+  static on(n) { n == "steam-boot" }
   static top=(v) { __top = v }
 }
 class Entry_ {
@@ -198,6 +202,10 @@ key.call("", "u")
 T.see("what runs is not uninstalled", Did.take.contains("is running"))
 key.call("down", "")
 key.call("down", "")
+p.draw(v)
+T.see("what starts with the PC says so", Grid.all.split("\n").any {|l| l.contains("Steam") && l.contains("with the PC  ") } && !Grid.all.split("\n").any {|l| l.contains("Discord") && l.contains("with the PC  ") })
+key.call("", "b")
+T.see("B: Steam does not any more", Did.take == "programs boot steam off")
 key.call("", "u")
 p.draw(v)
 T.see("the question", Grid.all.contains("Are you sure you want to uninstall Steam?") && Grid.all.contains("saved games"))
@@ -370,5 +378,72 @@ T.see("  moves, and ends", Did.take == "lights walk 2 20; lights walk 2 31; ligh
 Lights.state = -1
 draw.call()
 T.see("no chip: it says so", Grid.all.contains("No lights"))
+''')
+good &= go('THE FIELD', cls('Input') + r'''
+class X {
+  construct new(n, c, ctrl, shift) {
+    _n = n
+    _c = c
+    _ctrl = ctrl
+    _shift = shift
+  }
+  name { _n }
+  char { _c }
+  ctrl { _ctrl }
+  shift { _shift }
+  alt { false }
+  isChar { _c != "" }
+}
+''', r'''
+Grid.new_(60, 5)
+var f = Input.new(30)
+var type = Fn.new {|t|
+  for (c in t) f.key(X.new("", c, false, false))
+}
+var k = Fn.new {|n, ctrl, shift| f.key(X.new(n, "", ctrl, shift)) }
+var c = Fn.new {|l| f.key(X.new("", l, true, false)) }
+type.call("one dog truck")
+T.see("typing", f.text == "one dog truck" && f.cursor == 13)
+k.call("left", true, true)
+T.see("Ctrl+Shift+Left marks a word", f.selected == "truck")
+type.call("x")
+T.see("  and what is typed takes its place", f.text == "one dog x")
+k.call("backspace", true, false)
+k.call("backspace", true, false)
+T.see("Ctrl+Backspace: a word each", f.text == "one ")
+c.call("a")
+T.see("Ctrl+A", f.selected == "one ")
+T.see("Ctrl+C copies", c.call("c") && Sys.clipboard == "one " && f.text == "one ")
+k.call("end", false, false)
+T.see("nothing marked: Ctrl+C is not for it", !c.call("c"))
+f.key(X.new("paste", "", false, false))
+T.see("paste", f.text == "one one ")
+k.call("home", false, false)
+k.call("right", true, true)
+k.call("delete", false, false)
+T.see("Ctrl+Shift+Right, Del", f.text == "one " && f.cursor == 0)
+k.call("delete", true, false)
+T.see("Ctrl+Del", f.text == "")
+type.call("abcd")
+k.call("left", false, true)
+k.call("left", false, true)
+k.call("left", false, false)
+type.call("-")
+T.see("an arrow goes to the beginning of what is marked", f.text == "ab-cd")
+c.call("a")
+c.call("x")
+T.see("Ctrl+X", f.text == "" && Sys.clipboard == "ab-cd")
+type.call("æøå blåbær")
+k.call("left", true, true)
+T.see("letters of other languages are one each", f.selected == "blåbær")
+f.text = "0123456789abcdefghijklmnopqrstuvwxyz"
+f.draw(3, 1, 10, 1, 2)
+T.see("what is too long goes out at the left", Grid.row(1).contains("rstuvwxyz"))
+k.call("home", false, false)
+f.draw(3, 1, 10, 1, 2)
+T.see("  and comes back", Grid.row(1).contains("0123456789"))
+f.text = ""
+type.call("0123456789012345678901234567890123456789")
+T.see("not more than fits", f.text.count == 30)
 ''')
 print('ALL PASSED' if good else 'FAILED'); raise SystemExit(not good)

@@ -308,7 +308,7 @@ class Calendar is Window {
     if (_asking) {
       Screen.text(x, r.y + h - 5, Color.sub, node, "Time and text, such as 18:30 dinner")
       Screen.fill(x, r.y + h - 4, w, 1, " ", Color.hi, Color.input)
-      Screen.text(x, r.y + h - 4, Color.hi, Color.input, Text.tail(_input.text, w - 3) + "_")
+      _input.draw(x, r.y + h - 4, w - 3, Color.hi, Color.input)
     }
     Screen.text(x, r.y + h - 3, Color.gw, node, Text.cut(_note, w))
     Screen.text(r.x + 2, r.y + h - 2, Color.sub, node, _asking ? "Enter keeps it  Esc stops" : "Arrows, PgUp PgDn, Home: today")
