@@ -1,5 +1,8 @@
 # What is new
 
+## 2.28
+- **Wi-Fi of the MT7902 sooner after the start.** It took its program each time just after Bluetooth, on the same chip, had been started and stopped again. 2.27 did that for the second try, now it is so for the first.
+
 ## 2.27
 - **Wi-Fi and Bluetooth of the MT7902 start in the right order.** They are one chip, and it takes the program for Wi-Fi only while its Bluetooth does not run yet. Until now that was luck, and since 2.26, which starts a second sooner, such a PC could stay without Wi-Fi until `bluetooth off`. Now Wi-Fi goes first, and Bluetooth rests for a moment when Wi-Fi has to be started again.
 
