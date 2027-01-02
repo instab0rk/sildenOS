@@ -3,7 +3,7 @@
  *    ends its program waits for it (die), so its memory and its files cannot go away under the driver.
  *  - The driver's core never touches a program's memory. When it needs something from there, it says so (C_GET, C_PUT), and the thread copies, with the same checks as in every other call.
  *  - Programs are nobody special to the driver (os_is_administrator in card.c).
- *  - Only programs from a terminal see the card, and only while the driver shows sildenOS on it. Steam does not yet: it would expect pictures from it. Firefox, Discord and what is behind them never will: pages from the internet have no business there. */
+ *  - Only programs from a terminal see the card, and only while the driver shows sildenOS on it. Steam only when the folder /home/.games/nvidia is there, with NVIDIA's libraries and the layer that brings their pictures to the X server (linux/steam/pictures.c): nvf_steam, looked at when Steam starts (fox.c). Firefox, Discord and what is behind them never will: pages from the internet have no business there. */
 #include "kernel.h"
 #include "box.h"
 #include "lx.h"
@@ -13,7 +13,7 @@ enum { MOST = 16384 };                                                       /* 
 static Call *ended; static unsigned numbers;                                  /* the ends of files that the driver has still to hear of, or has heard */
 static void lock_(void) { while (xchg_(&nv_calls.lock, 1)) pause_(); } static void open_(void) { nv_calls.lock = 0; }
 static int put_(Call *c) { int ok; lock_(); if ((ok = nv_calls.on && nv_serves())) c->next = nv_calls.first, nv_calls.first = c; open_(); return ok; }
-int nvf_may(void) { return nv_calls.on && nv_serves() && cur && cur->job >= TJ; }
+int nvf_steam; int nvf_may(void) { return nv_calls.on && nv_serves() && cur && (cur->job >= TJ || (nvf_steam && cur->job == J_STEAM)); }
 /* what the driver has let go of: files that it held on to (nv_put_file_private), and ends that it has heard of */
 void nvf_tidy(void) { Call **p = &ended, *c; while (nv_calls.back_r != nv_calls.back_w) { File *f = nv_calls.back[nv_calls.back_r % BACKS]; nv_calls.back_r++; lx_close(f); } while ((c = *p)) if (c->state == C_DONE) *p = c->mine, free(c); else p = (Call **)&c->mine; }
 File *nvf_open(int minor) { File *f = file_new(F_GPU); if (!f) return 0; f->sub = minor; f->a = (u64)nv_calls.time << 32 | ++numbers; return f; }      /* the driver hears of it with the first question */
