@@ -32,7 +32,11 @@ extern int tray_on; int linux_focus(void) { int k = front(); return !tray_on && 
 int firefox_tab(void) { return firefox_; }
 /* it is on this screen, perhaps beside a window that has the keys: wheel and pointer are for the one they are on */
 static int here_(void) { return !tray_on && web_on() && seen_it && shown_(1); }
-static int told[SEATS]; static void tell(void) { int k = front(), v = fview(); if (k >= 0 && told[k] != v) told[k] = v, web_front(k, v); }      /* which of its windows has the keys */
+/* who has the keys, for a key that comes while another screen is being drawn: until 2.29 it went to the window on that screen, and was lost to the one that was typed in (screen.c, side_swap) */
+static struct { int front, focus, view, big; } keep_; static volatile int kept_;
+void linux_keep(int on) { if (on) keep_.front = front(), keep_.focus = linux_focus(), keep_.view = fview(), keep_.big = tiles_big(); __asm__("mfence"); kept_ = on; }
+static int kfront(void) { return !kept_ ? front() : locked ? -1 : keep_.front; } static int kfocus(void) { return !kept_ ? linux_focus() : !locked && keep_.focus; } static int kview(void) { return kept_ ? keep_.view : fview(); } static int kbig(void) { return kept_ ? keep_.big : tiles_big(); }
+static int told[SEATS]; static void tell(void) { int k = kfront(), v = kview(); if (k >= 0 && told[k] != v) told[k] = v, web_front(k, v); }      /* which of its windows has the keys */
 /* ---- keys ---- */
 /* the last keys, for a photo when typing goes wrong (keyboard, hardware): how long they were down, when Linux took them, when the next picture came. Not which ones: it might be a password */
 static struct { u64 at, up, pic; u32 no; int code; } last_[8]; static u32 nlast; u64 vm_took(u32 i); void vm_inputs(u32 *o);
@@ -62,9 +66,9 @@ static int no_quit(void) { set_status(C_SUB, "Start+Q closes a window. Ctrl+Q do
 static u8 plays[VIEWS];      /* which windows of Steam are games */
 int linux_scan(int sc, int e0, int up) {
     static const u8 ext[][2] = { { 0x1C, 96 }, { 0x1D, 97 }, { 0x35, 98 }, { 0x38, 100 }, { 0x47, 102 }, { 0x48, 103 }, { 0x49, 104 }, { 0x4B, 105 }, { 0x4D, 106 }, { 0x4F, 107 }, { 0x50, 108 }, { 0x51, 109 }, { 0x52, 110 }, { 0x53, 111 }, { 0x5D, 127 } };
-    static int logo; int i, c = 0, s = front(), game; if (e0 && (sc == 0x5B || sc == 0x5C)) { logo = !up; if (logo && linux_focus()) all_up_to(s); return 0; }
+    static int logo; int i, c = 0, s = kfront(), game; if (e0 && (sc == 0x5B || sc == 0x5C)) { logo = !up; if (logo && kfocus()) all_up_to(s); return 0; }
     if (up) { int l = 0; if (!e0) l = sc <= 0x58 ? sc : 0; else for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) l = ext[i][1]; if (l) for (i = 0; i < SEATS; i++) if (downs[i][l]) key_to(i, l, 0); }      /* let go: Linux hears it also when a window of sildenOS is in front by now, or the key would stay down there */
-    if (!linux_focus() || screen_hold) return 0; game = s == STEAM_ && (steam_game || plays[fview()]); if (sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45) ; else if (logo || (!e0 && ((sc >= 0x3B && sc <= 0x44) || sc == 0x57 || sc == 0x58) && !(game && tiles_big()))) return 0;      /* the Start key stays with sildenOS, and F1 to F12 when no game runs */
+    if (!kfocus() || screen_hold) return 0; game = s == STEAM_ && (steam_game || plays[kview()]); if (sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45) ; else if (logo || (!e0 && ((sc >= 0x3B && sc <= 0x44) || sc == 0x57 || sc == 0x58) && !(game && kbig()))) return 0;      /* the Start key stays with sildenOS, and F1 to F12 when no game runs */
     if (e0) { if (sc == 0x2A || sc == 0x36) return 1; for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) c = ext[i][1]; } else if (sc <= 0x58) c = sc;
     if (c == 1 && !e0 && !up && (downs[s][29] || downs[s][97]) && (downs[s][42] || downs[s][54]) && !downs[s][56]) { all_up_to(s); return 0; }      /* Ctrl+Shift+Esc is SILDSCOPE, everywhere */
     if (c && !up && !game && !downs[s][c] && c != 42 && c != 54 && c != 29 && c != 97 && c != 56 && c != 100 && c != 58 && c != 69 && kbd_waits()) return 0;      /* a key for sildenOS still waits (the main core was busy): F1 and then a word are for the terminal. This one waits behind it, and comes back in typed() when Linux is still in front */
