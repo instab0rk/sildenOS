@@ -137,13 +137,13 @@ static const char STEAM_RUN[] =
     "  sh|bash) [ \"$2\" = -c ] || break; eval \"set -- $3\";;\n"
     "  steam-runtime-supervisor|steam-launch-wrapper|reaper|_v2-entry-point) shift; skip \"$@\"; set -- \"${rest[@]}\";;\n"
     "  *) break;; esac; done 2>> $L\n"
-    "unset LD_PRELOAD; export LD_LIBRARY_PATH=; [ ! -d /home/.games/nvidia/lib ] || export LD_LIBRARY_PATH=/home/.games/nvidia/lib\n"
+    "unset LD_PRELOAD; export LD_LIBRARY_PATH=; [ ! -d /home/.games/card/lib ] || export LD_LIBRARY_PATH=/home/.games/card/lib\n"
     "{ echo \"$n changes of its surroundings\"; env | grep -E \"^(STEAM_COMPAT|Steam|DISPLAY|HOME|PATH|PROTON|SDL|VK)\" | cut -c1-200; echo \"starting:\"; printf '[%s] ' \"$@\"; echo; } >> $L\n"
     "\"$@\" >> $L 2>&1; r=$?; echo \"ended with $r\" >> $L; exit $r\n"
     "Y\n"
     "chmod +x /run/steam/bin/steam-runtime-launch-client\n"
     "cat > /run/steam/in <<'X'\n"
-    "unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11; cd $S; N=/home/.games/nvidia; [ ! -d $N/lib ] || [ ! -e /dev/nvidiactl ] || { export VK_DRIVER_FILES=$N/nvidia.json VK_ICD_FILENAMES=$N/nvidia.json XDG_DATA_DIRS=$N/share:/usr/local/share:/usr/share SILDEN_PICTURES=1 SILDEN_PICTURES_HOW=copy SILDEN_PICTURES_HZ=$HZ; echo \"the graphics card draws for games\"; }\n"
+    "unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11; cd $S; N=/home/.games/card; [ ! -d $N/lib ] || [ ! -e /dev/nvidiactl ] || { export VK_DRIVER_FILES=$N/nvidia.json VK_ICD_FILENAMES=$N/nvidia.json XDG_DATA_DIRS=$N/share:/usr/local/share:/usr/share SILDEN_PICTURES=1 SILDEN_PICTURES_HOW=copy SILDEN_PICTURES_HZ=$HZ; echo \"the graphics card draws for games\"; }\n"
     " rt() { ls -d steamrt64/pv-runtime/steam-runtime-steamrt/steamrt3c_platform_*/files 2>/dev/null | tail -1; }; libs() {\n"
     "rm -f /run/steam/lib/*; P=$(rt); if [ -n \"$P\" ]; then P=$PWD/$P/lib/x86_64-linux-gnu; a=()\n"
     "for f in $P/*.so*; do case ${f##*/} in ld-*|libc.so*|libc-*|libm.so*|libm-*|libpthread*|libdl*|librt*|libresolv*|libnss_*|libutil*|libanl*|libBrokenLocale*|libmvec*|libthread_db*|libnsl*) ;; *) a+=(\"$f\");; esac; done\n"
@@ -161,7 +161,7 @@ static const char *const homes[] = { "HOME=/home/.firefox", "HOME=/home/.discord
 static int start_(int j, const char *script, const char *arg, int view) {
     int k = j == J_SOUND ? 3 : j >= J_STEAM ? 2 : j >= J_DISCORD; const char **env_ = envs_[j]; Job *q = &job[j]; char **a; int i, n = 0; free(q->path); if (q->argv) { for (i = 0; i < q->argc; i++) free(q->argv[i]); free(q->argv); } memset(q, 0, sizeof *q);
     a = calloc(6, 8); a[n++] = strdup("bash"); a[n++] = strdup("-c"); a[n++] = strdup(script); a[n++] = strdup(k == 2 ? "steam" : k == 1 ? "discord" : "firefox"); if (arg && *arg) a[n++] = strdup(arg); q->argv = a; q->argc = n; q->path = strdup("/bin/bash"); q->env = env_; q->view = k == 1 ? 5 : k == 2 ? 8 : view; q->desk = k < 3 ? k : 0; q->cols = 200; q->rows = 25; q->oflag = 5; q->cc[0] = 3; strcpy(q->cwd, k == 3 ? "/tmp" : app_[k].home); q->eof = 1;
-    for (i = 0; base[i]; i++) env_[i] = base[i]; env_[i++] = homes[k]; env_[i++] = buses[k]; if (k == 1) env_[i++] = "PATH=/home/.discord/bin:/usr/local/bin:/usr/bin:/bin", env_[i++] = more__[0] ? e_more : "MORE="; if (k == 2) { extern int card_mhz; env_[i++] = more__[0] ? e_more : "MORE="; nvf_steam = exists("/home/.games/nvidia/lib") == 2; snprintf(e_hz, sizeof e_hz, "HZ=%d", (card_mhz + 500) / 1000); env_[i++] = e_hz; if (j == J_STEAM) klog("steam: %s\n", nvf_steam ? "games may use the graphics card" : "the processor draws"); } snprintf(tz_, sizeof tz_, "TZ=%s", kbd_layout_no() ? "Europe/Oslo" : "UTC"); env_[i++] = tz_; if (from_[0]) env_[i++] = e_from; if (sums_[0]) env_[i++] = e_sums; env_[i] = 0;
+    for (i = 0; base[i]; i++) env_[i] = base[i]; env_[i++] = homes[k]; env_[i++] = buses[k]; if (k == 1) env_[i++] = "PATH=/home/.discord/bin:/usr/local/bin:/usr/bin:/bin", env_[i++] = more__[0] ? e_more : "MORE="; if (k == 2) { extern int card_mhz; env_[i++] = more__[0] ? e_more : "MORE="; nvf_steam = exists("/home/.games/card/lib") == 2; snprintf(e_hz, sizeof e_hz, "HZ=%d", (card_mhz + 500) / 1000); env_[i++] = e_hz; if (j == J_STEAM) klog("steam: %s\n", nvf_steam ? "games may use the graphics card" : "the processor draws"); } snprintf(tz_, sizeof tz_, "TZ=%s", kbd_layout_no() ? "Europe/Oslo" : "UTC"); env_[i++] = tz_; if (from_[0]) env_[i++] = e_from; if (sums_[0]) env_[i++] = e_sums; env_[i] = 0;
     if (job_start(j)) return 1; if (k < 3) snprintf(ended, sizeof ended, "%s", q->why[0] ? q->why : "no processor thread is free"); return 0;
 }
 void linux_said(const char *s); int linux_view(void);
