@@ -520,6 +520,11 @@ them the colours of sildenOS' theme, another one on each header, also when that 
 **How many LEDs there are** nobody has to guess. `lights scan` (A in the window) lets the chip ask each header; strips and fans of the newer kind ("ARGB Gen2") answer one by one with their number. The older kind cannot answer, since its wire leads only one way, whatever program one uses. For those, M in the window walks a white LED along: when it stands
 on the last one, Enter; everything else is dark meanwhile. A wave always goes over all headers together, as the chip has it. That is kept in `/system/lights.cfg`, and set again at each start. Nothing is sent to the chip before you have used it, and nothing is ever written into its own memory. A keyboard, so far Glorious' GMMK Pro, has the main colour too, when its firmware is QMK with VIA switched on; any other firmware is left alone, and nothing is saved in the keyboard (`src/kernel/kblight.c`, `tests/host/kblight_test.sh`). Lights of memory and graphics cards are not reached yet. `src/kernel/rgb.c`, `src/live/lights.wren`; test: `tests/host/rgb_test.sh`.
 
+### A new firmware for the keyboard
+
+`kbflash file.bin` is for Glorious' GMMK Pro of the first version, whose chip is an STM32F303. It waits three minutes for the keyboard to come in its loader: pull the cable, hold Esc, put it in again (or Fn+Backspace with QMK's own keys). Then it saves all of the old firmware, with keys and settings, as `/home/documents/keyboard-<time>.bin`, writes the new one, reads it
+back and compares. Another chip, or a file that is not for this keyboard, is refused; what cannot be saved first is not written. `kbflash save` only saves, and the saved file can be given to `kbflash` to go back. The loader itself cannot be overwritten. `src/kernel/kbflash.c`, test: `tests/host/kbflash_test.sh`.
+
 ## Programs (F6) and NETWORK_TOOL
 
 Every folder in `/home/programs` with a `main.wren` is a program, or with a `main.py`, `main.js`, `main.lua` or `main.c`: these run in the terminal until they end ("Programs in your language"). The PROGRAMS tab lists them; its name in the terminal starts one as well.
