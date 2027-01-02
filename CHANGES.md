@@ -5,6 +5,7 @@
 - Games as windows go on drawing as large as before, and their picture is made smaller. The pointer does not leave the picture of a game that hides it.
 - **Keys and movements fetched by sildenOS itself** (`keyboard usb fast on`): the PC's firmware asks a keyboard for its next report only after it has dealt with the last one, which comes late while a game runs. What is pressed and let go meanwhile never arrives, and a mouse is heard a hundred times a second at most. Now the USB controller can fetch them by itself, as often as the device wants it. A device that is not heard that way goes back to the firmware by itself within ten seconds.
 - **Microphones on USB**, and boxes with a socket for one: programs, Discord and `record` can listen to them. They have to speak version 1 of the standard for sound on USB, as most do, and hang at the PC itself, not at a hub.
+- **Start+arrows lead to the next screen**: at the edge of a screen the keys go over to the window on the one that stands there, as Start+Shift+arrows do with the window itself. Also from an empty screen, and from a game that fills it.
 
 ## 2.28
 - **Windows for programs of your own.** A program for Linux that is started in a terminal can open windows now, as Firefox, Steam and Discord do. They come beside the terminal as `WINDOW`, `WINDOW 2` and so on, without taking the keys from it, and Start+Q closes them. Pictures of windows only come to the screen when they are complete, against flickering.

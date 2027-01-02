@@ -1185,11 +1185,11 @@ The one with the bright frame has the keys. There are nine workspaces, and the t
 | Start+B | Firefox (or sildenWEB) |
 | Start+Q | closes the window: ends the program, puts Firefox away. The last terminal stays |
 | Start+D | to the terminals, from everywhere |
-| Start+arrows, or a click | another window gets the keys. The wheel turns the one under the pointer, whoever has them |
+| Start+arrows, or a click | another window gets the keys; at the edge the one on the screen that stands there. The wheel turns the one under the pointer, whoever has them |
 | Start+Shift+arrows | the window changes places with the one beside it. At the edge it goes over to the screen that stands there, to the near edge of it, and the next arrow takes it further |
 | Start and the left mouse button | the same: the window gets smaller and floats at the pointer. Let it go over another one, also on the other screen, and it drops in there; the bright frame shows where |
 | Start and the right mouse button | moves the nearest edge of the window: wider, narrower, higher, lower. What is in it follows all the time, also Firefox, Discord and the windows of Steam |
-| Start+F | this window alone on the whole screen, and back. Meanwhile Start+arrows show the others one by one |
+| Start+F | this window alone on the whole screen, and back. Meanwhile Start and the arrows left and right show the others one by one, and up and down lead to a screen that stands there |
 | Ctrl+Shift+Esc | SILDSCOPE floats in the middle of the screen, also above a game; once more puts it away |
 | Start+V | the window floats above the others, and back among them. Start and the left mouse button, or Start+Shift+arrows, move it; Start and the right button change its size |
 | Start+1 to 9 | that workspace |
