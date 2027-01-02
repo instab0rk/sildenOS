@@ -119,11 +119,29 @@ static const char SGET[] =
     "[ -e $S/steamrt64/steam ] || fail \"there is no Steam in it\"; say 100 \"starting Steam\"\n";
 /* It asks for a container (bubblewrap with namespaces), which lx.c does not have, and starts without one when it is told that it is in one already. What it would have found in there are Valve's own
  * libraries, which are on the disk: of these it gets the ones that games.img and system.img do not have. 42: it has changed itself and wants to be started again. And the first time they only come while it runs, so that it cannot go on without them. xwayland-satellite is there for X11: it makes a window of its own here out of each one there */
+/* steam-runtime-launch-client: in Valve's container it starts a program outside of it. Here there is no container, so the program is just started. A game comes through four helpers that are left out: a supervisor, which changes its
+ * surroundings first (done here), a wrapper, reaper (a program for 32 bits, which only waits), and the entrance of another container. What was started is in /home/.games/launch.log */
 static const char STEAM_RUN[] =
     "H=/home/.games/steam; S=$H/.local/share/Steam; [ -e $S/steamrt64/steam ] || { echo @missing; exit 0; }; v=$(tr -dc 'a-z0-9\\n' 2>/dev/null < $S/package/steam_client_steamrt64.manifest | sed -n 's/^version//p' | head -1); echo \"@version ${v:-new}\"\n"
     "export HOME=$H XDG_CONFIG_HOME=/run/steam LIBGL_ALWAYS_SOFTWARE=1 STEAM_STEAMRT_RECURSION_GUARD=1 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus-steam; unset GDK_BACKEND MOZ_ENABLE_WAYLAND\n"
     "mkdir -p /run/steam/lib /run/steam/bin /tmp/.X11-unix\n"
     "printf '#!/bin/sh\\nprintf \"@open %%s\\\\n\" \"$1\" > /dev/tty\\n' > /run/steam/bin/xdg-open; chmod +x /run/steam/bin/xdg-open; export PATH=/run/steam/bin:$PATH\n"
+    "cat > /run/steam/bin/steam-runtime-launch-client <<'Y'\n"
+    "#!/bin/bash\n"
+    "L=/home/.games/launch.log; all=(\"$@\")\n"
+    "surroundings() { local l; while IFS= read -r -d '' l; do case $l in *=*) export \"$l\";; ?*) unset \"$l\";; esac; n=$((n + 1)); done <&$1; }\n"
+    "skip() { while [ $# -gt 0 ]; do case $1 in --) shift; break;; --edit-env-fd=*) surroundings ${1#*=};; esac; shift; done; rest=(\"$@\"); }\n"
+    "n=0; skip \"$@\"; set -- \"${rest[@]}\"; case \"$*\" in *\"/reaper SteamLaunch\"*) ;; *) exec \"$@\";; esac\n"
+    "{ date; printf '[%s] ' \"${all[@]}\"; echo; } > $L\n"
+    "while :; do case ${1##*/} in\n"
+    "  sh|bash) [ \"$2\" = -c ] || break; eval \"set -- $3\";;\n"
+    "  steam-runtime-supervisor|steam-launch-wrapper|reaper|_v2-entry-point) shift; skip \"$@\"; set -- \"${rest[@]}\";;\n"
+    "  *) break;; esac; done 2>> $L\n"
+    "unset LD_PRELOAD; export LD_LIBRARY_PATH=; [ ! -d /home/.games/nvidia/lib ] || export LD_LIBRARY_PATH=/home/.games/nvidia/lib\n"
+    "{ echo \"$n changes of its surroundings\"; env | grep -E \"^(STEAM_COMPAT|Steam|DISPLAY|HOME|PATH|PROTON|SDL|VK)\" | cut -c1-200; echo \"starting:\"; printf '[%s] ' \"$@\"; echo; } >> $L\n"
+    "\"$@\" >> $L 2>&1; r=$?; echo \"ended with $r\" >> $L; exit $r\n"
+    "Y\n"
+    "chmod +x /run/steam/bin/steam-runtime-launch-client\n"
     "cat > /run/steam/in <<'X'\n"
     "unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11; cd $S; N=/home/.games/nvidia; [ ! -d $N/lib ] || [ ! -e /dev/nvidiactl ] || { export VK_DRIVER_FILES=$N/nvidia.json VK_ICD_FILENAMES=$N/nvidia.json XDG_DATA_DIRS=$N/share:/usr/local/share:/usr/share SILDEN_PICTURES=1 SILDEN_PICTURES_HOW=copy SILDEN_PICTURES_HZ=$HZ; echo \"the graphics card draws for games\"; }\n"
     " rt() { ls -d steamrt64/pv-runtime/steam-runtime-steamrt/steamrt3c_platform_*/files 2>/dev/null | tail -1; }; libs() {\n"
