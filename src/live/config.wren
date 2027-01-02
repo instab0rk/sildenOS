@@ -113,10 +113,13 @@ class Config {
   static color(s) {                                   // "#ffb000" as a number, or null
     if (s.startsWith("#")) s = s[1..-1]
     if (s.bytes.count != 6) return null
+    var n = 0
     for (c in Text.lower(s)) {
-      if (!"0123456789abcdef".contains(c)) return null
+      var d = "0123456789abcdef".indexOf(c)
+      if (d < 0) return null
+      n = n * 16 + d
     }
-    return Num.fromString("0x" + s)
+    return n                                          // Num.fromString knows no "0x" here (strtod in lib.c)
   }
   static themes_() {
     var name = ""

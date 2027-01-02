@@ -1,6 +1,7 @@
 # What is new
 
 ## 2.33
+- Colours of a theme of your own in the config file, like `text = #40ff80`, are taken again. They were refused.
 - **Alt+Tab** shows all windows on all screens and workspaces, with a small map of each screen. Tab goes on, letting go of Alt goes there; the mouse works too, and it works from games and other Linux programs.
 - A Start+arrow pressed in the moment when a game opens does not put the game behind another window any more, and a game that is behind one says so.
 - **Steam, Discord and Firefox can start with the PC**: SETTINGS, Startup programs, or B in PROGRAMS. Steam and Discord come after you have signed in and without their windows; their icons in the top bar show them.
