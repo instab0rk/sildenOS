@@ -41,11 +41,13 @@ static Th *th_new(void) { int i; for (i = 0; i < NTH; i++) if (!th[i]) { Th *t =
 static int ended_(int pid) { Th *t = th_of(pid); return !t || (t->state == 3 && t->exiting == 2); } Th *th_nr(int i) { return th[i]; }
 Th *th_of(int tid) { int i; for (i = 0; i < nth; i++) if (th[i] && th[i]->tid == tid) return th[i]; return 0; }
 static void fds_put(Fds *f) { int i; if (!f || --f->refs) return; for (i = 0; i < f->n; i++) lx_close(f->f[i]); free(f); }
-static int futex_wake(Mm *m, u64 a, int n, u32 bits); static volatile u32 *word_at(Mm *m, u64 a, int write);
+static void pi_end(Th *d); static int futex_wake(Mm *m, u64 a, int n, u32 bits);
+/* how many threads a process has (/proc/self/stat) */
+static int threads_(int pid) { int i, n = 0; for (i = 0; i < nth; i++) n += th[i] && th[i]->pid == pid && th[i]->state != 3; return n ? n : 1; } static volatile u32 *word_at(Mm *m, u64 a, int write);
 static int sig_process(int pid, int s); static void pt_gone(int pid);
 static void th_gone(Th *t, int code) {                                       /* this thread ends; with the last one the process */
     int i, more = 0; if (t->state == 3) return; if (t->on && t->on != thread_id()) { t->die = 1; t->diecode = code; smp_ipi(t->on, 0x40F1); return; }      /* it runs on another helper just now, which does this as soon as it has the lock. Not cur decides that: who ends a whole job sets it to each of them */
-    if (t == cur) gone = 1; unqueue(t); free(t->keys); t->keys = 0; t->nkey = 0; lx_poke(0); if (t->clear && t->m) { volatile u32 *w = word_at(t->m, t->clear, 1); if (w) *w = 0; futex_wake(t->m, t->clear, 1, ~0u); }
+    if (t == cur) gone = 1; unqueue(t); pi_end(t); free(t->keys); t->keys = 0; t->nkey = 0; lx_poke(0); if (t->clear && t->m) { volatile u32 *w = word_at(t->m, t->clear, 1); if (w) *w = 0; futex_wake(t->m, t->clear, 1, ~0u); }
     for (i = 0; i < nth; i++) if (th[i] && th[i] != t && th[i]->pid == t->pid && th[i]->state != 3) more = 1;
     fds_put(t->fd); t->fd = 0; mm_free(t->m); t->m = 0; if (!--t->sg->refs) free(t->sg); t->sg = 0; if (!--t->f->refs) free(t->f); t->f = 0; t->state = 3; t->code = code;
     if (t->tid != t->pid) { Th *l = th_of(t->pid); for (i = 0; i < nth; i++) if (th[i] == t) th[i] = 0; if (cur == t) cur = l; free(t->exe); free(t->args); free(t); if (!more && l && l->state == 3) { l->code = code; l->exiting = 2; t = l; } else return; } else if (more) return; else t->exiting = 2;
@@ -127,7 +129,7 @@ static void fpu_ok(u8 *f) { u64 *h = (u64 *)(f + 512); int i; *(u32 *)(f + 24) &
 static int sig_deliver(Th *t, u64 fault_addr) {
     u64 can = t->pend & ~t->mask; int s; Sframe f; u64 sp, fp; if (!can) { if (t->haswas && t->state == 1) t->haswas = 0, t->mask = t->was; return 0; } for (s = 1; !(can >> (s - 1) & 1); s++); t->pend &= ~(1ULL << (s - 1)); if (sig_ignored(t, s)) return 0;
     if (!t->sg->h[s]) { if (trace_ || (job[t->job].desk && s >= 4 && s <= 11 && s != 9)) klog("programs: %d %s ends with signal %d at %llx, address %llx\n", t->tid, t->name, s, t->c.rip, fault_addr); group_end(t->pid, s); return 1; }
-    if (t->sys >= 0 && t->state == 2) { if (t->sg->flags[s] & 0x10000000 && !(t->sys == 35 || t->sys == 230 || t->sys == 7 || t->sys == 271 || t->sys == 23 || t->sys == 270 || t->sys == 232 || t->sys == 281 || t->sys == 130 || t->sys == 34)) t->c.rip -= 2, t->c.rax = t->sys; else t->c.rax = -EINTR; t->state = 1; t->sys = -1; }      /* it waited in a call: make that again afterwards, or say that it was interrupted */
+    if (t->sys >= 0 && t->state == 2) { if (t->sg->flags[s] & 0x10000000 && !(t->sys == 35 || t->sys == 230 || t->sys == 7 || t->sys == 271 || t->sys == 23 || t->sys == 270 || t->sys == 232 || t->sys == 281 || t->sys == 130 || t->sys == 34) || (t->sys == 202 && t->pia)) t->c.rip -= 2, t->c.rax = t->sys; else t->c.rax = -EINTR; t->state = 1; t->sys = -1; }      /* it waited in a call: make that again afterwards, or say that it was interrupted */
     memset(&f, 0, sizeof f); sp = t->c.rsp - 128; if (t->sg->flags[s] & 0x08000000 && t->altn && !(sp >= t->alt && sp < t->alt + t->altn)) sp = t->alt + t->altn; fp = (sp - 832) & ~63ULL; sp = ((fp - sizeof f) & ~15ULL) - 8;
     f.ret = t->sg->rest[s]; f.ssp = t->alt; f.ssn = t->altn; f.ssf = t->altn ? 0 : 2; f.flags = 6;
 #define C(r) f.r = t->c.r
@@ -249,7 +251,7 @@ char *procfs_text(const char *p, int *len) {
     if (t) { u64 vm = 0; if (!strncmp(r, "task/", 5)) { Th *k = th_of(atoi(r + 5)); if (k && k->pid == t->pid) t = k; r += 5; while (*r && *r != '/') r++; if (*r) r++; } if (t->m) for (i = 0; i < t->m->nv; i++) vm += t->m->v[i].e - t->m->v[i].s;
         if (!strcmp(r, "maps") || !strcmp(r, "smaps")) { if (t->m) for (i = 0; i < t->m->nv; i++) { Vma *v = &t->m->v[i]; P("%012llx-%012llx %c%c%c%c %08llx 00:00 %llu %*s%s\n", v->s, v->e, v->prot & 1 ? 'r' : '-', v->prot & 2 ? 'w' : '-', v->prot & 4 ? 'x' : '-', v->flags & 1 ? 's' : 'p', v->off, v->node ? v->node->no : 0, 20, "", v->flags & 2 ? "[stack]" : v->s >= t->m->brk0 && v->e <= UP(t->m->brk) && t->m->brk ? "[heap]" : ""); if (n > cap - 300) break; } }
         else if (!strcmp(r, "cmdline")) { if (t->args) memcpy(b, t->args, n = t->nargs > cap ? cap : t->nargs); } else if (!strcmp(r, "comm")) P("%s\n", t->name); else if (!strcmp(r, "environ")); else if (!strcmp(r, "cgroup")) P("0::/\n"); else if (!strcmp(r, "oom_score_adj")) P("0\n"); else if (!strcmp(r, "mounts") || !strcmp(r, "mountinfo")) goto mounts;
-        else if (!strcmp(r, "stat")) P("%d (%s) %c %d %d %d 34816 %d 0 0 0 0 0 %llu 0 0 0 20 0 1 0 %llu %llu %llu 18446744073709551615 0 0 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n", t->pid, t->name, t->state == 3 ? 'Z' : t->state == 2 ? 'S' : 'R', t->ppid, t->pgid, t->sid, T.fgpg, t->ns / 10000000, t->start / 10000000, vm, t->m ? t->m->pages : 0);
+        else if (!strcmp(r, "stat")) P("%d (%s) %c %d %d %d 34816 %d 0 0 0 0 0 %llu 0 0 0 20 0 %d 0 %llu %llu %llu 18446744073709551615 0 0 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n", t->pid, t->name, t->state == 3 ? 'Z' : t->state == 2 ? 'S' : 'R', t->ppid, t->pgid, t->sid, T.fgpg, t->ns / 10000000, threads_(t->pid), t->start / 10000000, vm, t->m ? t->m->pages : 0);
         else if (!strcmp(r, "statm")) P("%llu %llu 0 0 0 0 0\n", vm / PG, t->m ? t->m->pages : 0); else if (!strcmp(r, "status")) { int k = 0; for (i = 0; i < nth; i++) if (th[i] && th[i]->pid == t->pid) k++; P("Name:\t%s\nUmask:\t0022\nState:\t%s\nTgid:\t%d\nPid:\t%d\nPPid:\t%d\nTracerPid:\t0\nUid:\t1000\t1000\t1000\t1000\nGid:\t1000\t1000\t1000\t1000\nVmSize:\t%llu kB\nVmRSS:\t%llu kB\nThreads:\t%d\nCpus_allowed_list:\t0-7\n", t->name, t->state == 3 ? "Z (zombie)" : t->state == 2 ? "S (sleeping)" : "R (running)", t->pid, t->pid, t->ppid, vm / 1024, t->m ? t->m->pages * 4 : 0, k); } }
     else if (!strncmp(p, "/proc/driver/", 13)) n = nvf_text(p, b, cap);
     else if (!strcmp(p, "/proc/meminfo")) { u64 all, s, sf, f = lx_mem(&all, &s, &sf); P("MemTotal:       %llu kB\nMemFree:        %llu kB\nMemAvailable:   %llu kB\nBuffers:        0 kB\nCached:         0 kB\nSwapTotal:      %llu kB\nSwapFree:       %llu kB\n", all / 1024, f / 1024, f / 1024, s / 1024, sf / 1024); }
@@ -273,10 +275,29 @@ enum { MANY = 1 };      /* key: it waits for several futexes (keys) */
 /* a time to wait until: rel: from now on; real: by the clock on the wall; otherwise by CLOCK_MONOTONIC, which programs see one second ahead of now_ns (clock_of) */
 static int deadline(u64 a, int rel, int real) { i64 t[2]; if (cur->first) { if (!a) { cur->until = 0; return 0; } if (!GET(t, a)) return -EFAULT; if (t[0] < 0 || (u64)t[1] > 999999999) return -EINVAL; { u64 n = t[0] > 4000000000LL ? 1ULL << 62 : (u64)t[0] * 1000000000 + t[1]; if (rel) n += now_ns(); else if (real) { u64 w = (u64)lx_wall0 * 1000000; n = n > w ? n - w : 1; } else n = n > 1000000000 ? n - 1000000000 : 1; cur->until = n ? n : 1; } } return 0; }
 static int late(void) { return cur->until && now_ns() >= cur->until; }
+/* ---- locks that lend their holder the priority of who waits (FUTEX_LOCK_PI) ----
+ * The word says whose the lock is: the number of the thread, and WAITS when somebody waits. Who lets go of it asks here then, and it is given to the one who has waited longest: the word has the new number before anybody else can look. There are no
+ * priorities of threads in sildenOS, so there is nothing to lend. But the C library makes no such lock at all (ENOTSUP) where this is missing, and NVIDIA's library for Vulkan then goes on without any lock: two threads of a game at once, and its lists
+ * are torn. That was the end of a large game, with addresses of the card that were in use twice. pia: the address a thread waits for that way, pin: since when */
+enum { WAITS = 0x80000000, DIED = 0x40000000, WHO = 0x3FFFFFFF };
+static Th *pi_next(u64 k, int *n) { Th *b = 0; int i; *n = 0; for (i = 0; i < nth; i++) { Th *t = th[i]; if (!t || !t->pia || t->key != k || t->state != 2 || t->sys != 202 || t->woken) continue; ++*n; if (!b || (int)(t->pin - b->pin) < 0) b = t; } return b; }
+static void pi_give(volatile u32 *w, u64 k, u32 died) { int n; Th *t = pi_next(k, &n); *w = t ? (u32)t->tid | died | (n > 1 ? WAITS : 0) : died; if (t) t->woken = 1, t->state = 1, ready_(t); }
+/* a thread has ended and never let go of what others wait for: the next one gets it, and is told (DIED) */
+static void pi_end(Th *d) { int i; if (!d->m) return; for (i = 0; i < nth; i++) { Th *t = th[i]; volatile u32 *w; if (t && t != d && t->pia && t->state == 2 && t->sys == 202 && !t->woken && (w = word_at(t->m, t->pia, 1)) && (*w & WHO) == (u32)d->tid) pi_give(w, t->key, DIED); } }
+static i64 pi_futex(u64 a, int o, u64 tm, int real) {
+    volatile u32 *w; u64 k; u32 x, me = cur->tid; int n, r; static u32 turn;
+    if (o != 7 && !cur->first) { if (cur->woken) { cur->key = cur->pia = 0; cur->woken = 0; return 0; } if (late()) { cur->key = cur->pia = 0; return -ETIMEDOUT; } return BLOCK; }
+    if (o != 7 && o != 8 && (r = deadline(tm, 0, real))) return r; if (a & 3) return -EINVAL; if (!(w = word_at(cur->m, a, 1)) || !(k = futex_key(cur->m, a))) return -EFAULT;
+    if (o == 7) { if ((*w & WHO) != me) return -EPERM; pi_give(w, k, 0); return 0; }
+    for (;;) { x = *w; if ((x & WHO) == me) return -EDEADLK; if (!(x & WHO)) { pi_next(k, &n); if (cas32_(w, x, me | (x & DIED) | (n ? WAITS : 0)) == x) return 0; continue; }
+        if (o == 8) return -EAGAIN; { Th *h = th_of(x & WHO); if (!h || h->state == 3) return -ESRCH; } if (x & WAITS || cas32_(w, x, x | WAITS) == x) break; }
+    if (late()) return -ETIMEDOUT; cur->key = k; cur->pia = a; cur->bits = 0; cur->woken = 0; cur->pin = ++turn; return BLOCK;
+}
 static i64 futex(u64 a, int op, u32 val, u64 tm, u64 b, u32 v3) {
     int o = op & 127, r; u32 x; u64 k;
     switch (o) {
     case 0: case 9: if ((r = deadline(tm, !o, op & 256))) return r; if (cur->first) { volatile u32 *w = word_at(cur->m, a, 0); if (!w) return -EFAULT; x = *w; if (x != val) return -EAGAIN; cur->key = futex_key(cur->m, a); cur->woken = 0; cur->bits = o ? v3 : ~0u; if (!cur->key) return -EFAULT; if (late()) { cur->key = 0; return -ETIMEDOUT; } return BLOCK; } if (cur->woken) { cur->key = 0; cur->woken = 0; return 0; } if (late()) { cur->key = 0; return -ETIMEDOUT; } return BLOCK;
+    case 6: case 7: case 8: case 13: return pi_futex(a, o, tm, o == 6 || op & 256);
     case 1: return futex_wake(cur->m, a, (int)val, ~0u); case 10: return futex_wake(cur->m, a, (int)val, v3);
     case 3: case 4: { u64 kb; int i, c, mv = 0; if (o == 4) { if (!GET(x, a)) return -EFAULT; if (x != v3) return -EAGAIN; } k = futex_key(cur->m, a); kb = futex_key(cur->m, b); if (!k || !kb) return -EFAULT; c = futex_wake(cur->m, a, (int)val, ~0u); for (i = 0; i < nth && mv < (int)tm; i++) if (th[i] && th[i]->state == 2 && th[i]->key == k && !th[i]->woken) th[i]->key = kb, mv++; return c + mv; }
     case 5: { u32 old, arg = v3 >> 12 & 0xFFF, cmp = v3 & 0xFFF; int c, f = v3 >> 28 & 15, q = v3 >> 24 & 15, y; if (f & 8) arg = 1u << (arg & 31), f &= 7; volatile u32 *w = word_at(cur->m, b, 1); if (!w) return -EFAULT; do { old = *w; x = f == 0 ? arg : f == 1 ? old + arg : f == 2 ? old | arg : f == 3 ? old & ~arg : old ^ arg; } while (cas32_(w, old, x) != old); c = futex_wake(cur->m, a, (int)val, ~0u); y = q == 0 ? old == cmp : q == 1 ? old != cmp : q == 2 ? (int)old < (int)cmp : q == 3 ? (int)old <= (int)cmp : q == 4 ? (int)old > (int)cmp : (int)old >= (int)cmp; if (y) c += futex_wake(cur->m, b, (int)tm, ~0u); return c; }
@@ -430,7 +451,7 @@ static i64 call32(Th *t) {
 /* 1: goes on; 0: waits, or is gone */
 static int stirred(Th *t, u64 now, int all);
 static int call(Th *t) {
-    int nr; i64 r; t->first = t->sys < 0; nr = t->first ? (int)t->c.rax : t->sys; if (t->first) { t->until = 0, t->key = 0; if (t->keys) unkey(t); }
+    int nr; i64 r; t->first = t->sys < 0; nr = t->first ? (int)t->c.rax : t->sys; if (t->first) { t->until = 0, t->key = 0, t->pia = 0; if (t->keys) unkey(t); }
     if (nr == 60 || nr == 231) { int c = ((int)t->c.rdi & 255) << 8; vfork_done(t); if (nr == 231) group_end(t->pid, c); else th_gone(t, c); return 0; }
     r = sys_(nr, t->c.rdi, t->c.rsi, t->c.rdx, t->c.r10, t->c.r8, t->c.r9); if (trace_ == 1 && (r != BLOCK || t->first)) klog("lx %d: %d(%llx, %llx, %llx, %llx) = %lld\n", t->tid, nr, t->c.rdi, t->c.rsi, t->c.rdx, t->c.r10, r);
     if (r == BLOCK) { t->sys = nr; t->state = 2; t->since = evgen; if (t->until && (!next_dead || t->until < next_dead)) next_dead = t->until; if (nr == 0 || nr == 7 || nr == 271 || nr == 232 || nr == 281 || nr == 441) stirred(t, now_ns() - 5000000, 1); return 0; }      /* stirred: a timer among what it waits for has to be in next_dead from now on. chores() may have looked before anybody waited for it, and would not look again */ t->sys = -1; t->state = 1; t->key = 0; t->until = 0; t->c.rax = (u64)r; return 1;
