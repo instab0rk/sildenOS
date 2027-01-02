@@ -72,7 +72,8 @@ void nv_create_nano_timer(nv_state_t *n, void *e, nv_nano_timer_t **t) { if ((*t
 void nv_destroy_nano_timer(nv_state_t *n, nv_nano_timer_t *t) { nv_nano_timer_t **p; for (p = &nanos; *p && *p != t; p = &(*p)->next); if (*p) *p = t->next; put(t); }
 NvS32 nv_start_rc_timer(nv_state_t *n) { if (n->rc_timer_enabled) return -1; n->rc_timer_enabled = 1; rc = A->ns() + 1000000000; return 0; } NvS32 nv_stop_rc_timer(nv_state_t *n) { if (!n->rc_timer_enabled) return -1; n->rc_timer_enabled = 0; rc = 0; return 0; }
 /* Interrupts: none if a lock is held that in Linux keeps them away. The second half follows at once: the driver has taken the card's lock for it already */
-void pause_here(void) { static NvU64 next; static int in; NvU32 half = 0; int was; if (!up || in || spins || who != MAIN || A->ns() < next) return; in = 1; as(ISR, &was); rm_isr(OTHER(0), &nv, &half); if (half) who = HALF, rm_isr_bh(OTHER(1), &nv); who = was; in = 0; next = A->ns() + 50000; }
+static NvU32 asked_, had_; void served(const char *when, NvU64 from) { say("%s: after %u ms, the card was asked %u times whether it wants something, %u times it did", when, (NvU32)((A->ns() - from) / 1000000), asked_, had_); }
+void pause_here(void) { static NvU64 next; static int in; NvU32 half = 0; int was; if (!up || in || spins || who != MAIN || A->ns() < next) return; in = 1; as(ISR, &was); asked_++; had_ += rm_isr(OTHER(0), &nv, &half) != 0; if (half) who = HALF, rm_isr_bh(OTHER(1), &nv); who = was; in = 0; next = A->ns() + 50000; }
 /* between two calls, when nothing is held */
 void work_here(void) {
     nv_nano_timer_t *t; int n = 0; pause_here(); while (n++ < 100 && one_work()); for (n = 0; n < 32; n++) { for (t = nanos; t && !(t->at && t->at <= A->ns()); t = t->next); if (!t) break; t->at = 0; { int was; as(WORK, &was); rm_run_nano_timer_callback(OTHER(2), &nv, t->event); who = was; } }

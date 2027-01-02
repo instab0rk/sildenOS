@@ -7,6 +7,7 @@
  *  - The IOMMU also has a table of the interrupts it may send: up to 64, vectors 0x80 to 0xBF, to cores that belong to that Linux.
  *  - Linux only sees a copy of its settings (configuration space): what could reach beyond the device is not passed on.
  * AMD I/O Virtualization Technology (IOMMU) Specification, 48882; PCI Express Base Specification. Disks, bridges, USB and whatever draws sildenOS's screen are refused. */
+#include "../vendor/bearssl/inner.h"
 #include "vm.h"
 #include "pass.h"
 #include <lai/host.h>
@@ -39,8 +40,8 @@ static const char *name_(int bdf) { static char b[4][12]; static int k; char *o 
 
 /* ---- the IOMMU ---- */
 static struct { volatile u8 *r; int flags, on; u64 (*dt)[4]; volatile u64 *cmd, *ev; u64 *pt;                /* pt: its second page stays empty, for a device that shall reach nothing */
-    int npt, most; volatile u32 *ir; volatile u64 *seen; u64 count; u32 told; u64 ctl; } I;
-enum { DT = 65536 * 32, R_DT = 0, R_CMD = 8, R_EV = 0x10, R_CTL = 0x18, R_CH = 0x2000, R_CT = 0x2008, R_EH = 0x2010, R_ET = 0x2018, R_ST = 0x2020 };
+    int npt, most; volatile u32 *ir; volatile u64 *seen; u64 count; u32 told; u64 ctl; int shown, nc; } I;      /* nc: how many of its counters count (count_on) */
+enum { DT = 65536 * 32, R_DT = 0, R_CMD = 8, R_EV = 0x10, R_CTL = 0x18, R_EX = 0x30, R_CH = 0x2000, R_CT = 0x2008, R_EH = 0x2010, R_ET = 0x2018, R_ST = 0x2020 };
 static u64 rr(int o) { return *(volatile u64 *)(I.r + o); } static void rw_(int o, u64 v) { *(volatile u64 *)(I.r + o) = v; }
 /* the one that this device goes through, from the table IVRS. 1: found */
 static int find(int bdf, u64 *base, int *flags, char *why, int wn) {
@@ -73,14 +74,24 @@ static int iommu_room(u64 mb, char *why, int wn) {
     if (!(I.dt = page_alloc(DT)) || !(I.pt = page_alloc((u64)I.most * 4096)) || !(I.cmd = page_alloc(4 * 4096))) { iommu_free(); snprintf(why, wn, "not enough memory"); return 0; }
     memset(I.dt, 0, DT); memset(I.pt, 0, (u64)I.most * 4096); memset((void *)I.cmd, 0, 4 * 4096); I.npt = 2; I.ev = I.cmd + 512; I.ir = (u32 *)(I.cmd + 1024); I.seen = I.cmd + 1536; return 1;
 }
+/* The IOMMU can count what a device asks for (AMD 48882, performance counters; the numbers are those of Linux, arch/x86/events/amd/iommu.c). So a start that is refused shows whether the card got anything from memory. Only for a driver of ours */
+static const struct { int what; const char *name; } cn[] = { { 5, "translated" }, { 4, "broken off" }, { 1, "not translated" }, { 6, "found" }, { 7, "looked up" }, { 12, "table reads" } };
+static int map_add(u64 a, u64 n);
+static volatile u32 *cnt(int i, int r) { int per = (int)(rr(0x4000) >> 7 & 15); return (volatile u32 *)(I.r + ((0x40 | i / per) << 12 | (i % per) << 8 | r)); }
+static void cput(int i, int r, u64 v) { volatile u32 *p = cnt(i, r); p[0] = (u32)v; p[1] = (u32)(v >> 32); }
+static u64 cget(int i) { volatile u32 *p = cnt(i, 0); u64 h = p[1] & 0xffff; return h << 32 | p[0]; }
+static void count_on(void) {
+    u64 c; int i, n; I.nc = 0; if (pass_on != 2 || !(rr(R_EX) >> 9 & 1)) return; if (!mapped((u64)I.r + 0x4000) || !map_add((u64)I.r + 0x40000, 0x10000)) return; c = rr(0x4000); n = (int)(c >> 7 & 15) * (int)(c >> 12 & 63); if (n > 6) n = 6;
+    for (i = 0; i < n; i++) { cput(i, 8, cn[i].what); cput(i, 0x20, (u64)0xffff << 32 | 1u << 31 | (u32)P.d[0].bdf); cput(i, 0x10, 0); cput(i, 0x18, 0); cput(i, 0, 0); } I.nc = n; }
+static void counted(char *o, int n) { int i, a = 0; *o = 0; for (i = 0; i < I.nc && a < n - 40; i++) a += snprintf(o + a, n - a, "%s%s %llu", i ? ", " : "", cn[i].name, (unsigned long long)cget(i)); if (!I.nc) snprintf(o, n, "not counted"); }
 static int iommu_go(char *why, int wn) {                                      /* devices without an entry here: as before */
     int i; I.ctl = rr(R_CTL);
-    for (i = 0; i < P.n; i++) { u64 *d = I.dt[P.d[i].bdf]; d[1] = 1; d[2] = (u64)I.ir | 6 << 1 | 1 | 2ull << 60; d[3] = 0; d[0] = (u64)I.pt | 4 << 9 | 3ull << 61 | 3; }      /* 4 levels, number 1, 64 interrupts */
+    for (i = 0; i < P.n; i++) { u64 *d = I.dt[P.d[i].bdf]; d[1] = 1; d[2] = (u64)I.ir | 6 << 1 | 1 | 2ull << 60; d[3] = 0; d[0] = (u64)I.pt | 4 << 9 | 3ull << 61 | 3; } count_on();      /* 4 levels, number 1, 64 interrupts */
     if (i = P.d[0].bdf & ~255) { int e = i + 256; for (; i < e; i++) if (!I.dt[i][0] && (cr(i, 0) & 0xffff) == 0xffff) I.dt[i][1] = 1, I.dt[i][2] = 1, I.dt[i][0] = (u64)(I.pt + 512) | 4 << 9 | 3; }      /* the card might call itself by a number on its bus that nobody has: that reaches nothing */
     rw_(R_DT, (u64)I.dt | (DT / 4096 - 1)); rw_(R_CMD, (u64)I.cmd | 8ull << 56); rw_(R_EV, (u64)I.ev | 8ull << 56); rw_(R_CH, 0); rw_(R_CT, 0); rw_(R_EH, 0); rw_(R_ET, 0);
     { u64 c = (I.ctl & ~(u64)0xF0F) | (I.flags & 1) << 1 | (I.flags >> 1 & 1) << 8 | (I.flags >> 2 & 1) << 9 | (I.flags >> 3 & 1) << 11 | 1 << 10; rw_(R_CTL, c); rw_(R_CTL, c |= 1 << 2 | 1 << 12); rw_(R_CTL, c | 1); } I.on = 1;
     if (!forget()) { snprintf(why, wn, "the IOMMU does not answer (status %x)", (u32)rr(R_ST)); return 0; }
-    klog("pass: IOMMU at %llx is on, %d pages of tables\n", (unsigned long long)I.r, I.npt); return 1;
+    klog("pass: IOMMU at %llx is on, %d pages of tables, it was %llx before, it can %llx\n", (unsigned long long)I.r, I.npt, (unsigned long long)I.ctl, (unsigned long long)rr(R_EX)); return 1;
 }
 static void iommu_off(void) { if (I.on) { u64 c = rr(R_CTL); settle(); rw_(R_CTL, c & ~(u64)1); rw_(R_CTL, I.ctl & ~(u64)1); I.on = 0; } iommu_free(); }
 void pass_poll(void) {                                                        /* main core: what was refused */
@@ -114,6 +125,9 @@ static int cap(int bdf, int id) { int o, n; if (!(cr(bdf, 4) >> 20 & 1)) return 
 static int ext(int bdf, int id) { int o = 0x100, n; for (n = 0; o && n < 96; n++) { u32 x = cr(bdf, o); if (!x || x == 0xffffffff) return 0; if ((x & 0xffff) == (u32)id) return o; o = x >> 20 & 0xFFC; } return 0; }
 static int back(Pd *d, int ms) { int t; rest(100); for (t = 0; t < ms; t += 20) { u32 x = cr(d->bdf, 0); if (x == d->id) return 1; rest(20); } return 0; }
 static int bridge(int bus) { int b, s, f; for (b = 0; b < bus; b++) for (s = 0; s < 32; s++) for (f = 0; f < 8; f++) { int x = b << 8 | s << 3 | f; if ((cr(x, 0) & 0xffff) == 0xffff) { if (!f) break; continue; } if ((cr(x, 0xC) >> 16 & 127) == 1 && (int)(cr(x, 0x18) >> 8 & 255) == bus) return x; if (!f && !(cr(x, 0xC) >> 23 & 1)) break; } return -1; }
+/* The bridges above the devices have to hand on what those ask of memory (Bus Master Enable, PCI Express Base Specification 7.5.1.1.3), or nothing of it arrives. The firmware only sees to that while a driver of its own has the
+ * device, and takes it back when that driver goes (seen on a B650E EAGLE with an RTX 5080: 0003, and the card refused every start with 0x177). Linux does the same for all of them (pci_enable_bridge) */
+static void way_up(void) { int i, b, n; u32 c; for (i = 0; i < P.n; i++) for (b = P.d[i].bdf, n = 0; b >> 8 && n < 8 && (b = bridge(b >> 8)) >= 0; n++) if (((c = cr(b, 4) & 0xffff) & 6) != 6) cw16(b, 4, c | 6), klog("pass: the bridge %s did not hand on what the card asks of memory (%04x), now it does (%04x)\n", name_(b), c, cr(b, 4) & 0xffff); }
 static int first_state(Pd *d, int nd, char *why, int wn) {                    /* nd: that many, one after the other in P.d, for "bus"; otherwise 1 */
     int i, k, how = !strcmp(P.reset, "off") ? 0 : !strcmp(P.reset, "bus") ? 2 : 1, ok = 1; struct { u32 h[16], p[5]; int rb; u32 r[6]; } s[NDEV]; static const u8 po[5] = { 8, 0x10, 0x28, 0x30, 0x18 };
     if (how == 1 && !(d->pcie && cr(d->bdf, d->pcie + 4) >> 28 & 1)) { klog("pass: %s has no reset of its own\n", name_(d->bdf)); how = 0; } if (how == 2 && nd < P.n) return 1; if (!how) { for (i = 0; i < nd; i++) cw16(d[i].bdf, 4, 0x400); return 1; }
@@ -220,7 +234,7 @@ int pass_ready(u64 mb, char *why, int wn) {
     for (i = 0; i < P.n; i++) let_go(P.d[i].bdf); if (!strcmp(P.reset, "bus")) { for (i = 1; i < P.n; i++) if ((P.d[i].bdf ^ P.d[0].bdf) >> 8) { snprintf(why, wn, "reset=bus needs all devices in one slot"); iommu_free(); return 0; } if (!first_state(P.d, P.n, why, wn)) { iommu_free(); return 0; } } else for (i = 0; i < P.n; i++) if (!first_state(&P.d[i], 1, why, wn)) { iommu_free(); return 0; }
     pass_got[0] = pass_got[1] = came = 0; shy = 0; pass_on = 1; return 1;
 }
-int pass_begin(char *why, int wn) { int i, k; if (!iommu_go(why, wn)) return 0; P.up = 1; klog("pass: reset=%s\n", P.reset); for (i = 0; i < P.n; i++) { Pd *d = &P.d[i]; klog("pass: %s (%04x:%04x) goes to Linux as 00:%02x.%x, %d interrupts\n", name_(d->bdf), d->id & 0xffff, d->id >> 16, d->slot >> 3, d->slot & 7, d->nx ? d->nx : d->msi != 0); for (k = 0; k < 6; k++) if (d->b[k].size) klog("pass:   window %d: %llx, %llx bytes, for Linux %llx\n", k, (unsigned long long)d->b[k].host, (unsigned long long)d->b[k].size, (unsigned long long)d->b[k].guest); } return 1; }
+int pass_begin(char *why, int wn) { int i, k; if (!iommu_go(why, wn)) return 0; way_up(); P.up = 1; klog("pass: reset=%s\n", P.reset); for (i = 0; i < P.n; i++) { Pd *d = &P.d[i]; klog("pass: %s (%04x:%04x) goes to Linux as 00:%02x.%x, %d interrupts\n", name_(d->bdf), d->id & 0xffff, d->id >> 16, d->slot >> 3, d->slot & 7, d->nx ? d->nx : d->msi != 0); for (k = 0; k < 6; k++) if (d->b[k].size) klog("pass:   window %d: %llx, %llx bytes, for Linux %llx\n", k, (unsigned long long)d->b[k].host, (unsigned long long)d->b[k].size, (unsigned long long)d->b[k].guest); } return 1; }
 /* from the first core that stops, before it can be interrupted by the device no more: it becomes silent. A core may hang inside the device and hold the lock: it is not waited for long. The others wait until all is done */
 static void empty(void) { int i; for (i = 0; i < NIRQ; i++) I.ir[i] = 0; for (i = 0; i < P.n; i++) I.dt[P.d[i].bdf][0] = (u64)(I.pt + 512) | 4 << 9 | 3; }
 void pass_quiet(void) {
@@ -259,25 +273,32 @@ static u32 drawn(int card) { u32 r = 0; int i, by, in; u64 fb, fs, at; for (i = 
 /* a display device of this maker whose chip is one of these (the upper byte of its number)? For the start of the PC: only looks */
 int pass_card(int vendor, int chip) { int b, s; acpi_wait(); if (!pci_by_memory()) return 0; for (b = 0; b < 256; b++) for (s = 0; s < 32; s++) { u32 id = cr(b << 8 | s << 3, 0); if ((int)(id & 0xffff) == vendor && (int)(id >> 24) == chip && cr(b << 8 | s << 3, 8) >> 24 == 3) return 1; } return 0; }
 int screens_leave(u32 which);
+/* what the card and the slot above it say about the connection: orders, state, errors since the PC was switched on (PCI Express, capability 10h and Advanced Error Reporting) */
+static void link_note(const char *when) {
+    int b[2], i; b[0] = P.d[0].bdf; b[1] = bridge(b[0] >> 8); for (i = 0; i < 2; i++) { int p, a; if (b[i] < 0 || !(p = cap(b[i], 0x10))) continue; a = ext(b[i], 1);
+        klog("pass: %s, %s: orders %04x, device %08x, link %08x, second %08x, errors %08x, mended %08x\n", when, name_(b[i]), cr(b[i], 4) & 0xffff, cr(b[i], p + 8), cr(b[i], p + 0x10), cr(b[i], p + 0x28), a ? cr(b[i], a + 4) : 0, a ? cr(b[i], a + 0x10) : 0); } }
 int pass_own(char *why, int wn) {
     int i, k; if (pass_on || P.up) { snprintf(why, wn, "the card is in use"); return 0; } if (kept) { snprintf(why, wn, "a device was not given back properly. Switch the PC off, wait 30 seconds, and switch it on again"); return 0; }
     memset(&P, 0, sizeof P); config(); if (!P.n) { snprintf(why, wn, "/system/linux/pass.cfg names no device"); return 0; } acpi_wait(); if (!pci_by_memory()) { snprintf(why, wn, "this PC's PCI settings cannot be reached through memory"); P.n = 0; return 0; }
     ours = 1; on_it = 0; for (i = 0; i < P.n; i++) if (!look(&P.d[i], why, wn)) { ours = 0; P.n = 0; return 0; } ours = 0; if (P.d[0].bdf & 7) { snprintf(why, wn, "the first device in pass.cfg has to be the card itself (.0)"); P.n = 0; return 0; }
     for (k = 0; k < 6; k++) { Bar *b = &P.d[0].b[k]; int kind; if (!b->size) continue; if (!map_add(b->host, b->size)) { snprintf(why, wn, "window %d of the card cannot be reached", k); P.n = 0; return 0; } kind = mem_kind(b->host) | mem_kind(b->host + b->size - 1) << 4;      /* 0: every access goes to the card, 1: writes may be collected */
         if (k ? kind & ~0x11 : kind) { snprintf(why, wn, "the processor would keep window %d of the card in its cache (%x)", k, kind); P.n = 0; return 0; } }
-    if (!iommu_room(ROOM, why, wn)) { P.n = 0; return 0; } { u32 d = drawn(P.d[0].bdf) | on_it; if (d && !screens_leave(d)) { strcpy(why, "the firmware's screen on the card cannot be given up"); goto bad; } } for (i = 0; i < P.n; i++) let_go(P.d[i].bdf); for (i = 0; i < P.n; i++) if (!first_state(&P.d[i], 1, why, wn)) goto bad; pass_on = 2; shy = 0; if (!iommu_go(why, wn)) { iommu_off(); pass_on = 0; goto bad; }
-    P.up = 1; klog("pass: %s (%04x:%04x) belongs to sildenOS's own driver, reset=%s. It reaches no memory yet\n", name_(P.d[0].bdf), P.d[0].id & 0xffff, P.d[0].id >> 16, P.reset); return 1;
+    if (!iommu_room(ROOM, why, wn)) { P.n = 0; return 0; } { u32 d = drawn(P.d[0].bdf) | on_it; link_note("while the firmware has the card"); if (d && !screens_leave(d)) { strcpy(why, "the firmware's screen on the card cannot be given up"); goto bad; } } for (i = 0; i < P.n; i++) let_go(P.d[i].bdf); for (i = 0; i < P.n; i++) if (!first_state(&P.d[i], 1, why, wn)) goto bad; pass_on = 2; shy = 0; if (!iommu_go(why, wn)) { iommu_off(); pass_on = 0; goto bad; }
+    way_up(); link_note("before the driver"); P.up = 1; klog("pass: %s (%04x:%04x) belongs to sildenOS's own driver, reset=%s. It reaches no memory yet\n", name_(P.d[0].bdf), P.d[0].id & 0xffff, P.d[0].id >> 16, P.reset); return 1;
 bad: iommu_free(); memset(&P, 0, sizeof P); return 0;
 }
 void pass_own_card(int *bdf, u32 *id, u32 *sub, u64 *at, u64 *size) { Pd *d = &P.d[0]; int k; *bdf = d->bdf; *id = d->id; *sub = cr(d->bdf, 0x2C); for (k = 0; k < 6; k++) at[k] = d->b[k].host, size[k] = d->b[k].size; cw16(d->bdf, 4, 0x406); }      /* from here on it answers, and may ask for memory. Never INTx */
 static u64 *leaf(u64 a, int make) {                                           /* the entry of one page; 512 further is how many times it was asked for */
     u64 *t = I.pt; int l; for (l = 3; l > 0; l--) { u64 *e = &t[a >> (12 + 9 * l) & 511]; if (!*e) { u64 *n; if (!make || I.npt + 2 > I.most) return 0; n = pt_page(); if (l == 1) pt_page(); *e = (u64)n | (u64)l << 9 | 3ull << 61 | 1; } t = (u64 *)(*e & 0xFFFFFFFFFF000ULL); } return &t[a >> 12 & 511]; }
+void pass_sum(const void *p, u64 n, char *o) { br_sha256_context c; u8 h[32]; int k; br_sha256_init(&c); br_sha256_update(&c, p, n); br_sha256_out(&c, h); for (k = 0; k < 8; k++) sprintf(o + k * 2, "%02x", h[k]); }
 /* n pages from there: on 1 the card may read them, 2 write, 3 both; 0 this one time not any more; -1 not at all any more. 1: it is so, and the IOMMU has said that it knows. For -1 also: nobody still had them */
 int pass_own_dma(u64 at, u64 n, int on) {
-    u64 i, *p; int ok = 1, any = 0; if (!P.up || at & 4095 || n > 1 << 24 || (at + n * 4096) >> 47) return 0; if (!try_(&clock_, 1500)) { if (on <= 0) shy = 1; return 0; } if (P.quiet) { clock_ = 0; return on <= 0; }
-    for (i = 0; i < n; i++) { if (!(p = leaf(at + i * 4096, on > 0))) { if (on <= 0) continue; ok = 0; break; } if (on > 0) p[512]++, *p |= (at + i * 4096) | (u64)(on & 3) << 61 | 1ull << 60 | 1, any = 1; else if (p[512]) { if (on) ok = 0; p[512] = on ? 0 : p[512] - 1; if (!p[512]) *p = 0, any = 1; } }
+    u64 i, *p; int ok = 1, any = 0, was = 0; if (!P.up || at & 4095 || n > 1 << 24 || (at + n * 4096) >> 47) return 0; if (!try_(&clock_, 1500)) { if (on <= 0) shy = 1; return 0; } if (P.quiet) { clock_ = 0; return on <= 0; }
+    for (i = 0; i < n; i++) { if (!(p = leaf(at + i * 4096, on > 0))) { if (on <= 0) continue; ok = 0; break; } if (on > 0) p[512]++, *p |= (at + i * 4096) | (u64)(on & 3) << 61 | 1ull << 60 | 1, any = 1; else if (p[512]) { was++; if (on) ok = 0; p[512] = on ? 0 : p[512] - 1; if (!p[512]) *p = 0, any = 1; } }
     if (!ok && on > 0) while (i--) if ((p = leaf(at + i * 4096, 0)) && !--p[512]) *p = 0;
-    if (any) { order(0, 3u << 28 | 1, 0x7FFFFFFFFFFFF000ULL | 3); if (!settle()) shy = 1, ok = 0; } clock_ = 0; return ok;
+    if (any) { order(0, 3u << 28 | 1, 0x7FFFFFFFFFFFF000ULL | 3); if (!settle()) shy = 1, ok = 0; } i = (on > 0 ? n : was) > 3 && I.shown < 60; if (i) I.shown++; clock_ = 0;
+    if (i) { char t[200], h[20] = ""; counted(t, sizeof t); if (on <= 0 && n <= 1024) pass_sum((void *)at, n * 4096, h);
+        klog("pass: %s %llx, %d pages, kind %d%s%s; accesses so far: %s\n", on > 0 ? "the card may reach" : "taken back from the card:", (unsigned long long)at, (int)n, mem_kind(at), *h ? ", sum " : "", h, t); } return ok;      /* a start that was refused: could the card read its program at all? (gspFmcSysmemOffset in the log) */
 }
 int pass_own_shy(void) { return shy; }
 /* the driver's look at the settings of PCI devices. It may read all, but write only to its own card, and nothing there that moves its windows, sends interrupts, lets it translate addresses itself or resets it */
@@ -293,7 +314,7 @@ shut: plock = 0; no: if (told++ < 20) klog("pass: the driver may not write %x to
 }
 /* main core, the driver's core has ended or was stopped. good: the driver has let go of the card. Otherwise it stays behind its empty table until the PC is switched off */
 void pass_own_end(int good) {
-    int i; char w[120]; if (!pass_on) return; pass_quiet(); pass_poll(); if (shy) good = 0; if (good) for (i = 0; i < P.n; i++) if (!P.d[i].lost) first_state(&P.d[i], 1, w, sizeof w);
+    int i; char w[200]; if (!pass_on) return; counted(w, sizeof w); klog("pass: accesses of the card in all: %s\n", w); link_note("after the driver"); pass_quiet(); pass_poll(); if (shy) good = 0; if (good) for (i = 0; i < P.n; i++) if (!P.d[i].lost) first_state(&P.d[i], 1, w, sizeof w);
     klog("pass: %s, %u accesses were refused\n", good ? "the card is back" : "the card stays cut off until the PC is switched off", I.told); if (good) iommu_off(); else keep(); memset(&P, 0, sizeof P); pass_on = 0;
 }
 
