@@ -9,6 +9,8 @@
 - **Icons of Steam and Discord in the top bar** while they run, also when their window is closed, and of Firefox when it goes on without one. A click shows the window; the right button gives Open and Quit, and for Steam its library, friends, store, downloads and settings.
 - **PROGRAMS shows all programs on the PC**: Firefox, Steam, Discord, the games that Steam has here or on another drive, and programs for Linux in `/home/apps`, `/home/downloads` and `/home/.local/bin`. S looks for new ones, Enter starts one, U uninstalls it after asking whether you are sure. The search window (Start+Space) has them first, and SILDSCOPE calls them programs.
 - **The top bar in the middle** of a wide screen: SETTINGS, "Top bar", or `topbar centered`.
+- **The terminal begins in `/home`**, not in `/src` with the source of the system; `cd` alone goes there too.
+- **Editing in the terminal**: Ctrl with the arrows goes a word at a time, Shift marks, both mark by words; Ctrl+Backspace and Ctrl+Del delete a word, and what you type or paste takes the place of what is marked. In Claude Code the two word keys work as well.
 - **Ctrl+Alt+Del** opens SILDSCOPE, as Ctrl+Shift+Esc does.
 - `neofetch` says in MB how much memory is in use.
 

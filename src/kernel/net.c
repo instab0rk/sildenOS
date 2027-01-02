@@ -251,7 +251,9 @@ int net_up(int ms) {
 }
 /* for the top bar: 0 offline, 1 on the way, 2 online; what it goes through, and how strong the Wi-Fi signal is (-1: no Wi-Fi) */
 int wifi_link(char *name, int n, int *percent);
+int showcase;      /* pictures are being taken that others will see: no names (shot.c) */
 int net_link(char *o, int n, int *percent) {
+    if (showcase) { snprintf(o, n, "WI-FI"); *percent = 80; return 2; }
     char s[40]; int w = wifi_link(s, sizeof s, percent);
 #ifdef NET_TESTWIFI
     w = is_wifi() ? 3 : 1; strcpy(s, "test"); *percent = 80;

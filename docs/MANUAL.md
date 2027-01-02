@@ -851,6 +851,9 @@ keys. Ctrl+A highlights everything in the editor, and in the terminal the line y
 delete it, Ctrl+C to copy it, Ctrl+X to cut it. This works in every tab: the terminal and the editor highlight their own text, also beyond
 the edge of the screen, the other tabs what is on the screen.
 
+In the line that you are typing in the terminal, Ctrl with the left and right arrow goes a word at a time, Shift with them, or with Home and End, marks, and Ctrl+Shift marks by words. Ctrl+Backspace (or Ctrl+W) deletes the word before the cursor, Ctrl+Del the one after it; what you type or paste, and Backspace and Del, take what is
+marked away. Ctrl+X cuts it, Ctrl+C copies it, Ctrl+Z goes back. A path goes piece by piece. Programs for Linux hear the same keys as from other terminals. Tests: `tests/host/term_test.sh`, `tests/host/wordkey_test.sh`.
+
 | | |
 |---|---|
 | Ctrl+C | copies what is highlighted. With nothing highlighted: stops a program (terminal), copies the line (editor) or the file (FILES) |
