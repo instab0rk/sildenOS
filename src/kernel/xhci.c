@@ -12,10 +12,13 @@ typedef struct { void *a[9]; EFI_STATUS (*Map)(void *, int op, void *host, u64 *
     EFI_STATUS (*Free)(void *, u64 pages, void *host); void *Flush; EFI_STATUS (*Where)(void *, u64 *seg, u64 *bus, u64 *dev, u64 *fn); EFI_STATUS (*Attributes)(void *, int op, u64 attr, u64 *result); } PciIo;
 typedef struct { volatile u32 *t; int at, cyc; } Ring;                 /* 256 entries of 16 bytes; the last leads back to the first */
 typedef struct { int dci, type, max, every, len, n; Ring r; u8 *buf; void (*fn)(const u8 *, int n, int bad); int (*give)(u8 *, int max, int us); int tail, out; } Pipe;      /* the last three only for voices: what goes out, the oldest entry that is still on the way, and how many are */
-enum { IN = 6, P_TAB = 0, P_SCR, P_CMD, P_EV, P_INP, P_DEV, D_CTX = 0, D_EP0, D_CTL, D_PIPE, D_ALL = D_PIPE + 10, EARS = 6, P_EAR = P_DEV + 2 * D_ALL, FIXED = P_EAR + 2 * EARS };      /* pages, and those of each device; a pipe has one for its ring and one for its data */
+enum { IN = 6, P_TAB = 0, P_SCR, P_CMD, P_EV, P_INP, P_DEV, D_CTX = 0, D_EP0, D_CTL, D_PIPE, D_ALL = D_PIPE + 10, EARS = 6, P_EAR = P_DEV + 2 * D_ALL, P_ISO = P_EAR + 2 * EARS, FIXED = P_ISO + 17 };      /* pages, and those of each device; a pipe has one for its ring and one for its data */
 typedef struct { int slot, speed, port, guest, lent; u64 home[4]; Ring ep0; Pipe pipe[5]; volatile u32 ctl_code, ctl_left, out_code; int busy; } Dev; static Dev dv[2];      /* guest: it is the firmware's. lent: its pipes are ours for a while, home: where they stood. Pipes 3 and 4 are for voices */
 /* One pipe of a device that is the firmware's otherwise, for keys and movements: who listens to it, and where it stood */
-typedef struct { int slot, dci, max, step, n, bad; u64 home, place; Ring r; u8 *buf; void (*fn)(void *, const u8 *, int n, int bad); void *ctx; } Ear; static Ear ear[EARS]; static int ears(void) { int i, n = 0; for (i = 0; i < EARS; i++) n += ear[i].slot != 0; return n; }
+typedef struct { int slot, dci, max, step, n, bad; u64 home, place; Ring r; u8 *buf; void (*fn)(void *, const u8 *, int n, int bad); void *ctx; } Ear; static Ear ear[EARS];
+/* Sound that comes in all the time, from a microphone of the firmware's: one pipe, 64 times of it ordered ahead. slot 0: none */
+typedef struct { int slot, dci, max, tail, out; i64 place; Ring r; u8 *buf; void (*fn)(const u8 *, int n); u32 got, none, bad, missed, dry, code; } Iso; static Iso iso_;
+static int ears(void) { int i, n = iso_.slot != 0; for (i = 0; i < EARS; i++) n += ear[i].slot != 0; return n; }
 static PciIo *io; static EFI_HANDLE hand; static u8 *mem; static u64 seen_at, pages; static void *mapping; static volatile u32 *cap, *op, *run_, *bell; static int big, nports, bus_, dev_, fn_; static EFI_EVENT tick; static u32 legacy;
 static Ring cmd; static volatile u32 *ev; static int ev_at, ev_cyc; static volatile u32 cmd_code, cmd_slot; static volatile int dead;
 static int shared, irq, lost; static u64 table_, had;                  /* used beside the firmware; its and our ring of events; its ring of orders is not where it was; its list of devices; ports that had something when we took it over */
@@ -52,10 +55,15 @@ static int ear_event(int slot, int dci, u64 a, u32 c, int left) {
     int i, k, j, got; Ear *e; u64 b; for (i = 0; i < EARS && !(ear[i].slot == slot && ear[i].dci == dci); i++); if (i == EARS) return 0; e = &ear[i]; if (c != 1 && c != 13) { if ((c < 24 || c > 28) && !e->bad) e->bad = 1, e->fn(e->ctx, 0, 0, 1); return 1; }
     if (a < dev(e->r.t) || a >= dev(e->r.t) + 255 * 16) return 1; k = (int)((a - dev(e->r.t)) / 16); b = e->r.t[k * 4] | (u64)e->r.t[k * 4 + 1] << 32; j = (int)((b - dev(e->buf)) / e->step); got = e->max - left; if (j < 0 || j >= e->n) return 1; if (got > 0) e->fn(e->ctx, e->buf + j * e->step, got, 0); ear_more(e, j); bell[slot] = dci; return 1;
 }
+static void iso_in(void) { trb(&iso_.r, dev(iso_.buf + iso_.r.at % 64 * 1024), iso_.max, 0x80000000u | 5 << 10 | 1 << 5 | 4); iso_.out++; }
+static int iso_event(int slot, int dci, u64 a, u32 c, int left) {
+    Iso *q = &iso_; int k; if (!slot || q->slot != slot || q->dci != dci) return 0; if (c == 14 || c == 15) { q->dry++; return 1; } if (c >= 24 && c <= 28) return 1; if (c == 23) q->missed++; if (a < dev(q->r.t) || a >= dev(q->r.t) + 255 * 16) return 1; k = (int)((a - dev(q->r.t)) / 16); if ((k - q->tail + 255) % 255 >= q->out) return 1;
+    for (;;) { int me = q->tail == k, n = q->max - left; if (me && (c == 1 || c == 13)) { if (n > 0) q->got++, q->fn(q->buf + k % 64 * 1024, n); else q->none++; } else q->bad++, q->code = c; q->tail = (q->tail + 1) % 255; q->out--; if (me) break; } while (q->out < 63) iso_in(); bell[slot] = dci; return 1;
+}
 /* what the controller has to say. From a timer as well, so it is never left half done */
 static void drain(void) {
     u64 t = BS->RaiseTPL(8); int i, n; for (n = 0; mem && n < 300; n++) { volatile u32 *e = ev + ev_at * 4; u32 w = e[3], c; u64 a; if ((int)(w & 1) != ev_cyc) break; fence(); c = e[2] >> 24; a = e[0] | (u64)e[1] << 32;
-        if ((w >> 10 & 63) == 33) cmd_slot = w >> 24, cmd_code = c; else if ((w >> 10 & 63) == 32 && (w >> 24) && ear_event((int)(w >> 24), w >> 16 & 31, a, c, (int)(e[2] & 0xffffff))) ; else if ((w >> 10 & 63) == 32 && (w >> 24) && ((int)(w >> 24) == dv[0].slot || (int)(w >> 24) == dv[1].slot)) { int d = w >> 16 & 31; Dev *v = &dv[(int)(w >> 24) != dv[0].slot]; Ring *z = &v->ep0;
+        if ((w >> 10 & 63) == 33) cmd_slot = w >> 24, cmd_code = c; else if ((w >> 10 & 63) == 32 && (w >> 24) && (ear_event((int)(w >> 24), w >> 16 & 31, a, c, (int)(e[2] & 0xffffff)) || iso_event((int)(w >> 24), w >> 16 & 31, a, c, (int)(e[2] & 0xffffff)))) ; else if ((w >> 10 & 63) == 32 && (w >> 24) && ((int)(w >> 24) == dv[0].slot || (int)(w >> 24) == dv[1].slot)) { int d = w >> 16 & 31; Dev *v = &dv[(int)(w >> 24) != dv[0].slot]; Ring *z = &v->ep0;
             if (d == 1) { volatile u32 *q = a >= dev(z->t) && a < dev(z->t) + 4096 ? z->t + (a - dev(z->t)) / 4 : 0; int kind = q ? q[3] >> 10 & 63 : 0; if (kind == 3 && (c == 1 || c == 13)) v->ctl_left = e[2] & 0xffffff; else v->ctl_code = c; }
             else for (i = 0; i < 5; i++) if (v->pipe[i].dci == d) { Pipe *p = &v->pipe[i]; int k; if (i > 2) { v_event(v, p, a, c, (int)(e[2] & 0xffffff)); break; } if (p->type != IN && p->type != 7) { v->out_code = c; break; } if (!p->fn) break;
                 if (c != 1 && c != 13) { if (c < 24 || c > 28) p->fn(0, 0, 1); break; } k = (int)((a - dev(p->r.t)) / 16); if (k < 0 || k > 254) break; { u64 b = p->r.t[k * 4] | (u64)p->r.t[k * 4 + 1] << 32; int j = (int)((b - dev(p->buf)) / p->len), got = p->len - (int)(e[2] & 0xffffff); if (j < 0 || j >= p->n) break; if (got > 0) p->fn(p->buf + j * p->len, got, 0); refill(p, j); bell[v->slot] = p->dci; } } }
@@ -210,10 +218,11 @@ int xhci_there(int who) { crowd(); if (hand && shared && dv[who].guest && !same(
 void xhci_poll(void) { drain(); }
 /* for usbport.c: 0 we have nothing to do with this controller; 1 something of ours hangs there (port -1), or at this port; 2 it is ours alone just now, or we look around there */
 static u64 finding; static int finder, closing;                                 /* one looks around, which takes a while: until when at most, and who. closing: the firmware gets the controller back just now */
-int xhci_uses(EFI_HANDLE h, int port) { if (h != hand) return 0; if (!shared || closing || ticks_ms() < finding) return 2; { int i; for (i = 0; i < EARS; i++) if (ear[i].slot && (port < 0 || (int)ear[i].place == port)) return 1; } return port < 0 ? dv[0].slot || dv[1].slot : (dv[0].slot && dv[0].port == port) || (dv[1].slot && dv[1].port == port); }
+int xhci_uses(EFI_HANDLE h, int port) { if (h != hand) return 0; if (!shared || closing || ticks_ms() < finding) return 2; { int i; if (iso_.slot && (port < 0 || iso_.place == port)) return 1; for (i = 0; i < EARS; i++) if (ear[i].slot && (port < 0 || (int)ear[i].place == port)) return 1; } return port < 0 ? dv[0].slot || dv[1].slot : (dv[0].slot && dv[0].port == port) || (dv[1].slot && dv[1].port == port); }
 /* does not need its device any more. Without another one the controller goes back: the firmware starts it anew */
 static void close_(int who) {
     u64 t; if (!hand || closing) return; drop_(&dv[who]); if ((dv[!who].slot || ears()) && !dead) return; if (shared && ears() && same()) lost = 1;      /* pipes that do not go back: only a new start brings them to the firmware */
+    if (iso_.slot) { void (*f)(const u8 *, int) = iso_.fn; t = BS->RaiseTPL(8); memset(&iso_, 0, sizeof iso_); BS->RestoreTPL(t); f(0, -1); }
     { int i; for (i = 0; i < EARS; i++) if (ear[i].slot) { Ear e; t = BS->RaiseTPL(8); e = ear[i]; memset(&ear[i], 0, sizeof e); BS->RestoreTPL(t); e.fn(e.ctx, 0, 0, 1); } } if (tick) { BS->SetTimer(tick, 0, 0); BS->CloseEvent(tick); tick = 0; }
     if (shared) { int ok = same(); if (ok) run_[8 + irq * 8 + 2] = 0; if (dead && ok) mine->never = 1; mem = 0; if (lost) { klog("usb: %02x:%02x.%d is started anew by the firmware\n", bus_, dev_, fn_); BS->DisconnectController(hand, 0, 0); BS->ConnectController(hand, 0, 0, 1); } memset(dv, 0, sizeof dv); shared = irq = lost = 0; hand = 0; cap = 0; return; }
     dead = closing = 1; if (cap) { halt(); handover(0); } t = BS->RaiseTPL(8); memset(dv, 0, sizeof dv); BS->RestoreTPL(t);
@@ -348,9 +357,30 @@ void xhci_unear(int i, void *ctx, int gone) {
     memset(&v, 0, sizeof v); v.slot = e.slot; if (!dead && same() && table()[e.slot] && (!still(&v, e.dci) || order(16, e.home, (u32)e.slot << 24 | (u32)e.dci << 16) != 1)) { klog("usb: pipe %d of place %d does not go back (state %u)\n", e.dci, e.slot, v_ctx(&v, e.dci)[0] & 7); lost = dead = 1; }
     if (dead || (!ears() && !dv[0].slot && !dv[1].slot)) close_(0);
 }
-static void ears_back(void) { int i; for (i = 0; i < EARS; i++) if (ear[i].slot) { void (*fn)(void *, const u8 *, int, int) = ear[i].fn; void *x = ear[i].ctx; xhci_unear(i, x, 0); fn(x, 0, 0, 1); } }
+void xhci_iso_off(int gone); static void ears_back(void) { int i; if (iso_.slot) { void (*f)(const u8 *, int) = iso_.fn; xhci_iso_off(0); f(0, -1); } for (i = 0; i < EARS; i++) if (ear[i].slot) { void (*fn)(void *, const u8 *, int, int) = ear[i].fn; void *x = ear[i].ctx; xhci_unear(i, x, 0); fn(x, 0, 0, 1); } }
 /* once a second: is everything as it should be? Whoever listens hears of it when not, and asks the firmware again */
 void xhci_ears(void) {
     int i; Dev v; if (!hand || !shared || closing || ticks_ms() < finding) return; if (!ears()) { if (!dv[0].slot && !dv[1].slot) close_(0); return; } if (!same()) dead = 1; if (dead) { close_(0); return; }      /* the last one was pulled out: nothing is left to do here */
     for (i = 0; i < EARS; i++) if (ear[i].slot && !ear[i].bad) { memset(&v, 0, sizeof v); v.slot = ear[i].slot; if (!table()[v.slot] || (v_ctx(&v, ear[i].dci)[0] & 7) != 1) { ear[i].bad = 1; klog("usb: pipe %d of place %d stands still\n", ear[i].dci, v.slot); ear[i].fn(ear[i].ctx, 0, 0, 1); } }
 }
+
+/* ---- a microphone ----
+ * The firmware's driver knows no such pipes. Its device gets one more from us, as the Bluetooth chip does for voices, and has been told already to use it (SET_INTERFACE). port: where it hangs, and nothing else may: behind a hub it is not
+ * known which place is the device's. every: as the device says it. fn gets what came, out of turn (TPL 8), or -1 when the controller is not ours any more. 0, or why not */
+const char *xhci_iso(EFI_HANDLE h, int port, int addr, int max, int every, void (*fn)(const u8 *, int n)) {
+    static char o[90]; const char *why; int k, n = 0, s = 0, c, top, dci = (addr & 15) * 2 + 1; u64 t; volatile u32 *e; Dev v; Iso x; if (ticks_ms() < finding || closing) return "the USB controllers are being searched"; if (iso_.slot) return "another one listens"; if (max < 1 || max > 1024) return "it sends more at a time than sildenOS can take"; if (port < 0) return "its port is not known";
+    if (hand && !dead && hand != h && (ears() || dv[0].slot || dv[1].slot)) return "our driver is busy at another USB controller"; if ((why = join(0, h))) return why; if (!shared) return "the controller is ours alone";
+    for (k = 1; k <= (int)(op[14] & 255); k++) { u64 a = table()[k]; if (!a || (a >= seen_at && a < seen_at + FIXED * 4096) || !there(a) || !there(a + 2047)) continue; if ((int)(T(a)[1] >> 16 & 255) == port + 1) n++, s = k; } why = n ? "it hangs at a hub: it has to be plugged into the PC itself" : "it is not in the controller's list"; if (n != 1) goto no;
+    memset(&v, 0, sizeof v); v.slot = s; v.guest = 1; v.speed = T(table()[s])[0] >> 20 & 15; top = dci; if ((v_ctx(&v, dci)[0] & 7) == 1) order(15, 0, (u32)s << 24 | (u32)dci << 16); if ((c = v_told(&v, irq)) != 1) klog("usb: microphone: who is told stays as it is (%d)\n", c);
+    memset(&x, 0, sizeof x); x.dci = dci; x.max = max; x.place = port; x.fn = fn; x.buf = PAGE(P_ISO + 1); ring_new(&x.r, P_ISO); memset((void *)part(P_INP, 0), 0, 4096); k = every < 1 ? 1 : every > 13 ? 13 : every; k = v.speed == 3 ? k - 1 : k + 2; e = part(P_INP, dci + 1); t = dev(x.r.t); e[0] = k << 16; e[1] = 5 << 3 | max << 16; e[2] = (u32)t | 1; e[3] = (u32)(t >> 32); e[4] = max | max << 16;
+    c = v_config(&v, v_ctx(&v, dci)[0] & 7 ? 1u << dci : 0, 1u << dci, top); klog("usb: microphone: pipe %d of place %d at port %d, speed %d, %d bytes every %d us: %s (%d)\n", dci, s, port + 1, v.speed, max, 125 << k, c == 1 ? "granted" : c == 7 || c == 8 ? "no room on the bus" : "refused", c);
+    if (c != 1) { if (!dead) v_told(&v, 0); snprintf(o, sizeof o, c == 7 || c == 8 ? "there is no room for it on the USB bus" : "the USB controller refuses its pipe (%d)", c); why = o; goto no; } x.slot = s; t = BS->RaiseTPL(8); iso_ = x; while (iso_.out < 63) iso_in(); fence(); bell[s] = dci; BS->RestoreTPL(t); return 0;
+no: if (dead || (!ears() && !dv[0].slot && !dv[1].slot)) close_(0); return why;
+}
+/* away with it. gone: the device was pulled out */
+void xhci_iso_off(int gone) {
+    Iso x; Dev v; u64 t; if (!iso_.slot) return; t = BS->RaiseTPL(8); x = iso_; iso_.fn = 0; iso_.slot = 0; BS->RestoreTPL(t); klog("usb: microphone: %u times something came, %u times nothing, %u failed (%u), %u missed, ran dry %u\n", x.got, x.none, x.bad, x.code, x.missed, x.dry);
+    memset(&v, 0, sizeof v); v.slot = x.slot; v.guest = 1; if (!gone && !dead && same() && table()[x.slot]) { if ((v_ctx(&v, x.dci)[0] & 7) == 1) order(15, 0, (u32)x.slot << 24 | (u32)x.dci << 16); if (v_ctx(&v, x.dci)[0] & 7 && v_config(&v, 1u << x.dci, 0, 1) != 1) klog("usb: microphone: its pipe stays\n"); if (!dead) v_told(&v, 0); }
+    if (dead || (!ears() && !dv[0].slot && !dv[1].slot)) close_(0);
+}
+u32 xhci_iso_got(void) { return iso_.got; }

@@ -383,9 +383,10 @@ void audio_reopen(void) {
     if (air) { i16 *b = buf; if (was) let_go(); buf = b; wired = 0; was_state = 0; let(); return; }
     part(); if (was) { for (i = 0; i < nout; i++) ask(out[i].node, 0x70700), ask(out[i].dac, 0x70600); let_go(); } state = 0; let(); ready(); if (state != 1) { for (i = 0; i < MOST; i++) if (src[i]) drop(src[i]); return; } audio_tick();
 }
+int usbmic_way(int i, char *id, char *name, int *what);            /* usbmic.c: after those of the sound chips */
 /* number i of the ways out and in. what: 1 out, 2 in, 4 it goes there now, 8 something is plugged in, 16 sildenOS cannot use it, 32 chosen, 64 nothing is plugged in. 0: no more */
 int audio_way(int i, char *id, char *name, int *what) {
-    int k, on, one; Way *w; if (air_there && !i--) { strcpy(id, "air"); if (!bt_sound(name, 48)) strcpy(name, "headphones"); *what = 1 | 8 | (air ? 4 | 32 : 0); return 1; } if (!listed) survey(); if (i >= nways) return 0; w = &ways[i];
+    int k, on, one; Way *w; if (air_there && !i--) { strcpy(id, "air"); if (!bt_sound(name, 48)) strcpy(name, "headphones"); *what = 1 | 8 | (air ? 4 | 32 : 0); return 1; } if (!listed) survey(); if (i >= nways) return usbmic_way(i - nways, id, name, what); w = &ways[i];
     way_id(id, w->b, w->d, w->f, w->cad, w->node); strcpy(name, w->name); *what = (w->kind >= LINEIN ? 2 : 1) | (w->can ? 0 : 16); if (w->plug > 0) *what |= 8; if (!w->plug) *what |= 64; if (w->kind >= LINEIN) return 1; if (pin_.on && !air && pin_.b == w->b && pin_.d == w->d && pin_.f == w->f && pin_.cad == w->cad && pin_.node == w->node) *what |= 32;
     if (!air && state == 1 && w->b == at_b && w->d == at_d && w->f == at_f && w->cad == cad) { one = pinned(); for (k = on = 0; k < nout; k++) if (out[k].node == w->node) { on = one ? w->node == pin_.node : !out[k].off && (out[k].kind != SPEAKER || !plugged) && (out[k].kind != PHONES || out[k].plugged || !(out[k].caps >> 2 & 1)); if (out[k].kind == PHONES && out[k].caps >> 2 & 1) *what = (*what & ~8) | out[k].plugged << 3; } if (on) *what |= 4; } return 1;
 }
