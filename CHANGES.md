@@ -1,5 +1,8 @@
 # What is new
 
+## 2.32
+- **`led`** sets the lights in the case in few words: `led white`, `led static blue`, `led static vaporwave`, `led brightness 40`, `led off`. With `led theme` they follow the theme of sildenOS, another of its colours on each header, and change with it.
+
 ## 2.31
 - The network on the cable works again after a restart: the chip was set up before the firmware had started its own drivers.
 - sildenWEB no longer reads beyond a text when a script makes a drawing (SVG) without any. Found by feeding it damaged pages and scripts.
