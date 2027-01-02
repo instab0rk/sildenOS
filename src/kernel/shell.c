@@ -87,7 +87,9 @@ static int desktop_key(Key k) {
     if (!k.logo || k.ctrl || k.alt) return 0;
     if (arrow) { tiles_arrow(k.key, k.shift); return 1; }
     if ((n = digit(k, &up))) { if (up) tiles_send(n - 1); else tiles_go(n - 1); return 1; }
+    if ((c == 'f' || c == 'r') && (k.shift || k.ch == 'F' || k.ch == 'R')) { int game_shape(int half); if (game_shape(c == 'r')) return 1; }
     if (c == 'f') { tiles_full(); return 1; }
+    if (c == 'v') { void tiles_float(void); tiles_float(); return 1; }
     if (c == 'd') { tiles_home(); return 1; }
     if (c == 'p') { win_toggle("power"); return 1; }
     if (c == 'a') { win_toggle("quick"); return 1; }

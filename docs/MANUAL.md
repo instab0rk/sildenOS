@@ -627,6 +627,8 @@ The first start takes a few minutes, and Steam's window closes and opens again o
 **This is new.** What was tried is the client up to its window for signing in, and small Windows programs with Wine (32 and 64 bits, Direct3D 11 and 12), not a game out of Steam's library. Everything is drawn by the processor so far: light games may work, large ones are too slow.
 Programs of Linux with 32 bits do not run, and neither do games whose copy protection or cheat protection needs more of Linux than there is; nothing is done to get around these.
 
+**Games and the screen:** a game gets the whole screen as soon as it opens its window, without a frame and without the bar. **Start+F** makes it a window among the others, and the same keys give it the screen back. On the whole screen **Start+Shift+F** changes its shape: as wide as the screen, 21:9 or 16:9, with black beside it. **Start+Shift+R** lets it draw half as many pixels each way, four times less work, and back. sildenOS makes the picture as large as fits and never changes its shape. Both are remembered in `/system/games.cfg`. F1 to F12 belong to the game while it has the screen.
+
 **The graphics card for games (an experiment):** where NVIDIA's driver runs in sildenOS, games in Steam may use the card when the folder `/home/.games/nvidia` is there as Steam starts: NVIDIA's libraries in `lib`, `nvidia.json`, and the layer `linux/steam/pictures.c` with its description in `share/vulkan/implicit_layer.d`. Nothing makes that folder yet, and no game has been tried. The same driver shows the screens, and its guard ends it at 150 W or 75 °C.
 
 **Games on a Windows drive in the same PC:** `drives` shows its number (`3.1` is the first thing on disk 3), `drives add 3.1` adds it, and from its next start on Steam has the libraries on it (a folder with `steamapps` in it, at most three folders deep). Steam sees these folders and nothing else of the drive. The drive is only read. What Steam and the games change or
@@ -1187,6 +1189,7 @@ The one with the bright frame has the keys. There are nine workspaces, and the t
 | Start and the left mouse button | the same: the window gets smaller and floats at the pointer. Let it go over another one, also on the other screen, and it drops in there; the bright frame shows where |
 | Start and the right mouse button | moves the nearest edge of the window: wider, narrower, higher, lower. What is in it follows all the time, also Firefox, Discord and the windows of Steam |
 | Start+F | this window alone on the whole screen, and back. Meanwhile Start+arrows show the others one by one |
+| Start+V | the window floats above the others, and back among them. Start and the left mouse button, or Start+Shift+arrows, move it; Start and the right button change its size |
 | Start+1 to 9 | that workspace |
 | Start+Shift+1 to 9 | sends the window to that workspace; you stay where you are |
 | Start+Ctrl+Alt+arrows, or Ctrl+PgUp and Ctrl+PgDn | the next workspace or the one before, as three fingers to the side do: all that are in use, and an empty one |

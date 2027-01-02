@@ -16,7 +16,7 @@ enum { WL_DESKS = 4 }; typedef struct { unsigned *pic; int w, h; } WlPic; extern
 /* Every window of a program is one of sildenOS' own windows. So each has a view: a part of the desk's picture that is its own, as large as sildenOS' window. They lie one below the other, and sildenOS
  * shows each where it belongs. All of them are one picture, so the pointer, menus and dragging work across them without anybody doing something about it. View 0 is always there, also without a
  * window, and wl_first() brings another window there when its own has gone; what belongs to another window (a dialog) is in the view of that one. When all are taken the next window comes on top in view 0 */
-enum { WL_VIEWS = 6 }; typedef struct { int on, y, w, h; char title[80]; } WlView; extern WlView wl_views[WL_DESKS][WL_VIEWS]; extern unsigned wl_back; void wl_front(int view), wl_first(int view), wl_screen(int w, int h);      /* back: what is seen where no window is. screen: how large programs think the screen is, when it is not their own window */
+enum { WL_VIEWS = 6 }; typedef struct { int on, y, w, h; char title[80]; int game, gw, gh; } WlView; extern WlView wl_views[WL_DESKS][WL_VIEWS]; extern unsigned wl_back; void wl_game(int view, int w, int h); /* game: it is one that Steam has started. gw, gh: it has the whole screen and shall draw in this size, which is then made as large as fits without changing its shape; 0: it is a window like others */ void wl_front(int view), wl_first(int view), wl_screen(int w, int h);      /* back: what is seen where no window is. screen: how large programs think the screen is, when it is not their own window */
 #define wl_pic (wl_desk[wl_on].pic)
 #define wl_w (wl_desk[wl_on].w)
 #define wl_h (wl_desk[wl_on].h)

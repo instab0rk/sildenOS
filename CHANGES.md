@@ -2,6 +2,8 @@
 
 ## 2.28
 - **Windows for programs of your own.** A program for Linux that is started in a terminal can open windows now, as Firefox, Steam and Discord do. They come beside the terminal as `WINDOW`, `WINDOW 2` and so on, without taking the keys from it, and Start+Q closes them.
+- **Games in Steam get the whole screen**, to its last pixel, when they open their window. Start+F makes them a window among the others, and back. Start+Shift+F changes their shape there (as wide as the screen, 21:9, 16:9), Start+Shift+R lets them draw half as many pixels each way; the picture keeps its shape and is made as large as fits.
+- **Floating windows:** Start+V lifts a window above the tiles, and puts it back. Start and the left mouse button move it, Start and the right one change its size.
 - **The first game out of Steam's library starts:** a small one for Windows, through Proton, from a library on a Windows drive. Steam starts games through helpers for its container, one of them a program with 32 bits; they are left out now.
 - **Programs find their files much faster.** To list one folder sildenOS looked at every file it knew of, and everything else waited meanwhile: with Steam and a large library nearly all of the time, so that its downloads stood still at "Preallocating". Now every folder knows what is in it: with 100,000 files 0.3 instead of 1200 microseconds.
 - On an MT7902 Bluetooth starts first again, and rests while Wi-Fi is being started. The chip can still need several tries until Wi-Fi is there; why is not known yet.
