@@ -14,7 +14,7 @@ typedef struct { void *o; u64 size; int refs; } Pool; typedef struct Obj Obj; ty
 struct Obj { int kind; u32 id; Wl *c; union { Surf *s; Pool *pool; struct { Pool *pool; u32 off; int w, h, stride, fmt; } buf; Region *r; struct { int w, h, anchor, gravity, adjust, ox, oy; Box a; } pos; struct { char *mime[24]; int n, actions; } *src; struct { Obj *src; int dragged, dropped, action; } off; struct { Surf *s; int confine, once, on; } lock; } u; int ver; };
 struct Surf { Obj *o, *xs, *role; Surf *up, *sub[32], *of; int view; int nsub, below, x, y;              /* of: the window that this one belongs to. view: 1 more than its view, 0: none yet. up: whose part or menu it is; x, y: where in it */
     u32 *px; int w, h, opaque, scale, pscale, mapped, ismenu, dialog, grab, asked; Box geo, pgeo; int hasgeo; Region in, pin, solid, psolid; Obj *pend; int newbuf; Box dmg; u32 cb[16]; int ncb; int cw, ch, full, told, most[2][2]; char title[80];
-    Obj *vp; int from[4], to[2], pfrom[4], pto[2], rw, rh; u32 *raw; };      /* a viewport: which part of the picture (in 256ths) is shown, and how large; raw: the picture as it came */
+    Obj *vp; int from[4], to[2], pfrom[4], pto[2], rw, rh; u32 *raw; int game, nw, nh; };      /* nw, nh: how large it is for its program, when it is shown larger or smaller (0: as it is) */      /* a viewport: which part of the picture (in 256ths) is shown, and how large; raw: the picture as it came */
       /* dialog: 1 it belongs to a window, 2 it has one size and no other (most: the largest and the smallest it can be): both are in the middle */
 struct Wl { Obj **o, **so; int n, sn, dead, desk; u8 *in, *out; int nin, nout, cout; void *fin[64], *fout[64]; int nfin, nfout; };
 WlPic wl_desk[WL_DESKS]; WlView wl_views[WL_DESKS][WL_VIEWS]; u32 wl_back; int wl_on; u32 wl_pictures; static int hz_; static Wl *cl[32]; static u32 serial = 1;
@@ -84,6 +84,11 @@ static void join(Box *a, int x, int y, int w, int h) { int r, b; if (w <= 0 || h
 static void where_(Surf *s, int *x, int *y) { int i; *x = *y = 0; for (i = 0; s && i < 40; i++) { *x += s->x; *y += s->y; if (s->ismenu) { *x -= s->hasgeo ? s->geo.x : 0; *y -= s->hasgeo ? s->geo.y : 0; if (s->up && s->up->hasgeo) *x += s->up->geo.x, *y += s->up->geo.y; } s = s->up; } }
 static void blend(u32 *d, const u32 *s, int n) { while (n--) { u32 a = *s >> 24, p = *s++; if (a == 255) *d = p; else if (p) { u32 q = *d, k = 256 - a - (a >> 7); *d = p + ((q & 0xFF00FF) * k >> 8 & 0xFF00FF) + ((q >> 8 & 0xFF00FF) * k & 0xFF00FF00); } d++; } }
 static void draw(Surf *s, int x, int y, Box c) { int i, k; if (!s->px || !cut(&c, x, y, s->w, s->h)) return; for (k = c.y; k < c.y + c.h; k++) { u32 *from = s->px + (size_t)(k - y) * s->w + (c.x - x), *to = wl_pic + (size_t)k * wl_w + c.x; if (s->opaque) memcpy(to, from, c.w * 4); else blend(to, from, c.w); } (void)i; }
+static WlView *view_of(Surf *s);
+/* a game that has the whole screen: its window is made as large as fits, in its own shape */
+static int zooms(Surf *s) { return s->role && s->role->kind == O_TOPLEVEL && !s->up && !s->of && s->view && view_of(s)->gw > 0; }
+/* from a place on the screen to one in the window, as the program counts them, in 256ths */
+static i32 inx(Surf *s, int d) { return s->nw > 0 && s->w > 0 ? (i32)((i64)d * 256 * s->nw / s->w) : d * 256; } static i32 iny(Surf *s, int d) { return s->nh > 0 && s->h > 0 ? (i32)((i64)d * 256 * s->nh / s->h) : d * 256; }
 static WlView *view_of(Surf *s) { int i; for (i = 0; s && s->up && i < 40; i++) s = s->up; return s && s->view ? &V_[s->view - 1] : V_; }      /* V_[0] for what has none */
 static void tree(Surf *s, int x, int y, Box c) { int i; for (i = 0; i < s->nsub; i++) if (s->sub[i]->below && !s->sub[i]->ismenu) tree(s->sub[i], x + s->sub[i]->x, y + s->sub[i]->y, c); draw(s, x, y, c); for (i = 0; i < s->nsub; i++) if (!s->sub[i]->below && !s->sub[i]->ismenu) tree(s->sub[i], x + s->sub[i]->x, y + s->sub[i]->y, c); }
 static void menus(Surf *s, Box c) { int i, x, y; for (i = 0; i < s->nsub; i++) { if (s->sub[i]->ismenu) { if (!s->sub[i]->mapped) continue; where_(s->sub[i], &x, &y); tree(s->sub[i], x, y, c); } menus(s->sub[i], c); } }
@@ -92,7 +97,7 @@ static void compose(Box all) {
     int i, j, k, x, y, v, big; Box c = all; if (!wl_pic || !cut(&c, 0, 0, wl_w, wl_h)) return; all = c; big = c.w * c.h > 16384; if (big) wlx_free(1);
     for (v = 0; v < WL_VIEWS; v++) { WlView *q = &V_[v]; if (!q->on && v) continue; c = all; if (!cut(&c, 0, q->y, q->w, q->h)) continue;      /* nothing of a window gets out of its view */
         for (i = ntop - 1; i >= 0 && !(top[i]->mapped && view_of(top[i]) == q && covers(top[i], c)); i--);
-        if (i < 0) { for (k = c.y; k < c.y + c.h; k++) { u32 *d = wl_pic + (size_t)k * wl_w + c.x; for (j = 0; j < c.w; j++) d[j] = wl_back; } i = 0; } for (; i < ntop; i++) if (top[i]->mapped && view_of(top[i]) == q) { where_(top[i], &x, &y); tree(top[i], x, y, c); menus(top[i], c); }
+        if (i < 0) { for (k = c.y; k < c.y + c.h; k++) { u32 *d = wl_pic + (size_t)k * wl_w + c.x; for (j = 0; j < c.w; j++) d[j] = q->gw > 0 ? 0xFF000000 : wl_back; } i = 0; } for (; i < ntop; i++) if (top[i]->mapped && view_of(top[i]) == q) { where_(top[i], &x, &y); tree(top[i], x, y, c); menus(top[i], c); }
         if (drag.on && drag.icon && py_ >= q->y && py_ < q->y + q->h) tree(drag.icon, px_ + drag.icon->x, py_ + drag.icon->y, c); }
     if (big) wlx_free(0); dirty(all.y, all.y + all.h); wl_pictures++;
 }
@@ -101,13 +106,19 @@ static void redo(Surf *s) { Box b; memset(&b, 0, sizeof b); around(s, &b); compo
 static Surf *root_of(Surf *s) { int i; for (i = 0; s && s->up && i < 40; i++) s = s->up; return s; }
 static int shown(Surf *s) { int i; s = root_of(s); if (s && s == drag.icon) return 1; for (i = 0; i < ntop; i++) if (top[i] == s) return s->mapped; return 0; }
 static int is_in(const Region *r, int x, int y) { int i, k = r->all; for (i = 0; i < r->n; i++) if (x >= r->b[i].x && y >= r->b[i].y && x < r->b[i].x + abs(r->b[i].w) && y < r->b[i].y + r->b[i].h) k = r->b[i].w > 0; return k; }      /* a negative width takes away */
-static Surf *hit(Surf *s, int x, int y, int *ox, int *oy) { int i, sx, sy; Surf *r; for (i = s->nsub - 1; i >= 0; i--) if (s->sub[i]->ismenu && s->sub[i]->mapped && (r = hit(s->sub[i], x, y, ox, oy))) return r; for (i = s->nsub - 1; i >= 0; i--) if (!s->sub[i]->ismenu && (r = hit(s->sub[i], x, y, ox, oy))) return r; where_(s, &sx, &sy); if (!s->px || x < sx || y < sy || x >= sx + s->w || y >= sy + s->h || !is_in(&s->in, x - sx, y - sy)) return 0; *ox = sx; *oy = sy; return s; }
+static Surf *hit(Surf *s, int x, int y, int *ox, int *oy) { int i, sx, sy; Surf *r; for (i = s->nsub - 1; i >= 0; i--) if (s->sub[i]->ismenu && s->sub[i]->mapped && (r = hit(s->sub[i], x, y, ox, oy))) return r; for (i = s->nsub - 1; i >= 0; i--) if (!s->sub[i]->ismenu && (r = hit(s->sub[i], x, y, ox, oy))) return r; where_(s, &sx, &sy); if (!s->px || x < sx || y < sy || x >= sx + s->w || y >= sy + s->h || !is_in(&s->in, inx(s, x - sx) >> 8, iny(s, y - sy) >> 8)) return 0; *ox = sx; *oy = sy; return s; }
 static Surf *under(int x, int y, int *ox, int *oy) { int i; Surf *r; for (i = ntop - 1; i >= 0; i--) if (top[i]->mapped && y >= view_of(top[i])->y && y < view_of(top[i])->y + view_of(top[i])->h && x < view_of(top[i])->w && (r = hit(top[i], x, y, ox, oy))) return r; return 0; }
 
 /* s->raw, or the part of it that is wanted, becomes as large as it shall be. A game draws 1280 x 720 and has it shown on the whole screen */
 static int fit(Surf *s) {
-    int x0 = s->from[0], y0 = s->from[1], fw = s->from[2], fh = s->from[3], w, h, x, y; u32 *o; if (fw <= 0) x0 = y0 = 0, fw = s->rw * 256, fh = s->rh * 256; if (x0 < 0 || y0 < 0 || fh <= 0 || (i64)x0 + fw > s->rw * 256 || (i64)y0 + fh > s->rh * 256) return 0; w = s->to[0] > 0 ? s->to[0] : (fw + 255) / 256; h = s->to[1] > 0 ? s->to[1] : (fh + 255) / 256; if (w > 16384 || h > 16384) return 0;
+    int x0 = s->from[0], y0 = s->from[1], fw = s->from[2], fh = s->from[3], w, h, x, y; u32 *o; if (fw <= 0) x0 = y0 = 0, fw = s->rw * 256, fh = s->rh * 256; if (x0 < 0 || y0 < 0 || fh <= 0 || (i64)x0 + fw > s->rw * 256 || (i64)y0 + fh > s->rh * 256) return 0; w = s->to[0] > 0 ? s->to[0] : (fw + 255) / 256; h = s->to[1] > 0 ? s->to[1] : (fh + 255) / 256; if (w > 16384 || h > 16384) return 0; s->nw = s->nh = 0;
+    if (zooms(s) && w >= 320 && h >= 200) { WlView *v = view_of(s); int a, b; if ((i64)w * v->h >= (i64)h * v->w) a = v->w, b = (int)((i64)h * v->w / w); else b = v->h, a = (int)((i64)w * v->h / h); if (a > 0 && b > 0 && (a != w || b != h)) s->nw = w, s->nh = h, w = a, h = b; }
     if (w != s->w || h != s->h || !s->px) { if (!(o = malloc((size_t)w * h * 4))) return 0; free(s->px); s->px = o; s->w = w; s->h = h; }
+    if (s->nw) {      /* a whole screen, for every picture of a game: no mixing, a line that comes twice is copied, and twice as large has a way of its own */
+        static int col[16384]; int last = -1, two = w == s->nw * 2 && fw == s->nw * 256; for (x = 0; x < w; x++) { int q = (int)((x0 + (i64)(2 * x + 1) * fw / (2 * w)) >> 8); col[x] = q < s->rw ? q : s->rw - 1; }
+        for (y = 0; y < h; y++) { int r = (int)((y0 + (i64)(2 * y + 1) * fh / (2 * h)) >> 8); const u32 *p; if (r >= s->rh) r = s->rh - 1; o = s->px + (size_t)y * w; if (r == last) { memcpy(o, o - w, (size_t)w * 4); continue; } last = r; p = s->raw + (size_t)r * s->rw; if (two) { u64 *d = (u64 *)o; p += x0 / 256; for (x = 0; x < s->nw; x++) { u64 k = p[x]; d[x] = k | k << 32; } } else for (x = 0; x < w; x++) o[x] = p[col[x]]; }
+        return 1;
+    }
     for (y = 0; y < h; y++) { i64 a = (i64)y0 + ((i64)(2 * y + 1) * fh / h - 256) / 2; int r, r2, ky; u32 *p, *q; if (a < 0) a = 0; r = (int)(a >> 8); ky = (int)(a & 255); r2 = r + 1 < s->rh ? r + 1 : r; p = s->raw + (size_t)r * s->rw; q = s->raw + (size_t)r2 * s->rw; o = s->px + (size_t)y * w; if (fw == w * 256 && !ky) { memcpy(o, p + x0 / 256, w * 4); continue; }
         for (x = 0; x < w; x++) { i64 b = (i64)x0 + ((i64)(2 * x + 1) * fw / w - 256) / 2; int c, c2, kx; u32 m, n, e, f; if (b < 0) b = 0; c = (int)(b >> 8); kx = (int)(b & 255); c2 = c + 1 < s->rw ? c + 1 : c;
 #define MIX(A, B, K) ((((A) & 0xFF00FF) * (256 - (K)) + ((B) & 0xFF00FF) * (K) >> 8 & 0xFF00FF) | (((A) >> 8 & 0xFF00FF) * (256 - (K)) + ((B) >> 8 & 0xFF00FF) * (K) & 0xFF00FF00))
@@ -136,7 +147,7 @@ static void refocus(void) { int i; Surf *s = 0, *g; static Surf *last; for (i = 
 static void pframe(Surf *s) { EACH(s, O_POINTER) ev(s->o->c, ID, 5, ""); }
 static void pfocus_to(Surf *s, int ox, int oy) {
     if (s == pfocus) return; if (pfocus) { EACH(pfocus, O_POINTER) ev(pfocus->o->c, ID, 1, "uu", serial++, pfocus->o->id); pframe(pfocus); } pfocus = s; cursor = 0; hidden_ = 0;
-    if (s) { EACH(s, O_POINTER) ev(s->o->c, ID, 0, "uuuu", serial++, s->o->id, (px_ - ox) * 256, (py_ - oy) * 256); pframe(s); } relock();
+    if (s) { EACH(s, O_POINTER) ev(s->o->c, ID, 0, "uuuu", serial++, s->o->id, inx(s, px_ - ox), iny(s, py_ - oy)); pframe(s); } relock();
 }
 static void drag_over(void); static void drag_end(int drop);
 static void repoint(void) { int ox = 0, oy = 0; Surf *s; if (nheld || drag.on) return; s = under(px_, py_, &ox, &oy); pfocus_to(s, ox, oy); }
@@ -145,7 +156,7 @@ static int went(int dx, int dy) { int n = 0; if (!pfocus || (!dx && !dy)) return
 void wl_relative(int dx, int dy) { if (went(dx, dy)) pframe(pfocus); }
 void wl_motion(int x, int y) {
     int ox, oy, far; Surf *s; far = DK(ax) < 0 ? 0 : went(x - DK(ax), y - DK(ay)); DK(ax) = x; DK(ay) = y; if (wl_holds()) { if (far) pframe(pfocus); return; } if (x == px_ && y == py_ && pfocus) return; if (drag.on) { if (drag.icon) { Box b; memset(&b, 0, sizeof b); join(&b, px_ + drag.icon->x, py_ + drag.icon->y, drag.icon->w, drag.icon->h); px_ = x; py_ = y; join(&b, px_ + drag.icon->x, py_ + drag.icon->y, drag.icon->w, drag.icon->h); compose(b); } px_ = x; py_ = y; drag_over(); return; }
-    px_ = x; py_ = y; if (nheld && held) { where_(held, &ox, &oy); s = held; } else { if (!(s = under(x, y, &ox, &oy))) { pfocus_to(0, 0, 0); return; } if (s != pfocus) { pfocus_to(s, ox, oy); return; } } EACH(s, O_POINTER) ev(s->o->c, ID, 2, "uuu", wlx_ms(), (x - ox) * 256, (y - oy) * 256); pframe(s);
+    px_ = x; py_ = y; if (nheld && held) { where_(held, &ox, &oy); s = held; } else { if (!(s = under(x, y, &ox, &oy))) { pfocus_to(0, 0, 0); return; } if (s != pfocus) { pfocus_to(s, ox, oy); return; } } EACH(s, O_POINTER) ev(s->o->c, ID, 2, "uuu", wlx_ms(), inx(s, x - ox), iny(s, y - oy)); pframe(s);
 }
 void wl_button(int code, int on) {
     Surf *s = held && nheld ? held : pfocus; if (on) { if (!nheld) held = pfocus; nheld++; { int i; Surf *r = root_of(pfocus); if (r) for (i = 0; i < ntop - 1; i++) if (top[i] == r && (r->dialog || top[ntop - 1]->dialog)) { memmove(top + i, top + i + 1, (ntop - 1 - i) * sizeof *top); top[ntop - 1] = r; redo(r); break; } } refocus(); } else if (nheld) nheld--;
@@ -158,17 +169,17 @@ void wl_key(int code, int on) {
     for (i = 0; i < 8; i++) if (kdown[md[i].k]) m |= wl_mac && md[i].k == 56 ? 128 : md[i].m; mods = m; if (code == 58 && on) locked_ ^= 2; if (code == 69 && on) locked_ ^= 16; if ((mods != was || locked_ != wl) && kfocus) set_mods(kfocus);
 }
 /* state: 1 down, 2 moved, 0 up */
-void wl_finger(int id, int st, int x, int y) { int ox, oy; Surf *s; if (id < 0 || id > 9) return; if (st == 1) { s = tfocus[id] = under(x, y, &ox, &oy); if (!s) return; refocus(); EACH(s, O_TOUCH) ev(s->o->c, ID, 0, "uuuuuu", serial++, wlx_ms(), s->o->id, id, (x - ox) * 256, (y - oy) * 256), ev(s->o->c, ID, 3, ""); return; } if (!(s = tfocus[id])) return; where_(s, &ox, &oy); EACH(s, O_TOUCH) { if (st) ev(s->o->c, ID, 2, "uuuu", wlx_ms(), id, (x - ox) * 256, (y - oy) * 256); else ev(s->o->c, ID, 1, "uuu", serial++, wlx_ms(), id); ev(s->o->c, ID, 3, ""); } if (!st) tfocus[id] = 0; }
+void wl_finger(int id, int st, int x, int y) { int ox, oy; Surf *s; if (id < 0 || id > 9) return; if (st == 1) { s = tfocus[id] = under(x, y, &ox, &oy); if (!s) return; refocus(); EACH(s, O_TOUCH) ev(s->o->c, ID, 0, "uuuuuu", serial++, wlx_ms(), s->o->id, id, inx(s, x - ox), iny(s, y - oy)), ev(s->o->c, ID, 3, ""); return; } if (!(s = tfocus[id])) return; where_(s, &ox, &oy); EACH(s, O_TOUCH) { if (st) ev(s->o->c, ID, 2, "uuuu", wlx_ms(), id, inx(s, x - ox), iny(s, y - oy)); else ev(s->o->c, ID, 1, "uuu", serial++, wlx_ms(), id); ev(s->o->c, ID, 3, ""); } if (!st) tfocus[id] = 0; }
 void wl_leave(void) { DK(ax) = -1; if (!nheld) pfocus_to(0, 0, 0), px_ = py_ = -1; }
 void wl_focus(int on) { int i; if (active == on) return; if (!on) for (i = 1; i < 256; i++) if (kdown[i]) wl_key(i, 0); active = on; for (i = 0; i < ntop; i++) if (top[i]->mapped) configure(top[i]); refocus(); }
 
 /* ---- windows ---- */
 static void configure(Surf *s) {
-    u32 st[4]; int n = 0, w = s->dialog ? 0 : view_of(s)->w, h = s->dialog ? 0 : view_of(s)->h; if (!s->xs || !s->role) return; if (!s->dialog) st[n++] = 1; if (s->full) st[n++] = 2; if (active && view_of(s) == &V_[DK(av)]) st[n++] = 4; if (s->dialog && s->cw) w = s->cw, h = s->ch;
+    u32 st[4]; int n = 0, w = s->dialog ? 0 : view_of(s)->w, h = s->dialog ? 0 : view_of(s)->h; if (!s->xs || !s->role) return; if (zooms(s)) w = view_of(s)->gw, h = view_of(s)->gh; if (!s->dialog) st[n++] = 1; if (s->full) st[n++] = 2; if (active && view_of(s) == &V_[DK(av)]) st[n++] = 4; if (s->dialog && s->cw) w = s->cw, h = s->ch;
     if (s->role->ver >= 5 && !s->told) { static const u32 can[] = { 2, 3 }; s->told = 1; ev(s->o->c, s->role->id, 3, "a", can, 8); }
     ev(s->o->c, s->role->id, 0, "uua", w, h, st, n * 4); ev(s->o->c, s->xs->id, 0, "u", serial++);
 }
-static void place_dialog(Surf *s) { int w = s->hasgeo ? s->geo.w : s->w, h = s->hasgeo ? s->geo.h : s->h, gx = s->hasgeo ? s->geo.x : 0, gy = s->hasgeo ? s->geo.y : 0; WlView *v = view_of(s); if (!s->dialog) { s->x = -gx; s->y = v->y - gy; return; } s->x = (v->w - w) / 2 - gx; s->y = v->y + (v->h - h) / 2 - gy; if (s->y + gy < v->y) s->y = v->y - gy; if (s->x + gx < 0) s->x = -gx; }
+static void place_dialog(Surf *s) { int w = s->hasgeo ? s->geo.w : s->w, h = s->hasgeo ? s->geo.h : s->h, gx = s->hasgeo ? s->geo.x : 0, gy = s->hasgeo ? s->geo.y : 0; WlView *v = view_of(s); if (zooms(s)) { s->x = (v->w - s->w) / 2; s->y = v->y + (v->h - s->h) / 2; return; } if (!s->dialog) { s->x = -gx; s->y = v->y - gy; return; } s->x = (v->w - w) / 2 - gx; s->y = v->y + (v->h - h) / 2 - gy; if (s->y + gy < v->y) s->y = v->y - gy; if (s->x + gx < 0) s->x = -gx; }
 /* ---- views ---- */
 static int held_by(int v) { int i, k, n = 0; for (k = 0; k < 32; k++) if (cl[k] && cl[k]->desk == wl_on) for (i = 0; i < cl[k]->n; i++) { Obj *o = cl[k]->o[i]; if (o && o->kind == O_TOPLEVEL && o->u.s && o->u.s->view == v + 1) n++; } return n; }
 /* where they lie, and a picture that has room for all of them */
@@ -177,11 +188,11 @@ static void layout(void) {
     if (!wl_pic || !(p = calloc((size_t)w * h + 8192, 4))) return; wlx_old(wl_pic); wl_pic = p; wl_w = w; wl_h = h; for (i = 0; i < ntop; i++) place_dialog(top[i]); b.x = b.y = 0; b.w = w; b.h = h; compose(b);
 }
 /* the one it had is free again when nobody else is in there */
-static void view_drop(Surf *s) { int v = s->view - 1; s->view = 0; if (v < 0 || held_by(v)) return; V_[v].on = 0; V_[v].title[0] = 0; if (DK(av) == v) DK(av) = 0; if (v) layout(); }
+static void view_drop(Surf *s) { int v = s->view - 1; s->view = 0; if (v < 0 || held_by(v)) return; V_[v].on = V_[v].game = V_[v].gw = V_[v].gh = 0; V_[v].title[0] = 0; if (DK(av) == v) DK(av) = 0; if (v) layout(); }
 /* a window is about to be seen for the first time: it gets a view, or comes into that of the window it belongs to */
 static void view_take(Surf *s) {
     int v = 0; if (s->of && s->of != s && s->of->view) { if (s->view != s->of->view) { view_drop(s); s->view = s->of->view; } return; } if (s->view) return;
-    for (v = 0; v < WL_VIEWS && V_[v].on; v++); if (v == WL_VIEWS) v = 0; s->view = v + 1; if (V_[v].on) return; V_[v].on = 1; snprintf(V_[v].title, sizeof V_[v].title, "%s", s->title); if (v) V_[v].w = V_[0].w, V_[v].h = V_[0].h, layout();
+    for (v = 0; v < WL_VIEWS && V_[v].on; v++); if (v == WL_VIEWS) v = 0; s->view = v + 1; if (s->game) V_[v].game = 1; if (V_[v].on) return; V_[v].on = 1; snprintf(V_[v].title, sizeof V_[v].title, "%s", s->title); if (v) V_[v].w = V_[0].w, V_[v].h = V_[0].h, layout();
 }
 static void float_(Surf *s, int how) { Box b; if (s->dialog == how) return; s->dialog = how; if (!s->mapped) { if (s->asked) configure(s); return; } memset(&b, 0, sizeof b); around(s, &b); place_dialog(s); around(s, &b); compose(b); configure(s); }
 static void forget(Surf *s) { int i; if (DK(lock) && DK(lock)->u.lock.s == s) ev(DK(lock)->c, DK(lock)->id, 1, ""), DK(lock)->u.lock.on = 2, DK(lock) = 0; if (pfocus == s) pfocus = 0; if (kfocus == s) kfocus = 0; if (held == s) held = 0; if (cursor == s) cursor = 0; for (i = 0; i < 10; i++) if (tfocus[i] == s) tfocus[i] = 0; if (drag.icon == s) drag.icon = 0; if (drag.over == s) drag.over = 0; }
@@ -202,7 +213,7 @@ static int solid(Surf *s, int argb) { int i; if (!argb) return 1; for (i = 0; i 
 /* what was announced becomes true */
 static void commit(Surf *s) {
     Box old, now; int was = s->mapped, full = 0, argb = 0, refit = 0, fitted; Wl *c = s->o->c; memset(&old, 0, sizeof old); s->in = s->pin; s->solid = s->psolid; if (s->pgeo.w > 0 && memcmp(&s->pgeo, &s->geo, sizeof s->geo)) { if (shown(s)) around(s, &old); s->geo = s->pgeo; s->hasgeo = 1; full = 1; }
-    if (memcmp(s->pfrom, s->from, 24)) { memcpy(s->from, s->pfrom, 24); refit = 1; } fitted = s->from[2] > 0 || s->to[0] > 0; if (!fitted && s->raw) { if (s->pend && s->newbuf) free(s->raw), s->raw = 0; else fitted = 1; }
+    if (memcmp(s->pfrom, s->from, 24)) { memcpy(s->from, s->pfrom, 24); refit = 1; } fitted = s->from[2] > 0 || s->to[0] > 0 || (s->newbuf && s->pend && zooms(s)); if (!fitted && s->raw) { if (s->pend && s->newbuf) free(s->raw), s->raw = 0; else fitted = 1; }
     if (s->newbuf) {
         s->newbuf = 0; if (!s->pend) { if (s->px) { Box b; memset(&b, 0, sizeof b); if (shown(s)) around(s, &b); free(s->px); s->px = 0; free(s->raw); s->raw = 0; s->w = s->h = 0; if (s->ismenu) { s->mapped = 0; forget(s); refocus(); } else if (s->role && was) unmap(s), s->asked = 0, view_drop(s); if (b.w > 0) compose(b); } }
         else {
@@ -210,7 +221,7 @@ static void commit(Surf *s) {
             if (fitted) {
                 if (w != s->rw || h != s->rh || !s->raw) { free(s->raw); if (!(s->raw = malloc((size_t)w * h * 4))) { c->dead = 1; return; } s->rw = w; s->rh = h; } if (shown(s)) around(s, &old); wlx_copy(p->o, (u64)b->u.buf.off, b->u.buf.stride, s->raw, w * 4, w * 4, h); argb = b->u.buf.fmt == 0; if (!fit(s)) { bad(c, s->o->id, "a part that is not in the picture"); return; } s->opaque = solid(s, argb); ev(c, b->id, 0, ""); s->pend = 0; full = 1; refit = 0; goto rest;
             }
-            if (refit || w != s->w || h != s->h || !s->px) { if (s->px && shown(s)) around(s, &old); free(s->px); s->px = malloc((size_t)w * h * 4); if (!s->px) { s->w = s->h = 0; c->dead = 1; return; } s->w = w; s->h = h; full = 1; } argb = b->u.buf.fmt == 0; d = s->dmg; if (full) d.x = d.y = 0, d.w = w, d.h = h;
+            if (refit || w != s->w || h != s->h || !s->px) { if (s->px && shown(s)) around(s, &old); free(s->px); s->px = malloc((size_t)w * h * 4); if (!s->px) { s->w = s->h = 0; c->dead = 1; return; } s->w = w; s->h = h; full = 1; } argb = b->u.buf.fmt == 0; s->nw = s->nh = 0; d = s->dmg; if (full) d.x = d.y = 0, d.w = w, d.h = h;
             if (cut(&d, 0, 0, w, h)) wlx_copy(p->o, (u64)b->u.buf.off + (u64)d.y * b->u.buf.stride + d.x * 4, b->u.buf.stride, s->px + (size_t)d.y * w + d.x, w * 4, d.w * 4, d.h);
             s->opaque = solid(s, argb); ev(c, b->id, 0, ""); s->pend = 0; if (!full) { int x, z; where_(s, &x, &z); now = d; now.x += x; now.y += z; s->dmg.w = 0; if (shown(s)) compose(now); goto rest; }
         }
@@ -300,7 +311,7 @@ static void message(Wl *c, u32 id, int op, const u32 *a, int n) {
     case O_POSITIONER: if (op == 0) { end_obj(o); return; } NEED(1) if (op == 2) { NEED(4) o->u.pos.a.x = near(a[0]); o->u.pos.a.y = near(a[1]); o->u.pos.a.w = near(a[2]); o->u.pos.a.h = near(a[3]); } else if (op == 1 || op == 6) { NEED(2) if (op == 1) o->u.pos.w = near(a[0]), o->u.pos.h = near(a[1]); else o->u.pos.ox = near(a[0]), o->u.pos.oy = near(a[1]); } else if (op == 3) o->u.pos.anchor = a[0] & 15; else if (op == 4) o->u.pos.gravity = a[0] & 15; else if (op == 5) o->u.pos.adjust = a[0]; return;
     case O_XSURFACE: SURF if (op == 0) { end_obj(o); return; } if (op == 1) { NEED(1) if (f->role) { bad(c, id, "a window that is one already"); return; } if ((q = add(c, a[0], O_TOPLEVEL))) q->ver = o->ver, q->u.s = f, f->role = q, f->asked = 0; } else if (op == 3) { NEED(4) f->pgeo.x = near(a[0]); f->pgeo.y = near(a[1]); f->pgeo.w = near(a[2]); f->pgeo.h = near(a[3]); }
         else if (op == 2) { Obj *p, *u; int d = 0; Surf *z; NEED(3) u = obj_as(c, a[1], O_XSURFACE); p = obj_as(c, a[2], O_POSITIONER); if (!u || !u->u.s || !p || f->role || u->u.s->nsub == 32) { bad(c, id, "a menu of nothing"); return; } for (z = u->u.s; z; z = z->up, d++) if (z == f || d > 16) { bad(c, id, "a menu of itself"); return; } if (!(q = add(c, a[0], O_POPUP))) return; q->u.s = f; f->role = q; f->asked = 0; f->ismenu = 1; f->grab = 0; f->up = u->u.s; f->up->sub[f->up->nsub++] = f; menu_place(f, p); } return;
-    case O_TOPLEVEL: SURF if (op == 0) { end_obj(o); return; } if (op == 1) { NEED(1) q = a[0] ? obj_as(c, a[0], O_TOPLEVEL) : 0; f->of = q && q->u.s != f ? q->u.s : 0; if (f->of && f->of->view && f->view && f->view != f->of->view) { Box b; memset(&b, 0, sizeof b); view_take(f); if (f->mapped) place_dialog(f), b.w = wl_w, b.h = wl_h, compose(b); } float_(f, (f->dialog & 2) | (f->of != 0)); } else if (op == 7 || op == 8) { NEED(2) f->most[op - 7][0] = near(a[0]); f->most[op - 7][1] = near(a[1]); float_(f, (f->dialog & 1) | (f->most[0][0] > 0 && f->most[0][1] > 0 && !memcmp(f->most[0], f->most[1], 8)) << 1); } else if (op == 2) { s = str(a, n, 0, &nx); if (s) { snprintf(f->title, sizeof f->title, "%s", s); if (f->view && !f->of) snprintf(V_[f->view - 1].title, 80, "%s", s); } } else if (op == 11 || op == 12) { f->full = op == 11; if (f->asked) configure(f); } else if ((op == 9 || op == 10) && f->asked) configure(f); return;
+    case O_TOPLEVEL: SURF if (op == 0) { end_obj(o); return; } if (op == 1) { NEED(1) q = a[0] ? obj_as(c, a[0], O_TOPLEVEL) : 0; f->of = q && q->u.s != f ? q->u.s : 0; if (f->of && f->of->view && f->view && f->view != f->of->view) { Box b; memset(&b, 0, sizeof b); view_take(f); if (f->mapped) place_dialog(f), b.w = wl_w, b.h = wl_h, compose(b); } float_(f, (f->dialog & 2) | (f->of != 0)); } else if (op == 7 || op == 8) { NEED(2) f->most[op - 7][0] = near(a[0]); f->most[op - 7][1] = near(a[1]); float_(f, (f->dialog & 1) | (f->most[0][0] > 0 && f->most[0][1] > 0 && !memcmp(f->most[0], f->most[1], 8)) << 1); } else if (op == 2) { s = str(a, n, 0, &nx); if (s) { snprintf(f->title, sizeof f->title, "%s", s); if (f->view && !f->of) snprintf(V_[f->view - 1].title, 80, "%s", s); } } else if (op == 3) { s = str(a, n, 0, &nx); if (s && !strncmp(s, "steam_app_", 10)) { f->game = 1; if (f->view) V_[f->view - 1].game = 1; } } else if (op == 11 || op == 12) { f->full = op == 11; if (f->asked) configure(f); } else if ((op == 9 || op == 10) && f->asked) configure(f); return;
     case O_POPUP: SURF if (op == 0) { end_obj(o); return; } if (op == 1) f->grab = 1, refocus(); else if (op == 2) { Obj *p; Box b; NEED(2) if (!(p = obj_as(c, a[0], O_POSITIONER))) { bad(c, id, "a menu of nothing"); return; } memset(&b, 0, sizeof b); if (shown(f) && f->mapped) around(f, &b); menu_place(f, p); ev(c, id, 2, "u", a[1]); menu_configure(f); if (shown(f) && f->mapped) around(f, &b), compose(b), repoint(); } return;
     case O_DDM: NEED(1) if (op == 0) { if ((q = add(c, a[0], O_SOURCE)) && !(q->u.src = calloc(1, sizeof *q->u.src))) q->kind = O_CALLBACK, c->dead = 1; } else if (op == 1) { if (add(c, a[0], O_DEVICE) && kfocus && kfocus->o->c == c && (sel || ohas)) { u32 k = 0; send_offer(c, a[0], sel, 0, &k); ev(c, a[0], 5, "u", k); } } return;
     case O_SOURCE: if (op == 0) { s = str(a, n, 0, &nx); if (s && strlen(s) < 200 && o->u.src->n < 24 && (o->u.src->mime[o->u.src->n] = strdup(s))) o->u.src->n++; } else if (op == 1) end_obj(o); else { NEED(1) o->u.src->actions = a[0] & 7; } return;
@@ -345,10 +356,14 @@ int wl_tick(void) { int i, n = 0; pipes(); for (i = 0; i < ntop; i++) n += all_d
 int wl_news(int *y0, int *y1) { if (dy0 >= dy1) return 0; *y0 = dy0; *y1 = dy1; dy0 = dy1 = 0; return 1; }
 int wl_windows(void) { return ntop; } const char *wl_title(void) { int i; for (i = ntop - 1; i > 0 && view_of(top[i]) != V_; i--); return ntop ? top[i]->title : ""; }
 void wl_close_top(int v) { int i; for (i = ntop - 1; i >= 0; i--) if (top[i]->role && view_of(top[i]) == &V_[v]) { ev(top[i]->o->c, top[i]->role->id, 1, ""); return; } }
+void wl_game(int v, int w, int h) {
+    WlView *q; int i; Box b; if (v < 0 || v >= WL_VIEWS || !(q = &V_[v])->on || w < 0 || h < 0 || w > 16384 || h > 16384 || (q->gw == w && q->gh == h)) return; q->gw = h ? w : 0; q->gh = w ? h : 0;
+    for (i = 0; i < ntop; i++) if (view_of(top[i]) == q) { Surf *s = top[i]; if (s->raw && s->px) fit(s); place_dialog(s); configure(s); } b.x = 0; b.y = q->y; b.w = wl_w; b.h = q->h; compose(b); repoint();
+}
 /* which of them has the keys */
 void wl_front(int v) { int i, was = DK(av); if (v < 0 || v >= WL_VIEWS || v == was) return; DK(av) = v; for (i = 0; i < ntop; i++) if (top[i]->mapped && (view_of(top[i]) == &V_[v] || view_of(top[i]) == &V_[was])) configure(top[i]); refocus(); }
 void wl_first(int v) { int i, k; if (v < 1 || v >= WL_VIEWS || !V_[v].on || V_[0].on) return; for (k = 0; k < 32; k++) if (cl[k] && cl[k]->desk == wl_on) for (i = 0; i < cl[k]->n; i++) { Obj *o = cl[k]->o[i]; if (o && o->kind == O_TOPLEVEL && o->u.s && o->u.s->view == v + 1) o->u.s->view = 1; }
-    V_[0].on = 1; V_[0].w = V_[v].w; V_[0].h = V_[v].h; memcpy(V_[0].title, V_[v].title, sizeof V_[0].title); V_[v].on = 0; V_[v].title[0] = 0; if (DK(av) == v) DK(av) = 0; layout(); for (i = 0; i < ntop; i++) if (view_of(top[i]) == V_) configure(top[i]); refocus(); }
+    V_[0].on = 1; V_[0].w = V_[v].w; V_[0].h = V_[v].h; V_[0].game = V_[v].game; V_[0].gw = V_[v].gw; V_[0].gh = V_[v].gh; memcpy(V_[0].title, V_[v].title, sizeof V_[0].title); V_[v].on = V_[v].game = V_[v].gw = V_[v].gh = 0; V_[v].title[0] = 0; if (DK(av) == v) DK(av) = 0; layout(); for (i = 0; i < ntop; i++) if (view_of(top[i]) == V_) configure(top[i]); refocus(); }
 void wl_screen(int w, int h) { DK(sw) = w; DK(sh) = h; }
 /* the pointer that the program wants. 0: the usual one, -1: none */
 int wl_cursor(const u32 **p, int *w, int *h, int *hx, int *hy) { if (hidden_) return -1; if (!pfocus || !cursor || !cursor->px) return 0; *p = cursor->px; *w = cursor->w; *h = cursor->h; *hx = chx; *hy = chy; return 1; }

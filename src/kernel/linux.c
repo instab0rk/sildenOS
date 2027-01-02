@@ -59,11 +59,12 @@ static void quit_tick(void) { if (!steam_game) quit_at = 0; else if (quit_at && 
 /* Ctrl+Q ends nothing: it is too close to Ctrl+W and Ctrl+Tab. A game gets it like any other key */
 static int no_quit(void) { set_status(C_SUB, "Start+Q closes a window. Ctrl+Q does nothing here"); return 1; }
 /* from the built-in keyboard: which keys go down and up. The numbers are nearly the same as Linux's. 1: sildenOS does not get this one */
+static u8 plays[VIEWS];      /* which windows of Steam are games */
 int linux_scan(int sc, int e0, int up) {
     static const u8 ext[][2] = { { 0x1C, 96 }, { 0x1D, 97 }, { 0x35, 98 }, { 0x38, 100 }, { 0x47, 102 }, { 0x48, 103 }, { 0x49, 104 }, { 0x4B, 105 }, { 0x4D, 106 }, { 0x4F, 107 }, { 0x50, 108 }, { 0x51, 109 }, { 0x52, 110 }, { 0x53, 111 }, { 0x5D, 127 } };
     static int logo; int i, c = 0, s = front(), game; if (e0 && (sc == 0x5B || sc == 0x5C)) { logo = !up; if (logo && linux_focus()) all_up_to(s); return 0; }
     if (up) { int l = 0; if (!e0) l = sc <= 0x58 ? sc : 0; else for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) l = ext[i][1]; if (l) for (i = 0; i < SEATS; i++) if (downs[i][l]) key_to(i, l, 0); }      /* let go: Linux hears it also when a window of sildenOS is in front by now, or the key would stay down there */
-    if (!linux_focus() || screen_hold) return 0; game = steam_game && s == STEAM_; if (sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45) ; else if (logo || (!e0 && ((sc >= 0x3B && sc <= 0x44) || sc == 0x57 || sc == 0x58) && !(game && tiles_big()))) return 0;      /* the Start key stays with sildenOS, and F1 to F12 when no game runs */
+    if (!linux_focus() || screen_hold) return 0; game = s == STEAM_ && (steam_game || plays[fview()]); if (sc == 0x2A || sc == 0x36 || sc == 0x1D || sc == 0x38 || sc == 0x3A || sc == 0x45) ; else if (logo || (!e0 && ((sc >= 0x3B && sc <= 0x44) || sc == 0x57 || sc == 0x58) && !(game && tiles_big()))) return 0;      /* the Start key stays with sildenOS, and F1 to F12 when no game runs */
     if (e0) { if (sc == 0x2A || sc == 0x36) return 1; for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) c = ext[i][1]; } else if (sc <= 0x58) c = sc;
     if (c && !up && !downs[s][c] && c != 42 && c != 54 && c != 29 && c != 97 && c != 56 && c != 100 && c != 58 && c != 69 && kbd_waits()) return 0;      /* a key for sildenOS still waits (the main core was busy): F1 and then a word are for the terminal. This one waits behind it, and comes back in typed() when Linux is still in front */
     if (c && !up) tell(); if (c == 16 && !up && !game && (downs[s][29] || downs[s][97])) return no_quit();
@@ -187,7 +188,7 @@ static void ldraw(Rect v) { int w = web_seat(0); draw_(v); web_seat(w); } static
 static void set_mode(int firefox);
 /* ---- the other windows of a program ---- */
 static void key_(Key k); static void vkey(Key k) { int w = web_seat((int)(u64)sys.tabs[sys.tab].ctx % SEATS); key_(k); web_seat(w); }
-static void vdraw(Rect v) { int id = (int)(u64)sys.tabs[sys.tab].ctx, was = web_seat(id % SEATS), y, w, h; if (web_on() && seen_it && web_view(id / SEATS, &y, &w, &h)) { canvas_seat(id, v); if ((w != v.w * sys.fw || h != v.h * sys.fh)) web_resize(id / SEATS, v.w * sys.fw, v.h * sys.fh); } else fill(v, ' ', C_TEXT, C_BACK); web_seat(was); }
+static void vdraw(Rect v) { int id = (int)(u64)sys.tabs[sys.tab].ctx, was = web_seat(id % SEATS), y, w, h; if (web_on() && seen_it && web_view(id / SEATS, &y, &w, &h)) { int all = !v.x && !v.y && v.w == sys.cols && v.h == sys.rows, ww = all ? sys.xres : v.w * sys.fw, hh = all ? sys.yres : v.h * sys.fh; canvas_seat(id, v); if (w != ww || h != hh) web_resize(id / SEATS, ww, hh); } else fill(v, ' ', C_TEXT, C_BACK); web_seat(was); }
 static void drop_one(int i) { if (i < 1) return; if (sys.tab == i) sys.tab = 0; else if (sys.tab > i && sys.tab != DESK2) sys.tab--; memmove(&sys.tabs[i], &sys.tabs[i + 1], (sys.ntabs - i - 1) * sizeof(Tab)); sys.ntabs--; }
 static int is_on(int v) { int y, w, h; return web_on() && web_view(v, &y, &w, &h); } static int others(int but) { int v, n = 0; for (v = 0; v < VIEWS; v++) n += v != but && is_on(v); return n; }
 static void views_look(void) {
@@ -198,6 +199,21 @@ static void views_look(void) {
     if (first && !is_on(0)) { if (!gone[k]) gone[k] = now; else if (now - gone[k] > 700 && !from[k]) { from[k] = first; moved[k] = now; gone[k] = 0; web_first(first); vname(n, first); vname(m, 0); tiles_take(n, m); drop_one(tab_find(n)); told[k] = 0; klog("%s: window %d is the first one now\n", logs_[k], first + 1); redraw(); } } else gone[k] = 0;
     if (names[k] != web_names()) { names[k] = web_names(); if (shown_(0) && (first || k == STEAM_ || k == PROG_)) redraw(); }
 }
+/* ---- games in Steam ----
+ * Each gets the whole screen, without a frame and without the bar, when it opens its window. Start+F: a window among the others, and back. Start+Shift+F: its shape there, for a very wide screen; Start+Shift+R: half as
+ * many pixels each way, four times less to draw. What it draws is made as large as fits and keeps its shape (wl.c: fit). Both are remembered */
+static int g_shape, g_half, g_read; static const char GAMES[] = "/system/games.cfg"; int web_game(int v); void web_game_size(int v, int w, int h); void tiles_play(const char *name, int on); int tiles_bare(void);
+static void games_look(void) {
+    static int sw[VIEWS], sh[VIEWS]; int v; char n[16], *t, b[20]; if (!g_read) { g_read = 1; if ((t = read_file(GAMES, 0))) { if (cfg_get(t, "shape", b, 20)) g_shape = atoi(b) % 3; if (cfg_get(t, "half", b, 20)) g_half = atoi(b) == 1; free(t); } if (g_shape < 0) g_shape = 0; }
+    for (v = 1; v < VIEWS; v++) {
+        int on = web_on() && is_on(v) && web_game(v), w = 0, h = 0; vname(n, v); if (on && tab_find(n) < 0) on = 0;
+        if (on != plays[v]) { plays[v] = on; sw[v] = sh[v] = 0; tiles_play(n, on); klog("steam: %s %s\n", n, on ? "is a game and gets the whole screen" : "is no game any more"); redraw(); }
+        if (!on) continue; if (front() == STEAM_ && fview() == v && tiles_bare()) { w = sys.xres; h = sys.yres; if (g_shape && (i64)w * (g_shape == 1 ? 27 : 9) > (i64)h * (g_shape == 1 ? 64 : 16)) w = h * (g_shape == 1 ? 64 : 16) / (g_shape == 1 ? 27 : 9); if (g_half) w /= 2, h /= 2; w &= ~1; h &= ~1; } else if (front() == STEAM_ && fview() == v) ; else continue;
+        if (w != sw[v] || h != sh[v]) { sw[v] = w; sh[v] = h; web_game_size(v, w, h); if (w) klog("steam: the game draws %d x %d\n", w, h); }
+    }
+}
+/* 1: that was for a game */
+int game_shape(int half) { static const char *const s[] = { "as wide as the screen", "21:9", "16:9" }; char b[60]; int n; if (front() != STEAM_ || !plays[fview()] || !tiles_bare()) return 0; if (half) g_half = !g_half; else g_shape = (g_shape + 1) % 3; n = snprintf(b, sizeof b, "shape=%d\nhalf=%d\n", g_shape, g_half); if (!sys.readonly) write_file(GAMES, b, n); set_status(C_TEXT, "The game: %s, %s", s[g_shape], g_half ? "half as many pixels each way" : "all pixels"); return 1; }
 /* Start+Q on one of several: only that one is closed, as with its own cross */
 int linux_close(void) { int k = front(), v = fview(), w, r = 0; if (k < 0) return 0; w = web_seat(k); if (v || k == PROG_ || (is_on(0) && others(0))) web_close(v), r = 1; web_seat(w); return r; }
 /* what stands in the frame: the tab's name, or what the window calls itself when that says more */
@@ -231,7 +247,7 @@ int web_programs(void); static void prog_look(void) {
     else if (!n && prog_on) { prog_on = seen_it = t_was = t_there = buttons = 0; memset(downs[PROG_], 0, 256); views_look(); drop_tab(pdraw); klog("program: its windows have gone\n"); redraw(); }
 }
 static void tick_(void) {
-    int y0, y1, run = web_on(), here = front() == seat_, shown = there_(), web_late(void); web_size_tick(); if (web_late()) redraw(); views_look(); if (here && run) tell(); if (seat_ == PROG_ ? !prog_on : seat_ == STEAM_ ? !steam_on : seat_ ? !discord_on : !firefox_ && !run) return; if (seat_ == STEAM_) quit_tick(); else if (!seat_) note_tick(); if (shown) wake(); else if (!seat_) rest_tick();      /* Steam goes on out of sight: it may be fetching a game. Discord as well: somebody may call */
+    int y0, y1, run = web_on(), here = front() == seat_, shown = there_(), web_late(void); web_size_tick(); if (web_late()) redraw(); views_look(); if (here && run) tell(); if (seat_ == PROG_ ? !prog_on : seat_ == STEAM_ ? !steam_on : seat_ ? !discord_on : !firefox_ && !run) return; if (seat_ == STEAM_) quit_tick(), games_look(); else if (!seat_) note_tick(); if (shown) wake(); else if (!seat_) rest_tick();      /* Steam goes on out of sight: it may be fetching a game. Discord as well: somebody may call */
     if (bye && (!run || ticks_ms() - bye > (seat_ == STEAM_ ? gpu_on() ? 80000 : 25000 : 14000))) { if (run) seat_halt(), run = 0; bye = 0; set_status(C_TEXT, "%s is closed", NAME); if (again) { again = 0; begin(0); run = web_on(); t_was = 0; } redraw(); }
     if (web_still()) { if (t_there) all_up(), buttons = 0; t_there = 0; return; }
     if (t_there && !here && run && !bye) { all_up(); if (buttons) press(0), web_input(1, 0, 0, 0); } if (here && !t_there && run) none_held(); t_there = here; if (here && run) held_check();

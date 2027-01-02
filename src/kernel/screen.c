@@ -798,7 +798,7 @@ static void glyph(u32 *d, int w, const Cell *a, int y0) {
 #define NCV 24      /* four programs, and up to six windows of each (fox.h: VIEWS). Window v of program k is k + 4 * v */
 #define SIGN(k) ((k) < SEATS ? CV - (k) : 0xF8D0 + (k))
 #define SEATS 4                                                       /* CV is the page or Firefox; the signs below it belong to the other programs with windows of their own: CV - 1 Steam, CV - 2 Discord, CV - 3 programs from terminals (seats, linux.c). All can be on the screen at once */
-static Rect cvrs[NCV]; static int cv_ons[NCV], cv_pic; u32 *seat_row(int k, int y, int *w); u32 *page_row(int y); u32 *pic_row(int y); int page_wide(void), pic_wide(void); void page_over(u32 *d, int x0, int y, int n);
+static Rect cvrs[NCV]; static int cv_ons[NCV], cv_pic; u32 *seat_row(int k, int y, int *w); u32 *page_row(int y); /* it lies on all cells: a game, which also gets the pixels that are left over at the edges of the screen */ static int whole(const Rect *r) { return !r->x && !r->y && r->w == sys.cols && r->h == sys.rows; } u32 *pic_row(int y); int page_wide(void), pic_wide(void); void page_over(u32 *d, int x0, int y, int n);
 #define cvr cvrs[0]
 #define cv_on cv_ons[0]
 static int seat_sign(int ch) { return ch <= CV - 1 && ch > CV - SEATS ? CV - ch : ch >= 0xF8D0 + SEATS && ch < 0xF8D0 + NCV ? ch - 0xF8D0 : 0; }
@@ -807,13 +807,19 @@ void canvas_pic(Rect r) { canvas_set(r); cv_pic = 1; }              /* a picture
 int canvas_at(int x, int y) { return cv_on && !cv_pic && x >= cvr.x && x < cvr.x + cvr.w && y >= cvr.y && y < cvr.y + cvr.h && cell_at(x, y) == CV; }
 void canvas_seat(int k, Rect r) { if (!k) { canvas_set(r); return; } cvrs[k] = r; cv_ons[k] = 1; fill(r, SIGN(k), C_TEXT, C_BACK); }
 int canvas_seat_at(int k, int x, int y) { Rect r = cvrs[k]; if (!k) return canvas_at(x, y); return cv_ons[k] && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h && cell_at(x, y) == SIGN(k); }
-void canvas_seat_place(int k, int *x, int *y) { *x = cvrs[k].x * sys.fw; *y = cvrs[k].y * sys.fh; }
+void canvas_seat_place(int k, int *x, int *y) { *x = cvrs[k].x * sys.fw; *y = cvrs[k].y * sys.fh; if (k && whole(&cvrs[k])) *x = -ox, *y = -oy; }
+/* and its edges, beside the cells. Only from a picture that is as large as the screen */
+static void edges(int k, int y0, int y1) {
+    static u32 b[4096]; int w = sys.cols * sys.fw, h = sys.rows * sys.fh, y, n, i, j, wide, side; u32 *s; if (!gop || screen_hold) return;
+    for (y = 0; y < sys.yres; y = y < oy ? y + 1 : y < oy + h ? oy + h : y + 1) if ((y < oy || y >= oy + h) && y >= y0 && y < y1 && (s = seat_row(k, y, &wide)) && wide >= sys.xres) blt(s, 2, 0, y, sys.xres, 1);
+    for (side = 0; side < 2; side++) { int x = side ? ox + w : 0, m = side ? sys.xres - ox - w : ox; if (m < 1 || m > 64) continue; for (y = y0 < oy ? oy : y0; y < y1 && y < oy + h; y += n) { n = oy + h - y; if (n > y1 - y) n = y1 - y; if (n > 4096 / m) n = 4096 / m; for (j = 0; j < n; j++) { if (!(s = seat_row(k, y + j, &wide)) || wide < sys.xres) return; for (i = 0; i < m; i++) b[j * m + i] = s[x + i]; } blt(b, 2, x, y, m, n); } }
+}
 int canvas_over(int x, int y) { int k; for (k = 0; k < NCV; k++) if (canvas_seat_at(k, x, y)) return 1; return 0; }
 int canvas_shown(void) { int x, y; if (!cv_on || cv_pic) return 0; for (y = cvr.y; y < cvr.y + cvr.h; y += cvr.h > 1 ? cvr.h - 1 : 1) for (x = cvr.x; x < cvr.x + cvr.w; x += cvr.w > 1 ? cvr.w - 1 : 1) if (cell_at(x, y) == CV) return 1; return 0; }
 void canvas_place(int *x, int *y) { *x = cvr.x * sys.fw; *y = cvr.y * sys.fh; }                     /* its left upper corner, in the pixels of the grid */
 /* its rows y0 to y1 have new pixels */
 static void dirty_(int k, int y0, int y1) {
-    int x, y, sign = SIGN(k); Rect r; if (side_on && !in_other) { int i; in_other = 1; for (i = 0; i < nrest; i++) side_swap(i), dirty_(k, y0, y1), side_swap(i); in_other = 0; } if (!cv_ons[k] || !shown) return; r = cvrs[k];
+    int x, y, sign = SIGN(k); Rect r; if (side_on && !in_other) { int i; in_other = 1; for (i = 0; i < nrest; i++) side_swap(i), dirty_(k, y0, y1), side_swap(i); in_other = 0; } if (!cv_ons[k] || !shown) return; r = cvrs[k]; if (k && whole(&r)) { edges(k, y0, y1); y0 -= oy; y1 -= oy; if (y0 < 0) y0 = 0; if (y1 <= y0) return; }
     for (y = r.y + y0 / sys.fh; y <= r.y + (y1 - 1) / sys.fh && y < r.y + r.h && y < sys.rows; y++) if (y >= 0) for (x = r.x; x < r.x + r.w && x < sys.cols; x++) if (scr[y * sys.cols + x].ch == sign) *(u32 *)(shown + y * sys.cols + x) = 0xffffffff; }
 void canvas_dirty(int y0, int y1) { dirty_(0, y0, y1); } void canvas_seat_dirty(int k, int y0, int y1) { dirty_(k, y0, y1); }
 /* ---- windows on the move (tiles_mark): what stands in the cells of r, and back to another place, cut off where that is smaller (r, from a part that is w wide and h high) ---- */
@@ -869,7 +875,7 @@ static void cells(u32 *d, int w, const Cell *a, int x, int n, int y, int y0) {
         if (IS_PIC(a[i].ch)) { glyph(d + i * fw, w, a + i, y0); j = i + 1; continue; }
         if (back && a[i].bg == C_BACK && a[i].ch != CV && !seat_sign(a[i].ch) && (how = tiles_wall(x + i, y))) { glyph_wall(d + i * fw, w, a + i, x + i, y, y0, how); j = i + 1; continue; }
         if (seat_sign(a[i].ch)) {
-            int s_ = seat_sign(a[i].ch); for (j = i + 1; j < n && a[j].ch == a[i].ch; j++); for (r = 0; r < fh; r++) { int px_ = (x + i - cvrs[s_].x) * fw, k = (j - i) * fw; int wide = 0, m, c; u32 *s = cv_ons[s_] && px_ >= 0 ? seat_row(s_, (y - cvrs[s_].y) * fh + r, &wide) : 0, *q = d + r * w + i * fw; m = !s ? 0 : wide - px_ < k ? wide - px_ : k; if (m < 0) m = 0; if (m) { copy8(q, s + px_, m >> 1); if (m & 1) q[m - 1] = s[px_ + m - 1]; } for (c = themes[cur].c[C_BACK]; m < k; m++) q[m] = c; } continue;
+            int s_ = seat_sign(a[i].ch), all = whole(&cvrs[s_]), mx = all ? ox : 0, my = all ? oy : 0; for (j = i + 1; j < n && a[j].ch == a[i].ch; j++); for (r = 0; r < fh; r++) { int px_ = (x + i - cvrs[s_].x) * fw + mx, k = (j - i) * fw; int wide = 0, m, c; u32 *s = cv_ons[s_] && px_ >= 0 ? seat_row(s_, (y - cvrs[s_].y) * fh + r + my, &wide) : 0, *q = d + r * w + i * fw; m = !s ? 0 : wide - px_ < k ? wide - px_ : k; if (m < 0) m = 0; if (m) { copy8(q, s + px_, m >> 1); if (m & 1) q[m - 1] = s[px_ + m - 1]; } for (c = themes[cur].c[C_BACK]; m < k; m++) q[m] = c; } continue;
         }
         if (a[i].ch != CV) { glyph(d + i * fw, w, a + i, y0); j = i + 1; continue; }
         for (j = i + 1; j < n && a[j].ch == CV; j++);
