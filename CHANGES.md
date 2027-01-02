@@ -1,5 +1,17 @@
 # What is new
 
+## 2.26
+- **A window that is moved is taken up**: Start and the left mouse button make it smaller, it floats above the others, hangs on the pointer and drops into its place when you let go. A bright empty frame shows where that is, and a window that has to make room is seen to go.
+- **Claude Code**: text can be chosen in its text box: Ctrl+A for all, Shift with the arrows, Home and End, and with Ctrl word by word. What is typed or pasted next takes its place, Backspace and Delete take it away.
+- **Pictures in the terminal**: two programs can send theirs at the same time (one of them was lost), a large one arrives at once and not after seconds, and a picture that changes no longer blinks.
+- **Files are quicker.** sildenOS asks an NVMe drive itself, for many things at once, next to the firmware's driver, which does one after the other. For reading only, after comparing both ways; `disk` shows how it is going, `disk test` measures, `disk own all` adds writing, `disk own off` leaves everything to the firmware. A question about a file no longer waits for a round of everything else, and while one 4 MB of a large file is handed over, the drive already brings the next. Large files are written 4 MB at once too, and their sums are made on all cores. A new file no longer waits until the drive has all of it for good: everything becomes true in one step, a second later, every five seconds while something writes all the time.
+- **The source is on STDfs**, where `/home` is: `/src`, and the source of every new snapshot. The first start copies it, compares every file and only then uses the new place; no partition changes. The old copy on FAT32 stays for older snapshots until `stdfs tidy`. Kernels, settings and the password stay on FAT32, which the boot manager and safe mode read.
+- **Disks have numbers**, and everywhere the same: in FILES, `disks`, `disk` and `drives`. What is on a disk is 2.1, 2.2 and so on (`drives add 2.1`). FILES has a box for each disk, with its model and everything that is on it, and also shows those of which nothing is open.
+- **STDfs keeps the order after a power cut.** When much had piled up, a file that was still open could miss its last piece (up to 1 MB), while something newer was there. And a drive that is nearly full says so before it takes what does not fit.
+- **Wi-Fi**: a card that does not answer at the start is left alone for two seconds and started anew, in place of five more resets that never helped.
+- **NVIDIA**: when a program ends in the middle of its work, the driver gives back at once what it had.
+- Tried with tests that run without sildenOS. Programs made for Linux have drawn with a real RTX 5080 through NVIDIA's Vulkan.
+
 ## 2.25
 - **Pictures in the terminal.** Ctrl+V gives a picture on the clipboard to Claude Code, straight from memory: no file is written, and only the program in which you pressed it can read it, for 20 seconds. Programs for Linux can draw real pictures between the letters (the kitty graphics protocol), so what you send and what Claude Code opens is seen in the chat.
 - **Claude Code**: an add-on comes along (names and colors for who says what, pictures, `/chats` and `/details`, what is being worked on) and goes into `/home/.claude/skills/silden-chat` once for each version; delete the folder to be without it. Shift+Enter is a new line. "Claude active - local" or "remote" stands in the top bar while it works. Long text no longer overwrites itself: letters of several bytes were cut in two on their way.

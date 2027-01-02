@@ -24,9 +24,10 @@ static int cmp_dir(const char *a, const char *b, const char *rel, int print) {
     for (j = 0; j < m; j++) if (!seen[j]) { snprintf(z, sizeof z, "%s/%s", rel, y[j].name); if (print) printf(T_BAD "  removed" T_TEXT "  %s\n", z + 1); r |= strncmp(z, "/live/", 6) && strncmp(z, "/config/", 8) ? 2 : 1; }
     free(seen); free(x); free(y); return r;
 }
+int src_away(void);                                             /* home.c */
 int src_diff(int print) {
     char p[200]; int r;
-    if (sys.readonly) return 0;
+    if (sys.readonly || src_away()) return 0;
     snprintf(p, sizeof p, SNAP "/%s/src", sys.snapshot);
     r = cmp_dir("/src", p, "", print); sys.dirty = r; return r;
 }
@@ -34,24 +35,28 @@ int src_diff(int print) {
 /* is /src what this snapshot has? */
 int src_is(const char *name) { char p[200]; snprintf(p, sizeof p, SNAP "/%s/src", name); return exists(p) == 2 && !cmp_dir("/src", p, "", 0); }
 
+/* all of it: the kernel on FAT, and the source wherever that is (home.c) */
+void home_snap_gone(const char *d), home_sync(void); int snap_is_old(const char *name), src_for_old(const char *from);
+static int gone(const char *d) { int ok = remove_path(d); home_snap_gone(d); return ok; }
 /* store /src plus a kernel image as a new snapshot; meta.txt is written last and makes it valid */
 int snap_create(const char *name, const char *note, const char *kernel, int fresh) {
     char d[200], p[260]; Snap s; size_t n; char *k; Clock c = now();
     snprintf(d, sizeof d, SNAP "/%s", name);
-    remove_path(d);
+    gone(d);
     if (!(k = read_file(kernel, &n)) || !make_dir(d)) { free(k); return 0; }
     snprintf(p, sizeof p, "%s/kernel.efi", d);
-    if (!write_file(p, k, n)) { free(k); remove_path(d); return 0; }
+    if (!write_file(p, k, n)) { free(k); gone(d); return 0; }
     snprintf(p, sizeof p, "%s/src", d);
-    if (!copy_tree("/src", p, 1)) { free(k); remove_path(d); return 0; }
+    if (!copy_tree("/src", p, 1)) { free(k); gone(d); return 0; }
     memset(&s, 0, sizeof s); strncpy(s.name, name, 31); strncpy(s.parent, sys.snapshot, 31); strncpy(s.note, note, 79);
     snprintf(s.date, 24, "%04d-%02d-%02d %02d:%02d", c.year, c.month, c.day, c.hour, c.min);
-    s.size = (u32)n; s.crc = crc32(0, k, n); strcpy(s.state, "new"); free(k);
+    s.size = (u32)n; s.crc = crc32(0, k, n); strcpy(s.state, "new"); free(k); home_sync();      /* the source is on the disk before meta.txt says that it is */
     return snap_write(&s);
 }
 int snap_update(const char *note) {
     Snap *l; int n, i, max = 0, d; char name[32], k[200]; int ok;
     if (sys.readonly) { printf(T_BAD "This is a read-only disc. Install to a disk or write the ISO to a USB stick first." T_TEXT "\n"); return 0; }
+    if (src_away()) { printf(T_BAD "The source is on STDfs, which is not open." T_TEXT " " T_HI "stdfs on" T_TEXT " opens it.\n"); return 0; }
     d = src_diff(1);
     if (!d) { printf("Nothing has changed in /src since " T_HI "%s" T_TEXT ".\n", sys.snapshot); return 0; }
     if ((d & 1) && cc_load_all("/src/live", 1)) { printf(T_BAD "A live file does not work, so no snapshot was made." T_TEXT " Type " T_HI "fix" T_TEXT " to open it.\n"); return 0; }
@@ -79,11 +84,15 @@ int snap_rollback(const char *name) {
     Snap s; char p[200]; int ok;
     if (sys.readonly) { printf(T_BAD "Read-only disc: there is nothing to roll back." T_TEXT "\n"); return 0; }
     if (!snap_read(name, &s)) { printf(T_BAD "No snapshot called %s" T_TEXT " (see: snap)\n", name); return 0; }
+    snprintf(p, sizeof p, SNAP "/%s/src", name);
+    if (src_away() && exists(p) != 2) {                      /* the kernel is on FAT: that is enough to start it */
+        strcpy(s.state, "good"); s.tries = 0; ok = snap_write(&s) && set_default(name); if (ok) printf(T_OK "%s starts next." T_TEXT " /src stays as it is, because STDfs is not open.\n", name); else printf(T_BAD "Rollback did not finish: disk error" T_TEXT "\n"); return ok;
+    }
     (*nobreak)++;
     if (src_diff(0)) { remove_path("/home/before-rollback"); make_dir("/home"); copy_tree("/src", "/home/before-rollback", 1); printf("Your unsaved changes in /src were kept in " T_HI "/home/before-rollback" T_TEXT "\n"); }
     snprintf(p, sizeof p, SNAP "/%s/src", name);
     if (exists(p) != 2) { (*nobreak)--; printf(T_BAD "%s has no source tree" T_TEXT "\n", name); return 0; }
-    remove_path("/src"); ok = copy_tree(p, "/src", 1);
+    remove_path("/src"); ok = copy_tree(p, "/src", 1); if (snap_is_old(name)) ok = src_for_old(p) && ok; home_sync();      /* from before the source went to STDfs: it looks for it on FAT */
     strcpy(s.state, "good"); s.tries = 0; ok = snap_write(&s) && set_default(name) && ok;
     (*nobreak)--;
     if (ok) printf(T_OK "Rolled back to %s." T_TEXT " Type " T_HI "reboot" T_TEXT " to start it.\n", name); else printf(T_BAD "Rollback did not finish: disk error" T_TEXT "\n");
@@ -95,7 +104,7 @@ int snap_delete(const char *name) {
     if (!strcmp(name, "fresh")) { printf(T_BAD "fresh is the safety net and cannot be deleted" T_TEXT "\n"); return 0; }
     if (snap_default(d) && !strcmp(d, name)) { printf(T_BAD "%s is the default for the next start; pick another with rollback first" T_TEXT "\n", name); return 0; }
     if (!snap_read(name, &s)) { printf(T_BAD "No snapshot called %s" T_TEXT "\n", name); return 0; }
-    snprintf(p, sizeof p, SNAP "/%s", name); (*nobreak)++; remove_path(p); (*nobreak)--; fs_stat();
+    snprintf(p, sizeof p, SNAP "/%s", name); (*nobreak)++; gone(p); (*nobreak)--; fs_stat();
     printf("Deleted %s\n", name); return 1;
 }
 /* first key press: display and keyboard work, so this snapshot is good */

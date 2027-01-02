@@ -36,7 +36,7 @@ static void kernel_main(void) {
       klog("started from %s\n", sys.installer ? "a USB stick or disc: installer mode" : stick ? "a USB stick, everything on (installer off)" : "an internal disk"); }
     if (sys.installer) sys.safemode = 1;                       /* installing needs the screen, the disks and keys: nothing more */
     { void nv_early(void); nv_early(); }
-    { void home_init(void); home_init(); }
+    { void home_init(void); home_init(); void ssd_start(void); ssd_start(); }
     if (!sys.installer) { void user_load(void); user_load(); }          /* safe mode asks for the password as well */
     if (!sys.safemode) {
         { void log_begin(void); log_begin(); } settings_load(); { void letters_load(const char *); char *t = read_file("/system/settings.cfg", 0), w[300] = ""; if (t) cfg_get(t, "letters", w, sizeof w); free(t); letters_load(w); } { void monitor_load(void); monitor_load(); void fold_load(void); fold_load(); } alias_load(); fw_load(); session_load();
@@ -51,7 +51,7 @@ static void kernel_main(void) {
     printf(T_HI "%s %s" T_TEXT "  snapshot " T_PC "%s" T_TEXT "\n", OS_NAME, OS_VERSION, sys.snapshot);
     if (sys.installer) printf(T_HI "sildenOS installer" T_TEXT ". " T_HI "disks" T_TEXT ", " T_HI "install" T_TEXT ", " T_HI "upgrade" T_TEXT ", " T_HI "repair" T_TEXT ", " T_HI "forgot" T_TEXT "; " T_HI "setup" T_TEXT " is the menu.\n");
     else if (sys.safemode) { printf(T_GW "Safe mode: live files and settings were not loaded." T_TEXT "\n"); if (exists("/system/home.cfg") == 1) printf("Your files are on STDfs: " T_HI "stdfs on" T_TEXT " opens /home.\n"); }
-    else { void linux_init(void); update_boot(); linux_init(); snprintf(p, sizeof p, "/system/snap/%s/src/live", sys.snapshot); { void builtin_init(void); builtin_init(); } load_step = loading; cc_load_all(p, 0); load_step = 0; { void programs_boot(void); programs_boot(); } }
+    else { void linux_init(void); update_boot(); linux_init(); snprintf(p, sizeof p, "/system/snap/%s/src/live", sys.snapshot); if (exists(p) != 2) strcpy(p, "/src/live");      /* STDfs could not be opened: the copy on FAT */ { void builtin_init(void); builtin_init(); } load_step = loading; cc_load_all(p, 0); load_step = 0; { void programs_boot(void); programs_boot(); } }
     back = session_resumed(); if (back) { ed_session(0); printf(T_OK "Welcome back." T_TEXT " Everything is as you left it.\n"); session_done(); }
     BS->SetWatchdogTimer(0, 0, 0, 0);                        /* we got this far; the boot manager armed it */
     if (!sys.safemode) { void linux_boot(void), boot_wait(void), swap_begin(void); swap_begin(); { void micstub_init(void); micstub_init(); } bt_boot(); linux_boot(); if (!back) boot_wait(); }

@@ -40,6 +40,7 @@ static int key_new(void) {
 }
 void swap_seal(u32 s, const void *page, void *to) { u32 iv[4]; sw.sum[s] = stdfs_sum(page); iv[0] = s; iv[1] = ++sw.gen[s]; iv[2] = salt; iv[3] = 0; crypt_(iv, page, to); }
 int swap_unseal(u32 s, const void *from, void *page) { u32 iv[4]; if (!sw.gen[s]) return 0; iv[0] = s; iv[1] = sw.gen[s]; iv[2] = salt; iv[3] = 0; crypt_(iv, from, page); return stdfs_sum(page) == sw.sum[s]; }
+int swap_busy(void) { return on_ != 0; }      /* room is lent to it (nvme.c wants some for a moment) */
 int swap_io(u32 s, u32 n, void *p, int wr) { return on_ && stdfs_lent_io(on_, s / PIECE_SLOTS, s % PIECE_SLOTS, n, p, wr); }
 
 /* ---- opening and closing it (main) ---- */

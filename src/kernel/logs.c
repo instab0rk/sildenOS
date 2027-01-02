@@ -44,4 +44,4 @@ static int c_logs(int c, char **v) {
     { const char *h = "/home"; if (sys.readonly || !home_path(&h)) { printf("That needs /home on STDfs.\n"); return 1; } } begin(); while (next_()); size_(a, last_sum); size_(b, logs_limit()); printf("Logs take " T_HI "%s" T_TEXT " of at most %s.", a, b); if (ngone) { size_(a, gone_); printf(" %d old ones were deleted now, %s.", ngone, a); } printf("\n");
     size_(a, last_kept); printf(T_SUB "%s of it are your chats with Claude Code. They are never deleted." T_TEXT "\n", a); qsort(l_, nl, sizeof *l_, bigger); for (i = 0; i < nl && i < 10 && l_[i].size >= 1 << 20; i++) size_(a, l_[i].size), printf("%10s  %s\n", a, l_[i].p); return 0;
 }
-void logs_init(void) { add_command("logs", "how much room logs take, and how much they may: logs [limit <GB>]", c_logs); }
+int c_ssd(int c, char **v); void logs_init(void) { add_command("disk", "how the drives are asked, and how fast: disk [test | own off|read|all]", c_ssd); add_command("logs", "how much room logs take, and how much they may: logs [limit <GB>]", c_logs); }

@@ -27,7 +27,7 @@ typedef struct { char magic[8]; u32 version, need; u8 uuid[16]; u64 gen, blocks,
 typedef struct { u64 size, up; u8 dir, attr; u16 rest; u32 gen; u8 made[8], changed[8]; u64 rest2[3]; } Inode;
 typedef struct { u64 at; u32 n, gen, crc[RUN]; } Ext;
 typedef struct Ino { u64 id, size, had; Inode d; int refs, gone, touched; u8 *wb; u64 wpos; u32 wn; u8 *rb; u64 rpos; u32 rn; struct Ino *next; } Ino;      /* a file that is open. had: the size that the tree knows; wb: written, but not yet on its way; rb: read ahead */
-typedef struct Stv { EFI_BLK *b; u32 mid, ss, tag; u64 base, blocks, nmap, first, nfree, waiting, hint, mhint, id, gen, wrote; u8 *map, *busy, *mdirty, *mdone, *big; u32 *mcrc; u8 *mslot; Node *h[HASH]; int nnode, ndirty, ro, bad, open, over, changed; u32 clock; Head hd; Ino *files;
+typedef struct Stv { EFI_BLK *b; u32 mid, ss, tag; u64 base, blocks, nmap, first, nfree, waiting, hint, mhint, id, gen, wrote, done; int drains; u8 *map, *busy, *mdirty, *mdone, *big; u32 *mcrc; u8 *mslot; Node *h[HASH]; int nnode, ndirty, ro, bad, open, over, changed; u32 clock; Head hd; Ino *files;
     struct { u64 at, n; } *pend; int npend, cpend; char why[80]; u32 commits, sums, moves; u64 *lent; u32 nlent; } Stv;      /* map: in use after the next commit. busy: free then, but not before. lent: free on the drive, but not to be had (stdfs_lend) */
 typedef struct { Node *n; int i; } Step;
 typedef struct { EFI_FILE f; Stv *v; Ino *i; u64 up, pos; TKey next; int wr; u16 name[260]; } Hd;
@@ -51,7 +51,16 @@ static void sums_(const u8 *p, u32 n, u32 *o) {
 
 /* ---- the drive ---- */
 static int broken(Stv *v, const char *why) { if (!v->bad) { v->bad = 1; snprintf(v->why, sizeof v->why, "%s", why); klog("stdfs: %s. Nothing more is written\n", why); } return 0; }
+/* Who reads a large file from one end to the other gets 4 MB, and while that is checked and handed over, the drive already brings the next 4 MB (nvme.c; the firmware cannot do that). on: 1 on their way, 2 here. Not trusted more than anything else: the sums
+ * are compared as always, and when somebody writes to one of these blocks, it is thrown away */
+enum { FAR_ = 1024 }; static struct { Stv *v; u64 at; u32 n; int on; u8 *buf; } ah; static u64 ah_id, ah_pos; static u32 ah_used; int ssd_begin(EFI_BLK *b, u64 lba, u64 n, void *p); int ssd_end(void);
+static void ah_off(void) { if (ah.on == 1) ssd_end(); ah.on = 0; }
+/* n blocks at p: copied to d, if that is another place, and their sums. A quarter of a megabyte on each core: 4 MB took a millisecond on one, nearly as long as the drive needs for them */
+void parallel(void (*f)(void *, int), void *a, int n); int parallel_free(void); static struct { const u8 *p; u8 *d; u32 n, *o; } cs; static void cs_band(void *a, int i) { u32 b = (u32)i * 64, m = cs.n - b > 64 ? 64 : cs.n - b; (void)a; if (cs.d != cs.p) memcpy(cs.d + (u64)b * B, cs.p + (u64)b * B, (u64)m * B); sums_(cs.d + (u64)b * B, m, cs.o + b); }
+static void sums_all(const u8 *p, u8 *d, u32 n, u32 *o) { if (chard < 0) sum_(p, 0); cs.p = p; cs.d = d; cs.n = n; cs.o = o; if (n >= 256 && parallel_free()) parallel(cs_band, 0, (int)((n + 63) / 64)); else { if (d != p) memcpy(d, p, (u64)n * B); sums_(d, n, o); } }
+static const u8 *ah_get(Stv *v, u64 at, u32 n) { if (!ah.on || ah.v != v || at < ah.at || at + n > ah.at + ah.n) return 0; if (ah.on == 1) { if (!ssd_end()) { ah.on = 0; return 0; } ah.on = 2; } if (at + n == ah.at + ah.n) ah.on = 0; ah_used++; return ah.buf + (at - ah.at) * B; }
 static int io(Stv *v, u64 at, u32 n, void *p, int wr) {
+    if (wr && ah.on && ah.v == v && at < ah.at + ah.n && at + n > ah.at) ah_off();
     u64 a; if (v->over || at + n > v->blocks || v->b->Media->MediaId != v->mid || (wr && v->bad)) return 0; a = v->base + at * (B / v->ss); if (!EFI_ERR(wr ? v->b->Write(v->b, v->mid, a, (u64)n * B, p) : v->b->Read(v->b, v->mid, a, (u64)n * B, p))) return 1; klog("stdfs: %s %d blocks at %d failed\n", wr ? "writing" : "reading", n, (int)at); return wr ? broken(v, "the drive does not take what is written") : 0;
 }
 static int aligned(Stv *v, const void *p) { u32 a = v->b->Media->IoAlign; return !((u64)p & 3) && (a < 2 || !((u64)p & (a - 1))); }
@@ -169,7 +178,7 @@ static int commit_(Stv *v) {
     for (i = 0; i < nl; i = k) { for (k = i; k < nl && k - i < BIG / B && l[k]->at == l[i]->at + (k - i); k++) memcpy(v->big + (k - i) * B, l[k]->p, B); if (!io(v, l[i]->at, k - i, v->big, 1)) { free(l); return 0; } }
     if (EFI_ERR(v->b->Flush(v->b))) { free(l); return broken(v, "the drive does not finish writing"); } v->hd.gen = v->gen; v->hd.next_id = v->id; v->hd.used = v->blocks - v->nfree - v->waiting - (u64)v->nlent * LEND;
     if (!head_out(v)) { free(l); return 0; } if (EFI_ERR(v->b->Flush(v->b))) { free(l); return broken(v, "the drive does not finish writing"); }
-    for (i = 0; i < nl; i++) l[i]->dirty = 0; free(l); v->ndirty = 0; memset(v->mdirty, 0, v->nmap); for (i = 0; i < v->npend; i++) bits(v->busy, v->pend[i].at, v->pend[i].n, 0); v->npend = 0; v->nfree += v->waiting; v->waiting = 0; v->changed = 0; v->gen++; v->commits++; trim(v);
+    for (i = 0; i < nl; i++) l[i]->dirty = 0; free(l); v->ndirty = 0; memset(v->mdirty, 0, v->nmap); for (i = 0; i < v->npend; i++) bits(v->busy, v->pend[i].at, v->pend[i].n, 0); v->npend = 0; v->nfree += v->waiting; v->waiting = 0; v->changed = 0; v->gen++; v->commits++; v->done = ticks_ms(); trim(v);
 #ifdef STDFS_TEST
     committed(v->gen - 1);
 #endif
@@ -188,17 +197,23 @@ static int punch(Stv *v, u64 id, u64 b, u64 n) {                       /* these 
     } return !v->bad;
 }
 static int read_(Stv *v, u64 id, u64 b, u64 n, u8 *p) {                /* whole blocks */
-    static u32 crc[BIG / B + RUN], is[BIG / B + RUN];
+    enum { MOST = 1024 }; static u32 crc[MOST + RUN], is[MOST + RUN]; u32 once = aligned(v, p) ? MOST : BIG / B;      /* 4 MB at once: a fast drive gives nearly twice as much that way as with 1 MB. Through the buffer big only what fits into it */
     while (n) {
-        TKey k = key_(id, K_EXT, b < RUN ? 0 : b - RUN + 1); int l, j, t; const Ext *q; u64 o = 0, at = 0, m = 0, c = n < BIG / B ? n : BIG / B; trim(v);
+        TKey k = key_(id, K_EXT, b < RUN ? 0 : b - RUN + 1); int l, j, t; const Ext *q; u64 o = 0, at = 0, m = 0, c = n < once ? n : once; trim(v);
         while ((q = next_(v, &k, &l)) && k.id == id && k.x >> 56 == K_EXT) { u64 s; if (!ext_ok(v, q, l)) return broken(v, "a file's list of blocks is damaged"); o = k.x << 8 >> 8; if (o + q->n <= b + m) { k.x++; continue; } if (m && (o > b + m || q->at + (b + m - o) != at + m)) break; if (o > b) { if (!m) break; } s = b + m - o; if (!m) at = q->at + s; for (; s < q->n && m < c; s++) crc[m++] = q->crc[s]; if (m >= c) break; k.x++; }
         if (v->bad && !q) return 0; if (!m) { u64 z = q && k.id == id && k.x >> 56 == K_EXT && o - b < n ? o - b : n; memset(p, 0, z * B); p += z * B; b += z; n -= z; continue; }      /* never written */
-        for (t = 0; ; t++) { u8 *d = aligned(v, p) ? p : v->big; if (!io(v, at, (u32)m, d, 0)) return 0; sums_(d, (u32)m, is); for (j = 0; j < (int)m && is[j] == crc[j]; j++); if (j < (int)m) { v->sums++; klog("stdfs: file %d, block %d: the sum is wrong\n", (int)id, (int)(b + j)); if (t) return 0; continue; } if (d != p) memcpy(p, d, m * B); break; } p += m * B; b += m; n -= m;
+        for (t = 0; ; t++) { u8 *d = aligned(v, p) ? p : v->big; const u8 *got = t ? 0 : ah_get(v, at, (u32)m); if (!got && !io(v, at, (u32)m, d, 0)) return 0; sums_all(got ? got : d, d, (u32)m, is); for (j = 0; j < (int)m && is[j] == crc[j]; j++); if (j < (int)m) { v->sums++; klog("stdfs: file %d, block %d: the sum is wrong\n", (int)id, (int)(b + j)); if (t) return 0; continue; } if (d != p) memcpy(p, d, m * B); break; } p += m * B; b += m; n -= m;
     } return 1;
+}
+/* begins to read what comes from block b of the file on, as far as it lies in one piece */
+static void ah_next(Stv *v, u64 id, u64 b, u64 n) {
+    TKey k = key_(id, K_EXT, b < RUN ? 0 : b - RUN + 1); int l; const Ext *q; u64 at = 0, m = 0, c = n < FAR_ ? n : FAR_; if (ah.on == 1) return; ah.on = 0; if (!ah.buf && !(ah.buf = page_alloc(FAR_ * B))) return;
+    while ((q = next_(v, &k, &l)) && k.id == id && k.x >> 56 == K_EXT) { u64 o = k.x << 8 >> 8, s; if (!ext_ok(v, q, l)) return; if (o + q->n <= b + m) { k.x++; continue; } if (o > b + m || (m && q->at + (b + m - o) != at + m)) break; s = b + m - o; if (!m) at = q->at + s; m += q->n - s; if (m >= c) { m = c; break; } k.x++; }
+    if (m < 64 || !ssd_begin(v->b, v->base + at * (B / v->ss), m * B, ah.buf)) return; ah.v = v; ah.at = at; ah.n = (u32)m; ah.on = 1;
 }
 static int write_(Stv *v, u64 id, u64 b, u64 n, const u8 *p, u64 have) {      /* whole blocks. have: so many the file has already */
     while (n) {
-        u32 got, i, m; u64 at; Ext e; const u8 *d = p; int l; m = n < BIG / B ? (u32)n : BIG / B; if (!(at = take(v, m, &got, 0))) return 0; if (!aligned(v, p)) memcpy(v->big, p, (u64)got * B), d = v->big; if (!io(v, at, got, (void *)d, 1)) return 0;
+        u32 got, i, m; u64 at; Ext e; const u8 *d = p; int l; m = aligned(v, p) ? n < FAR_ ? (u32)n : FAR_ : n < BIG / B ? (u32)n : BIG / B; if (!(at = take(v, m, &got, 0))) return 0;      /* a drive takes 4 MB at once four times as fast as 1 MB after another */ if (!aligned(v, p)) memcpy(v->big, p, (u64)got * B), d = v->big; if (!io(v, at, got, (void *)d, 1)) return 0;
         if (b < have && !punch(v, id, b, got)) return 0;
         for (i = 0; i < got; ) {
             const Ext *q; TKey k; u32 o = (u32)((b + i) % RUN), j, c = RUN - o; if (c > got - i) c = got - i; k = key_(id, K_EXT, b + i); if (o) { TKey kk = key_(id, K_EXT, b + i - o); q = look(v, kk, &l); if (q && ext_ok(v, q, l) && q->n == o && q->at + o == at + i && q->gen == (u32)v->gen) { memcpy(&e, q, l); sums_(p + (u64)i * B, c, e.crc + o); e.n = o + c; if (!put_(v, kk, &e, 16 + e.n * 4)) return 0; i += c; continue; } }
@@ -208,24 +223,28 @@ static int write_(Stv *v, u64 id, u64 b, u64 n, const u8 *p, u64 have) {      /*
 }
 static void stamp(u8 *t) { Clock c = now(); t[0] = (u8)c.year; t[1] = (u8)(c.year >> 8); t[2] = c.month; t[3] = c.day; t[4] = c.hour; t[5] = c.min; t[6] = c.sec; t[7] = 0; }
 static int note(Stv *v, Ino *i) { i->d.size = i->had; i->touched = 0; return put_(v, key_(i->id, K_INODE, 0), &i->d, sizeof i->d); }
+/* What was written to a file waits in its buffer (wb), up to 1 MB. A commit has to have all of that, or something later would be there after a power cut and something earlier not. So whoever commits empties the buffers first, and there is always
+ * room enough kept for it: held_ is how much (step_). drains: one is being emptied just now, and then a commit only comes when there is really no other way */
+static int drain(Stv *v, Ino *i); static u64 held_(Stv *v) { Ino *i; u64 n = 0; for (i = v->files; i; i = i->next) if (i->wn && !i->gone) n += i->wn / B + 3; return n; }
+static int room_for(Stv *v, Ino *me, u64 need) { Ino *i; if (!v->drains) { for (i = v->files; i; i = i->next) if (i != me && !drain(v, i)) return 0; } else if (need + 3 + spare(v) <= v->nfree) return 1; return commit_(v); }
 static int store(Stv *v, Ino *i, u64 pos, const u8 *p, u64 n) {
     u64 end = pos + n, size = end > i->had ? end : i->had, have = blocks_(i->had); static u8 *tmp; int l; if (!tmp && !(tmp = page_alloc(B))) return 0; if (v->bad || v->ro) return 0; i->rn = 0; stamp(i->d.changed);
-    if (n / B + 300 + spare(v) > v->nfree && v->waiting && !commit_(v)) return 0; if (n / B + 3 + spare(v) > v->nfree) return 0;      /* only here, between two whole steps */
+    if (n / B + 300 + held_(v) + spare(v) > v->nfree && v->waiting && !room_for(v, i, n / B)) return 0; if (n / B + 3 + spare(v) > v->nfree) return 0;      /* only here, between two whole steps */
     if (size <= INL) { const void *q = look(v, key_(i->id, K_DATA, 0), &l); memset(tmp, 0, INL); if (q && l <= INL) memcpy(tmp, q, l); memcpy(tmp + pos, p, n); i->had = size; return put_(v, key_(i->id, K_DATA, 0), tmp, (int)size) && note(v, i); }
     if (i->had && i->had <= INL) { const void *q = look(v, key_(i->id, K_DATA, 0), &l); memset(tmp, 0, B); if (q && l <= INL) memcpy(tmp, q, l); if (!write_(v, i->id, 0, 1, tmp, 0)) return 0; if (q) del_(v, key_(i->id, K_DATA, 0)); have = 1; }
     while (n) {
-        u32 off = (u32)(pos % B), m; if (off || n < B) { m = B - off; if (m > n) m = (u32)n; if (pos / B < have) { if (!read_(v, i->id, pos / B, 1, tmp)) return 0; if (i->had / B == pos / B && i->had % B) memset(tmp + i->had % B, 0, B - i->had % B); } else memset(tmp, 0, B); memcpy(tmp + off, p, m); if (!write_(v, i->id, pos / B, 1, tmp, have)) return 0; } else { m = (u32)(n > BIG ? BIG : n) & ~(B - 1); if (!write_(v, i->id, pos / B, m / B, p, have)) return 0; }
+        u32 off = (u32)(pos % B), m; if (off || n < B) { m = B - off; if (m > n) m = (u32)n; if (pos / B < have) { if (!read_(v, i->id, pos / B, 1, tmp)) return 0; if (i->had / B == pos / B && i->had % B) memset(tmp + i->had % B, 0, B - i->had % B); } else memset(tmp, 0, B); memcpy(tmp + off, p, m); if (!write_(v, i->id, pos / B, 1, tmp, have)) return 0; } else { m = (u32)(n > FAR_ * B ? FAR_ * B : n) & ~(B - 1); if (!write_(v, i->id, pos / B, m / B, p, have)) return 0; }
         pos += m; p += m; n -= m; if (pos > i->had) i->had = pos;
     } return note(v, i);
 }
-static int drain(Stv *v, Ino *i) { u32 n = i->wn; i->wn = 0; if (n && !i->gone) { if (!store(v, i, i->wpos, i->wb, n)) { i->size = i->had; return 0; } } return 1; }
+static int drain(Stv *v, Ino *i) { u32 n = i->wn; int ok; i->wn = 0; if (n && !i->gone) { v->drains++; ok = store(v, i, i->wpos, i->wb, n); v->drains--; if (!ok) { i->size = i->had; return 0; } } return 1; }
 static int fetch(Stv *v, Ino *i, u64 pos, u64 n, u8 *p) {               /* inside of the file */
     static u8 *one; int l; if (!one && !(one = page_alloc(B))) return 0; if (i->had <= INL) { const u8 *q = look(v, key_(i->id, K_DATA, 0), &l); u64 k = q && pos < (u64)l ? l - pos : 0; if (v->bad && !q) return 0; if (k > n) k = n; if (k) memcpy(p, q + pos, k); if (k < n) memset(p + k, 0, n - k); return 1; }
     while (n) { u32 off = (u32)(pos % B); u64 m; if (off || n < B) { m = B - off; if (m > n) m = n; if (!read_(v, i->id, pos / B, 1, one)) return 0; memcpy(p, one + off, m); } else { m = n & ~(u64)(B - 1); if (!read_(v, i->id, pos / B, m / B, p)) return 0; } p += m; pos += m; n -= m; } return 1;
 }
 static int sync_(Stv *v) { Ino *i; int ok = 1; for (i = v->files; i; i = i->next) if (!drain(v, i)) ok = 0; return commit_(v) && ok; }
 int stdfs_hold;      /* a file is being replaced: not in the middle of that (fs.c) */
-static int step_(Stv *v) { trim(v); return !stdfs_hold && (v->ndirty > MANY || v->npend > 200000) ? commit_(v) : !v->bad; }      /* before something new begins: not too much at once */
+static int step_(Stv *v) { trim(v); return !stdfs_hold && (v->ndirty > MANY || v->npend > 200000 || (v->waiting && v->nfree < held_(v) + 2 * (BIG / B) + 600 + spare(v))) ? sync_(v) : !v->bad; }      /* before something new begins: not too much at once */
 
 /* ---- names ---- */
 static int fold(int c) { return c < 'A' ? c : c <= 'Z' ? c + 32 : c < 0xC0 ? c : c <= 0xDE ? c == 0xD7 ? c : c + 32 : c >= 0x100 && c < 0x130 ? c | 1 : c >= 0x14A && c < 0x178 ? c | 1 : c >= 0x391 && c <= 0x3A9 ? c + 32 : c >= 0x410 && c <= 0x42F ? c + 32 : c >= 0x400 && c <= 0x40F ? c + 80 : c; }
@@ -248,8 +267,10 @@ static int within(Stv *v, u64 id, u64 top) { Inode d; int n = 0; while (id != RO
 static Ino *ino_get(Stv *v, u64 id) { Ino *i; for (i = v->files; i; i = i->next) if (i->id == id && !i->gone) { i->refs++; return i; } if (!(i = calloc(1, sizeof *i))) return 0; i->id = id; if (!inode_(v, id, &i->d)) { free(i); return 0; } i->size = i->had = i->d.size; i->refs = 1; i->next = v->files; v->files = i; return i; }
 static void ino_put(Stv *v, Ino *i) { Ino **q; if (--i->refs) return; for (q = &v->files; *q && *q != i; q = &(*q)->next); if (*q) *q = i->next; if (i->wb) page_free(i->wb, BIG); if (i->rb) page_free(i->rb, RA); free(i); }
 static EFI_STATUS s_open(void *t, EFI_FILE **o, u16 *name, u64 mode, u64 attr);
-static void drop(Stv *v) { int i; if (v->open || !v->over) return; for (i = 0; i < HASH; i++) while (v->h[i]) forget_(v, v->h[i]); if (v->big) page_free(v->big, BIG); if (v->map) page_free(v->map, v->nmap * B); if (v->busy) page_free(v->busy, v->nmap * B); free(v->mdirty); free(v->mdone); free(v->mcrc); free(v->mslot); free(v->pend); free(v->lent); free(v); }
-static EFI_STATUS s_flush(void *t) { Hd *h = t; if (h->v->over) return E_(7); if (!h->wr) return 0; return sync_(h->v) ? 0 : E_(h->v->bad ? 7 : 11); }
+static void drop(Stv *v) { int i; if (v->open || !v->over) return; if (ah.v == v) ah_off(); for (i = 0; i < HASH; i++) while (v->h[i]) forget_(v, v->h[i]); if (v->big) page_free(v->big, BIG); if (v->map) page_free(v->map, v->nmap * B); if (v->busy) page_free(v->busy, v->nmap * B); free(v->mdirty); free(v->mdone); free(v->mcrc); free(v->mslot); free(v->pend); free(v->lent); free(v); }
+/* lazy: a program made a file, gave it another name ... Nobody has to wait for the drive: all changes become true in one step, in their order, a second later at most (stdfs_rest). To have each of them on the drive at once took 0.6 ms, and a program makes thousands */
+int stdfs_lazy;
+static EFI_STATUS s_flush(void *t) { Hd *h = t; if (h->v->over) return E_(7); if (!h->wr || (stdfs_lazy && !h->v->bad)) return 0; return sync_(h->v) ? 0 : E_(h->v->bad ? 7 : 11); }
 static EFI_STATUS s_close(void *t) { Hd *h = t; Stv *v = h->v; EFI_STATUS r = 0; if (!v->over && h->wr && !drain(v, h->i)) r = E_(v->bad ? 7 : 11); if (h->wr) v->wrote = ticks_ms(); ino_put(v, h->i); v->open--; free(h); drop(v); return r; }
 static EFI_STATUS s_delete(void *t) {
     Hd *h = t; Stv *v = h->v; Ino *i = h->i; int ok = !v->over && h->wr && i->id != ROOT && !v->bad && !v->ro && !i->gone; if (ok) step_(v); if (ok && i->d.dir && !empty_(v, i->id)) ok = 0;
@@ -266,13 +287,13 @@ static EFI_STATUS s_read(void *t, u64 *n, void *p) {
     }
     if (h->pos >= i->size) { *n = 0; return 0; } if (k > i->size - h->pos) k = i->size - h->pos; if (i->wn && !drain(v, i)) { *n = 0; return E_(7); }
     if (k < RA / 4 && i->size > INL) { if (!(i->rn && h->pos >= i->rpos && h->pos + k <= i->rpos + i->rn)) { u64 a = h->pos & ~(u64)(B - 1), m = i->size - a; if (!i->rb && !(i->rb = page_alloc(RA))) goto plain; if (h->pos != i->rpos + i->rn && h->pos) m = m > 32768 ? 32768 : m; if (m > RA) m = RA; if (a + m < h->pos + k) m = h->pos + k - a; i->rn = 0; if (!fetch(v, i, a, m, i->rb)) { *n = 0; return E_(7); } i->rpos = a; i->rn = (u32)m; } memcpy(p, i->rb + (h->pos - i->rpos), k); }      /* small pieces, one after the other: more is read at once */
-    else { plain: if (!fetch(v, i, h->pos, k, p)) { *n = 0; return E_(7); } } h->pos += k; *n = k; return 0;
+    else { plain: if (!fetch(v, i, h->pos, k, p)) { *n = 0; return E_(7); } } { int on = k >= (1 << 20) && i->id == ah_id && h->pos == ah_pos; h->pos += k; *n = k; if (k >= (1 << 20)) ah_id = i->id, ah_pos = h->pos; if (on && !(h->pos % B) && h->pos < i->had) ah_next(v, i->id, h->pos / B, (i->had - h->pos + B - 1) / B); } return 0;
 }
 static EFI_STATUS s_write(void *t, u64 *n, void *p) {
-    Hd *h = t; Stv *v = h->v; Ino *i = h->i; u64 k = *n, done = 0; if (v->over || !h->wr || i->d.dir || i->gone || v->ro || v->bad) { *n = 0; return E_(8); } if (!k) return 0; if (h->pos + k > (u64)1 << 50) { *n = 0; return E_(2); } step_(v); if (k / B + 1 + spare(v) > v->nfree + v->waiting) { *n = 0; return E_(11); } v->wrote = ticks_ms();
+    Hd *h = t; Stv *v = h->v; Ino *i = h->i; u64 k = *n, done = 0; if (v->over || !h->wr || i->d.dir || i->gone || v->ro || v->bad) { *n = 0; return E_(8); } if (!k) return 0; if (h->pos + k > (u64)1 << 50) { *n = 0; return E_(2); } step_(v); if (k / B + 8 + held_(v) + spare(v) > v->nfree + v->waiting) { *n = 0; return E_(11); }      /* with what still waits in the buffers: who was told that it is written has it */ v->wrote = ticks_ms();
     while (done < k) {
-        u64 m = k - done, e = BIG - (h->pos & (BIG - 1)); if (m > e) m = e; if (i->wn && (h->pos != i->wpos + i->wn || i->wn + m > BIG)) if (!drain(v, i)) goto no; if (!i->wn && m == BIG) { if (!store(v, i, h->pos, (u8 *)p + done, m)) goto no; } else { if (!i->wb && !(i->wb = page_alloc(BIG))) goto no; if (!i->wn) i->wpos = h->pos; memcpy(i->wb + i->wn, (u8 *)p + done, m); i->wn += (u32)m; if (!((h->pos + m) & (BIG - 1)) && !drain(v, i)) goto no; }
-        i->rn = 0; h->pos += m; done += m; if (h->pos > i->size) i->size = h->pos; if (v->ndirty > MANY) commit_(v);
+        u64 m = k - done, e = BIG - (h->pos & (BIG - 1)); if (e == BIG && m >= 2 * BIG && !i->wn) e = m >= FAR_ * B ? FAR_ * B : m & ~(u64)(BIG - 1); if (m > e) m = e; if (i->wn && (h->pos != i->wpos + i->wn || i->wn + m > BIG)) if (!drain(v, i)) goto no; if (!i->wn && m >= BIG) { if (!store(v, i, h->pos, (u8 *)p + done, m)) goto no; } else { if (!i->wb && !(i->wb = page_alloc(BIG))) goto no; if (!i->wn) i->wpos = h->pos; memcpy(i->wb + i->wn, (u8 *)p + done, m); i->wn += (u32)m; if (!((h->pos + m) & (BIG - 1)) && !drain(v, i)) goto no; }
+        i->rn = 0; h->pos += m; done += m; if (h->pos > i->size) i->size = h->pos; if (v->ndirty > MANY) sync_(v);
     } return 0;
 no: *n = done; i->size = i->had; return E_(v->bad ? 7 : 11);
 }
@@ -290,7 +311,7 @@ static int walk(Stv *v, u64 from, u64 up, const u16 *p, u64 *id, u64 *in, u16 *l
 static void real_name(Stv *v, u64 dir, u16 *name) { int l, o; Dent d; const u8 *q = look(v, key_(dir, K_NAME, hash_(v, name)), &l); if (q && (o = dfind(q, l, name, &d)) >= 0) name16(q + o + 12, d.len, name); }      /* as it was given, not as it was asked for */
 /* shorter than it was. What is behind the end in the last block becomes zeros: the file may grow again */
 static int shorten(Stv *v, Ino *i, u64 size) {
-    static u8 *one; u64 had; if (!one && !(one = page_alloc(B))) return 0; if (!drain(v, i)) return 0; i->rn = 0; had = i->had; if (size >= had) return 1; if (4 + spare(v) > v->nfree && v->waiting && !commit_(v)) return 0; if (4 + spare(v) > v->nfree) return 0; memset(one, 0, B);
+    static u8 *one; u64 had; if (!one && !(one = page_alloc(B))) return 0; if (!drain(v, i)) return 0; i->rn = 0; had = i->had; if (size >= had) return 1; if (4 + spare(v) > v->nfree && v->waiting && !sync_(v)) return 0; if (4 + spare(v) > v->nfree) return 0; memset(one, 0, B);
     if (size && size <= INL && !fetch(v, i, 0, size, one)) return 0;
     if (had <= INL) { if (!del_(v, key_(i->id, K_DATA, 0))) return 0; } else if (size <= INL) { if (!punch(v, i->id, 0, blocks_(had))) return 0; }
     else { if (size % B) { if (!read_(v, i->id, size / B, 1, one)) return 0; memset(one + size % B, 0, B - size % B); if (!write_(v, i->id, size / B, 1, one, blocks_(had))) return 0; } if (blocks_(had) > blocks_(size) && !punch(v, i->id, blocks_(size), blocks_(had) - blocks_(size))) return 0; }
@@ -300,7 +321,7 @@ static EFI_STATUS s_setinfo(void *t, EFI_GUID *g, u64 n, void *p) {      /* anot
     static const EFI_GUID a = G_FINFO; Hd *h = t; Stv *v = h->v; EFI_FILE_INFO *i = p; u64 to, in; u16 nm[260]; int r, k; (void)n; if (v->over || memcmp(g, &a, 16)) return E_(3); if (!h->wr || h->i->id == ROOT || h->i->gone || v->bad || v->ro) return E_(8); step_(v); if (!h->i->d.dir && i->FileSize < h->i->size && !shorten(v, h->i, i->FileSize)) return E_(v->bad ? 7 : 11);
     if (!h->i->d.dir && i->FileSize > h->i->size) { u64 was = h->pos, one = 1; u8 z = 0; EFI_STATUS e; h->pos = i->FileSize - 1; e = s_write(h, &one, &z); h->pos = was; if (EFI_ERR(e)) return e; }      /* longer: zeros, which need no room until they are written */
     nm[0] = 0; r = walk(v, h->up, h->up, i->Name, &to, &in, nm); if (!r || !nm[0]) return E_(14); if (r == 2 && to != h->i->id) return E_(15); for (k = 0; nm[k] && nm[k] == h->name[k]; k++); if (in == h->up && nm[k] == h->name[k]) return 0; if (h->i->d.dir && within(v, in, h->i->id)) return E_(2);
-    if (!drain(v, h->i)) return E_(11); if (!name_out(v, h->up, h->name) || !name_in(v, in, nm, h->i->id, h->i->d.dir)) { broken(v, "a file could not be renamed"); return E_(7); } h->i->d.up = in; if (!note(v, h->i)) return E_(7); if (h->up != in) touch_(v, h->up); touch_(v, in); h->up = in; memcpy(h->name, nm, sizeof nm); return sync_(v) ? 0 : E_(7);
+    if (!drain(v, h->i)) return E_(11); if (!name_out(v, h->up, h->name) || !name_in(v, in, nm, h->i->id, h->i->d.dir)) { broken(v, "a file could not be renamed"); return E_(7); } h->i->d.up = in; if (!note(v, h->i)) return E_(7); if (h->up != in) touch_(v, h->up); touch_(v, in); h->up = in; memcpy(h->name, nm, sizeof nm); return stdfs_lazy ? v->bad ? E_(7) : 0 : sync_(v) ? 0 : E_(7);
 }
 static Hd *handle(Stv *v, u64 id, u64 up, const u16 *name, int wr) {
     Hd *h = calloc(1, sizeof *h); int k; if (!h) return 0; if (!(h->i = ino_get(v, id))) { free(h); return 0; } h->f.Rev = 0x10000; h->f.Open = s_open; h->f.Close = s_close; h->f.Delete = s_delete; h->f.Read = s_read; h->f.Write = s_write; h->f.GetPosition = s_getpos; h->f.SetPosition = s_setpos; h->f.GetInfo = s_getinfo; h->f.SetInfo = s_setinfo; h->f.Flush = s_flush;
@@ -340,7 +361,7 @@ EFI_FILE *stdfs_open(EFI_BLK *b, u64 base, u64 blocks, int ro, char *why, int nw
 no: v->over = 1; drop(v); return 0;
 }
 /* from time to time: a second after the last writing, all of it is on the drive. now: at once */
-int stdfs_rest(EFI_FILE *root, int now_) { Stv *v = ((Hd *)root)->v; Ino *i; int any = v->changed; for (i = v->files; i; i = i->next) any |= i->wn != 0; if (!any || v->bad || v->ro || (!now_ && ticks_ms() - v->wrote < 1000)) return !v->bad; return sync_(v); }
+int stdfs_rest(EFI_FILE *root, int now_) { Stv *v = ((Hd *)root)->v; Ino *i; int any = v->changed; for (i = v->files; i; i = i->next) any |= i->wn != 0; if (!any || v->bad || v->ro || (!now_ && ticks_ms() - v->wrote < 1000 && ticks_ms() - v->done < 5000)) return !v->bad;      /* a second after the last change, and every five while something writes all the time */ return sync_(v); }
 void stdfs_shut(EFI_FILE *root) { Hd *h = (Hd *)root; Stv *v = h->v; stdfs_rest(root, 1); v->over = 1; s_close(root); }
 const char *stdfs_facts(EFI_FILE *root, u64 *o) { Stv *v = ((Hd *)root)->v; o[0] = v->blocks * B; o[1] = (v->nfree + v->waiting) * B; o[2] = v->hd.gen; o[3] = v->commits; o[4] = v->sums; o[5] = v->hd.level + 1; o[6] = v->nnode; o[7] = v->ro; return v->bad ? v->why : ""; }
 
@@ -358,6 +379,9 @@ void stdfs_lend_end(EFI_FILE *root) { Stv *v = ((Hd *)root)->v; u32 i; for (i = 
 /* n blocks from block at of a piece on. Nobody waits for the drive to finish: what is in there is worth nothing after a start */
 int stdfs_lent_io(EFI_FILE *root, u32 piece, u32 at, u32 n, void *p, int wr) { Stv *v = ((Hd *)root)->v; u64 a; if (v->over || piece >= v->nlent || at + n > LEND || at + n < at || !aligned(v, p) || v->b->Media->MediaId != v->mid) return 0; a = v->base + (v->lent[piece] + at) * (B / v->ss); return !EFI_ERR(wr ? v->b->Write(v->b, v->mid, a, (u64)n * B, p) : v->b->Read(v->b, v->mid, a, (u64)n * B, p)); }
 
+EFI_BLK *stdfs_blk(EFI_FILE *root) { return ((Hd *)root)->v->b; }      /* the drive it is on */
+/* the longest row of lent pieces that lie behind each other: its first block on the drive, how many pieces */
+u32 stdfs_lent_row(EFI_FILE *root, u64 *lba) { Stv *v = ((Hd *)root)->v; u32 i, j, best = 0; for (i = 0; i < v->nlent; i = j) { for (j = i + 1; j < v->nlent && v->lent[j] == v->lent[j - 1] + LEND; j++); if (j - i > best) best = j - i, *lba = v->base + v->lent[i] * (B / v->ss); } return best; }
 u32 stdfs_sum(const void *page) { u32 s; sums_(page, 1, &s); return s; }
 
 /* ---- is everything in order? ---- */

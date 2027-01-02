@@ -174,7 +174,7 @@ int tiles_wheel(Key k) {
 static struct { int on, s, col, row, x, y, ca, cb, ra, rb, over; Win w; } g_;
 int tiles_grabbed(void) { return g_.on; }
 static void grab(int what, int x, int y, int px, int py) {
-    int i = at_cell(x, y), f, k, n, j, wide[MOST]; Rect r; g_.on = 0; if (i < 0) return; if (i != sp[mine].at) sp[mine].at = i, apply(); g_.on = what; g_.s = mine; g_.w = sp[mine].w[i]; g_.x = px; g_.y = py; g_.over = i; g_.col = g_.row = -1; if (what == 1) { set_status(C_TEXT, "Over another window you see where it lands. Let go: they change places"); return; }
+    int i = at_cell(x, y), f, k, n, j, wide[MOST]; Rect r; g_.on = 0; if (i < 0) return; if (i != sp[mine].at) sp[mine].at = i, apply(); g_.on = what; g_.s = mine; g_.w = sp[mine].w[i]; g_.x = px; g_.y = py; g_.over = i; g_.col = g_.row = -1; if (what == 1) { set_status(C_TEXT, "It lands in the bright frame. Over another window they change places"); return; }
     if (sp[mine].full || sp[mine].n < 2) { g_.on = 0; return; } r = place(mine, i); k = column(mine, i, &f); n = sp[mine].c;
     for (j = 0; j < n; j++) wide[j] = (share(sp[mine].cw, 0, n, j + 1, sys.cols) - share(sp[mine].cw, 0, n, j, sys.cols)) * 100; for (j = 0; j < n; j++) sp[mine].cw[j] = wide[j];
     if (n > 1) g_.col = (x >= r.x + r.w / 2 && k < n - 1) || !k ? k : k - 1; n = sp[mine].m[k];
@@ -194,9 +194,26 @@ void tiles_mouse(int what, int x, int y, int px, int py) {
     if (s == mine) { if (j >= 0 && j != i) change(i, j), sp[mine].at = j; apply(); return; }
     if (!fits(mine, sp[mine].n + 1)) { set_status(C_GW, "There is no room for one more window"); return; } lose(s, i); add(mine, &g_.w, 1); apply();      /* it was taken over to the other screen */
 }
-/* Where it will land. As soon as the pointer is over another window, both are seen to change places, with what is in them: the one that is taken along (a, in front) moves and grows into its new place, the other one (b) into the one that
- * gets free. Over its own place again, they go back. When it is let go, they come to rest first. In 256ths of a character; every 5 ms a seventh of the way that is left: fast at first, then slower */
-static struct { int on, s, j, far; int a[4], b[4], ta[4], tb[4]; u64 t; char na[40], nb[40]; Win wa, wb; } mk;
+/* Start and the left button take a window up: it gets smaller, floats above the others and hangs on the pointer (screen.c draws it: float_to). Where it would land is a bright empty frame (a), from the beginning. Over another window that one
+ * is seen to go, with what is in it, to where the first one came from (b). When it is let go it grows into its place. In 256ths of a character; every 5 ms a seventh of the way that is left: fast at first, then slower */
+int float_take(Rect r), pointer_pixel(int *x, int *y); void float_to(int on, int x, int y, int w, int h);
+static struct { int on, sw, sh, gx, gy, x, y, w, h, tx, ty, tw, th; u64 t, took; } fly;      /* on: 1 held, 2 on its way to its place (from x, y, w, h to tx ...), in pixels */
+enum { LIFT = 170, DROP = 190 }; static int ease(u64 t, int all) { int q = t >= (u64)all ? 0 : 1024 - (int)(t * 1024 / all); return 1024 - (int)((i64)q * q / 1024 * q / 1024); }
+static void fly_end(void) { if (fly.on) fly.on = 0, float_to(0, 0, 0, 0, 0), invalidate(); }
+/* how large it is at the pointer: six sevenths, but at most three quarters of a screen wide */
+static void fly_size(int *w, int *h) { int k = 880, e = ease(ticks_ms() - fly.t, LIFT); if ((i64)fly.sw * k / 1024 > sys.xres * 3 / 4) k = (int)((i64)sys.xres * 768 / fly.sw); if ((i64)fly.sh * k / 1024 > sys.yres * 7 / 8) k = (int)((i64)sys.yres * 896 / fly.sh); k = 1024 + (k - 1024) * e / 1024; *w = (int)((i64)fly.sw * k / 1024); *h = (int)((i64)fly.sh * k / 1024); }
+static void fly_tick(int held) {
+    int s, i, w, h; u64 t = ticks_ms(); Rect r; static int there; if (fly.on && there != mine) invalidate(); there = mine;      /* taken over to another screen: nothing of it stays on the first one */
+    if (held) {
+        if (find(&g_.w, &s, &i) && s == mine && (!fly.on || t - fly.took > 250)) { r = place(mine, i); if (float_take(r)) { if (fly.on != 1) { fly.on = 1; fly.t = t; fly.gx = (g_.x - r.x * sys.fw) * 1024 / (r.w * sys.fw); fly.gy = (g_.y - r.y * sys.fh) * 1024 / (r.h * sys.fh); } fly.sw = r.w * sys.fw; fly.sh = r.h * sys.fh; fly.took = t; } }
+        if (fly.on == 1) fly_size(&w, &h), float_to(2, fly.gx, fly.gy, w, h); return; }
+    if (fly.on == 1) { int px = g_.x, py = g_.y; if (!find(&g_.w, &s, &i) || s != mine || (sp[mine].full && sp[mine].at != i)) { fly_end(); return; } r = place(mine, i); fly_size(&fly.w, &fly.h); pointer_pixel(&px, &py); fly.x = px - (int)((i64)fly.gx * fly.w / 1024); fly.y = py - (int)((i64)fly.gy * fly.h / 1024); fly.tx = r.x * sys.fw; fly.ty = r.y * sys.fh; fly.tw = r.w * sys.fw; fly.th = r.h * sys.fh; fly.on = 2; fly.t = t; }
+    if (fly.on == 2) { int e = ease(t - fly.t, DROP); if (e >= 1024) { fly_end(); return; }
+#define AT(a, b) (fly.a + (fly.b - fly.a) * e / 1024)
+        float_to(1, AT(x, tx), AT(y, ty), AT(w, tw), AT(h, th)); }
+#undef AT
+}
+static struct { int on, s, j, far; int a[4], b[4], ta[4], tb[4]; u64 t; char nb[40]; Win wa, wb; } mk;
 static void mk_at(int *o, Rect r) { o[0] = r.x << 8; o[1] = r.y << 8; o[2] = (r.x + r.w) << 8; o[3] = (r.y + r.h) << 8; }
 static int mk_go(int *c, const int *t, int n) { int i, far = 0; for (; n > 0; n--) for (i = 0; i < 4; i++) c[i] += (t[i] - c[i]) / 7; for (i = 0; i < 4; i++) { int d = t[i] - c[i]; if (d < 0) d = -d; far |= d > 160; } return far; }
 static void mk_name(char *o, int n, const Win *w) { if (w->term) snprintf(o, n, "TERMINAL %d", term_index(w->term) + 1); else snprintf(o, n, "%s", w->name); }
@@ -207,26 +224,26 @@ static void mk_draw(const int *c, const char *name, int front, const Rect *in, c
     Rect r = mk_rect(c); if (r.w < 4 || r.h < 3) return; fill(r, ' ', C_TEXT, C_BACK); if (px) cells_give(rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2), px, in->w, in->h); box(r, front ? C_HI : C_LINE, C_BACK, name);
 }
 static void mk_show(void) {
-    static u32 *buf; static int cap; Rect in[2], out[2], home[2]; int s, i, k, n = 0, dx[2], dy[2], ok[2]; Win *w[2]; const int *c[2]; w[0] = &mk.wb; w[1] = &mk.wa; c[0] = mk.b; c[1] = mk.a;
-    for (k = 0; k < 2; k++) { ok[k] = find(w[k], &s, &i) && s == mine; if (!ok[k]) { in[k] = rect(-1, -1, 0, 0); dx[k] = dy[k] = 0; continue; } home[k] = place(mine, i); in[k] = rect(home[k].x + 1, home[k].y + 1, home[k].w - 2, home[k].h - 2); out[k] = mk_rect(c[k]); dx[k] = out[k].x + 1 - in[k].x; dy[k] = out[k].y + 1 - in[k].y; n += in[k].w * in[k].h; }
-    if (n > cap) { free(buf); cap = (buf = malloc(n * 4)) ? n : 0; } if (buf) { if (ok[0]) cells_take(in[0], buf); if (ok[1]) cells_take(in[1], buf + in[0].w * in[0].h); canvas_move(in, dx, dy, 2); }
-    for (k = 0; k < 2; k++) if (ok[k]) fill(home[k], ' ', C_TEXT, C_BACK); mk_draw(mk.b, mk.nb, 0, &in[0], buf && ok[0] ? buf : 0); mk_draw(mk.a, mk.na, 1, &in[1], buf && ok[1] ? buf + in[0].w * in[0].h : 0); if (buf) canvas_move(0, 0, 0, 0);
+    static u32 *buf; static int cap; Rect in, home; int s, i, n, dx = 0, dy = 0, ok; if (find(&mk.wa, &s, &i) && s == mine) fill(place(mine, i), ' ', C_TEXT, C_BACK);
+    ok = mk.j >= 0 && find(&mk.wb, &s, &i) && s == mine; if (ok) { home = place(mine, i); in = rect(home.x + 1, home.y + 1, home.w - 2, home.h - 2); dx = mk_rect(mk.b).x - home.x; dy = mk_rect(mk.b).y - home.y; n = in.w * in.h; if (n > cap) { free(buf); cap = (buf = malloc(n * 4)) ? n : 0; } if (buf) cells_take(in, buf), canvas_move(&in, &dx, &dy, 1); fill(home, ' ', C_TEXT, C_BACK); }
+    mk_draw(mk.a, 0, 1, 0, 0); if (ok) { mk_draw(mk.b, mk.nb, 0, &in, buf); if (buf) canvas_move(0, 0, 0, 0); }
 }
 void tiles_mark(void) {
-    int s, i, j, n, held = g_.on == 1; u64 t = ticks_ms(); Rect r;
+    int s, i, j, n, held = g_.on == 1; u64 t = ticks_ms(); Rect r; fly_tick(held);
     if (held && g_.s != mine) { mk.on = 0; if (g_.over < 0 || g_.over >= sp[mine].n) return; r = place(mine, g_.over); box(r, C_HI, C_BACK, "comes beside this one"); return; }      /* from another screen */
     if (mk.on && mk.s != mine) mk.on = 0;
     if (held) {
         if (!find(&g_.w, &s, &i) || s != mine || sp[mine].full) { mk.on = 0; return; } j = g_.over; if (j < 0 || j >= sp[mine].n) j = i;
-        if (!mk.on) { if (j == i) return; mk.on = 1; mk.s = mine; mk.j = -1; mk.t = t; mk_at(mk.a, place(mine, i)); mk_name(mk.na, sizeof mk.na, &g_.w); mk.wa = g_.w; }
+        if (!mk.on) { mk.on = 1; mk.s = mine; mk.j = -1; mk.t = t; mk_at(mk.a, place(mine, i)); mk_at(mk.b, place(mine, i)); mk.wa = g_.w; }
         if (j != i && j != mk.j) mk.j = j, mk_at(mk.b, place(mine, j)), mk_name(mk.nb, sizeof mk.nb, &sp[mine].w[j]), mk.wb = sp[mine].w[j];
-        if (mk.j >= sp[mine].n) { mk.on = 0; return; } mk_at(mk.ta, place(mine, j)); mk_at(mk.tb, place(mine, j != i ? i : mk.j));
+        if (mk.j >= sp[mine].n) { mk.on = 0; return; } mk_at(mk.ta, place(mine, j)); mk_at(mk.tb, place(mine, j != i || mk.j < 0 ? i : mk.j));
     } else if (!mk.on) return; else j = i = 0;
     n = (int)((t - mk.t) / 5); if (n > 60) n = 60; mk.t += n == 60 ? t - mk.t : n * 5; s = mk_go(mk.a, mk.ta, n); mk.far = mk_go(mk.b, mk.tb, n) | s;
-    if (!mk.far) { if (!held || j == i) { mk.on = 0; invalidate(); return; }      /* pixels lay elsewhere until now */ memcpy(mk.a, mk.ta, sizeof mk.a); memcpy(mk.b, mk.tb, sizeof mk.b); } mk_show();
+    if (!mk.far) { if (!held && fly.on != 2) { mk.on = 0; invalidate(); return; }      /* pixels lay elsewhere until now */ memcpy(mk.a, mk.ta, sizeof mk.a); memcpy(mk.b, mk.tb, sizeof mk.b); } mk_show();
 }
-int tiles_moving(void) { return mk.on && mk.far; }
-void tiles_tick(void) { static u64 at; u64 t = ticks_ms(); if (!tiles_moving() || t - at < 8) return; at = t; redraw(); }
+int tiles_moving(void) { return (mk.on && mk.far) || fly.on == 2 || (fly.on == 1 && ticks_ms() - fly.t < LIFT + 20) || (g_.on == 1 && !fly.on); }
+/* while it is only held, what is in the windows still goes on */
+void tiles_tick(void) { static u64 at; u64 t = ticks_ms(); if (!tiles_moving() ? fly.on != 1 || t - at < 100 : t - at < 8) return; at = t; redraw(); }
 /* ---- several screens. k: which of the others ---- */
 int side_tab(int k) { Win *w; int t; if (k >= nrest || !sp[rest[k]].n) return DESK2; w = &sp[rest[k]].w[sp[rest[k]].at]; if (w->term) return 0; t = tab_find(w->name); return t < 0 ? DESK2 : t; }
 void tiles_swap(int k) { int t = mine, i; Rect r; mine = rest[k]; rest[k] = t; t = seen; seen = seen2[k]; seen2[k] = t; t = sig; sig = sig2[k]; sig2[k] = t; for (i = 0; i < MOST; i++) r = nw[i], nw[i] = nw2[k][i], nw2[k][i] = r; t = nnw; nnw = nnw2[k]; nnw2[k] = t; }

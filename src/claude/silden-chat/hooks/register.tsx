@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Chat, Doing, Online, Picture, Sent, Web } from '../types'
+import { type Chosen, cut, type Draft, edges, step } from './select'
 
 // sildenOS' terminal has the theme's few text colors and no backgrounds: each of
 // these becomes the nearest one there (vtseq.h), so they follow the theme.
@@ -214,6 +215,27 @@ const sign = async ($: EngineInterface, what: 'local' | 'remote' | 'off'): Promi
   }
 }
 
+// ---- choosing text: Shift with the arrows, Home and End, with Ctrl word by word, and Ctrl+A for all of it. What is typed or pasted next takes its place, Backspace and Delete take it away, an arrow key lets go again.
+// A key waits 50 ms for its answer and then does what it always did. So what stands in the box is remembered here, nothing is asked first, and painting comes afterwards
+let draft: Draft = { text: '', cursor: 0 }
+let chosen: Chosen | undefined
+const colors = () => {
+  const all = { start: 0, end: draft.text.length, color: YOU }
+  if (chosen === undefined) return [all]
+  const [start, end] = edges(chosen)
+  return [all, { start, end, color: 'black', backgroundColor: YOU }]
+}
+const paint = ($: EngineInterface): void => {
+  void $.prompt.paint({ text: draft.text, decorations: colors() }).catch(() => undefined)
+}
+// the cursor goes along, by writing the same text again; not where a picture or a pasted text has its place in it
+const choose = ($: EngineInterface, anchor: number, head: number): void => {
+  chosen = anchor === head ? undefined : { anchor, head }
+  if (/\[[^\]\n]*#\d+[^\]\n]*\]/.test(draft.text)) return paint($)
+  draft = { text: draft.text, cursor: head }
+  void $.prompt.fill({ text: draft.text, cursor: head, decorations: colors() }).catch(() => undefined)
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'chats', description: 'Show or hide your chats: claude.ai/code and this PC (Ctrl+X, S)', immediate: true })
@@ -390,15 +412,51 @@ export const register: Register = on => {
 
   // ---- who says what
   // the prompt box: what you type looks as it will once it is sent
+  on('ui.key', { component: 'Prompt', key: 'a', ctrl: true }, ($, e, next) => {
+    if (e.meta || e.shift || draft.text === '') return next(e)
+    choose($, 0, draft.text.length)
+    return {}
+  })
+
+  on('ui.key', { component: 'Prompt', key: ['left', 'right', 'up', 'down', 'home', 'end'], shift: true }, ($, e, next) => {
+    if (e.meta || draft.text === '') return next(e)
+    const head = chosen?.head ?? draft.cursor
+    choose($, chosen?.anchor ?? draft.cursor, step(draft.text, head, e.key, e.ctrl === true))
+    return {}
+  })
+
+  // the box itself deletes, and prompt.edit says what: but at its very beginning or end there would be nothing to delete for it
+  on('ui.key', { component: 'Prompt', key: ['backspace', 'delete'] }, ($, e, next) => {
+    if (chosen === undefined || (e.key === 'backspace' ? draft.cursor > 0 : draft.cursor < draft.text.length)) return next(e)
+    draft = cut(draft.text, chosen)
+    chosen = undefined
+    void $.prompt.fill({ ...draft, decorations: colors() }).catch(() => undefined)
+    return {}
+  })
+
   on('prompt.edit', async (_, e, next) => {
+    const was = e.text === draft.text ? chosen : undefined
+    chosen = undefined
+    const isMove = e.start === e.end && e.inputText === ''
+    if (was !== undefined && !isMove) {
+      draft = cut(e.text, was, e.inputText)
+      return { ...draft, decorations: colors() }
+    }
+    if (was !== undefined && !e.key?.ctrl && !e.key?.meta && (e.key?.key === 'left' || e.key?.key === 'right')) {
+      draft = { text: e.text, cursor: edges(was)[e.key.key === 'left' ? 0 : 1] }
+      return { ...draft, decorations: colors() }
+    }
     const box = bullets(e, await next(e))
-    return { ...box, decorations: [{ start: 0, end: box.text.length, color: YOU }, ...(box.decorations ?? [])] }
+    draft = { text: box.text, cursor: box.cursor }
+    return { ...box, decorations: [...colors(), ...(box.decorations ?? [])] }
   })
 
   // and what comes there in another way: an earlier message, or one that is filled in
   on('prompt.change', async ($, e, next) => {
     const done = await next(e)
-    if (e.text !== '') void $.prompt.paint({ text: e.text, decorations: [{ start: 0, end: e.text.length, color: YOU }] }).catch(() => undefined)
+    if (e.text !== draft.text) chosen = undefined
+    draft = { text: e.text, cursor: e.cursor }
+    if (e.text !== '') paint($)
     return done
   })
 

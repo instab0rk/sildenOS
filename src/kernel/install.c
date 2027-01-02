@@ -1,6 +1,6 @@
 /* Installer: lists disks, writes GPT + FAT32, copies the system, registers it with the firmware. */
 #include "kernel.h"
-extern int *nobreak; int home_new(EFI_HANDLE dev), home_open(EFI_HANDLE dev); void home_close(void); extern EFI_FILE *home_root; u64 rdtsc_(void);
+extern int *nobreak; int home_new(EFI_HANDLE dev), home_open(EFI_HANDLE dev); void home_close(void); int copy_here(EFI_FILE *from, const char *src, const char *b), copy_out(const char *src, EFI_FILE *to, const char *dst); extern EFI_FILE *home_root; u64 rdtsc_(void);
 typedef struct { EFI_HANDLE h; EFI_BLK *b; EFI_DP *dp; char bus[12], model[44], parts[60]; u64 bytes; int self; } Disk;
 static Disk dk[32]; static int nd;
 
@@ -59,6 +59,16 @@ static void scan(void) {
     }
     BS->FreePool(h);
 }
+/* ---- the number of a disk, everywhere the same: "disks", "disk", "drives", FILES. In the order of the firmware, as scan() has them; what is on them is only looked at once ---- */
+static Disk all_[32]; static int nall; static void all_now(void) {
+    static u64 at; static int any; EFI_GUID g = G_BLK; EFI_HANDLE *h; u64 n = 0, i; Disk was[32]; int nwas = nall, k, c = 0; if (any && ticks_ms() - at < 2000) return; any = 1; at = ticks_ms(); if (EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) return; memcpy(was, all_, sizeof was);
+    for (i = 0; i < n && c < 32; i++) { EFI_BLK *b = proto(h[i], g); EFI_DP *p; if (!b || !b->Media->Present || b->Media->LogicalPartition || b->Media->ReadOnly || b->Media->BlockSize > 4096 || !b->Media->LastBlock || !(p = proto(h[i], (EFI_GUID)G_DP))) continue; for (k = 0; k < nwas && !(was[k].h == h[i] && was[k].b == b && was[k].bytes == (b->Media->LastBlock + 1) * b->Media->BlockSize); k++); if (k < nwas) { all_[c++] = was[k]; continue; } memset(&all_[c], 0, sizeof *all_); all_[c].h = h[i]; all_[c].b = b; all_[c].dp = p; all_[c].bytes = (b->Media->LastBlock + 1) * b->Media->BlockSize; describe(&all_[c++]); }
+    nall = c; BS->FreePool(h);
+}
+/* of the disk that dev is, or that it is a part of. 0: none of them */
+int disk_number(EFI_HANDLE dev) { EFI_DP *p = dev ? proto(dev, (EFI_GUID)G_DP) : 0; int i, l, n = p ? dp_len(p) : 0; all_now(); for (i = 0; p && i < nall; i++) if ((l = dp_len(all_[i].dp)) <= n && !memcmp(p, all_[i].dp, l)) return i + 1; return 0; }
+int disk_number_of(EFI_BLK *b) { int i; all_now(); for (i = 0; i < nall; i++) if (all_[i].b == b) return i + 1; return 0; }
+int disk_about(int nr, char *model, char *bus, char *has, u64 *bytes) { all_now(); if (nr < 1 || nr > nall) return 0; strcpy(model, all_[nr - 1].model); strcpy(bus, all_[nr - 1].bus); strcpy(has, all_[nr - 1].parts); *bytes = all_[nr - 1].bytes; return 1; }
 void cmd_disks(void) {
     int i; scan();
     printf(T_SUB "  %-3s %-5s %-34s %12s  %s" T_TEXT "\n", "NR", "BUS", "MODEL", "SIZE", "CONTENTS");
@@ -133,7 +143,7 @@ static int install_to(Disk *d) {
     ok = copy_between(root, "/efi", to, "/efi", 0);
     printf("  3/5 copying the source and settings ...\n"); flush();
     snprintf(src, sizeof src, "/system/snap/%s/src", sys.snapshot);
-    ok = ok && copy_between(root, src, to, "/src", 0);
+    ok = ok && copy_out(src, to, "/src");
     /* from here on, the normal file functions work on the new disk */
     { size_t kn; char *k; char kp[200]; snprintf(kp, sizeof kp, "/system/snap/%s/kernel.efi", sys.snapshot); k = read_file(kp, &kn); keep = root;
       printf("  4/5 creating snapshot fresh ...\n"); flush();
@@ -217,10 +227,11 @@ int cmd_upgrade(int argc, char **argv) {
     for (i = 0; i < cnt; i++) if (!strncmp(l[i].name, "update", 6) && atoi(l[i].name + 6) > max) max = atoi(l[i].name + 6); root = from; snprintf(name, sizeof name, "update%d", max + 1);
     printf("Version %s becomes " T_HI "%s" T_TEXT ". Your files, settings and snapshots stay. The old source is copied to /home/before-upgrade.\n", OS_VERSION, name);
     a = read_line(T_HI "Continue? (y/n) "); if (*a != 'y' && *a != 'Y') { home_close(); printf("Cancelled. Nothing was changed.\n"); free(k); return 1; }
-    (*nobreak)++; snprintf(src, sizeof src, "/system/snap/%s/src", me);
+    snprintf(src, sizeof src, "/system/snap/%s/src", me); if (exists(src) != 2) { home_close(); printf(T_BAD "The source of this sildenOS is not on the disk it started from." T_TEXT " Start from the USB stick for this. Nothing was changed.\n"); free(k); return 1; }
+    (*nobreak)++;
     root = to; sys.readonly = 0; sys.safemode = 0; strcpy(sys.snapshot, def); printf("  copying ...\n"); flush();
     make_dir("/home/documents"); make_dir("/home/downloads"); remove_path("/home/before-upgrade");
-    ok = (exists("/src") != 2 || (copy_tree("/src", "/home/before-upgrade", 1) && remove_path("/src"))) && copy_between(from, src, to, "/src", 0) && write_file("/system/kernel.new", k, kn) && snap_create(name, "upgrade to " OS_VERSION, "/system/kernel.new", 0) && set_default(name);
+    ok = (exists("/src") != 2 || (copy_tree("/src", "/home/before-upgrade", 1) && remove_path("/src"))) && copy_here(from, src, "/src") && write_file("/system/kernel.new", k, kn) && snap_create(name, "upgrade to " OS_VERSION, "/system/kernel.new", 0) && set_default(name);
     if (ok) copy_between(from, "/system/firmware", to, "/system/firmware", 0); if (ok) copy_between(from, "/system/fonts", to, "/system/fonts", 0); if (ok) { int had = exists("/system/linux/system.img") == 1; if (medium_linux(from, to) && !had) remove_path("/system/browser.cfg"); }          /* it may say "sildenWEB" only because there was no Linux */
     if (ok) { Entry *e; int pn, z; char p[300], q[300]; root = from; pn = list_dir("/home/programs", &e); root = to; if (exists("/home/programs/built-in") == 2) { make_dir("/home/before-upgrade/programs"); copy_path("/home/programs/built-in", "/home/before-upgrade/programs/built-in"); } for (z = 0; z < pn; z++) if (e[z].dir) { static const char *const part[] = { "main.wren", "Modules" }; int y; for (y = 0; y < 2; y++) { snprintf(p, 300, "/home/programs/%s/%s", e[z].name, part[y]); if (!exists(p)) continue; make_dir("/home/before-upgrade/programs"); snprintf(q, 300, "/home/before-upgrade/programs/%s", e[z].name); make_dir(q); snprintf(q, 300, "/home/before-upgrade/programs/%s/%s", e[z].name, part[y]); copy_path(p, q); } } if (pn >= 0) free(e); copy_between(from, "/home/programs", home_root ? home_root : to, "/home/programs", 0); }      /* what the programs have saved (Data) stays */
     if (ok && (exists("/system/claude.cfg") || exists("/system/claude.ses"))) { remove_path("/system/claude.cfg"); remove_path("/system/claude.ses"); printf("  the API key and the conversation that version 1.8 kept were removed\n"); }

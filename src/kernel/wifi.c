@@ -522,7 +522,7 @@ static int power_cycle(void) {
     for (i = 15; i > 0; i--) if (i != 2) pci->PciWrite(pci, 2, i * 4, 1, &c[i]); doze(10); return 1;
 }
 
-extern int bt_chip; enum { TURNS = 6 };                      /* so often an MT7902 is asked, each time after another reset; others twice */
+extern int bt_chip; enum { TURNS = 1 };                      /* An MT7902 that does not answer does not do so after five more resets either (tried in four starts). Left alone for two seconds and started from the beginning, it did each time: J_LATE. Others are asked twice */
 static int bring_up(void) {
     EFI_STATUS s; u64 attr = 0;
     memset(&W, 0, sizeof W); wln = 0; dbg_lines = 0;
@@ -1078,7 +1078,7 @@ enum { J_START = 1, J_AGAIN, J_LOOK, J_LATE }; static int job, fails, late_;
 static void work(void *a) {
     if (job == J_START) { int ok = start(0) && join_saved(0); if (!ok) fails = 1; next_try = ticks_ms() + (ok ? 20000 : 2000); }      /* the first time is often just too early */
     else if (job == J_AGAIN) { if (join_saved(1)) backoff = 30000; else { if (fails++ > 1 && (backoff *= 2) > 60000) backoff = 60000; } next_try = ticks_ms() + backoff; }
-    else if (job == J_LATE) { int ok = start(1); wlog("the card was started once more, number %d: %s\n", late_, ok ? "it is there" : W.why); if (ok) printf(T_OK "Wi-Fi: the card is there now." T_TEXT "\n"), join_saved(1); log_save(); next_try = ticks_ms() + (ok ? 5000 : late_ < 4 ? 10000u << late_ : 120000); }
+    else if (job == J_LATE) { int ok = start(1); wlog("the card was started once more, number %d: %s\n", late_, ok ? "it is there" : W.why); if (ok) printf(T_OK "Wi-Fi: the card is there now." T_TEXT "\n"), join_saved(1); log_save(); next_try = ticks_ms() + (ok ? 5000 : late_ < 4 ? 2000 : late_ < 7 ? 15000 : 120000); }
     else do_scan(3000, 0, 0);
     job = 0;
 }
@@ -1101,7 +1101,7 @@ void wifi_tick(void) {
         return;
     }
     /* a card that did not start is not given up: asked a while later it does (seen on the Gigabyte B650E EAGLE WIFI6E, where the graphics card was being started at the same time) */
-    if (!W.up) { if (pci && S.have && S.auto_on && late_ < 10 && t > (next_try > 15000 ? next_try : 15000)) late_++, begin(J_LATE); return; }
+    if (!W.up) { if (pci && S.have && S.auto_on && late_ < 10 && t > next_try) late_++, begin(J_LATE); return; }
     rx_poll(); ba_tick();
     if (eapol_len && W.state == 3) { static u8 e[600]; int l = eapol_len, r; memcpy(e, eapol_pend, l); eapol_len = 0; r = eapol_rx(e, l); if (r) install_keys(r); }
     if (W.state == 3 && W.bl_at && !W.lost) {                       /* beacons lost? ask the access point before giving up */

@@ -583,7 +583,9 @@ static int begin_(const char *path, int argc, char **argv) {
 }
 /* A service (claude.c): it goes on without a terminal. claude_saw() gets what it writes, claude_over() how it ended */
 void claude_saw(const u8 *s, int n), claude_over(int code, const char *why);
-static int write_some(void) { u32 n = T0.ow - T0.or_, o = T0.or_ % OUT; if (!n) return 0; if (n > OUT - o) n = OUT - o; if (n > 4096) n = 4096; if (ui[uj].svc) claude_saw(T0.out + o, n); if (!ui[uj].svc || ui[uj].id) shown(T0.out + o, n); T0.or_ += n; return n; }
+/* A program that writes much waits when there is no room. It is told each time the half is passed on the way down: it can only have gone to sleep above that, and whether all was full just when somebody looked does not matter
+ * (that way it slept for seconds now and then, and half a megabyte took five) */
+static int write_some(void) { u32 n = T0.ow - T0.or_, o = T0.or_ % OUT, was; if (!n) return 0; was = n; if (n > OUT - o) n = OUT - o; if (n > 4096) n = 4096; if (ui[uj].svc) claude_saw(T0.out + o, n); if (!ui[uj].svc || ui[uj].id) shown(T0.out + o, n); T0.or_ += n; if (was >= OUT / 2 && was - n < OUT / 2) lx_wake(); return n; }
 static void size_(int i) { int h, w = term_width(i, &h); if (T0.cols != w || T0.rows != h) T0.cols = w, T0.rows = h, T0.winch = 1, lx_wake(); }
 static int over_(void) {
     int i = T0.code; if (ui[uj].svc) claude_over(i, T0.why); term_end(); con_write(T_TEXT, 2); if (i == -1000) printf(T_BAD "The part that runs programs for Linux has crashed." T_TEXT "\n"); if (T0.why[0]) printf(T_BAD "%s cannot be run" T_TEXT ": %s\n", T0.argv ? T0.argv[0] : T0.path, T0.why);
@@ -602,7 +604,7 @@ int lx_run(const char *path, int argc, char **argv) {
     if (cmd_tail) { cmd_tail = 0; for (j = TJ; j < NJOB && ui[j].on; j++); if (j < NJOB) { char **a = calloc(argc + 1, sizeof *a); for (i = 0; i < argc; i++) a[i] = strdup(argv[i]); uj = j; begin_(path, argc, a); ui[j].on = 1; ui[j].id = term_id(term_current()); term_keep(j); return 0; } }
     if (busy) { printf("A program for Linux is already running.\n"); return 1; } busy = 1; uj = 0; (*nobreak)++; typing = 1; begin_(path, argc, argv);
     for (;;) {
-        int quiet; uj = 0; if (write_some() == 4096) smp_serve(); if (T0.ow == T0.or_ && job_over(0)) break; { u64 e = ticks_us() + 500; while (ticks_us() < e && T0.ow == T0.or_ && T0.state != J_DONE && !T0.want) { smp_serve(); pause_(); } } quiet = T0.want && T0.ow == T0.or_;      /* it waits for something: so can we */
+        int quiet; uj = 0; { int i_; for (i_ = 0; i_ < 16 && write_some() == 4096; i_++) smp_serve(); } if (T0.ow == T0.or_ && job_over(0)) break; { u64 e = ticks_us() + 500; while (ticks_us() < e && T0.ow == T0.or_ && T0.state != J_DONE && !T0.want) { smp_serve(); pause_(); } } quiet = T0.want && T0.ow == T0.or_;      /* it waits for something: so can we */
         if (T0.want || ticks_ms() - last > 20) { if (quiet) term_cursor(1), redraw(); k = getkey(quiet ? 20 : 0); uj = 0; last = ticks_ms(); term_cursor(0); brk_flag = 0; if (sys.tick && !k.ch && !k.key) sys.tick(); size_(term_current()); if (!k.ch && !k.key) continue; if (k.ctrl && k.ch == 'c') { if (++ui[0].cc >= 5) { T0.sig = 99; lx_wake(); continue; } } else ui[0].cc = 0; if (handle_global_key(k) || sys.tab) continue; if (k.key == K_WHEELUP || k.key == K_WHEELDOWN) { term_scroll(k.key == K_WHEELUP ? sys.lines : -sys.lines); continue; } if (k.key >= K_CLICK) continue; uj = 0; key(k); lx_wake(); }
     }
     typing = 0; lx_disk(1); *nobreak = was; term_cursor(0); i = over_(); busy = 0; return i;

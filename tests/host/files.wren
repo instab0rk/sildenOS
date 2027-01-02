@@ -15,6 +15,7 @@ class Screen {
   static put(x, y, c, fg, bg) { RealScreen.put(x, y, c, fg, bg) }
   static fill(x, y, w, h, c, fg, bg) { RealScreen.fill(x, y, w, h, bg == Color.pc ? "#" : (bg == Color.line ? "." : c), fg, bg) }   // what is only a colour can be seen too
   static clear(r) { RealScreen.clear(r) }
+  static box(r, fg, title) { RealScreen.box(r, fg, title) }
   static scrollBegin(x, y, w, h, t, l) {}
   static scrollEnd() {}
   static picture(x, y, w, h, p, s) { null }
@@ -72,8 +73,9 @@ class Jobs {
 class Drives {
   static all {
     var g = 1073741824
-    return [["Your files", "/home", 1800 * g, 640 * g, "STDfs", false, "home"], ["sildenOS", "/", 32 * g, 2 * g, "FAT", false, "system"], ["Games", "/drives/Games", 931 * g, 120 * g, "NTFS", true, "in"], ["STICK", "/usb/STICK", 58 * g, 57 * g, "exFAT", false, "usb"]]
+    return [["Your files", "/home", 1800 * g, 640 * g, "STDfs", false, "home", 1], ["sildenOS", "/", 32 * g, 2 * g, "FAT", false, "system", 1], ["Games", "/drives/Games", 931 * g, 120 * g, "NTFS", true, "in", 3], ["STICK", "/usb/STICK", 58 * g, 57 * g, "exFAT", false, "usb", 4]]
   }
+  static disks { [[1, "SKHynix 256", "NVMe", 256e9, "EFI x1 other x1"], [2, "WDC SN730", "NVMe", 1e12, "Linux x2 EFI x1"], [3, "WD Green SN3000", "NVMe", 2e12, "Windows/data x2"], [4, "Ventoy stick", "USB", 64e9, "in use (MBR)"]] }
   static list { [["STICK", 62277025792, 61203283968, "exFAT", false]] }
   static logs { [3221225472, 21474836480] }
   static eject(n) { null }
@@ -121,7 +123,7 @@ press.call("down")
 press.call("down")
 press.call("up")
 press.call("enter")
-must.call(files.dir == "/", "Enter opens the drive that is chosen")
+must.call(files.dir == "/", "Enter opens the drive that is chosen, in the same box")
 press.call("backspace")
 must.call(files.dir == "", "above a drive are all drives")
 press.call("h")
@@ -156,13 +158,23 @@ press.call("backspace")
 press.call("backspace")
 must.call(files.dir == "", "back to the drives")
 draw.call(140, 30)
-Sys.at(80, 8)
+Sys.at(10, 13)
 press.call("doubleclick")
 must.call(files.dir == "/usb/STICK", "a double-click opens a drive")
 press.call("backspace")
-Sys.at(80, 8)
+Sys.at(10, 13)
 press.call("rightclick")
 must.call(Popup.items.count == 3, "a USB drive can be ejected")
+Sys.at(80, 4)
+press.call("doubleclick")
+must.call(files.dir == "", "a disk that is not open says how, and the page stays")
+press.call("left")
+press.call("up")
+press.call("enter")
+must.call(files.dir == "/home", "left and up go to the box of the first disk")
+press.call("backspace")
+press.call("h")
+must.call(files.dir == "/home", "and the keys go on")
 for (w in [40, 60, 72, 100, 101, 124, 154]) for (h in [8, 12, 20, 36, 46]) {
   files.toStart()
   draw.call(w, h)

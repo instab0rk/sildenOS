@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { fit, sizeOf } from './register'
+import { cut, step } from './select'
 
 const pane = (id: string) => ({
   plugin: 'silden-chat', component: 'Pane', requestId: id, surface: 'terminal',
@@ -182,4 +183,35 @@ test('a picture sent with a message is drawn under it, also in a chat that is op
   expect(await draw('look')).toBeDefined()
   expect(await draw('something else')).toBeUndefined()
   expect(await draw('gone')).toBeUndefined()
+})
+
+test('choosing text: how far a key goes', () => {
+  const text = 'one two\nthree  four'
+  expect(step(text, 0, 'right', false)).toBe(1)
+  expect(step(text, 0, 'left', false)).toBe(0)
+  expect(step(text, 0, 'right', true)).toBe(3)
+  expect(step(text, 3, 'right', true)).toBe(7)
+  expect(step(text, 7, 'right', true)).toBe(13)
+  expect(step(text, 19, 'right', true)).toBe(19)
+  expect(step(text, 19, 'left', true)).toBe(15)
+  expect(step(text, 15, 'left', true)).toBe(8)
+  expect(step(text, 10, 'home', false)).toBe(8)
+  expect(step(text, 10, 'home', true)).toBe(0)
+  expect(step(text, 2, 'end', false)).toBe(7)
+  expect(step(text, 2, 'end', true)).toBe(19)
+  expect(step(text, 10, 'up', false)).toBe(2)
+  expect(step(text, 19, 'up', false)).toBe(7)
+  expect(step(text, 2, 'up', false)).toBe(0)
+  expect(step(text, 2, 'down', false)).toBe(10)
+  expect(step(text, 10, 'down', false)).toBe(19)
+  expect(step('a🐟b', 1, 'right', false)).toBe(3)
+  expect(step('a🐟b', 3, 'left', false)).toBe(1)
+  expect(step('\n\nx', 1, 'up', false)).toBe(0)
+  expect(step('\n\nx', 0, 'down', false)).toBe(1)
+})
+
+test('choosing text: what is left of it', () => {
+  expect(cut('hello there', { anchor: 0, head: 11 })).toEqual({ text: '', cursor: 0 })
+  expect(cut('hello there', { anchor: 11, head: 6 })).toEqual({ text: 'hello ', cursor: 6 })
+  expect(cut('hello there', { anchor: 0, head: 5 }, 'hi')).toEqual({ text: 'hi there', cursor: 2 })
 })

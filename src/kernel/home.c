@@ -1,5 +1,7 @@
 /* Where /home is. On STDfs (stdfs.c), in a partition of its own behind the one that the firmware starts from; or, as before 1.77, on the FAT32 partition with everything else.
  * Two folders lead there: /home, and /system/trash, so that throwing something away is only another name for it. fs.c asks home_path().
+ * Since 2.26 the source is there too: /src, and /system/snap/<name>/src of every snapshot that was made since then. Hundreds of small files each, which FAT is slow with, and which a power cut could leave half done. What stays on FAT: the boot
+ * manager and the kernels, what both of them read before this volume is open, the password (safe mode does not open it, and has to ask), the settings, and the large images, which are read straight from the disk anyway.
  * "stdfs setup" makes the partition in the part of the disk that no partition uses, copies /home, compares every byte, and only then notes in /system/home.cfg which partition it is. The old folder stays. */
 #include "kernel.h"
 int stdfs_make(EFI_BLK *b, u64 base, u64 blocks, const u8 *uuid, const char *label); EFI_FILE *stdfs_open(EFI_BLK *b, u64 base, u64 blocks, int ro, char *why, int nwhy); int stdfs_rest(EFI_FILE *root, int now_); void stdfs_shut(EFI_FILE *root); const char *stdfs_facts(EFI_FILE *root, u64 *o); int stdfs_check(EFI_FILE *root, int deep, u64 *o, char *say, int nsay);
@@ -11,7 +13,15 @@ EFI_FILE *home_root, *home_for; static char why_[120]; static const EFI_GUID gb 
 static const u8 kind_[16] = { 0x53, 0x54, 0x44, 0x66, 0x73, 0x00, 0x4f, 0x4d, 0x9b, 0x1e, 0x73, 0x69, 0x6c, 0x64, 0x65, 0x6e };      /* the kind of partition: ours alone */
 /* the folder a path is in on STDfs. home_for: the disk whose /home it is; the installer works on another one for a while */
 static int in_(const char *a, const char *f) { int n = (int)strlen(f); return !strnicmp(a, f, n) && (!a[n] || a[n] == '/'); }
-int home_path(const char **a) { if (!home_root || root != home_for) return 0; if (in_(*a, "/home")) return 1; if (in_(*a, "/system/trash")) { *a += 7; return 1; } return 0; }
+/* moved: /src is on STDfs. every: for a while all paths lead there (1), or none (-1). fats: the snapshots whose source is on FAT, as older versions made them; nfat -1: not looked at yet */
+static int moved, every, nfat = -1; enum { FATS = 256 }; static char fats[FATS][32]; 
+static void fats_now(void) { Entry *e; int i, n, was = every; char p[300]; nfat = 0; every = -1; n = list_dir("/system/snap", &e); for (i = 0; i < n; i++) if (e[i].dir && strlen(e[i].name) < 32 && nfat < FATS) { snprintf(p, sizeof p, "/system/snap/%s/src", e[i].name); if (exists(p) == 2) strcpy(fats[nfat++], e[i].name); } if (n >= 0) free(e); every = was; }
+static int snap_here(const char *a);
+/* the folder of a snapshot is on FAT; for its source it has to be here as well */
+void home_above(const char *a) { char t[200], *q; if (every || !moved || strlen(a) > 190 || !snap_here(a)) return; strcpy(t, a); if (!(q = strchr(t + 13, '/'))) return; *q = 0; every = 1; make_dir(t); every = 0; }
+void home_snap_gone(const char *d) { nfat = -1; if (!moved || !home_root || root != home_for || every) return; every = 1; if (exists(d)) remove_path(d); every = 0; }      /* a snapshot was deleted: nothing of it stays here */
+static int snap_here(const char *a) { const char *n = a + 13, *q; int i, l; if (strnicmp(a, "/system/snap/", 13) || !(q = strchr(n, '/')) || !in_(q, "/src") || (l = (int)(q - n)) > 31) return 0; if (nfat < 0) fats_now(); for (i = 0; i < nfat; i++) if (!strnicmp(fats[i], n, l) && !fats[i][l]) return 0; return 1; }
+int home_path(const char **a) { if (!home_root || root != home_for) return 0; if (every) return every > 0; if (moved && (in_(*a, "/src") || snap_here(*a))) return 1; if (in_(*a, "/home")) return 1; if (in_(*a, "/system/trash")) { *a += 7; return 1; } return 0; }
 
 /* ---- the disk and its list of partitions (GPT: UEFI specification 2.10, chapter 5) ---- */
 typedef struct { EFI_BLK *b; u32 bs; u8 *h, *e; u64 gap, ngap; } Disk_;
@@ -47,11 +57,21 @@ static EFI_FILE *open_on(EFI_HANDLE dev, const u8 *id, char *w, int n) {
 }
 static int noted(u8 *id) { char *t = read_file(CFG, 0), v[40]; int i, ok = 0; if (t && cfg_get(t, "partition", v, 40) && strlen(v) == 32) { for (i = 0, ok = 1; i < 16; i++) { char x[3]; x[0] = v[i * 2]; x[1] = v[i * 2 + 1]; x[2] = 0; id[i] = (u8)strtoul(x, 0, 16); } } free(t); return ok; }
 static int note_it(const u8 *id) { char b[80]; int i, n = sprintf(b, "partition="); for (i = 0; i < 16; i++) n += sprintf(b + n, "%02x", id[i]); n += sprintf(b + n, "\n"); return write_file(CFG, b, n); }
+/* The source on FAT stays where it is, for the versions from before 2.26: the boot manager goes back to one of them by itself when a new one does not start. /system/src.cfg says when the folder was made that was copied last. With another one there
+ * (an older version or an installer has put it there) that one counts, and comes here at the next start */
+#define MARK "/system/src.cfg"
+static void fat_made(char *o) { u64 b[80], n = sizeof b; EFI_FILE *f; EFI_FILE_INFO *i = (void *)b; const EFI_GUID g = G_FINFO; int was = every; o[0] = 0; every = -1; if (exists("/src") == 2 && (f = file_open("/src", 0))) { if (!EFI_ERR(f->GetInfo(f, (EFI_GUID *)&g, &n, b))) sprintf(o, "%04d%02d%02d%02d%02d%02d", i->Create.Year, i->Create.Month, i->Create.Day, i->Create.Hour, i->Create.Minute, i->Create.Second); f->Close(f); } every = was; }
+static void moved_now(void) { char a[40], v[40] = "", *t; int mine, fat; moved = 0; every = 1; mine = exists("/src") == 2; every = -1; fat = exists("/src") == 2; every = 0; fat_made(a); if ((t = read_file(MARK, 0))) cfg_get(t, "made", v, 40); free(t); moved = mine && (!fat || (v[0] && !strcmp(a, v))); }
+/* the source is on STDfs, and that is not open (safe mode, or it is damaged) */
+int src_away(void) { return !home_root && !sys.installer && exists(MARK) == 1; }
 /* the /home that belongs to the disk that "root" is now. 1: it is open, 0: it has none of its own, -1: it cannot be opened (home_why) */
-int home_open(EFI_HANDLE dev) { u8 id[16]; EFI_FILE *r; why_[0] = 0; if (!noted(id)) return 0; if (!(r = open_on(dev, id, why_, sizeof why_))) { klog("home: %s\n", why_); return -1; } home_root = r; home_for = root; return 1; }
-void home_close(void) { void swap_lost(void); if (home_root) swap_lost(), stdfs_shut(home_root); home_root = home_for = 0; }
-void home_init(void) { EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED); u64 o[8]; int k; if (sys.installer || sys.safemode) return; k = home_open(li->Device); if (k == 1) { stdfs_facts(home_root, o); klog("home: on STDfs, %d GB, state %d\n", (int)(o[0] / 1000000000), (int)o[2]); } }
+int home_open(EFI_HANDLE dev) { u8 id[16]; EFI_FILE *r; why_[0] = 0; if (!noted(id)) return 0; if (!(r = open_on(dev, id, why_, sizeof why_))) { klog("home: %s\n", why_); return -1; } home_root = r; home_for = root; nfat = -1; moved_now(); return 1; }
+void home_close(void) { void swap_lost(void); if (home_root) swap_lost(), stdfs_shut(home_root); home_root = home_for = 0; moved = 0; nfat = -1; }
+/* is the folder src of this folder ("/" or /system/snap/<name>) here, so that a list of it has to name it? */
+int home_lists(const char *a) { const char *p; char t[200]; if (!moved || !home_root || root != home_for || every || strlen(a) > 180) return 0; snprintf(t, sizeof t, "%s/src", strcmp(a, "/") ? a : ""); p = t; if (strcmp(a, "/") && !snap_here(t)) return 0; return exists(t) == 2; }
+static void src_move(void); void home_init(void) { EFI_LOADED *li = proto(IH, (EFI_GUID)G_LOADED); u64 o[8]; int k; if (sys.installer || sys.safemode) return; k = home_open(li->Device); if (k == 1) { stdfs_facts(home_root, o); klog("home: on STDfs, %d GB, state %d\n", (int)(o[0] / 1000000000), (int)o[2]); src_move(); } }
 void home_tick(void) { static int told; static u64 at; u64 o[8], t = ticks_ms(); const char *w; if (!told && why_[0] && t > 8000 && !home_root) { told = 1; notify(C_BAD, "", "Your files", "/home could not be opened: %s. Nothing on it was changed. The command stdfs says more", why_); } if (!home_root || t - at < 200) return; at = t; if (!stdfs_rest(home_root, 0) && !told) { told = 1; w = stdfs_facts(home_root, o); if (*w) notify(C_BAD, "", "Your files", "/home can only be read now: %s. stdfs check looks closer", w); } }
+EFI_BLK *stdfs_blk(EFI_FILE *root); EFI_BLK *home_blk(void) { return home_root ? stdfs_blk(home_root) : 0; }
 void home_sync(void) { if (home_root) stdfs_rest(home_root, 1); }
 const char *home_bad(void) { u64 o[8]; return home_root ? stdfs_facts(home_root, o) : why_; }      /* why /home takes nothing, or "" */
 int home_space(u64 *total, u64 *free_) { u64 o[8]; if (!home_root || root != home_for) return 0; stdfs_facts(home_root, o); *total = o[0]; *free_ = o[1]; return 1; }
@@ -65,9 +85,25 @@ static u64 amount(const char *p, int *n) { Entry *e; int k = list_dir(p, &e), i;
 static EFI_FILE *at_(EFI_FILE *r, const char *p) { EFI_FILE *k = root, *kh = home_for, *f; root = r; home_for = 0; f = file_open(p, 0); root = k; home_for = kh; return f; }
 int gpu_busy(void); void gpu_alive(void); static int cmp_file(EFI_FILE *a, EFI_FILE *b) { static u8 *x; int ok; if (!x && !(x = page_alloc(2 * MB))) return 0; for (;;) { u64 n = MB, m = MB; gpu_alive(); if (EFI_ERR(a->Read(a, &n, x)) || EFI_ERR(b->Read(b, &m, x + MB)) || n != m) return 0; if (!n) return 1; ok = !memcmp(x, x + MB, n); if (!ok) return 0; } }
 /* every file of p on FAT is the same in q there. The number of those that are not */
+static int quiet;
 static int differ(const char *p, EFI_FILE *to, const char *q, int *n) {
-    Entry *e; int k = list_dir(p, &e), i, bad = 0; char *a, *b; if (k < 0) return 1; a = malloc(1200); b = a + 600; for (i = 0; i < k; i++) { snprintf(a, 600, "%s/%s", p, e[i].name); snprintf(b, 600, "%s/%s", q, e[i].name); if (e[i].dir) bad += differ(a, to, b, n); else { EFI_FILE *f = file_open(a, 0), *g = at_(to, b); ++*n; if (!f || !g || !cmp_file(f, g)) { bad++; printf(T_BAD "  not the same: %s" T_TEXT "\n", a); } if (f) f->Close(f); if (g) g->Close(g); } } free(a); free(e); return bad;
+    Entry *e; int k = list_dir(p, &e), i, bad = 0; char *a, *b; if (k < 0) return 1; a = malloc(1200); b = a + 600; for (i = 0; i < k; i++) { snprintf(a, 600, "%s/%s", p, e[i].name); snprintf(b, 600, "%s/%s", q, e[i].name); if (e[i].dir) bad += differ(a, to, b, n); else { EFI_FILE *f = file_open(a, 0), *g = at_(to, b); ++*n; if (!f || !g || !cmp_file(f, g)) { bad++; if (!quiet) printf(T_BAD "  not the same: %s" T_TEXT "\n", a); } if (f) f->Close(f); if (g) g->Close(g); } } free(a); free(e); return bad;
 }
+/* are two folders on STDfs different? (every is 1) */
+static int dirs_differ(const char *a, const char *b) { int n = 0, m = 0, r; quiet = 1; r = differ(a, home_root, b, &n) || differ(b, home_root, a, &m) || n != m; quiet = 0; return r; }
+/* /src on FAT comes here: at the first start of a version that can do this, and again whenever an installer or an older version has put another one there. It is copied, every file is compared, then it gets its name here, and only then it is noted.
+ * Until that has happened it starts anew the next time. What was here before, and is different, is kept in /home/before-move */
+static void src_move(void) {
+    char a[40], b[60]; int fat, mine, n = 0, ok; u64 t0 = ticks_ms(); if (!home_root || sys.readonly || moved) return; every = -1; fat = exists("/src") == 2; every = 1; mine = exists("/src") == 2; if (exists("/src.new")) remove_path("/src.new"); every = 0; if (!fat) return;
+    ok = copy_between(root, "/src", home_root, "/src.new", 0) && stdfs_rest(home_root, 1); if (ok) { every = -1; ok = !differ("/src", home_root, "/src.new", &n) && n; every = 0; } if (!ok) { klog("home: /src could not be copied to STDfs, so it stays on FAT\n"); every = 1; remove_path("/src.new"); every = 0; return; }
+    every = 1; if (mine) { if (!dirs_differ("/src", "/src.new")) ok = remove_path("/src"); else { make_dir("/home"); if (exists("/home/before-move")) remove_path("/home/before-move"); ok = file_rename("/src", "/home/before-move"); } } ok = ok && file_rename("/src.new", "/src"); every = 0; ok = stdfs_rest(home_root, 1) && ok; if (!ok) { klog("home: /src did not get its name on STDfs\n"); return; }
+    fat_made(a); ok = a[0] && write_file(MARK, b, sprintf(b, "made=%s\n", a)); moved_now(); klog("home: /src is on STDfs now, %d files, %d ms%s\n", n, (int)(ticks_ms() - t0), ok && moved ? "" : ", but that could not be noted, so the one on FAT still counts");
+}
+/* an older version is going to start, which looks for /src on FAT. When a newer one starts again, it comes here from there */
+int src_for_old(const char *from) { int ok; if (!moved) return 1; remove_path(MARK); every = -1; ok = exists("/src") != 2 || remove_path("/src"); every = 0; return copy_between(root, from, root, "/src", 0) && ok; }
+int snap_is_old(const char *name) { char p[200]; snprintf(p, sizeof p, "/system/snap/%s/src", name); return moved && !snap_here(p); }
+/* the old copy on FAT. 1: there is one, and it is not needed */
+static int src_old(int del) { int r; if (!moved) return 0; every = -1; r = exists("/src") == 2 && (!del || remove_path("/src")); every = 0; return r; }
 static void gb_(char *o, u64 n) { if (n < 1000000000) sprintf(o, "%d MB", (int)((n + 999999) / 1000000)); else if (n >= 10000000000ULL) sprintf(o, "%d GB", (int)(n / 1000000000)); else sprintf(o, "%d.%d GB", (int)(n / 1000000000), (int)(n / 100000000 % 10)); }
 static int fail(Disk_ *d, const char *t) { done_(d); (*nobreak)--; printf(T_BAD "%s" T_TEXT " Your files are where they were, and nothing uses the new partition.\n", t); return 1; }
 static int setup(void) {
@@ -94,8 +130,8 @@ static int c_stdfs(int c, char **v) {
     if (!strcmp(a, "on")) { if (home_root) printf("It is open.\n"); else if (home_open(li->Device) == 1) printf(T_OK "/home is open." T_TEXT "\n"); else { printf("%s\n", why_[0] ? why_ : "This disk has no STDfs."); return 1; } return 0; }
     if (!home_root) { if (why_[0]) printf(T_BAD "/home could not be opened: %s." T_TEXT "\nWhat you see in /home is only the old folder. Nothing on the partition was changed. " T_HI "stdfs on" T_TEXT " tries again.\n", why_); else if (sys.safemode) printf("In safe mode /home is not opened. " T_HI "stdfs on" T_TEXT " does it.\n"); else printf("/home is an ordinary folder on FAT32. " T_HI "stdfs setup" T_TEXT " gives it a partition of its own with STDfs, in the unused part of this disk.\nUntil you say yes there, nothing is changed.\n"); return 0; }
     if (!strcmp(a, "check")) { u64 t = ticks_ms(); int k; printf("Reading everything on it ...\n"); redraw(); k = stdfs_check(home_root, 1, o, s, sizeof s); gb_(x, o[2]); printf(k ? T_BAD "%d things are not in order; the first: %s" T_TEXT "\n" : T_OK "Everything is in order." T_TEXT "\n", k, s); printf("%d files and %d folders, %s, in %d s\n", (int)o[0], (int)o[1], x, (int)((ticks_ms() - t) / 1000)); return k != 0; }
-    if (!strcmp(a, "tidy")) { char *t; if (exists(OLD) != 2) { printf("There is no old copy.\n"); return 0; } t = read_line("Delete the old copy of /home, as it was before STDfs? (y/n) "); if (*t != 'y' && *t != 'Y') return 1; { EFI_FILE *k = home_for; home_for = 0; remove_path("/system/trash"); home_for = k; } printf(remove_path(OLD) ? "Deleted.\n" : "Not everything could be deleted.\n"); fs_stat(); return 0; }
+    if (!strcmp(a, "tidy")) { char *t; if (src_old(0)) { t = read_line("Delete the old copy of /src on FAT? Snapshots from before 2.26 need it; rollback makes it again for them. (y/n) "); if (*t == 'y' || *t == 'Y') printf(src_old(1) ? "Deleted.\n" : T_BAD "It could not be deleted." T_TEXT "\n"); } if (exists(OLD) != 2) { printf("There is no old copy of /home.\n"); return 0; } t = read_line("Delete the old copy of /home, as it was before STDfs? (y/n) "); if (*t != 'y' && *t != 'Y') return 1; { EFI_FILE *k = home_for; home_for = 0; remove_path("/system/trash"); home_for = k; } printf(remove_path(OLD) ? "Deleted.\n" : "Not everything could be deleted.\n"); fs_stat(); return 0; }
     if (*a) { printf("usage: stdfs [setup | check | speed | tidy | on]\n"); return 1; } w = stdfs_facts(home_root, o); gb_(x, o[0]); gb_(y, o[1]); printf(T_SUB "/home     " T_TEXT "STDfs, %s, %s free%s\n" T_SUB "state     " T_TEXT "%d, %d since the start; index %d high, %d parts of it in memory\n" T_SUB "damage    " T_TEXT "%s\n", x, y, o[7] ? ", read-only" : "", (int)o[2], (int)o[3], (int)o[5], (int)o[6], *w ? w : o[4] ? "some was found, see log" : "none seen");
-    if (exists(OLD) == 2) printf("The old copy is still in " OLD ": " T_HI "stdfs tidy" T_TEXT " deletes it.\n"); printf(T_SUB "stdfs check reads and checks everything, stdfs speed measures it" T_TEXT "\n"); return 0;
+    if (moved) printf("The source (/src, and that of new snapshots) is there too.\n"); if (exists(OLD) == 2 || src_old(0)) printf("An old copy of %s is still on FAT: " T_HI "stdfs tidy" T_TEXT " deletes it, after asking.\n", exists(OLD) != 2 ? "/src" : src_old(0) ? "/home and /src" : "/home"); printf(T_SUB "stdfs check reads and checks everything, stdfs speed measures it" T_TEXT "\n"); return 0;
 }
 void home_cmds(void) { add_command("stdfs", "the file system of /home: stdfs [setup | check | speed | tidy]", c_stdfs); { void swap_cmds(void); swap_cmds(); } }

@@ -876,6 +876,7 @@ static void cells(u32 *d, int w, const Cell *a, int x, int n, int y, int y0) {
         for (r = 0; r < fh; r++) { int py_ = (y - cvr.y) * fh + r, px_ = (x + i - cvr.x) * fw, k = (j - i) * fw; u32 *s = cv_on && px_ >= 0 ? cv_pic ? pic_row(py_) : page_row(py_) : 0, *q = d + r * w + i * fw; if (s) { int m = (cv_pic ? pic_wide() : page_wide()) - px_, c = themes[cur].c[C_BACK]; if (m > k) m = k; if (m < 0) m = 0; copy8(q, s + px_, m >> 1); if (m & 1) q[m - 1] = s[px_ + m - 1]; for (; m < k; m++) q[m] = c; if (!cv_pic) page_over(q, px_, py_, k); } else { int c = themes[cur].c[C_BACK]; while (k--) *q++ = c; } }
     }
 }
+static void fl_over(u32 *d, int x0, int y0, int w, int h);
 static int pane_row(int y) { return pane && y >= sa.r.y && y < sa.r.y + sa.r.h; }
 /* Should the scrolling part be shown moved? From the first pixel until a moment after the last. */
 static void pane_check(void) {
@@ -903,7 +904,7 @@ static void pane_show(void) {
             if (back) { const u32 *p = wall_px + (size_t)((sa.r.y + y) * fh + j + (back > 1 ? wall_h : 0)) * wall_w + sa.r.x * fw; if (dk) { for (x = 0; x < w; x++) wline[x] = (p[x] >> 1 & 0x7f7f7f) + (p[x] >> 2 & 0x3f3f3f); p = wline; } over_row(d, q, p, w); }
         }
         for (x = 0; x < rw; x++) if (*(u32 *)(a + x) != *(u32 *)(b + x)) { if (back && a[x].bg == C_BACK) glyph_wall(line + x * fw, w, a + x, sa.r.x + x, sa.r.y + y, (sa.r.y + y) * fh, back > 1 ? 2 : 1); else glyph(line + x * fw, w, a + x, (sa.r.y + y) * fh); }                       /* drawn on top: it stays */
-        arrow_over(line, sa.r.x * fw, (sa.r.y + y) * fh, w, fh, themes[cur].c);
+        fl_over(line, sa.r.x * fw, (sa.r.y + y) * fh, w, fh); arrow_over(line, sa.r.x * fw, (sa.r.y + y) * fh, w, fh, themes[cur].c);
         blt(line, 2, ox + sa.r.x * fw, oy + (sa.r.y + y) * fh, w, fh);
     }
     us = (u32)((rdtsc_() - t0) * 1000 / tsc_ms()); fr_n++; fr_us += us; if (us > fr_max) fr_max = us; if (fr_n > 2000) fr_n /= 2, fr_us /= 2;
@@ -966,12 +967,49 @@ int monitor_at(int i, char *name, int *w, int *h, int *what, int *x, int *y, int
     arrange(); *x = d->X; *y = d->Y; s = slot_of(k); size_of(d, native_of(d), w, h); if (d->g->Mode->Info && (k == lead || s >= 0 || side_on)) size_now(k, w, h); *tab = s >= 0 ? side_tab(s) : k == lead ? sys.tab : DESK2; *what = (!i) | (ndisp < 2 || k == (side_on ? side_main : lead_for(monitor_show)) ? 2 : 0) | (k == lead ? 4 : 0) | (k == lead || s >= 0 || d->w ? 8 : 0); return 1;
 }
 #endif
+#ifndef BOOTMGR
+/* ---- a window that floats above everything while it is moved (tiles.c): a picture of it, smaller, with a bright edge and a shadow ----
+ * src: the window as it is, in pixels; img: as large as it is shown just now. on: 1 at x, y; 2 it hangs on the pointer, which holds it at gx, gy (1/1024 of its size). Only on the screen with the keys */
+enum { SHX = 10, SHY = 14, EDGE = 2 };
+static struct { int on, x, y, w, h, sw, sh, gx, gy, stale, X, Y, W, H; u64 cap, icap; u32 *src, *img; } fl; static int *fl_x;
+static void fl_band(void *a, int b) {                                         /* each pixel is the mean of four; on all cores */
+    int y, x, k, w = fl.W, h = fl.H, n = 16; u32 edge = themes[cur].c[C_HI]; (void)a;
+    for (y = h * b / n; y < h * (b + 1) / n; y++) { u32 *d = fl.img + (size_t)y * w; const u32 *p = fl.src + (size_t)((i64)y * fl.sh / h) * fl.sw, *q = fl.src + (size_t)((i64)(2 * y + 1) * fl.sh / (2 * h)) * fl.sw; const int *t = fl_x;
+        if (y < EDGE || y >= h - EDGE) { for (x = 0; x < w; x++) d[x] = edge; continue; }
+        for (x = 0; x < w; x++, t += 2) d[x] = (p[t[0]] >> 2 & 0x3f3f3f) + (p[t[1]] >> 2 & 0x3f3f3f) + (q[t[0]] >> 2 & 0x3f3f3f) + (q[t[1]] >> 2 & 0x3f3f3f); for (k = 0; k < EDGE; k++) d[k] = d[w - 1 - k] = edge; }
+}
+static void fl_dirty(void) { int x, y, x0 = fl.X / sys.fw, y0 = fl.Y / sys.fh, x1 = (fl.X + fl.W + SHX) / sys.fw, y1 = (fl.Y + fl.H + SHY) / sys.fh; if (!fl.W) return; if (fl.X < 0) x0 = 0; if (fl.Y < 0) y0 = 0; for (y = y0; y <= y1 && y < sys.rows; y++) for (x = x0; x <= x1 && x < sys.cols; x++) *(u32 *)(shown + y * sys.cols + x) = 0xffffffff; }
+/* the cells of r, as they look now */
+int float_take(Rect r) {
+    int y, w = r.w * sys.fw, h = r.h * sys.fh; u64 n = (u64)w * h; if (r.x < 0 || r.y < 0 || r.w < 1 || r.h < 1 || r.x + r.w > sys.cols || r.y + r.h > sys.rows) return 0;
+    if (n > fl.cap) { free(fl.src); fl.cap = (fl.src = malloc(n * 4)) ? n : 0; if (!fl.src) { fl.on = 0; return 0; } } for (y = 0; y < r.h; y++) cells(fl.src + (size_t)y * sys.fh * w, w, scr + (r.y + y) * sys.cols + r.x, r.x, r.w, r.y + y, (r.y + y) * sys.fh); fl.sw = w; fl.sh = h; fl.stale = 1; return 1;
+}
+void float_to(int on, int x, int y, int w, int h) { if (on && (!fl.src || w < 8 || h < 8)) on = 0; fl.on = on; if (on == 2) fl.gx = x, fl.gy = y; else fl.x = x, fl.y = y; fl.w = w; fl.h = h; }
+static void fl_place(void) {
+    int x = fl.x, y = fl.y, w = fl.on ? fl.w : 0, h = fl.on ? fl.h : 0, px, py, i; if (in_other) return; if (!fl.on && !fl.W) return;
+    if (fl.on == 2) { if (pointer_pixel(&px, &py)) x = px - (int)((i64)fl.gx * w / 1024), y = py - (int)((i64)fl.gy * h / 1024); else x = fl.X, y = fl.Y; } if (w == fl.W && h == fl.H && x == fl.X && y == fl.Y && !fl.stale) return;
+    fl_dirty(); if (!w) { fl.W = fl.H = 0; return; }
+    if (w != fl.W || h != fl.H || fl.stale) { u64 n = (u64)w * h; int *t = realloc(fl_x, w * 2 * sizeof *t); if (t) fl_x = t; if (n > fl.icap) { free(fl.img); fl.icap = (fl.img = malloc(n * 4)) ? n : 0; } if (!t || !fl.img) { fl.on = fl.W = fl.H = 0; return; } for (i = 0; i < w; i++) fl_x[2 * i] = (int)((i64)i * fl.sw / w), fl_x[2 * i + 1] = (int)((i64)(2 * i + 1) * fl.sw / (2 * w)); fl.W = w; fl.H = h; parallel((void *)fl_band, 0, 16); fl.stale = 0; }
+    fl.X = x; fl.Y = y; fl_dirty();
+}
+/* what of it falls on this piece of the screen */
+static void fl_over(u32 *d, int x0, int y0, int w, int h) {
+    int j, a, b, i; if (!fl.W || in_other || x0 >= fl.X + fl.W + SHX || x0 + w <= fl.X || y0 >= fl.Y + fl.H + SHY || y0 + h <= fl.Y) return;
+    for (j = 0; j < h; j++, d += w) { int y = y0 + j - fl.Y; if (y >= SHY && y < fl.H + SHY) { a = fl.X + SHX - x0; b = a + fl.W; if (y < fl.H) a = fl.X + fl.W - x0; if (a < 0) a = 0; if (b > w) b = w; for (i = a; i < b; i++) d[i] = d[i] >> 1 & 0x7f7f7f; }
+        if (y < 0 || y >= fl.H) continue; a = fl.X - x0; b = a + fl.W; if (a < 0) a = 0; if (b > w) b = w; if (b <= a) continue; { const u32 *s = fl.img + (size_t)y * fl.W + (x0 + a - fl.X); copy8(d + a, s, (b - a) >> 1); if ((b - a) & 1) d[b - 1] = s[b - a - 1]; } }
+}
+/* the cells s to e of row y, without those that are hidden under it anyway */
+static void cells_seen(u32 *d, int w, const Cell *a, int s, int e, int y) {
+    int c0 = e, c1 = e, fw = sys.fw, fh = sys.fh; if (fl.W && !in_other && y * fh >= fl.Y && (y + 1) * fh <= fl.Y + fl.H) { c0 = fl.X <= 0 ? 0 : (fl.X + fw - 1) / fw; c1 = (fl.X + fl.W) / fw; if (c0 < s) c0 = s; if (c1 > e) c1 = e; if (c1 <= c0) c0 = c1 = e; }
+    if (c0 > s) cells(d, w, a + s, s, c0 - s, y, y * fh); if (e > c1) cells(d + (c1 - s) * fw, w, a + c1, c1, e - c1, y, y * fh);
+}
+#endif
 static void flush_one(void) {
     int y, x, cols = sys.cols, fw = sys.fw, fh = sys.fh;
     u32 *pal = themes[cur].c;
 #ifndef BOOTMGR
     { int is = walled(); if (is != wall_was) wall_was = is, memset(shown, 0xff, (size_t)cols * sys.rows * sizeof *shown); }      /* the same letters look different now. Kept for each screen: one for all meant that everything was drawn anew each time as long as only one of two had its picture */
-    arrow_place(); pane_check();
+    fl_place(); arrow_place(); pane_check();
 #endif
     for (y = 0; y < sys.rows; y++) {
 #ifndef BOOTMGR
@@ -988,7 +1026,7 @@ static void flush_one(void) {
             for (s = x, e = i = x + 1; i < lim && i - e < 4; i++) if (*(u32 *)(a + i) != *(u32 *)(b + i)) e = i + 1;
             w = (e - s) * fw;
 #ifndef BOOTMGR
-            memcpy(b + s, a + s, (e - s) * sizeof *a); cells(line, w, a + s, s, e - s, y, y * fh);
+            memcpy(b + s, a + s, (e - s) * sizeof *a); cells_seen(line, w, a, s, e, y); fl_over(line, s * fw, y * fh, w, fh);
 #else
             for (i = s; i < e; i++) { b[i] = a[i]; glyph(line + (i - s) * fw, w, a + i, y * fh); }
 #endif
