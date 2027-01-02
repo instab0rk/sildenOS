@@ -27,8 +27,8 @@ static void find(void) {
 }
 /* where a part hangs, by its path: the first USB node after the controller has the port */
 void usbport_place(Part *p) {
-    EFI_GUID g = G_DP; EFI_DP *d = proto(p->h, g), *e, *last = 0; int i, n; u8 *q; u64 x = 14695981039346656037ULL; if (nct < 0) find(); p->ctl = p->port = -1; p->dev = (u64)p->h; if (!d) return;
-    for (i = 0; i < nct; i++) if ((n = below(d, proto(ct[i].h, g))) > 0) { e = (EFI_DP *)((u8 *)d + n); if (e->Type == 3 && e->SubType == 5) p->ctl = i, p->port = ((u8 *)e)[4]; break; }
+    EFI_GUID g = G_DP; EFI_DP *d = proto(p->h, g), *e, *last = 0; int i, n, k = 0; u8 *q; u64 x = 14695981039346656037ULL; if (nct < 0) find(); p->ctl = p->port = -1; p->route = 0; p->dev = (u64)p->h; if (!d) return;
+    for (i = 0; i < nct; i++) if ((n = below(d, proto(ct[i].h, g))) > 0) { e = (EFI_DP *)((u8 *)d + n); if (e->Type == 3 && e->SubType == 5) { p->ctl = i; p->port = ((u8 *)e)[4]; for (;;) { e = (EFI_DP *)((u8 *)e + e->Len); if (e->Type != 3 || e->SubType != 5 || e->Len < 6) break; n = ((u8 *)e)[4] + 1; if (k < 20) p->route |= (n > 15 ? 15 : n) << k; k += 4; } } break; }
     for (e = d; e->Type != 0x7f && e->Len >= 4; e = (EFI_DP *)((u8 *)e + e->Len)) if (e->Type == 3 && e->SubType == 5) last = e; if (!last) return; for (q = (u8 *)d; q < (u8 *)last + 5; q++) x = (x ^ *q) * 1099511628211ULL; p->dev = x | 1;      /* all but the number of the part */
 }
 EFI_HANDLE usbport_ctl(Part *p) { return p->ctl < 0 ? 0 : ct[p->ctl].h; }

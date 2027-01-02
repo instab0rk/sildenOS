@@ -4,8 +4,8 @@ typedef struct { u8 Len, Type, Num, Alt, nEp, Class, Sub, Proto, iName; } Iface;
 typedef EFI_STATUS (*Heard)(void *data, u64 len, void *ctx, u32 status);
 typedef struct { EFI_STATUS (*Control)(void *, Req *, int dir, u32 ms, void *data, u64 len, u32 *st); void *Bulk; EFI_STATUS (*Async)(void *, u8 ep, u8 on, u64 ms, u64 len, Heard fn, void *ctx); void *SyncInt, *Iso, *AsyncIso;
     EFI_STATUS (*GetDev)(void *, Desc *), (*GetCfg)(void *, u8 *), (*GetIf)(void *, Iface *), (*GetEp)(void *, u8 i, End *); EFI_STATUS (*GetStr)(void *, u16 lang, u8 id, u16 **s); void *GetLangs; EFI_STATUS (*Reset)(void *); } Io;
-/* state: 0 to be looked at, at the time next; 1 nobody's, or given up. dev: the same for all parts of one device. ctl and port: which controller (usbport.c) and which of its ports it hangs at, also behind a hub, or -1. born: when it was first seen */
-typedef struct { EFI_HANDLE h; Io *u; u64 born, next, dev; int vid, pid, state, tries, stumbles, ctl, port, known; u8 num, cls, sub, proto; const char *why; } Part;
+/* state: 0 to be looked at, at the time next; 1 nobody's, or given up. dev: the same for all parts of one device. ctl and port: which controller (usbport.c) and which of its ports it hangs at, also behind a hub, or -1. route: the ports of the hubs on the way, four bits each, the one at the PC first. born: when it was first seen */
+typedef struct { EFI_HANDLE h; Io *u; u64 born, next, dev; int vid, pid, state, tries, stumbles, ctl, port, route, known; u8 num, cls, sub, proto; const char *why; } Part;
 enum { PARTS = 64 }; extern Part part[PARTS]; extern int nparts;
 int usb_ctl(Io *u, int type, int req, int val, int idx, void *d, int len);
 enum { ON_USB = 24, ON_AIR = 4 };                                        /* how many keyboards and mice there can be: the last ones are on Bluetooth */

@@ -24,7 +24,7 @@ static int usbmic_ways(const u8 *b, int n, Way *best) {
 }
 /* what comes, as one channel of 16 bits. Several are added up, halved for two: a voice stands in one of them, or in both */
 static int usbmic_mono(const Way *w, const u8 *p, int n, i16 *o, int most) { int f = w->ch * w->bytes, i, c, k = n / f; if (k > most) k = most; for (i = 0; i < k; i++) { int x = 0; for (c = 0; c < w->ch; c++) { const u8 *q = p + i * f + c * w->bytes + w->bytes - 2; x += (i16)(q[0] | q[1] << 8); } o[i] = (i16)(x / w->ch); } return k; }
-const char *xhci_iso(EFI_HANDLE h, int port, int addr, int max, int every, void (*fn)(const u8 *, int n)); void xhci_iso_off(int gone); u32 xhci_iso_got(void); EFI_HANDLE usbport_ctl(Part *p); extern int usb_born;
+const char *xhci_iso(EFI_HANDLE h, int port, int route, int addr, int max, int every, void (*fn)(const u8 *, int n)); void xhci_iso_off(int gone); u32 xhci_iso_got(void); EFI_HANDLE usbport_ctl(Part *p); extern int usb_born;
 enum { MICS = 4, HELD = 32768 }; static struct { u64 dev; EFI_HANDLE h; char id[20], name[44], no[60]; Way w; } mic_[MICS]; static int nmic, seen = -1, on_ = -1; static i16 *held; static volatile u32 put_, take_; static volatile int gone_; static i32 pos, last; static u64 since; static int said;
 /* every device with a part for streams of sound. Asked once, when something was plugged in or out */
 static void find(void) {
@@ -44,7 +44,7 @@ int usbmic_open(const char *id, char *say) {
     int k, r; Way *w; Part *p; const char *why; u8 f[3], z = 0; find(); for (k = 0; k < nmic && strcmp(mic_[k].id, id); k++); if (k == nmic || !(p = at(k))) { strcpy(say, "it is not plugged in any more"); return 0; } w = &mic_[k].w; if (!held && !(held = calloc(HELD, 2))) { strcpy(say, "there is not enough memory"); return 0; }
     if (!usb_ctl(p->u, 1, 11, w->alt, w->ifn, 0, 0)) { strcpy(say, "the microphone on USB does not take its setting"); return 0; } f[0] = (u8)w->rate; f[1] = (u8)(w->rate >> 8); f[2] = (u8)(w->rate >> 16); if (w->turn && !usb_ctl(p->u, 0x22, 1, 0x100, w->ep, f, 3)) klog("usb: microphone: it does not say yes to %d times a second\n", w->rate);
     if (w->turn) { memset(f, 0, 3); if (usb_ctl(p->u, 0xA2, 0x81, 0x100, w->ep, f, 3) && (r = f[0] | f[1] << 8 | f[2] << 16) && r != w->rate) klog("usb: microphone: it says %d times a second\n", r); } if (w->fu && w->ac >= 0) usb_ctl(p->u, 0x21, 1, 0x100, w->fu << 8 | w->ac, &z, 1);      /* not muted */
-    put_ = take_ = 0; pos = 48000; last = 0; gone_ = said = 0; since = ticks_ms(); on_ = k; if ((why = xhci_iso(usbport_ctl(p), p->port, w->ep, w->max & 0x7ff, w->every, came))) { on_ = -1; usb_ctl(p->u, 1, 11, 0, w->ifn, 0, 0); snprintf(say, 110, "the microphone on USB does not work: %s", why); return 0; } return 1;
+    put_ = take_ = 0; pos = 48000; last = 0; gone_ = said = 0; since = ticks_ms(); on_ = k; if ((why = xhci_iso(usbport_ctl(p), p->port, p->route, w->ep, w->max & 0x7ff, w->every, came))) { on_ = -1; usb_ctl(p->u, 1, 11, 0, w->ifn, 0, 0); snprintf(say, 110, "the microphone on USB does not work: %s", why); return 0; } return 1;
 }
 void usbmic_close(void) { Part *p; Way *w; if (on_ < 0) return; w = &mic_[on_].w; p = at(on_); xhci_iso_off(!p); if (p) usb_ctl(p->u, 1, 11, 0, w->ifn, 0, 0); on_ = -1; }
 /* is it still there? */

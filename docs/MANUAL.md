@@ -1372,7 +1372,7 @@ asks for each page whether it may listen.
 | `record /home/test.wav 5` | records five seconds and says how loud it was; `play /home/test.wav` plays them. Escape ends it earlier |
 
 Each has a switch in the window DEVICES: one that is off is never opened. It works with microphones on the sound chip: a socket, or one in the PC that hangs on that chip. It also works with
-microphones on USB, and boxes with a socket for one, that speak version 1 of the standard for sound on USB (`src/kernel/usbmic.c`): plugged into the PC itself, not into a hub, and `auto` takes them first. It does not yet work with those that only speak version 2, with the ones in many newer AMD
+microphones on USB, and boxes with a socket for one, that speak version 1 of the standard for sound on USB (`src/kernel/usbmic.c`), also behind a hub, and `auto` takes them first. It does not yet work with those that only speak version 2, with the ones in many newer AMD
 laptops, which have a way of their own, and with a microphone on another sound chip than the one that plays. Programs read `/dev/mic` through PulseAudio (`src/kernel/lx.c`), Steam does not hear anything yet. `log mic` says what happened. The files are
 `src/kernel/mic.c` and `rec_open` in `src/kernel/audio.c`; tests: `tests/host/usbmic_test.sh` and `tests/host/ears_test.sh` for USB, `tests/vm/mic.py`, which gives the emulator's sound chip a tone to hear, and `tests/vm/micpulse.py`, in which a program for Linux records it.
 
