@@ -361,6 +361,7 @@ Always on, and everything is closed except this short list (`src/kernel/firewall
 | in | answers on connections we opened | |
 | in | TCP 4747 from your own network, only while `testlink` is on | another PC that tests this one |
 | out | UDP from port 1024 on to servers in the internet, only for Discord; answers only from who was written to in the last minute | calls in Discord |
+| out | TCP 2053, 2083, 2087, 2096 and 8443 to servers in the internet, only for Discord; answers only from who it has connected to | the server of a call, encrypted |
 | out | Wren programs only (`Net`): devices on your own network, any port; name and time servers | NETWORK_TOOL |
 
 Nobody can open a connection to sildenOS, except while `testlink` is on: attempts get no answer at all. IPv6 is not supported and is ignored. Packets
@@ -1124,7 +1125,7 @@ They see `/home`, not `/src`. `python` is still the small MicroPython with silde
 **A desktop PC** with two monitors shows them beside each other from the first start, the larger one as the main screen. Whether both light up is up to the graphics card's firmware.
 
 Beside each other: the pointer goes over the edge where the other screen stands, and the keys go where the pointer goes. **Start+Tab** jumps there, **Start+O** changes
-the two over. A workspace is on one screen at a time; when you ask for one that the other screen shows, the keys go there.
+the two over. Each screen has nine workspaces of its own, and the numbers in its top bar are its own. Start+Shift+arrows take a window over to the other screen. When a screen goes off, its windows come to the one that stays, and go back when it is there again.
 
 **Start+M** takes the next one: beside each other, only the monitor, only the laptop, the same on both. Apart from `monitor auto` on AMD, sildenOS has no graphics driver of its own: it draws where the PC's
 firmware has lit a screen. So on other PCs a monitor at USB-C or HDMI should be plugged in when the PC starts, and when it is pulled out while it is the only one in use: Start+M. Tests: `tests/host/dcn_test.c` and `tests/host/mst_test.c` (a graphics chip and a dock on paper), `tests/host/hub_test.c` (the sensor hub), `tests/vm/monitor.py`, `tests/vm/screens.py`,
@@ -1175,7 +1176,7 @@ programs may say either name.
 ## Desktop
 
 Everything is a window: the terminals, files, the editor, Firefox, programs. The windows of a workspace fill the screen as tiles, beside and below each other; a new one comes last and the others make room.
-The one with the bright frame has the keys. There are nine workspaces, and the top bar has the numbers of those in use.
+The one with the bright frame has the keys. There are nine workspaces, on each screen when there are several, and the top bar has the numbers of those in use.
 
 | | |
 |---|---|
@@ -1183,6 +1184,7 @@ The one with the bright frame has the keys. There are nine workspaces, and the t
 | Start+Space | the search window: programs, places, settings, commands, sums, files and folders, or the web |
 | Start+Enter | one more terminal, from wherever you are, in the folder of the last one (up to nine). Start+D goes back to one that is open |
 | Start+B | Firefox (or sildenWEB) |
+| Start+E | FILES: your files and folders |
 | Start+Q | closes the window: ends the program, puts Firefox away. The last terminal stays |
 | Start+D | to the terminals, from everywhere |
 | Start+arrows, or a click | another window gets the keys; at the edge the one on the screen that stands there. The wheel turns the one under the pointer, whoever has them |
@@ -1194,7 +1196,7 @@ The one with the bright frame has the keys. There are nine workspaces, and the t
 | Start+V | the window floats above the others, and back among them. Start and the left mouse button, or Start+Shift+arrows, move it; Start and the right button change its size |
 | Start+1 to 9 | that workspace |
 | Start+Shift+1 to 9 | sends the window to that workspace; you stay where you are |
-| Start+Ctrl+Alt+arrows, or Ctrl+PgUp and Ctrl+PgDn | the next workspace or the one before, as three fingers to the side do: all that are in use, and an empty one. To one that another screen shows, the keys go over to that screen |
+| Start+Ctrl+Alt+arrows, or Ctrl+PgUp and Ctrl+PgDn | the next workspace or the one before, as three fingers to the side do: all that are in use, and an empty one. The other screens stay as they are |
 
 A tile is at least 30 characters wide and 6 lines high. When there is no room for one more, it opens on another workspace, and the top bar says which. A program that is open already is
 not opened twice: the keys go to it, wherever it is. `windows` lists what is on every workspace. The widths and heights hold until the number of windows changes, and come back after sleep like

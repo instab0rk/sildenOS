@@ -1,5 +1,11 @@
 # What is new
 
+## 2.30
+- **Voice channels in Discord connect.** Discord asks its voice server at a port of its own (2087 and four like it), which the firewall refused. Discord alone may use them now, and only to servers in the internet.
+- **Each screen has nine workspaces of its own.** Start+1 to 9 and Start+Ctrl+Alt+arrows change the screen with the keys; the other ones stay as they are. When a screen goes off its windows come to the one that stays, and they go back when it is there again.
+- **The names of microphones and outputs** really appear in Discord and other programs: in 2.29 the sound server could not read them.
+- **Start+E** opens FILES.
+
 ## 2.29
 - **All keys work in games.** sildenOS describes its keyboards (US, Norwegian, Apple's) to programs, and left out the names of the levels. The X server that games use then took every letter and number for a key without a meaning: only Space, Esc and the like did something.
 - Games as windows go on drawing as large as before, and their picture is made smaller. The pointer does not leave the picture of a game that hides it.
