@@ -1,7 +1,7 @@
 /* Sockets for the programs of lx.c.
  *   Unix sockets lead from one program to another, with files as luggage (SCM_RIGHTS), or to the windows: who connects to /run/user/1000/wayland-0 talks with wl.c.
  *   Internet sockets lead to net.c, which belongs to the main core: between it and the helpers are rings, and lxnet_pump() there moves what is in them. The firewall is asked like for
- *   any other program. TCP to the outside, and questions to the name server; UDP to everybody else only for Discord, whose calls need it (fw_talk in firewall.c). Nobody can connect to a program from outside. What one program offers at 127.0.0.1 another of ours can reach
+ *   any other program. TCP to the outside, and questions to the name server; UDP to everybody else only for Discord, whose calls need it, and for Steam and its games, which reach the other players that way, through Valve's relays or directly (fw_talk in firewall.c). Nobody can connect to a program from outside. What one program offers at 127.0.0.1 another of ours can reach
  *   (Discord waits there for the browser): that never becomes a packet, and is a Unix socket with another kind of address.
  * unix(7), tcp(7), socket(2) and their neighbours of the Linux manual say how all this behaves. */
 #include "lx.h"
@@ -82,7 +82,7 @@ static void nl_news(void) { static u32 ip; static int up = -1; Sock *s; u32 now 
 /* what is in vv, with files */
 static i64 send_(File *f, int fl, File **with, int nf, u32 ip, int port) {
     Sock *s = SK(f); i64 r; u64 n = vv.all; Msg *m;
-    if (!un(f)) { Net_ *t = s->net; if (s->type == 2) { if (!ip) ip = s->ip, port = s->port; if (!ip) return -EDESTADDRREQ; return port == 53 || (job[cur->job].desk == 1 && port >= 1024 && (ip ^ net.ip) & net.mask) ? udp_put(s, ip, port) : -ENETUNREACH; }
+    if (!un(f)) { Net_ *t = s->net; if (s->type == 2) { if (!ip) ip = s->ip, port = s->port; if (!ip) return -EDESTADDRREQ; return port == 53 || ((job[cur->job].desk == 1 || job[cur->job].desk == 2) && port >= 1024 && (ip ^ net.ip) & net.mask) ? udp_put(s, ip, port) : -ENETUNREACH; }
         if (!t) return broken_(fl); if (t->st == N_ERR) { r = t->err ? -t->err : -EPIPE; t->err = 0; return r == -EPIPE ? broken_(fl) : r; } if (t->st == N_GONE || t->shut) return broken_(fl); if (t->st < N_ON) return later(f, fl); if (!n) return 0;
         { u64 room = NTX - (t->tw - t->tr), done = 0; static u8 b[16384]; if (!room) return later(f, fl); if (n > room) n = room; while (done < n) { u64 k = n - done > sizeof b ? sizeof b : n - done; if (!vec_move(done, b, k, 0)) return done ? (i64)done : -EFAULT; ring_in(t->tx, NTX, &t->tw, t->tr, b, (u32)k); done += k; } lx_work++; return (i64)done; } }
     if (s->dom == 16) return nl_ask(s); if (!s->out) return -ENOTCONN; if (!s->out->readers) return broken_(fl); if (s->type == 1) { if (!n) return 0; if (full(s->out, n > 4096 ? 4096 : (int)n)) return later(f, fl); if (n > CAP) n = CAP; } else { if (n > CAP) return -EMSGSIZE; if (full(s->out, (int)n)) return later(f, fl); }

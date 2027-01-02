@@ -2,7 +2,7 @@
  *   out  web (tcp 80 and 443), ping, name lookups to the network's own name server, and asking for an address (DHCP)
  *   in   answers to what we asked for ourselves, and ping. Nobody can open a connection to this machine.
  *   Before a call Discord asks its voice server over TCP, encrypted, at one of the other ports for that (2053, 2083, 2087, 2096, 8443): fw_call() lets that one server through, for Discord only.
- *   A call in Discord goes over UDP, to whatever server and port Discord's servers name: fw_talk() lets those through that Discord itself has written to, in the last minute, and nobody else.
+ *   A call in Discord goes over UDP, to whatever server and port Discord's servers name, and so do games in Steam to Valve's relays and the other players: fw_talk() lets those through that the program itself has written to, in the last minute, and nobody else.
  * A Wren program may also ask devices on the own network, at any port (fw_probe, fw_home). Web pages may not.
  * net.c shows it every packet: fw_out() before one is sent, fw_in() before one is read. The list of open ports is kept in
  * /system/firewall.cfg; without that file the list below counts. Tested by tests/host/firewall_test.c and tests/vm/firewall.py. */
@@ -35,12 +35,13 @@ static int P16(const u8 *p) { return p[0] << 8 | p[1]; }
 static struct { u32 ip; u16 port, ours; u64 until; } home[32]; static int nhome;       /* connections of programs to devices at home; until 0: still open */
 static int is_home(u32 ip, int port, int ours) { int i; for (i = 0; i < 32; i++) if (home[i].ip == ip && ip && home[i].port == port && home[i].ours == ours && (!home[i].until || ticks_ms() < home[i].until)) return 1; return 0; }
 
-/* what Discord talks with (lxsock.c), each with the port that it did it from. Never devices on the own network, nor the ports below 1024 */
-static struct { u32 ip; u16 port, ours; u64 until; } talk[64];
-static int is_talk(u32 ip, int port, int ours) { int i; for (i = 0; i < 64; i++) if (talk[i].until > ticks_ms() && talk[i].ip == ip && talk[i].port == port && talk[i].ours == ours) return 1; return 0; }
+/* what Discord and the games in Steam talk with (lxsock.c), each with the port that it did it from. Steam asks a good hundred relays at once which one is near. Never devices on the own network, nor the ports below 1024 */
+enum { NTALK = 512 };
+static struct { u32 ip; u16 port, ours; u64 until; } talk[NTALK];
+static int is_talk(u32 ip, int port, int ours) { int i; for (i = 0; i < NTALK; i++) if (talk[i].ip == ip && talk[i].until > ticks_ms() && talk[i].port == port && talk[i].ours == ours) return 1; return 0; }
 int fw_talk(u32 ip, int port, int ours) {
     int i, k = 0, a = ip & 255, b = ip >> 8 & 255; if (off || is_open(UDP, ip, port)) return 1; if (net.state != 2 || !(((ip ^ net.ip) & net.mask)) || net_lan(ip) || port < 1024 || !a || a == 127 || a >= 224 || a == 10 || (a == 192 && b == 168) || (a == 172 && b >> 4 == 1) || (a == 169 && b == 254)) return shut(0, UDP, ip, port, "the port is closed");
-    for (i = 0; i < 64; i++) { if (talk[i].ip == ip && talk[i].port == port && talk[i].ours == ours) { k = i; break; } if (talk[i].until < talk[k].until) k = i; } talk[k].ip = ip; talk[k].port = port; talk[k].ours = ours; talk[k].until = ticks_ms() + 60000; return 1;
+    for (i = 0; i < NTALK; i++) { if (talk[i].ip == ip && talk[i].port == port && talk[i].ours == ours) { k = i; break; } if (talk[i].until < talk[k].until) k = i; } talk[k].ip = ip; talk[k].port = port; talk[k].ours = ours; talk[k].until = ticks_ms() + 60000; return 1;
 }
 static int outside(u32 ip) { int a = ip & 255, b = ip >> 8 & 255; return net.state == 2 && ((ip ^ net.ip) & net.mask) && !net_lan(ip) && a && a != 127 && a < 224 && a != 10 && !(a == 192 && b == 168) && !(a == 172 && b >> 4 == 1) && !(a == 169 && b == 254); }
 /* the voice servers that Discord has connected to. Open for two minutes after the last packet to them. lxsock.c asks for Discord's own connections only, and refuses those of other programs by fw_ask() as before */
