@@ -9,6 +9,7 @@ int pass_wanted(int steam), pass_vendor(int v), pass_ready(u64 mb, char *why, in
 int pass_dma(u64 guest, u64 host); u64 pass_vector(int v); u32 pass_refused(void);
 void pass_port(int p, int write, int size, u32 *x); int pass_at(u64 a, u64 *host, int *large); void pass_mmio(u64 a, int write, int size, u64 *v);
 /* for a driver inside sildenOS (nv.c); pass_quiet() cuts it off, from any core */
+void pass_sum(const void *p, u64 n, char *o);                    /* the first 8 bytes of SHA-256, as text */
 int pass_own(char *why, int n), pass_own_check(void), pass_own_dma(u64 at, u64 n, int on), pass_own_shy(void), pass_own_cfg(int write, int bdf, int o, int n, u32 *v); void pass_own_card(int *bdf, u32 *id, u32 *sub, u64 *at, u64 *size), pass_own_end(int good);
 u32 pass_chip(void); int gpu_dirty(void);                                             /* gpu.c: a real card, and its driver has not let go of it */
 int gpu_may(void), gpu_limit(void), gpu_busy(void), gpu_on(void); void gpu_used(int on), gpu_lost(const char *why);

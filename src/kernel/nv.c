@@ -32,11 +32,15 @@ void nap_(volatile void *line, u64 ticks), cpuid_(u32 l, u32 *r); static u8 bed_
 static void naps_look(void) { u32 c[4]; naps = 0; long_naps = 0; cpuid_(1, c); if (c[2] >> 31) return; cpuid_(0x80000000u, c); if (c[0] < 0x80000001u) return; cpuid_(0x80000001u, c); naps = c[2] >> 29 & 1; }      /* not in a virtual PC: there it costs more than it saves */
 static void rest_(u64 us) {
     u64 k = tsc_ms(), t = rdtsc_(), e = t + us * k / 1000, n, a; if (!naps || us < 30) { udelay(us); return; }
+    smp_asleep(1);                                                               /* the time asleep does not count as work */
     while (naps && (t = rdtsc_()) + k / 50 < e) { n = e - t; if (n > k) n = k; nap_(BED, n); a = rdtsc_(); if (a > t + n + k * 2 && ++long_naps > 20) naps = 0, klog("nvidia: the processor sleeps longer than it was told, so nobody sleeps any more\n"); }      /* at most 1 ms at once */
+    smp_asleep(0);
     while (rdtsc_() < e) pause_(); }
 
 /* ---- what the driver may ask for ---- */
-static void *a_mem(u64 n) { return malloc(n); } static void a_unmem(void *p) { free(p); } static void *a_pages(u64 n) { return page_alloc(n); }
+/* The order for the card's start (NVDM_PAYLOAD_COT, 0x35c bytes) has the sum, the key and the signature of the program it is to start. What was in it is noted when the driver gives it back */
+static void *cot[16]; static volatile int ncot; static void *a_mem(u64 n) { void *p = malloc(n); if (p && n >= 0x35c && n < 0x35c + 128) cot[ncot++ & 15] = p; return p; }
+static void a_unmem(void *p) { int i, o; if (p) for (i = 0; i < 16; i++) if (cot[i] == p) { cot[i] = 0; for (o = 0; o + 4 <= 128; o += 4) { u8 *b = (u8 *)p + o; if (*(u32 *)b != 0x035c0002) continue; char k[20], s[20], h[20]; pass_sum(b + 0x24, 48, h); pass_sum(b + 0x54, 97, k); pass_sum(b + 0x1d4, 96, s); klog("nvidia: the order for the start had sum %s, key %s, signature %s\n", h, k, s); break; } } free(p); } static void *a_pages(u64 n) { return page_alloc(n); }
 static void a_unpages(void *p, u64 n) { if (J.run && (J.cut || pass_own_shy())) { leak += (int)(n >> 12); return; } page_free(p, n); }      /* after it was cut off nothing is given to others: better 100 MB too few than one page too many */
 static u64 a_ns(void) { u64 t = rdtsc_(), k = tsc_ms(); return t / k * 1000000 + t % k * 1000000 / k; } static void a_delay(u64 us) { rest_(us); } static void a_say(const char *s) { klog("nvidia: %s\n", s); } static u64 since; i64 day_no(int y, int m, int d);      /* since: the date when a_ns() was 0, in seconds since 1970 */
 static u32 a_date(void) { return (u32)(since + a_ns() / 1000000000); }
@@ -58,7 +62,8 @@ void nv_early(void) {
     low_.size = h[3]; low_.at = code_low(low_.size); klog("nvidia: %d KB for the driver are kept at %llx\n", (int)(low_.size >> 10), (u64)low_.at); }
 /* The driver into memory, at N.at */
 static int load(char *why, int wn) {
-    size_t n; u8 *f, *raw; u32 *h, *r, base, len, size, places, i, w = 0; u64 at; set_date(); if (N.at) return 1; if (!(f = (u8 *)read_file(DRIVER, &n))) { snprintf(why, wn, DRIVER " is not there"); return 0; }
+    size_t n; u8 *f, *raw; u32 *h, *r, base, len, size, places, i, w = 0; u64 at; char sum[68]; const char *file = DRIVER; set_date(); if (N.at) return 1; if (!(f = (u8 *)read_file(file, &n))) { snprintf(why, wn, "%s is not there", file); return 0; }
+    { br_sha256_context c; u8 k[32]; int j; br_sha256_init(&c); br_sha256_update(&c, f, n); br_sha256_out(&c, k); for (j = 0; j < 32; j++) sprintf(sum + j * 2, "%02x", k[j]); klog("nvidia: %s, sum %s\n", file, sum); }
     h = (u32 *)f; if (n < 28 || memcmp(f, "SNV1", 4)) { free(f); snprintf(why, wn, DRIVER " is not a driver"); return 0; } base = h[1]; len = h[2]; size = h[3]; places = h[4];
     if (len > size || size > 64 << 20 || places > 1 << 22 || h[5] >= len || h[6] != len + places * 4 || !(raw = malloc(h[6]))) { free(f); snprintf(why, wn, DRIVER " is damaged, or there is not enough memory"); return 0; }
     if (zstd_unpack(f + 28, n - 28, raw, h[6]) != h[6]) { free(raw); free(f); snprintf(why, wn, DRIVER " is damaged"); return 0; }
@@ -114,10 +119,11 @@ static int used_; int nv_used(void) { return used_; }      /* since this start t
 int nv_card(void) { return J.run && J.real && J.s.touched && !J.s.clean; }    /* for the end of the PC (gpu_dirty) */
 static void unload(void) { int i; for (i = 0; i < 2; i++) if (J.file[i]) { if (!J.cut && !pass_own_shy()) page_free(J.file[i], J.size[i] + 4096); J.file[i] = 0; } }
 /* One card. how 0: the real one; 1: the way that the real one goes, with another device; 2: pretended; really: as if it were real. show: where the screens are to be. First it is started (0: that did not work, and why says it), then step_ is called again and again until it says 0, then finish_ */
-int nv_locked(void);
+int nv_locked(void), nv_fsp(u32 *o);
+static void fsp_note(const char *when) { u32 o[5]; if (nv_fsp(o)) klog("nvidia: the card's security processor, %s: up %x, notes %x %x %x %x\n", when, o[0], o[1], o[2], o[3], o[4]); }
 static int start(int how, const char *play, int secs, int really, Show *show, char *why, int wn) {
     if (!how && nv_locked() == 1) { klog("nvidia: not begun: the card still has memory locked (WPR2)\n"); snprintf(why, wn, "the card still holds on to what an earlier driver left in it, so nothing was begun. Only without any power does it forget that: poweroff, then off at the back of the PC or the plug out, for a minute"); return 0; }
-    int g; u64 t0; if (cores() < 3) { snprintf(why, wn, "this needs three cores: one for the driver, one for the guard, one for sildenOS"); return 0; } if (J.live) { snprintf(why, wn, "the driver runs already: gpu native screens"); return 0; } if (N.step == 1 || N.step == 2 || (broken && how < 2)) { snprintf(why, wn, "the driver stands still since an earlier try. Restart the PC first"); return 0; }
+    int g; u64 t0; if (!how) fsp_note("before the driver"); if (cores() < 3) { snprintf(why, wn, "this needs three cores: one for the driver, one for the guard, one for sildenOS"); return 0; } if (J.live) { snprintf(why, wn, "the driver runs already: gpu native screens"); return 0; } if (N.step == 1 || N.step == 2 || (broken && how < 2)) { snprintf(why, wn, "the driver stands still since an earlier try. Restart the PC first"); return 0; }
     memset(&J, 0, sizeof J); J.how = how; J.real = !how || really; naps_look(); J.limit = gpu_limit(); J.card = how < 2 || (pass_wanted(0) && !pass_vendor(0x10de)); if (!load(why, wn) || (how < 2 && !(fetch(0, why, wn) && fetch(1, why, wn)))) { unload(); return 0; }
     if ((g = spawn(guard, 0)) < 0) { unload(); snprintf(why, wn, "no core is free for the guard"); return 0; } for (t0 = ticks_ms(); !J.beat && ticks_ms() - t0 < 2000;) getkey(1); if (!J.beat) { J.over = 1; task_stop(g); unload(); snprintf(why, wn, "the guard does not start"); return 0; }
     if (J.card) { if (!pass_own(why, wn)) { J.over = 1; task_join(g); unload(); return 0; } pass_own_card(&J.c.bdf, &J.c.id, &J.c.sub, J.c.window, J.c.size); } if (how == 2 && !strcmp(play, "lit") && !screens_leave(~0u)) { J.over = 1; task_join(g); unload(); strcpy(why, "the firmware's screen cannot be given up"); return 0; } J.guard = g; J.c.seconds = secs; J.c.show = show; snprintf(J.c.play, sizeof J.c.play, "%s", play); J.s.watt = -1; if (J.real) gpu_used(1);
@@ -203,7 +209,7 @@ static int automatic(const char *x) {
 }
 /* when the PC starts, before the login page. 1: they are on */
 int nv_auto(void) {
-    { int l = nv_locked(); if (l >= 0 && !sys.safemode && !sys.installer) klog("nvidia: memory that the card has locked (WPR2): %s\n", l ? "yes, so it had no time without power since a driver ran" : "none, it is ready for a driver"); }
+    { int l = nv_locked(); if (l >= 0 && !sys.safemode && !sys.installer) klog("nvidia: memory that the card has locked (WPR2): %s\n", l ? "yes, so it had no time without power since a driver ran" : "none, it is ready for a driver"); if (l >= 0 && !sys.safemode && !sys.installer) fsp_note("at the start of the PC"); }
     char why[300] = "", *t; int lit; extern int vm_running(void); if (sys.safemode || sys.installer || sys.readonly) return 0; if ((t = read_file(AUTO, 0))) { char *p = strstr(t, "pretend="); if (p) { snprintf(pretend, sizeof pretend, "%s", p + 8); if ((p = strpbrk(pretend, "\r\n"))) *p = 0; } free(t); } if (auto_is("off")) return 0; if (!(pretend[0] ? pass_card(0x1234, 0x11) : pass_card(0x10de, 0x2C))) { if (exists(AUTO) == 1) klog("nvidia: not started: there is no such card in this PC\n"); return 0; }      /* pretended: the card of the virtual PC has to be found in the same way */
     if (exists(AUTO) != 1) { if (exists(DRIVER) == 1 && nv_there() && pass_wanted(0)) printf("This PC's NVIDIA card can show sildenOS on its own connectors: " T_HI "gpu native screens" T_TEXT " tries it. " T_HI "gpu native auto off" T_TEXT " stops this line.\n"); return 0; }
     if (auto_is("once")) { auto_note("on"); return 0; } if (auto_is("trying")) auto_note("failed"), notify(C_GW, "", "Graphics card", "The PC stopped while its screens were being started, so they stay off. gpu native auto on tries again"); if (auto_is("failed")) { klog("nvidia: the screens on the card stay off, the last time something went wrong\n"); printf(T_GW "The screens on the graphics card stay off, because the last time something went wrong." T_TEXT " " T_HI "log last" T_TEXT " shows it, " T_HI "gpu native auto on" T_TEXT " tries it again at the next start.\n"); return 0; }

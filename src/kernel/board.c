@@ -76,6 +76,10 @@ static u32 nr(u32 r) { return *(volatile u32 *)((u64)nv_bar + r); }
  * begun, and then the card is in nobody's hands. Here it is only read. Only for the generation of the RTX 50 (chip 1b.). 1: yes, 0: no, -1: it does not say */
 enum { WPR2_HI = 0x88a828 }; static int nv_locked_(void *a) { u32 v = nr(WPR2_HI); return v == ~0u || v >> 16 == 0xBADF ? -1 : v >> 4 != 0; }
 int nv_locked(void) { int r; if (!nv() || nr(0) >> 24 != 0x1B || !mapped(nv_bar + WPR2_HI)) return -1; r = guarded(nv_locked_, 0, "the graphics card"); return r == -1000 ? -1 : r; }
+/* What the card's security processor (FSP) says about itself, into o: whether it has come up by itself (255: yes), and its four notes about the last order it got, 0 before the first one. NVIDIA's driver prints the same after a
+ * refusal (kfspDumpDebugState_GB100); here it is known before anything is asked of the card. Only read. 1: it is so, 0: it does not say */
+enum { FSP_UP = 0xad00bc, FSP_NOTE = 0x8f0320 }; static int nv_fsp_(void *a) { u32 *o = a; int i; o[0] = nr(FSP_UP); for (i = 0; i < 4; i++) o[1 + i] = nr(FSP_NOTE + i * 4); return 1; }
+int nv_fsp(u32 *o) { if (!nv() || nr(0) >> 24 != 0x1B || !mapped(nv_bar + FSP_UP) || !mapped(nv_bar + FSP_NOTE)) return 0; return guarded(nv_fsp_, o, "the graphics card") == 1; }
 static int nv_heat_(void *a) { u32 v = nr(0x20460); int t = (int)(v & 0x1FFF8) >> 8; return v >> 16 == 0xBADF || !(v & 0x20000000) || t < 5 || t > 125 ? -1 : t; }
 /* degrees, -1: it does not say */
 int gpu_temp(void) { int nv_degrees(void), d = nv_degrees(); static u64 at; u64 t = ticks_ms(); if (sys.safemode || sys.installer) return -1; if (d != -1) return d < 0 ? -1 : d;      /* new cards have no open register for it, but their driver knows */

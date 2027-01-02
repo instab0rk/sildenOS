@@ -8,4 +8,4 @@ The add-on for Claude Code that comes with sildenOS. sildenOS puts it into `/hom
 - What is being worked on, above the message box. "- " begins a list.
 - The sign "Claude active" in the top bar of sildenOS.
 
-It sends nothing anywhere. What it keeps (the pinned chats, where pictures of a chat are) stays in `/home/.claude`.
+It sends nothing anywhere. What it keeps (the pinned chats, which message had a picture) stays in `/home/.claude`. Its copies of the pictures are in `/tmp`, which is memory in sildenOS: they are gone after a restart. Claude Code itself keeps every chat, with its pictures, in `/home/.claude/projects`.

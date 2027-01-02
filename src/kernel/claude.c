@@ -47,6 +47,8 @@ static const char script[] =
     "    $D/claude auth status >/dev/null 2>&1 || { say out; exit 3; }; say again; sleep $n; n=$((n*2)); [ $n -gt 300 ] && n=300; done\n"
     "fi\n"
     "case $PWD/ in /home/*) ;; *) mkdir -p /home/projects; cd /home/projects;; esac; export TERM=xterm-256color COLORTERM=truecolor\n"
+    /* pictures: on Ctrl+V Claude Code asks wl-paste what is on the clipboard (lx.c, lx_paste_picture) */
+    "b=/run/claude-bin; mkdir -p $b; printf '%s\\n' '#!/bin/sh' 'f=/proc/sildenos/clipboard; [ -r $f ] && head -c 1 $f >/dev/null 2>&1 || { echo \"Nothing is copied\" >&2; exit 1; }' 'case \"$*\" in *-l*) echo image/png;; *image/png*) exec cat $f;; *) exit 1;; esac' > $b/wl-paste; chmod 755 $b/wl-paste; export PATH=$b:$PATH\n"
     "exec $D/claude \"$@\"\n";
 /* the add-on that comes with sildenOS (src/claude/silden-chat): who says what, the chats and the details beside it, pictures in the chat. It goes where Claude Code looks
  * for add-ons of its own, once for each version: who takes it away is left without it, and one that was there before is kept */

@@ -244,7 +244,7 @@ code runs directly on the processor, and what it asks Linux for is answered by s
 - **The terminal** understands what programs for Linux write to move about in it: the cursor, erasing, parts that scroll, and a screen of their own, after which the text before comes back (`vt.h`, `vtseq.h`; `tests/host/vt_test.py` compares it with another terminal). Colors become the nearest ones of the theme. The image has no descriptions of terminals (terminfo), so `TERM` is `dumb`; a program that draws without them can be told with `TERM=xterm-256color`. The mouse is not passed on, only the wheel, as arrow keys.
 - **Not yet**: windows of programs other than Firefox and Discord.
 - **Hard and symbolic links** exist only in `/tmp` and the other places in memory, and every file in `/home` counts as one that can be run. git notices that by itself.
-- **Ctrl+V** gives the clipboard to the program that runs. A picture is saved in `/home/pictures/pasted` and its name is pasted: Claude Code makes a picture of that again. Nothing is deleted there by itself. The last line waits for your Enter. Ctrl+C copies when something is highlighted, and stops the program otherwise.
+- **Ctrl+V** gives the clipboard to the program that runs. A picture goes to Claude Code from memory: it gets the key and asks `wl-paste`, which `claude` brings along and which reads `/proc/sildenos/clipboard`. That file is there only for the program in which Ctrl+V was pressed, for 20 seconds. No file is written; Claude Code keeps the picture in its own record of the chat. Other programs take only letters.
 - **How it is made**: `box.c` (the space, and the way in and out of it), `lx.c` (processes, signals and the calls), `lxfs.c` (files), `lxsock.c` (sockets), `vdso.c` (the clock, which programs read without
   asking), `sqfs.c` and `zstd.c` (the image). Up to eight processor threads run what is ready to run, those that need little first, and sleep when nothing is. What Firefox changes in its folder goes through a queue (`lxfs.c`) that the main core empties when it has time, so that nobody waits for the disk. `tests/vm/lx.py` and `tests/vm/lxhard.py` test it.
 
@@ -723,7 +723,7 @@ and `append=pictures=1` takes the layer without a card too. OpenGL is still draw
 
 ### NVIDIA's driver inside sildenOS, without a Linux (being made)
 
-The aim: a monitor on the NVIDIA card's own connectors shows sildenOS. **That works on a real RTX 5080, with one monitor at a time.** NVIDIA's core driver (their open kernel modules, version 620.73.04) runs in sildenOS itself, can take the card, read its name, temperature and power, and give it back.
+The aim: a monitor on the NVIDIA card's own connectors shows sildenOS. **That works on a real RTX 5080, with two monitors at once.** NVIDIA's core driver (their open kernel modules, version 620.73.04) runs in sildenOS itself, can take the card, read its name, temperature and power, and give it back.
 **`gpu native look 5` has run once on a real RTX 5080 and ended properly** (32 degrees, 46 W); and `gpu native screens` has shown the desktop on one over HDMI, 1920x1080 at 144 Hz, for two minutes. and 5120x1440 at 240 Hz over DisplayPort (31 degrees, 32 W). Two screens at once and other sizes have only been tried with pretended cards.
 
 | | |
