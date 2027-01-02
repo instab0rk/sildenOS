@@ -57,6 +57,8 @@ class UI {
     }
     var mic = Sys.listens                                // something listens: never without this sign
     if (mic > 0) part(3, mic == 1 ? Color.bad : Color.gw, "MIC", "quick")
+    var share = Fiber.new { Sys.sharing }.try()          // Discord sees a screen: never without this sign
+    if (share is Num && share > 0) part(7, Color.bad, "SHARING", "sharing")
     var test = Sys.testLink                              // another PC may use this one (testlink.c): 1 on, 2 it does so now
     if (test > 0) part(9, test == 2 ? Color.hi : Color.gw, "TEST LINK", "network")
     var claude = Fiber.new { Sys.claudeActive }.try()    // Claude Code is at work; in the color of its message box. try: a kernel before 2.25 does not know it

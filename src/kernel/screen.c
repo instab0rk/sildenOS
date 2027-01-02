@@ -71,7 +71,18 @@ static void to_other(Disp *d, u32 *buf, int op, int x, int y, int w, int h) {
         to_screen(d->g, stretch, op, d->x + x0, d->y + j, x1 - x0, 1);
     }
 }
-static void blt(u32 *buf, int op, int x, int y, int w, int h) { int i; to_screen(gop, buf, op, x, y, w, h); for (i = 0; i < ndisp; i++) if (i != lead && disp[i].w) to_other(&disp[i], buf, op, x, y, w, h); }
+#ifndef BOOTMGR
+/* what is drawn on the screen that Discord may see goes into its copy too (cast.c). op 0: one colour */
+extern void *share_g; extern u32 *share_px, *share_seq; extern int share_w, share_h;
+static void share_tap(const u32 *buf, int op, int x, int y, int w, int h) { int i, j, x0 = x < 0 ? -x : 0, x1 = x + w > share_w ? share_w - x : w, y0 = y < 0 ? -y : 0, y1 = y + h > share_h ? share_h - y : h; if (x1 <= x0) return; for (j = y0; j < y1; j++) { u32 *d = share_px + (size_t)(y + j) * share_w + x + x0; if (op) memcpy(d, buf + (size_t)j * w + x0, (size_t)(x1 - x0) * 4); else for (i = x0; i < x1; i++) *d++ = *buf; } __asm__("mfence"); ++*share_seq; }
+/* screen i, counted as the window for the screens does */
+void *share_disp(int i, int *w, int *h) { Disp *d = nth(i); if (!d || !d->g || !d->g->Mode->Info) return 0; *w = d->g->Mode->Info->HRes; *h = d->g->Mode->Info->VRes; return d->g; }
+#endif
+static void blt(u32 *buf, int op, int x, int y, int w, int h) { int i; to_screen(gop, buf, op, x, y, w, h);
+#ifndef BOOTMGR
+    if (share_px && (void *)gop == share_g) share_tap(buf, op, x, y, w, h);
+#endif
+    for (i = 0; i < ndisp; i++) if (i != lead && disp[i].w) to_other(&disp[i], buf, op, x, y, w, h); }
 int screen_hold, screen_held;                                                   /* 1: a splash screen or a zoom has the screen, flush() waits */
 static Cell *scr, *shown; static u32 *line; static int ox, oy, scan;
 static u16 *gmap;                                               /* character -> glyph */

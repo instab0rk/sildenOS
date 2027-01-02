@@ -1,6 +1,6 @@
 // The menus of the top bar, and the power window in the middle of the screen (Start+P). The interface (ui.wren) says with Screen.hotspot where the parts
 // of the bar are; a right-click, a click or a tap on one opens its menu here. What changes a setting is done with the command that the terminal has for it.
-import "silden" for Screen, Sys, Color, Text, Rect, Term, Commands, Setting, Notes, Net, Day, Windows, Window, Popup, Later, Keys
+import "silden" for Screen, Sys, Color, Text, Rect, Term, Commands, Setting, Notes, Net, Day, Windows, Window, Popup, Later, Keys, Screens
 
 class Menu is Popup {
   construct new() { super() }
@@ -153,6 +153,11 @@ class Menu is Popup {
     if (part == "firefox") program("Firefox", Fn.new { Sys.openFirefox() }, "browser close")
     if (part == "steam") program("Steam", Fn.new { Later.run("steam") }, "steam close")
     if (part == "discord") program("Discord", Fn.new { Later.run("discord") }, "discord close")
+    if (part == "sharing") {
+      tell("Discord sees screen %(Sys.sharing)")
+      line()
+      does("Stop sharing", false, Fn.new { Later.run("share stop") })
+    }
     if (part == "bar") bar()
     place(Sys.mouseX - 2, 1)
   }
@@ -280,6 +285,48 @@ class Shortcuts is Window {
   }
 }
 
+// Discord asks for a screen (src/kernel/cast.c). Nothing is shown to it before one is chosen here; closing the window is a no
+class ShareWindow is Window {
+  construct new() { super() }
+  open(text) {
+    _sel = 0
+    _all = Screens.all
+  }
+  draw(view) {
+    var w = 62.min(Screen.cols)
+    var r = frame((Screen.cols - w) / 2, (Screen.rows - _all.count - 7) / 2, w, _all.count + 7, "SHARE A SCREEN")
+    Screen.text(r.x + 3, r.y + 2, Color.text, Color.node, Text.cut("Which screen may Discord, and those in the call, see?", w - 5))
+    for (i in 0.._all.count) {
+      var on = i == _sel
+      var bg = on ? Color.input : Color.node
+      var say = i == _all.count ? "None" : "Screen %(i + 1)   %(_all[i][0])   %(_all[i][1])x%(_all[i][2])" + (_all[i][4] ? "   this one" : "")
+      Screen.fill(r.x + 1, r.y + 4 + i, w - 2, 1, " ", Color.text, bg)
+      Screen.text(r.x + 3, r.y + 4 + i, on ? Color.hi : Color.text, bg, (on ? "> " : "  ") + Text.cut(say, w - 8))
+    }
+  }
+  pick(i) {
+    if (i < 0 || i > _all.count) return
+    if (i < _all.count) Later.run("share screen %(i + 1)")
+    if (i == _all.count) Windows.close()
+  }
+  key(k) {
+    if (k.name == "up" || k.name == "wheelup") {
+      _sel = (_sel - 1).max(0)
+    } else if (k.name == "down" || k.name == "wheeldown" || k.name == "tab") {
+      _sel = (_sel + 1).min(_all.count)
+    } else if (k.name == "enter") {
+      pick(_sel)
+    } else if (k.name == "click" || k.name == "doubleclick") {
+      if (!hit) return false
+      pick(Sys.mouseY - rect.y - 4)
+    } else {
+      return false
+    }
+    return true
+  }
+}
+
+Windows.add("share", ShareWindow.new())
 Windows.add("shortcuts", Shortcuts.new())
 Windows.add("menu", Menu.new())
 Windows.add("power", Power.new())

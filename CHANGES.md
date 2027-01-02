@@ -2,6 +2,7 @@
 
 ## 2.30
 - **Voice channels in Discord connect.** Discord asks its voice server at a port of its own (2087 and four like it), which the firewall refused. Discord alone may use them now, and only to servers in the internet.
+- **Discord can show a screen in a call.** sildenOS asks which one, SHARING stands in the top bar all the time, and a click there ends it. Whole screens only so far, without sound.
 - **Each screen has nine workspaces of its own.** Start+1 to 9 and Start+Ctrl+Alt+arrows change the screen with the keys; the other ones stay as they are. When a screen goes off its windows come to the one that stays, and they go back when it is there again.
 - **The names of microphones and outputs** really appear in Discord and other programs: in 2.29 the sound server could not read them.
 - **Start+E** opens FILES.
