@@ -141,6 +141,7 @@ kernel/shot.c
 kernel/sound.c
 kernel/audio.c
 kernel/mic.c
+kernel/cast.c
 kernel/devices.c
 kernel/jingle.c
 kernel/wpa.c

@@ -31,7 +31,7 @@ void tray_draw(void) {                                             /* at the end
 }
 void spot_command(const char *c, int show);
 static int bar_open(int key) {
-    static const char *const part[] = { "power", "network", "load", "heat", "battery", "clock", "quick", "bluetooth", "firefox", "steam", "discord", "bar" }; const char *n = part[key - K_POWER]; int ok = key == K_POWER || key == K_BARQUICK || key == K_BARBT ? win_open(n, "") : win_open("menu", n); if (ok) part_ = key; return 1;
+    static const char *const part[] = { "power", "network", "load", "heat", "battery", "clock", "quick", "bluetooth", "firefox", "steam", "discord", "sharing", "bar" }; const char *n = part[key - K_POWER]; int ok = key == K_POWER || key == K_BARQUICK || key == K_BARBT ? win_open(n, "") : win_open("menu", n); if (ok) part_ = key; return 1;
 }
 /* before anything else gets the key. 1: done with it */
 int tray_key(Key k) {

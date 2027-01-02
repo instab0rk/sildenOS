@@ -268,4 +268,26 @@ Grid.new_(160, 20)
 Interface.it.draw()
 T.see("a screen that is not wide stays as it was", Grid.row(0).startsWith(" sildenOS //"))
 ''')
+m = live('menus.wren'); m = m[m.index('class ShareWindow'):m.index('Windows.add("shortcuts"')]
+good &= go('SHARE A SCREEN', '''
+class Screens { static all { [["DELL", 5120, 1440, true, true, true, 0, 0, ""], ["LG", 1920, 1080, false, false, true, 0, 0, ""]] } }
+class Windows {
+  static add(n, w) { __w = w }
+  static it { __w }
+  static close() { Did.list.add("closed") }
+}
+''' + cls('Window') + m, r'''
+Grid.new_(160, 40)
+var w = Windows.it
+w.open("")
+w.draw(Rect.new(0, 0, 160, 40))
+T.see("both screens, and none", Grid.all.contains("> Screen 1   DELL   5120x1440   this one") && Grid.all.contains("Screen 2   LG   1920x1080") && Grid.all.contains("None"))
+T.see("nothing is shared by opening it", Did.take == "")
+w.key(K.new("down", ""))
+w.key(K.new("enter", ""))
+T.see("Enter shares the chosen one", Did.take == "share screen 2")
+w.key(K.new("down", ""))
+w.key(K.new("enter", ""))
+T.see("None only closes", Did.take == "closed")
+''')
 print('ALL PASSED' if good else 'FAILED'); raise SystemExit(not good)

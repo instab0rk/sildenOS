@@ -35,7 +35,7 @@ typedef struct { int x, y, w, h; } Rect;                    /* in character cell
 enum { K_NONE, K_UP, K_DOWN, K_RIGHT, K_LEFT, K_HOME, K_END, K_INS, K_DEL, K_PGUP, K_PGDN, K_F1, K_F2, K_F3, K_F4, K_F5, K_F6, K_F7, K_F8, K_F9, K_F10, K_F11, K_F12, K_ESC,
        K_CLICK, K_RCLICK, K_WHEELUP, K_WHEELDOWN, K_DCLICK, K_ZOOMIN, K_ZOOMOUT,
        K_DRAG, K_DROP, K_HOLD, K_COPY, K_PASTE, K_SEARCH,
-       K_POWER, K_BARNET, K_BARLOAD, K_BARHEAT, K_BARBAT, K_BARCLOCK, K_BARQUICK, K_BARBT, K_APPWEB, K_APPSTEAM, K_APPDISCORD, K_BAR,
+       K_POWER, K_BARNET, K_BARLOAD, K_BARHEAT, K_BARBAT, K_BARCLOCK, K_BARQUICK, K_BARBT, K_APPWEB, K_APPSTEAM, K_APPDISCORD, K_BARSHARE, K_BAR,
        K_PRINT, K_TOAST, K_VOLUP, K_VOLDOWN, K_MUTE, K_TILE, K_SPACE1, K_SPACE9 = K_SPACE1 + 8 };    /* K_TILE: Start and a mouse button; K_SPACE1...: the numbers of the workspaces in the top bar */    /* the parts of the top bar (windows.c) */    /* from the mouse or touchpad: the pointer's cell is in os()->mx, my.
                                                                     A double click gives K_CLICK, then K_DCLICK. os()->lines: how many
                                                                     lines a K_WHEEL... stands for. K_ZOOM...: a pinch, changes the text size.

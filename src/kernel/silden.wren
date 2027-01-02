@@ -231,6 +231,7 @@ class Sys {
   foreign static claudeActive                        // Claude Code is at work: 1 for somebody at this PC, 2 from claude.ai/code, 3 both; 0 it is not
   foreign static bluetooth                           // 0 not in use, 1 on, 2 a device is connected; -1 not in this start
   foreign static apps                                // the larger programs for Linux that run: ["steam", true] and so on; false: without a window that one could see
+  foreign static sharing                             // the screen that Discord sees (cast.c), from 1; 0: none
   foreign static listens                             // a microphone (mic.c): 0 off, 1 something listens, 2 something wants to and hears only silence
   foreign static testLink                            // 0 off, 1 another PC may use this one (testlink on), 2 it does so now
   foreign static volume                              // 0 to 100, -1 when it is muted; null without sound
