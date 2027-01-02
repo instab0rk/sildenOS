@@ -1,6 +1,7 @@
 # What is new
 
 ## 2.32
+- Programs made for Linux see how busy the PC is: `top` and the like work, and `/proc/sildenos/load` says it in plain words, with memory, temperatures and the graphics card.
 - **`led`** sets the lights in the case in few words: `led white`, `led static blue`, `led static vaporwave`, `led brightness 40`, `led off`. With `led theme` they follow the theme of sildenOS, another of its colours on each header, and change with it; `led fade` lets the colours run into each other along each strip.
 
 ## 2.31
