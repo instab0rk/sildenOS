@@ -118,6 +118,8 @@ class Sys {
   static statusText { "Something has been said" }
   static statusAge { 100 }
   static statusColor { 1 }
+  static windows { __ws }
+  static windows=(v) { __ws = v }
   static cursorShown { true }
   static copy(t) { __clip = t }
   static clipboard { __clip || "" }
@@ -175,6 +177,15 @@ class K {
   char { _c }
   ctrl { false }
   isMouse { _n == "click" || _n == "doubleclick" || _n == "wheelup" || _n == "wheeldown" }
+}
+class Z {
+  construct new(n, s) {
+    _n = n
+    _s = s
+  }
+  name { _n }
+  char { "" }
+  shift { _s }
 }
 class T {
   static see(w, ok) {
@@ -378,6 +389,68 @@ T.see("  moves, and ends", Did.take == "lights walk 2 20; lights walk 2 31; ligh
 Lights.state = -1
 draw.call()
 T.see("no chip: it says so", Grid.all.contains("No lights"))
+''')
+good &= go('ALT+TAB', '''
+class Screens { static all { [["Ultrawide", 5120, 1440, true, true], ["Small", 1920, 1080, false, false]] } }
+class Windows {
+  static add(n, w) { __w = w }
+  static it { __w }
+  static close() { __c = true }
+  static closed {
+    var c = __c
+    __c = false
+    return c
+  }
+}
+''' + cls('Window') + live('switch.wren'), r'''
+Sys.windows = [["Terminal 2", 0, 0, 1, 4, 0, 0, 1000, 1000, 50], ["WEB", 1, 0, 1, 1, 0, 0, 1000, 1000, 20], ["How They Built the Pyramids", 3, 0, 1, 1, 0, 0, 1000, 1000, 49], ["DISCORD", 120, 1, 1, 3, 0, 0, 500, 1000, 40], ["Terminal 1", 133, 1, 2, 0, 500, 0, 500, 1000, 10]]
+Grid.new_(200, 50)
+var w = Windows.it
+var key = Fn.new {|n, shift| w.key(Z.new(n, shift)) }
+var draw = Fn.new { w.draw(Rect.new(0, 0, 200, 50)) }
+w.open("")
+draw.call()
+var s = Grid.all
+T.see("all windows, with screen and workspace", s.contains("> How They Built the Pyramids") && s.contains("screen 1, workspace 1, behind another one") && s.contains("screen 2, workspace 2") && s.contains("screen 2, workspace 1, in front"))
+T.see("a map of each screen", s.contains("1: workspace 1") && s.contains("2: workspace 1"))
+key.call("enter", false)
+T.see("letting go at once: the window used before this one", Did.take == "windows go 3" && Windows.closed)
+w.open("")
+key.call("tab", false)
+key.call("tab", false)
+draw.call()
+T.see("Tab goes on, and the map shows the chosen one's workspace", Grid.all.contains("> WEB"))
+key.call("tab", false)
+draw.call()
+T.see("  also on the other screen", Grid.all.contains("> Terminal 1") && Grid.all.contains("2: workspace 2"))
+key.call("tab", false)
+key.call("tab", true)
+key.call("enter", false)
+T.see("round, and back with Shift", Did.take == "windows go 133")
+w.open("back")
+key.call("enter", false)
+T.see("Alt+Shift+Tab begins at the end", Did.take == "windows go 133")
+w.open("")
+draw.call()
+var lines = Grid.all.split("\n")
+Sys.mouseY = (0...50).where {|i| lines[i].contains("DISCORD") }.toList[0]
+Sys.mouseX = 60
+key.call("click", false)
+T.see("a click in the list", Did.take == "windows go 120")
+var m = (0...50).where {|i| lines[i].contains("2: workspace 1") }.toList[0]
+Sys.mouseY = m + 3
+Sys.mouseX = 105
+key.call("click", false)
+T.see("a click on the map", Did.take == "windows go 120")
+Grid.new_(60, 20)
+w.open("")
+draw.call()
+T.see("a small screen", true)
+Sys.windows = []
+w.open("")
+draw.call()
+key.call("enter", false)
+T.see("nothing open", Windows.closed && Did.take == "")
 ''')
 good &= go('THE FIELD', cls('Input') + r'''
 class X {

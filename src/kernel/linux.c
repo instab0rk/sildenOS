@@ -72,6 +72,7 @@ int linux_scan(int sc, int e0, int up) {
     if (e0) { if (sc == 0x2A || sc == 0x36) return 1; for (i = 0; i < (int)(sizeof ext / 2); i++) if (ext[i][0] == sc) c = ext[i][1]; } else if (sc <= 0x58) c = sc;
     if (c == 1 && !e0 && !up && (downs[s][29] || downs[s][97]) && (downs[s][42] || downs[s][54]) && !downs[s][56]) { all_up_to(s); return 0; }      /* Ctrl+Shift+Esc is SILDSCOPE, everywhere */
     if ((c == 111 || c == 83) && !up && (downs[s][29] || downs[s][97]) && (downs[s][56] || downs[s][100]) && !downs[s][42] && !downs[s][54]) { all_up_to(s); return 0; }      /* and Ctrl+Alt+Del */
+    if (c == 15 && !e0 && !up && (downs[s][56] || downs[s][100]) && !downs[s][29] && !downs[s][97]) { all_up_to(s); return 0; }      /* and Alt+Tab, all windows */
     if (c && !up && !game && !downs[s][c] && c != 42 && c != 54 && c != 29 && c != 97 && c != 56 && c != 100 && c != 58 && c != 69 && kbd_waits()) return 0;      /* a key for sildenOS still waits (the main core was busy): F1 and then a word are for the terminal. This one waits behind it, and comes back in typed() when Linux is still in front */
     if (c && !up) tell(); if (c == 16 && !up && !game && (downs[s][29] || downs[s][97])) return no_quit();
     if (c && !up && c != 42 && c != 54 && c != 29 && c != 97 && c != 56 && c != 100 && c != 58 && c != 69 && !downs[s][29] && !downs[s][97] && !downs[s][56]) { void gesture_typed(u64 t); gesture_typed(ticks_ms()); }      /* hands on the touchpad while typing */
@@ -391,7 +392,7 @@ static int steam_plain(const char *x) {
     if (*x) { printf(T_OK "Steam is ready to start." T_TEXT " Type " T_HI "steam" T_TEXT ". The first time it is fetched from Valve (about 500 MB), which takes a few minutes.\n"); return 0; }
     if (exists(there) != 1 && games_size()) printf(T_GW "This is the Steam that runs directly on sildenOS: it is fetched anew, and you sign in once more." T_TEXT " The one in the virtual PC and its games are still there: " T_HI "steam old" T_TEXT "\n");
     w = web_seat(0); ok = web_on() && !web_direct(); web_seat(w); if (ok) { printf("Firefox runs in the virtual machine. Close it first: " T_HI "browser close" T_TEXT "\n"); return 1; }
-    w = web_seat(STEAM_); steam_on = steam_direct = 1; ok = web_able(why, sizeof why); if (ok) { waits = 0; windows_ = 0; doing[0] = address[0] = 0; bye = 0; again = 0; t_was = 0; steam_test = 0; add_tab("STEAM", sdraw, skey); show_tab("STEAM"); begin(exists(there) != 1); if (!(ok = web_on())) snprintf(why, sizeof why, "%s", note), drop_tab(sdraw), go_tab("TERMINAL"); }
+    w = web_seat(STEAM_); steam_on = steam_direct = 1; ok = web_able(why, sizeof why); if (ok) { waits = 0; windows_ = 0; doing[0] = address[0] = 0; bye = 0; again = 0; t_was = 0; steam_test = 0; add_tab("STEAM", sdraw, skey); show_tab("STEAM"); begin(exists(there) != 1); if (!(ok = web_on())) snprintf(why, sizeof why, "%s", note), drop_tab(sdraw), show_tab("TERMINAL"); }
     if (!ok) steam_on = steam_direct = 0, printf("Steam cannot run: %s\n", why); web_seat(w); redraw(); return !ok;
 }
 /* ---- Steam and Discord start with the PC: /system/startup.cfg. Not before somebody has signed in and the network is there, and one after the other. Firefox has its own way, behind the splash screen (linux_boot) ---- */
@@ -423,9 +424,11 @@ int c_steam(int c, char **v) {
 
 /* ---- Discord: their own program for Linux, run by lx.c as Firefox is (fox.c), with a tab of its own ---- */
 static void discord_have(void) { char *t = read_file("/home/.discord/version", 0); snprintf(version, sizeof version, "%.*s", t ? (int)strcspn_(t, "\r\n") : 0, t ? t : ""); free(t); }
+int term_waits(void);
 static void boot_tick(void) {
-    static int left = -1, was; static u64 next; u64 t = ticks_ms(); int k, net_online(void), login_past(void), user_have(int *); char *a[2] = { 0, 0 }; if (left < 0) { if (t < 12000) return; with_read(); left = sys.safemode || sys.installer || sys.readonly ? 0 : with_pc; next = t; } if (!left || t < next || locked || screen_hold) return; if (user_have(&k) && !login_past()) return; if (!net_online() && t < 60000) return;
-    k = left & 1 ? 1 : 2; left &= ~k; next = t + 8000; if (!installed_big(k) || web_on_(k)) return; was = sys.tab; klog("%s: starts with the PC\n", k == 1 ? "steam" : "discord"); quiet_ = 1; a[0] = k == 1 ? "steam" : "discord"; { char *o; size_t n; Rect r = sys.view; capture(0, 0); sys.view = rect(1, 2, sys.cols - 2, sys.rows - 3); if (k == 1) c_steam(1, a); else c_discord(1, a); sys.view = r; capture(&o, &n); free(o); } quiet_ = 0; (void)was; redraw();
+    static int left = -1, was; static u64 next; u64 t = ticks_ms(); int k, net_online(void), login_past(void), user_have(int *); char *a[2] = { 0, 0 }; if (left < 0) { if (t < 12000) return; with_read(); left = sys.safemode || sys.installer || sys.readonly ? 0 : with_pc; next = t; } if (!left || t < next || locked || screen_hold || !term_waits()) return;      /* only while the prompt waits: nothing of somebody else is under way */
+     if (user_have(&k) && !login_past()) return; if (!net_online() && t < 60000) return;
+    k = left & 1 ? 1 : 2; left &= ~k; next = t + 8000; if (!installed_big(k) || web_on_(k) || (k == 1 && exists("/system/linux/games.img") != 1)) return; was = sys.tab; klog("%s: starts with the PC\n", k == 1 ? "steam" : "discord"); quiet_ = 1; a[0] = k == 1 ? "steam" : "discord"; { char *o; size_t n; Rect r = sys.view; capture(0, 0); sys.view = rect(1, 2, sys.cols - 2, sys.rows - 3); if (k == 1) c_steam(1, a); else c_discord(1, a); sys.view = r; capture(&o, &n); free(o); } quiet_ = 0; (void)was; redraw();
 }
 int c_discord(int c, char **v) {
     const char *x = c > 1 ? v[1] : ""; char why[300]; int w, r = 0;

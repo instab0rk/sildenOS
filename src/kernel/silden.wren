@@ -231,6 +231,7 @@ class Sys {
   foreign static claudeActive                        // Claude Code is at work: 1 for somebody at this PC, 2 from claude.ai/code, 3 both; 0 it is not
   foreign static bluetooth                           // 0 not in use, 1 on, 2 a device is connected; -1 not in this start
   foreign static apps                                // the larger programs for Linux that run: ["steam", true] and so on; false: without a window that one could see
+  foreign static windows                             // all that are open: [[name, number for "windows go", screen from 0, workspace from 1, how: 0 on a workspace that is not shown, 1 behind another one, 2 to be seen, 3 in front on its screen, 4 it has the keys, x, y, w, h in thousandths of its screen, the higher the later it was used], ...]
   foreign static lightsState                         // the lights in the case (src/kernel/rgb.c, changed with the command lights): [-1 none, 0 fine, 1 the parts are being asked, 2 one is being measured; the chip, or why there is none]
   foreign static lights                              // [[name, effect, colour as "ff8800", speed 1 to 10, brightness in percent, LEDs (0 not known, -1 one colour for all), who knows it: 0 nobody, 1 the parts, 2 the user, [LEDs of each part]], ...]
   foreign static lightsTheme                         // they have the colour of the theme

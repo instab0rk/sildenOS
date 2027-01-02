@@ -1223,6 +1223,7 @@ a menu with Open and Quit, and for Steam its pages (`steam show library`, `frien
 | Start+Shift+arrows | the window changes places with the one beside it. At the edge it goes over to the screen that stands there, to the near edge of it, and the next arrow takes it further |
 | Start and the left mouse button | the same: the window gets smaller and floats at the pointer. Let it go over another one, also on the other screen, and it drops in there; the bright frame shows where |
 | Start and the right mouse button | moves the nearest edge of the window: wider, narrower, higher, lower. What is in it follows all the time, also Firefox, Discord and the windows of Steam |
+| Alt+Tab | all windows on all screens and workspaces, the one used last first, and a small map of each screen. Tab goes on, Shift+Tab back, letting go of Alt goes there, Esc stays. Also out of a game |
 | Start+F | this window alone on the whole screen, and back. Meanwhile Start and the arrows left and right show the others one by one, and up and down lead to a screen that stands there |
 | Ctrl+Shift+Esc, or Ctrl+Alt+Del | SILDSCOPE floats in the middle of the screen, also above a game; once more puts it away |
 | Start+V | the window floats above the others, and back among them. Start and the left mouse button, or Start+Shift+arrows, move it; Start and the right button change its size |

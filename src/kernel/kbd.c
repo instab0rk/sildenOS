@@ -80,7 +80,11 @@ static void scan(int b) {
     switch (sc) {
     case 0x2A: lsh = !up; return; case 0x36: rsh = !up; return;
     case 0x1D: if (x) rct = !up; else lct = !up; return;
-    case 0x38: if (x) ral = !up; else lal = !up; return;
+    case 0x38: if (x) ral = !up; else lal = !up;
+#ifndef BOOTMGR
+        { int switch_open(void); if (!x && up && switch_open()) { Key e; memset(&e, 0, sizeof e); e.ch = '\n'; kput(e); } }      /* Alt+Tab: letting go of Alt goes to the window that is chosen */
+#endif
+        return;
     case 0x5B: if (x) { lwin = !up; return; } break;
     case 0x5C: if (x) { rwin = !up; return; } break;
     case 0x3A: if (!up) { kbd_caps = !kbd_caps; leds(); } return;

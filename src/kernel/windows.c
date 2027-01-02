@@ -12,6 +12,14 @@ static void num(WrenVM *vm, double d) { wrenSetSlotDouble(vm, 1, d); wrenInsertI
 static void str(WrenVM *vm, const char *s) { wrenSetSlotString(vm, 1, s ? s : ""); wrenInsertInList(vm, 0, -1, 1); }
 static void yes(WrenVM *vm, int b) { wrenSetSlotBool(vm, 1, b != 0); wrenInsertInList(vm, 0, -1, 1); }
 
+/* ---- all windows, for Alt+Tab (switch.wren) ---- */
+int switch_open(void) { return tray_on == 4 && !strcmp(win_name(), "switch"); }
+int tiles_window(int n, int *id, char *name, int cap, int *screen, int *space, int *how, Rect *r, u32 *used);
+static void v_all(WrenVM *vm) {
+    char n[80]; int i, id, sc, sp, how, k; Rect r; u32 u; wrenEnsureSlots(vm, 4); wrenSetSlotNewList(vm, 0);
+    for (i = 0; tiles_window(i, &id, n, sizeof n, &sc, &sp, &how, &r, &u); i++) { double d[9] = { id, sc, sp, how, r.x, r.y, r.w, r.h, u }; wrenSetSlotNewList(vm, 1); wrenSetSlotString(vm, 2, n); wrenInsertInList(vm, 1, -1, 2); for (k = 0; k < 9; k++) wrenSetSlotDouble(vm, 2, d[k]), wrenInsertInList(vm, 1, -1, 2); wrenInsertInList(vm, 0, -1, 1); }
+}
+
 /* ---- the lights in the case ---- */
 int rgb_state(char *o, int n), rgb_zone(int i, const char **name, const char **effect, u32 *color, int *speed, int *bright, int *count, int *by, int *parts), rgb_theme(void), rgb_walk(int *at);
 static void l_state(WrenVM *vm) { char b[120]; int s = rgb_state(b, sizeof b); list(vm); num(vm, s); str(vm, b); } static void l_keys(WrenVM *vm) { int rgb_keyboard(void); wrenSetSlotDouble(vm, 0, rgb_keyboard()); } static void l_theme(WrenVM *vm) { wrenSetSlotBool(vm, 0, rgb_theme()); } static void l_walk(WrenVM *vm) { int at, k = rgb_walk(&at); list(vm); num(vm, k < 0 ? 0 : k); num(vm, at); }
@@ -21,7 +29,7 @@ static void l_zones(WrenVM *vm) {
 }
 
 /* ---- which window ---- */
-int tray_on;                                                        /* 3 the frame of a screenshot (shot.c), 4 a window from Wren */
+const char *win_name(void); int tray_on;                                                        /* 3 the frame of a screenshot (shot.c), 4 a window from Wren */
 static struct { char name[16]; void *ref; int again; } win[24]; static int nwin, cur, fresh, part_; static char arg_[80], shut[16]; static u64 opened, drawn;
 static int find(const char *n) { int i; for (i = 0; i < nwin; i++) if (!strcmp(win[i].name, n)) return i; return -1; }
 const char *win_name(void) { return tray_on == 4 ? win[cur].name : ""; }
@@ -182,6 +190,6 @@ static const struct { const char *cls, *sig; Fn fn; } binds[] = {
     { "Notes", "list", n_list }, { "Notes", "seen()", n_seen }, { "Notes", "open(_)", n_open }, { "Notes", "send(_,_,_,_)", n_send },
     { "Search", "look()", q_look }, { "Search", "busy", q_busy }, { "Search", "fits(_,_)", q_fits }, { "Search", "files(_,_)", q_files },
     { "Bluetooth", "state_", b_state }, { "Bluetooth", "paired", b_paired }, { "Bluetooth", "near", b_near }, { "Bluetooth", "do(_,_)", b_do },
-    { "Sys", "lightsState", l_state }, { "Sys", "lights", l_zones }, { "Sys", "lightsTheme", l_theme }, { "Sys", "lightsKeyboard", l_keys }, { "Sys", "lightsWalk", l_walk }, { "Screens", "at(_)", m_at }, { "Screens", "state_", m_state }, { "Screens", "show(_)", m_set }, { "Screens", "place(_,_,_)", m_place }, { "Screens", "push(_,_)", m_push }, { "Screens", "main(_)", m_main }, { "Screens", "save()", m_save }, { "Screens", "turn(_)", m_turn }, { "Screens", "turned(_)", m_turned }, { "Screens", "swap()", m_swap },
+    { "Sys", "windows", v_all }, { "Sys", "lightsState", l_state }, { "Sys", "lights", l_zones }, { "Sys", "lightsTheme", l_theme }, { "Sys", "lightsKeyboard", l_keys }, { "Sys", "lightsWalk", l_walk }, { "Screens", "at(_)", m_at }, { "Screens", "state_", m_state }, { "Screens", "show(_)", m_set }, { "Screens", "place(_,_,_)", m_place }, { "Screens", "push(_,_)", m_push }, { "Screens", "main(_)", m_main }, { "Screens", "save()", m_save }, { "Screens", "turn(_)", m_turn }, { "Screens", "turned(_)", m_turned }, { "Screens", "swap()", m_swap },
     { "Screens", "modes", m_modes }, { "Screens", "resolution(_,_)", m_mode }, { "Screens", "keepResolution()", m_keep }, { 0, 0, 0 } };
 int windows_api(WrenVM *vm, const char *cls, const char *sig, Fn *out) { int i; for (i = 0; binds[i].cls; i++) if (!strcmp(binds[i].cls, cls) && !strcmp(binds[i].sig, sig)) { *out = binds[i].fn; return 1; } return 0; }

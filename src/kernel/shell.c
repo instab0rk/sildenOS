@@ -85,6 +85,7 @@ static int desktop_key(Key k) {
     if (k.key >= K_SPACE1 && k.key <= K_SPACE9) { tiles_go(k.key - K_SPACE1); return 1; }
     if (k.logo && k.ctrl && k.alt && !k.shift && arrow) { tiles_step(k.key == K_LEFT || k.key == K_UP ? -1 : 1); return 1; }
     if ((k.key == K_ESC && k.ctrl && k.shift && !k.alt && !k.logo) || (k.key == K_DEL && k.ctrl && k.alt && !k.shift && !k.logo)) { void tiles_over(const char *name, const char *cmd); tiles_over("SILDSCOPE", "programs open SILDSCOPE"); return 1; }
+    if (k.ch == 9 && k.alt && !k.ctrl && !k.logo) { int win_open(const char *, const char *), switch_open(void); if (!switch_open()) { win_open("switch", k.shift ? "back" : ""); return 1; } return 0; }
     if (!k.logo || k.ctrl || k.alt) return 0;
     if (arrow) { tiles_arrow(k.key, k.shift); return 1; }
     if ((n = digit(k, &up))) { if (up) tiles_send(n - 1); else tiles_go(n - 1); return 1; }
@@ -107,8 +108,9 @@ static int desktop_key(Key k) {
     if (c == 'q') { tiles_close(); return 1; }
     return 0;
 }
+int last_global;      /* for the log (tiles.c): the last key that came by here */
 int handle_global_key(Key k) {
-    extern int click_new, tile_what; extern int tray_on; int i;
+    extern int click_new, tile_what; extern int tray_on; int i; void tiles_look(void); tiles_look(); if (k.key || k.ch) last_global = k.key << 8 | (k.ch & 127) | (k.logo != 0) << 20 | (k.alt != 0) << 21 | (k.ctrl != 0) << 22 | (k.shift != 0) << 23;
     if (k.key == K_TILE) { if (!tray_on) tiles_mouse(tile_what, sys.mx, sys.my, ev_x, ev_y); return 1; }
     if (click_new) { i = k.key == K_DRAG; click_new = 0; if (!tray_on) tiles_touch(i ? sys.sx : sys.mx, i ? sys.sy : sys.my); }      /* first the window gets the keys, then the click */
     if (!tray_on && (k.key == K_WHEELUP || k.key == K_WHEELDOWN) && !k.ctrl && tiles_wheel(k)) return 1;
@@ -390,7 +392,7 @@ void shell_init(void) {
         { "edit", "open the editor, or a file in it", c_edit }, { "run", "run a .py, .js, .lua, .c or .wren file", c_run }, { "fix", "open the editor at the last compile error", c_fix }, { "diff", "what changed in /src since this snapshot", c_diff },
         { "build", "save your changes in /src as the next snapshot (update1, update2, ...), rebuilding the kernel if needed", c_build }, { "update", "is there a new version of sildenOS on the internet? Then install it", c_update }, { "modules", "list loaded live files", c_modules }, { "unload", "remove a live file until next start", c_unload },
         { "snap", "list snapshots; snap delete <name>", c_snap }, { "rollback", "go back to a snapshot (default: the one before this)", c_rollback }, { "install", "install sildenOS on an internal disk (erases it)", cmd_install }, { "reboot", "restart", c_reboot }, { "restart", "the same as reboot", c_reboot }, { "poweroff", "turn the machine off", c_reboot },
-        { "windows", "the windows on every workspace, and where they are", tiles_command },
+        { "windows", "the windows on every workspace, and where they are (Alt+Tab shows them); windows go <number>", tiles_command },
         { "monitor", "a second screen: monitor window, or both | beside | only | laptop, and monitor find for one plugged in just now (Start+M). monitor turn: a screen upside down (Start+T)", c_monitor },
         { "claude", "Claude Code on this PC; claude connect makes it one you can choose on claude.ai/code; claude help", c_claude },
         { "gpu", "the NVIDIA card for Steam: gpu check only looks whether this PC is ready", c_gpu },

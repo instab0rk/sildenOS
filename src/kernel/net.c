@@ -272,7 +272,7 @@ void net_tick(void) {
     if (net.state == 2 && t + 60000 > lease_end && t >= next_dhcp) { offer_srv = 0; dhcp_send(3); next_dhcp = t + 15000; if (t > lease_end) net.state = 1, net.ip = 0; }
     if (t - lastp >= 10 || lxnet_busy() || testlink_busy()) { net_poll(); lastp = ticks_ms(); }
 }
-int net_wait(int (*done)(void *), void *a, int ms) { u64 e = ticks_ms() + ms; if (!fib_on()) net_poll(); for (;;) { if (done(a)) return 1; if (ticks_ms() >= e || !net.nic || fib_cancelled()) return 0; net_idle(200); } }
+int net_wait(int (*done)(void *), void *a, int ms) { u64 e = ticks_ms() + ms; if (!fib_on()) net_poll(); for (;;) { if (done(a)) return 1; if (ticks_ms() >= e || (!net.nic && !lan.nic) || fib_cancelled()) return 0; net_idle(200); } }
 int net_up(int ms) {
     u64 e = ticks_ms() + ms; if (!fib_on()) in_poll = 0;
     while (net.state != 2 && fib_on()) { if (ticks_ms() >= e || fib_cancelled()) { strcpy(net.why, !net.nic ? "no network adapter found (type: net)" : "the network did not hand out an address"); return 0; } fib_sleep(ticks_ms() + 5); }

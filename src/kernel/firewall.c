@@ -39,10 +39,10 @@ static int is_home(u32 ip, int port, int ours) { int i; for (i = 0; i < 32; i++)
 static struct { u32 ip; u16 port, ours; u64 until; } talk[64];
 static int is_talk(u32 ip, int port, int ours) { int i; for (i = 0; i < 64; i++) if (talk[i].until > ticks_ms() && talk[i].ip == ip && talk[i].port == port && talk[i].ours == ours) return 1; return 0; }
 int fw_talk(u32 ip, int port, int ours) {
-    int i, k = 0, a = ip & 255, b = ip >> 8 & 255; if (off || is_open(UDP, ip, port)) return 1; if (net.state != 2 || !(((ip ^ net.ip) & net.mask)) || port < 1024 || !a || a == 127 || a >= 224 || a == 10 || (a == 192 && b == 168) || (a == 172 && b >> 4 == 1) || (a == 169 && b == 254)) return shut(0, UDP, ip, port, "the port is closed");
+    int i, k = 0, a = ip & 255, b = ip >> 8 & 255; if (off || is_open(UDP, ip, port)) return 1; if (net.state != 2 || !(((ip ^ net.ip) & net.mask)) || net_lan(ip) || port < 1024 || !a || a == 127 || a >= 224 || a == 10 || (a == 192 && b == 168) || (a == 172 && b >> 4 == 1) || (a == 169 && b == 254)) return shut(0, UDP, ip, port, "the port is closed");
     for (i = 0; i < 64; i++) { if (talk[i].ip == ip && talk[i].port == port && talk[i].ours == ours) { k = i; break; } if (talk[i].until < talk[k].until) k = i; } talk[k].ip = ip; talk[k].port = port; talk[k].ours = ours; talk[k].until = ticks_ms() + 60000; return 1;
 }
-static int outside(u32 ip) { int a = ip & 255, b = ip >> 8 & 255; return net.state == 2 && ((ip ^ net.ip) & net.mask) && a && a != 127 && a < 224 && a != 10 && !(a == 192 && b == 168) && !(a == 172 && b >> 4 == 1) && !(a == 169 && b == 254); }
+static int outside(u32 ip) { int a = ip & 255, b = ip >> 8 & 255; return net.state == 2 && ((ip ^ net.ip) & net.mask) && !net_lan(ip) && a && a != 127 && a < 224 && a != 10 && !(a == 192 && b == 168) && !(a == 172 && b >> 4 == 1) && !(a == 169 && b == 254); }
 /* the voice servers that Discord has connected to. Open for two minutes after the last packet to them. lxsock.c asks for Discord's own connections only, and refuses those of other programs by fw_ask() as before */
 static struct { u32 ip; u16 port; u64 until; } call_[16];
 static int is_call(u32 ip, int port) { int i; for (i = 0; i < 16; i++) if (call_[i].until > ticks_ms() && call_[i].ip == ip && call_[i].port == port) { return i + 1; } return 0; }
