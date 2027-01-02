@@ -3,7 +3,7 @@
  *    ends its program waits for it (die), so its memory and its files cannot go away under the driver.
  *  - The driver's core never touches a program's memory. When it needs something from there, it says so (C_GET, C_PUT), and the thread copies, with the same checks as in every other call.
  *  - Programs are nobody special to the driver (os_is_administrator in card.c).
- *  - Only programs from a terminal see the card, and only while the driver shows sildenOS on it. Steam only when the folder /home/.games/nvidia is there, with NVIDIA's libraries and the layer that brings their pictures to the X server (linux/steam/pictures.c): nvf_steam, looked at when Steam starts (fox.c). Firefox, Discord and what is behind them never will: pages from the internet have no business there. */
+ *  - Only programs from a terminal see the card, and only while the driver shows sildenOS on it. Steam only when the folder /home/.games/card is there, with NVIDIA's libraries and the layer that brings their pictures to the X server (linux/steam/pictures.c): nvf_steam, looked at when Steam starts (fox.c). Firefox, Discord and what is behind them never will: pages from the internet have no business there. */
 #include "kernel.h"
 #include "box.h"
 #include "lx.h"

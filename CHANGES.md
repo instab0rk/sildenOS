@@ -6,7 +6,8 @@
 - **Floating windows:** Start+V lifts a window above the tiles, and puts it back. Start and the left mouse button move it, Start and the right one change its size.
 - **The first game out of Steam's library starts:** a small one for Windows, through Proton, from a library on a Windows drive. Steam starts games through helpers for its container, one of them a program with 32 bits; they are left out now.
 - **Programs find their files much faster.** To list one folder sildenOS looked at every file it knew of, and everything else waited meanwhile: with Steam and a large library nearly all of the time, so that its downloads stood still at "Preallocating". Now every folder knows what is in it: with 100,000 files 0.3 instead of 1200 microseconds.
-- On an MT7902 Bluetooth starts first again, and rests while Wi-Fi is being started. The chip can still need several tries until Wi-Fi is there; why is not known yet.
+- **Wi-Fi of the MT7902 tries harder.** At every second start of a PC the card does not answer its first command, whether Bluetooth runs or not; why is not known yet. Now it is started in eight different ways, one after the other, each within a second, and the log says which one helped ("started by way"). Bluetooth is left alone meanwhile.
+- **The guard of an NVIDIA card** that shows sildenOS lets it take 360 W and get 85 °C warm, for games. Until now it ended the driver at 150 W and 75 °C, and the screens with it.
 
 ## 2.27
 - **Wi-Fi and Bluetooth of the MT7902 start in the right order.** They are one chip, and it takes the program for Wi-Fi only while its Bluetooth does not run yet. Until now that was luck, and since 2.26, which starts a second sooner, such a PC could stay without Wi-Fi until `bluetooth off`. Now Wi-Fi goes first, and Bluetooth rests for a moment when Wi-Fi has to be started again.

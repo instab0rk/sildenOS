@@ -104,6 +104,8 @@ static int poll(u32 a, u32 mask, u32 want, int ms) { u64 end = ticks_ms() + ms; 
 #define TOP_LPCR_HOST_BAND0 0x18060010
 #define WFSYS_SW_RST_B      0x18000140
 #define HW_CHIPID           0x70010200
+#define RGU_WF_SUBSYS_RST   0x70002600                           /* bit 0: everything of Wi-Fi in the chip begins anew (Linux does that for the same chips at USB) */
+#define HW_EMI_CTL          0x18011100                           /* bit 1: the way to the chip's own memory is protected while a part sleeps (Linux sets it for the MT7925) */
 #define HW_REV              0x70010204
 #define PCIE_MAC_INT_ENABLE 0x10188
 #define PCIE_MAC_PM         0x10194
@@ -213,7 +215,7 @@ static int mcu_send(int kind, int id, int ext, int query, const void *data, int 
     want_seq = wait ? seq : 0; got_resp = 0;
     tx_kick(r, tot);
     if (!wait) return 0;
-    end = ticks_ms() + (kind == K_MCU && id == 0x10 && is7902() ? 1000 : 3000); in_mcu++;      /* a card that is awake answers this one in 10 ms */
+    end = ticks_ms() + (kind == K_MCU && id == 0x10 && is7902() ? 300 : 3000); in_mcu++;      /* a card that is awake answers this one in 10 ms */
     for (;;) { int late = ticks_ms() >= end; rx_poll(); if (got_resp || late) break; rest(50); }
     in_mcu--; want_seq = 0;
     if (!got_resp) { wlog("command %d/%02x/%02x: no answer (seq %d)\n", kind, id, ext, seq); return -1; }
@@ -346,7 +348,8 @@ static int send_scatter(const u8 *p, u32 len) {
 static int load_patch(void) {
     const char *file = is7902() ? "/system/firmware/WIFI_MT7902_patch_mcu_1_1_hdr.bin" : "/system/firmware/WIFI_MT7961_patch_mcu_1_2_hdr.bin"; size_t n; u8 *f = (u8 *)read_file(file, &n); u32 req, nreg, i; int s, ok = 0;
     if (!f) { snprintf(W.why, sizeof W.why, "firmware file missing: %s", file); return 0; }
-    req = 1; s = mcu_send(K_MCU, 0x10, 0, 0, &req, 4, 1);
+    req = 1; s = mcu_send(K_MCU, 0x10, 0, 0, &req, 4, 1); if (s == -1 && is7902()) s = mcu_send(K_MCU, 0x10, 0, 0, &req, 4, 1);      /* perhaps nobody was there yet to hear the first one */
+    if (!s && is7902()) { req = 0; mcu_send(K_MCU, 0x10, 0, 0, &req, 4, 1); req = 1; s = mcu_send(K_MCU, 0x10, 0, 0, &req, 4, 1); }      /* and it did, but the answer came late: it is ours already */
     wlog("patch semaphore: %d (1 = already loaded, 2 = go ahead)\n", s);
     if (s == 1) { free(f); return 1; }
     if (s != 2) { snprintf(W.why, sizeof W.why, "card refused the firmware patch (semaphore %d)", s); free(f); return 0; }
@@ -522,13 +525,16 @@ static int power_cycle(void) {
     for (i = 15; i > 0; i--) if (i != 2) pci->PciWrite(pci, 2, i * 4, 1, &c[i]); doze(10); return 1;
 }
 
-void bt_rest(int on); static int gentle; extern int bt_chip; enum { TURNS = 1 };                      /* An MT7902 that does not answer does not do so after five more resets either (tried in four starts). Left alone for two seconds and started from the beginning, it did each time: J_LATE. Others are asked twice */
+void bt_rest(int on); static int gentle; extern int bt_chip; enum { TURNS = 8 };
+/* An MT7902 takes the first command and often does not answer it: at about every second start of a PC, sometimes eleven times in a row, whether its Bluetooth runs or not. Why is not known. So it is started in several ways, one after the
+ * other, each within a second, and the log says which one it was that helped (the line "started by way"). how: pci_first_state(), 0 power off and on, 3 nothing of these */
+enum { W_ALL = 1, W_EMI = 2, W_WAIT = 4 }; static const struct { u8 how, more; } ways[TURNS] = { { 2, 0 }, { 3, W_ALL }, { 2, W_EMI }, { 3, W_EMI }, { 0, W_EMI }, { 2, W_ALL | W_WAIT }, { 3, W_ALL | W_EMI }, { 2, W_WAIT } }; static int way;
 static int bring_up(void) {
     EFI_STATUS s; u64 attr = 0;
     memset(&W, 0, sizeof W); wln = 0; dbg_lines = 0;
     wlog("sildenOS %s Wi-Fi driver\n", OS_VERSION);
     if (!find_card()) { strcpy(W.why, "no MediaTek MT7921 or MT7902 Wi-Fi card found"); wlog("%s\n", W.why); return 0; }
-    wlog("card %s, 14c3:%04x at PCI %02x:%02x.%x\n", card_name(), pci_dev_id, (int)pci_bus, (int)pci_slot, (int)pci_fn); if (is7902() && !gentle) bt_rest(1);      /* bluetooth.c */
+    wlog("card %s, 14c3:%04x at PCI %02x:%02x.%x\n", card_name(), pci_dev_id, (int)pci_bus, (int)pci_slot, (int)pci_fn); /* Bluetooth is left alone: that it runs is not the reason (see ways) */
     pci->Attributes(pci, 4, 0, &attr);
     s = pci->Attributes(pci, 2, attr & 0x600, 0);
     wlog("PCI attributes supported %x, enable memory+bus master: %s\n", (unsigned)attr, EFI_ERR(s) ? "failed" : "ok");
@@ -544,13 +550,14 @@ static int bring_up(void) {
     }
     int turn = 0; if (is7902()) wlog("found: ready %08x, owner %08x, reset %08x, DMA %08x\n", rd(CONN_ON_MISC), rd(CONN_ON_LPCTL), rd(WFSYS_SW_RST_B), rd(WFDMA0_GLO_CFG));
     again: if (is7902()) {
-        static const char *const what[] = { "its power off and on", "a reset of its own", "a reset of its slot" }; static const u8 order[] = { 2, 0, 1, 2, 0, 2 }; int how = order[turn], ok = how ? pci_first_state(bdf_(), how, doze) : power_cycle();
-        wlog("try %d, %s: %s\n", turn + 1, what[how], ok > 0 ? "done" : ok ? "it did not come back" : "not possible"); doze(100 + turn * 100); }
+        static const char *const what[] = { "its power off and on", "a reset of its own", "a reset of its slot", "as it is" }; int how = ways[turn].how, ok = how == 3 ? 1 : how ? pci_first_state(bdf_(), how, doze) : power_cycle(); way = ways[turn].more;
+        wlog("try %d, %s%s%s%s: %s\n", turn + 1, what[how], way & W_ALL ? ", all of Wi-Fi anew" : "", way & W_EMI ? ", memory protected" : "", way & W_WAIT ? ", with time" : "", ok > 0 ? "done" : ok ? "it did not come back" : "not possible"); doze(way & W_WAIT ? 600 : 100); }
     dma_used = 0; if (turn && turn < TURNS) W.why[0] = 0;
     if (raw_rd(0) == 0xffffffff && raw_rd(0x10000) == 0xffffffff) { strcpy(W.why, "the card does not answer (registers read all ones)"); wlog("%s\n", W.why); goto next; }
     if (!own_driver()) { strcpy(W.why, "could not wake the card (driver own)"); wlog("%s, LPCTL %08x\n", W.why, rd(CONN_ON_LPCTL)); goto next; }
     W.chip = rd(HW_CHIPID) & 0xffff; W.rev = rd(HW_REV) & 0xff;
     wlog("chip %04x revision %02x\n", W.chip, W.rev);
+    if (is7902() && way & W_EMI) setb(HW_EMI_CTL, 2); if (is7902() && way & W_ALL) { setb(RGU_WF_SUBSYS_RST, 1); doze(20); clrb(RGU_WF_SUBSYS_RST, 1); doze(50); own_driver(); }
     if (!core_reset()) { strcpy(W.why, "Wi-Fi core did not come out of reset"); wlog("%s\n", W.why); goto next; }
     wr(WFDMA0_HOST_INT_ENA, 0); wr(PCIE_MAC_INT_ENABLE, 0);
     if (!dma_setup()) { wlog("%s\n", W.why); goto next; }
@@ -563,7 +570,7 @@ static int bring_up(void) {
         wlog("%s\n", W.why); wlog("commands: ours %u, the card's %u; events: ours %u, the card's %u; DMA %08x, ready %08x, owner %08x, reset %08x; Bluetooth %s\n", raw_rd(t17.regs + 8), raw_rd(t17.regs + 12), raw_rd(r0.regs + 8), raw_rd(r0.regs + 12), rd(WFDMA0_GLO_CFG), rd(CONN_ON_MISC), rd(CONN_ON_LPCTL), rd(WFSYS_SW_RST_B), bt_chip ? "runs" : "is off");
         next: if (++turn >= (is7902() ? TURNS : 2)) return 0; if (t17.n) halt_dma(); if (!is7902()) wlog("once more\n"), doze(200); goto again;
     }
-    wlog("firmware running\n");
+    wlog("firmware running\n"); if (is7902()) wlog("started by way %d, EMI %08x\n", turn + 1, rd(HW_EMI_CTL));
     W.up = 1;
     if (!nic_capability()) { strcpy(W.why, "firmware did not report a MAC address"); wlog("%s\n", W.why); return 0; }
     wlog("MAC %02x:%02x:%02x:%02x:%02x:%02x\n", W.mac[0], W.mac[1], W.mac[2], W.mac[3], W.mac[4], W.mac[5]);
@@ -1079,7 +1086,7 @@ static void work(void *a) {
     if (job == J_START) { int ok = start(0) && join_saved(0); if (!ok) fails = 1; next_try = ticks_ms() + (ok ? 20000 : 2000); }      /* the first time is often just too early */
     else if (job == J_AGAIN) { if (join_saved(1)) backoff = 30000; else { if (fails++ > 1 && (backoff *= 2) > 60000) backoff = 60000; } next_try = ticks_ms() + backoff; }
     else if (job == J_LATE) { int ok; gentle = late_ > 3; ok = start(1); gentle = 0;      /* after three times Bluetooth is not the reason, and is left alone */
-        wlog("the card was started once more, number %d: %s\n", late_, ok ? "it is there" : W.why); if (ok) printf(T_OK "Wi-Fi: the card is there now." T_TEXT "\n"), join_saved(1); log_save(); next_try = ticks_ms() + (ok ? 5000 : late_ < 4 ? 2000 : late_ < 7 ? 15000 : 120000); }
+        wlog("the card was started once more, number %d: %s\n", late_, ok ? "it is there" : W.why); if (ok) printf(T_OK "Wi-Fi: the card is there now." T_TEXT "\n"), join_saved(1); log_save(); next_try = ticks_ms() + (ok ? 5000 : late_ < 6 ? 1000 : late_ < 20 ? 10000 : 120000); }
     else do_scan(3000, 0, 0);
     job = 0;
 }
@@ -1102,7 +1109,7 @@ void wifi_tick(void) {
         return;
     }
     /* a card that did not start is not given up: asked a while later it does (seen on the Gigabyte B650E EAGLE WIFI6E, where the graphics card was being started at the same time) */
-    if (!W.up) { if (pci && S.have && S.auto_on && late_ < 10 && t > next_try) late_++, begin(J_LATE); return; }
+    if (!W.up) { if (pci && S.have && S.auto_on && late_ < 30 && t > next_try) late_++, begin(J_LATE); return; }
     rx_poll(); ba_tick();
     if (eapol_len && W.state == 3) { static u8 e[600]; int l = eapol_len, r; memcpy(e, eapol_pend, l); eapol_len = 0; r = eapol_rx(e, l); if (r) install_keys(r); }
     if (W.state == 3 && W.bl_at && !W.lost) {                       /* beacons lost? ask the access point before giving up */
