@@ -38,6 +38,7 @@ kernel/ask.c
 kernel/lxsock.c
 kernel/lxwatch.c
 kernel/lxipc.c
+kernel/lxnv.c
 kernel/wl.c
 kernel/fox.c
 kernel/login.c
@@ -94,6 +95,7 @@ kernel/thermal.c
 kernel/light.c
 kernel/wall.c
 kernel/trash.c
+kernel/logs.c
 kernel/exfat.c
 kernel/ntfs.c
 kernel/stdfs.c

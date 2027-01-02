@@ -12,6 +12,9 @@
 #include "os-interface.h"
 #include "nv-firmware.h"
 #include "nv-kernel-rmapi-ops.h"
+#include "nv-ioctl.h"
+#include "nv-ioctl-numbers.h"
+#include "nv_escape.h"
 #include "class/cl00de.h"
 #include "ctrl/ctrl00de.h"
 #include "ctrl/ctrl2080.h"
@@ -29,14 +32,19 @@ NV_STATUS os_pci_write_byte(void *h, NvU32 o, NvU8 x) { unsigned v = x; return c
 NvBool os_pci_remove_supported(void) { return NV_FALSE; } NvBool os_is_bif_reset_supported(void *h) { return NV_FALSE; } NV_STATUS os_enable_pci_req_atomics(void *h, enum os_pci_req_atomics_type t) { return NV_ERR_NOT_SUPPORTED; } void os_pci_trigger_flr(void *h) { say("the driver wants a reset of the card: not done"); }
 
 /* ---- memory. A piece is always in one: nobody needs it in parts here ---- */
-typedef struct At { struct At *next; NvU64 base, n; void *raw; NvU64 rawn; } At; static At *ats; static volatile int atl; typedef struct { NvU64 base, n; int on; void *priv; NvU64 at[]; } Map;
+typedef struct At { struct At *next; NvU64 base, n; void *raw; NvU64 rawn; int refs; NvU32 cache; } At;      /* refs: the driver itself, and everything through which a program still reaches it */
+ static At *ats; static volatile int atl; typedef struct { NvU64 base, n; int on; void *priv; NvU64 at[]; } Map;
 static void lock(void) { while (__atomic_exchange_n(&atl, 1, 5)) asm volatile("pause"); } static void unlock(void) { __atomic_store_n(&atl, 0, 5); }
 NV_STATUS nv_alloc_pages(nv_state_t *n, NvU32 count, NvU64 each, NvBool one, NvU32 cache, NvBool zero, NvBool plain, NvS32 node, NvU64 *pte, void **priv) {
     At *a; NvU64 size = (NvU64)count << 12, by = 4096, i; if (!count || (!one && !each)) return NV_ERR_INVALID_ARGUMENT; while (by < (one ? size : each) && by < 1ull << 30) by <<= 1;      /* Linux's pieces lie at a multiple of their own size, and the driver counts on it */
     if (!(a = get(sizeof *a))) return NV_ERR_NO_MEMORY; a->rawn = size + (by > 4096 ? by : 0); if (!(a->raw = A->pages(a->rawn))) { put(a); say("no memory for %u pages", count); return NV_ERR_NO_MEMORY; }
-    a->base = ((NvU64)a->raw + by - 1) & ~(by - 1); a->n = count; memset((void *)a->base, 0, size); for (i = 0; i < (one ? 1 : count); i++) pte[i] = a->base + (i << 12); lock(); a->next = ats; ats = a; unlock(); *priv = a; return NV_OK;
+    a->base = ((NvU64)a->raw + by - 1) & ~(by - 1); a->n = count; a->refs = 1; a->cache = cache; memset((void *)a->base, 0, size); for (i = 0; i < (one ? 1 : count); i++) pte[i] = a->base + (i << 12); lock(); a->next = ats; ats = a; unlock(); *priv = a; return NV_OK;
 }
-NV_STATUS nv_free_pages(nv_state_t *n, NvU32 count, NvBool one, NvU32 cache, void *priv) { At *a = priv, **p; lock(); for (p = &ats; *p && *p != a; p = &(*p)->next); if (*p) *p = a->next; unlock(); if (!a) return NV_ERR_INVALID_ARGUMENT; if (!A->dma(a->base, a->n, -1)) say("memory is given back that the card could still reach: %llx", a->base); A->unpages(a->raw, a->rawn); put(a); return NV_OK; }
+static int held; static void at_put(At *a) { if (__atomic_sub_fetch(&a->refs, 1, 5)) return; A->unpages(a->raw, a->rawn); put(a); }
+NV_STATUS nv_free_pages(nv_state_t *n, NvU32 count, NvBool one, NvU32 cache, void *priv) { At *a = priv, **p; lock(); for (p = &ats; *p && *p != a; p = &(*p)->next); if (*p) *p = a->next; unlock(); if (!a) return NV_ERR_INVALID_ARGUMENT; if (!A->dma(a->base, a->n, -1)) say("memory is given back that the card could still reach: %llx", a->base); at_put(a); return NV_OK; }
+void nv_inc_alloc_refcount(void *priv) { __atomic_add_fetch(&((At *)priv)->refs, 1, 5); } void nv_dec_alloc_refcount(nv_state_t *n, void *priv) { at_put(priv); }
+/* The addresses are this PC's own. Where a program sees it is for sildenOS to say (C_MMAP) */
+NV_STATUS nv_alloc_user_mapping(nv_state_t *n, void *priv, NvU64 page, NvU32 off, NvU64 size, NvU32 prot, NvU64 *at, void **mine) { At *a = priv; if (!a || (page << 12) + off + size > a->n << 12) return NV_ERR_INVALID_ARGUMENT; *at = a->base + (page << 12) + off; return NV_OK; } void nv_free_user_mapping(nv_state_t *n, void *priv, NvU64 at, void *mine) {}
 void *nv_alloc_kernel_mapping(nv_state_t *n, void *priv, NvU64 page, NvU32 off, NvU64 size, void **mine) { At *a = priv; *mine = 0; if (!a || (page << 12) + off + size > a->n << 12) return 0; return (void *)(a->base + (page << 12) + off); }
 void nv_free_kernel_mapping(nv_state_t *n, void *priv, void *at, void *mine) {} NV_STATUS nv_get_num_phys_pages(void *priv, NvU32 *n) { *n = (NvU32)((At *)priv)->n; return NV_OK; }
 NvU64 nv_get_kern_phys_address(NvU64 a) { return a; }
@@ -52,7 +60,8 @@ NV_STATUS nv_dma_unmap_alloc(nv_dma_device_t *d, NvU64 pages, NvU64 *va, void **
 NvBool nv_requires_dma_remap(nv_state_t *n) { return NV_TRUE; } void nv_set_dma_address_size(nv_state_t *n, NvU32 bits) { n->dma_mask = bits >= 64 ? ~0ull : (1ull << bits) - 1; } void nv_dma_cache_invalidate(nv_dma_device_t *d, void *p) {} NvBool nv_dma_is_map_resource_usable(nv_dma_device_t *d) { return NV_FALSE; }
 void *os_map_kernel_space(NvU64 at, NvU64 n, NvU32 mode) { if (!at || !A->reach(at, n)) { say("%llx, %llx bytes: this address is not in sildenOS's map", at, n); return 0; } return (void *)at; } void os_unmap_kernel_space(void *p, NvU64 n) {}
 NV_STATUS os_flush_cpu_cache_all(void) { return NV_ERR_NOT_SUPPORTED; } void os_flush_cpu_write_combine_buffer(void) { asm volatile("sfence" ::: "memory"); } void nv_flush_coherent_cpu_cache_range(nv_state_t *n, NvU64 at, NvU64 len) { asm volatile("mfence" ::: "memory"); }
-NV_STATUS os_memcpy_from_user(void *d, const void *s, NvU32 n) { memcpy(d, s, n); return NV_OK; } NV_STATUS os_memcpy_to_user(void *d, const void *s, NvU32 n) { memcpy(d, s, n); return NV_OK; }      /* there are no users: only sildenOS asks */
+/* asked by a program: its own thread copies (lxnv.c), and what is not its memory is refused there */
+NV_STATUS os_memcpy_from_user(void *d, const void *s, NvU32 n) { if (asker && who == MAIN) return user_bytes(0, d, (NvU64)s, n) ? NV_OK : NV_ERR_INVALID_ADDRESS; memcpy(d, s, n); return NV_OK; } NV_STATUS os_memcpy_to_user(void *d, const void *s, NvU32 n) { if (asker && who == MAIN) return user_bytes(1, (void *)s, (NvU64)d, n) ? NV_OK : NV_ERR_INVALID_ADDRESS; memcpy(d, s, n); return NV_OK; }
 
 /* ---- ports of 1981: only for cards and chipsets of long ago, so nothing is done there ---- */
 static void port(const char *what, NvU32 p) { say("the driver wants to %s port %x: not done", what, p); } NvU8 os_io_read_byte(NvU32 p) { port("read", p); return 0xff; } NvU16 os_io_read_word(NvU32 p) { port("read", p); return 0xffff; } NvU32 os_io_read_dword(NvU32 p) { port("read", p); return ~0u; }
@@ -89,7 +98,7 @@ nv_state_t *nv_get_adapter_state(NvU32 dom, NvU8 bus, NvU8 slot) { return up && 
 NvBool nv_is_gpu_accessible(nv_state_t *n) { return NV_TRUE; } NvBool nv_match_gpu_os_info(nv_state_t *n, void *p) { return n->os_state == p; } NvU32 nv_get_dev_minor(nv_state_t *n) { return n == &control ? 255 : 0; } NvBool nv_dynamic_power_available(nv_state_t *n) { return NV_FALSE; }
 void nv_get_updated_emu_seg(NvU32 *a, NvU32 *b) {} void nv_get_screen_info(nv_state_t *n, NvU64 *a, NvU32 *w, NvU32 *h, NvU32 *d, NvU32 *p, NvU64 *s) { *a = *s = 0; *w = *h = *d = *p = 0; }      /* sildenOS does not draw on this card, that was looked at before */
 void nv_get_disp_smmu_stream_ids(nv_state_t *n, NvU32 *a, NvU32 *b) { *a = *b = NV_U32_MAX; } void os_disable_console_access(void) {} void os_enable_console_access(void) {} NvU32 os_get_current_process_flags(void) { return OS_CURRENT_PROCESS_FLAG_KERNEL_THREAD; }
-void nv_acpi_methods_init(NvU32 *p) { *p = 0; } void nv_acpi_methods_uninit(void) {} void nv_post_event(nv_event_t *e, NvHandle h, NvU32 i, NvU32 a, NvU16 b, NvBool c) {} void nv_acquire_mmap_lock(nv_state_t *n) {} void nv_release_mmap_lock(nv_state_t *n) {} void nv_set_safe_to_mmap_locked(nv_state_t *n, NvBool s) {} NvBool nv_get_all_mappings_revoked_locked(nv_state_t *n) { return NV_TRUE; } NV_STATUS nv_revoke_gpu_mappings(nv_state_t *n) { return NV_OK; }      /* nobody has any */
+void nv_acpi_methods_init(NvU32 *p) { *p = 0; } void nv_acpi_methods_uninit(void) {} void nv_acquire_mmap_lock(nv_state_t *n) {} void nv_release_mmap_lock(nv_state_t *n) {} void nv_set_safe_to_mmap_locked(nv_state_t *n, NvBool s) {} NvBool nv_get_all_mappings_revoked_locked(nv_state_t *n) { return NV_TRUE; } NV_STATUS nv_revoke_gpu_mappings(nv_state_t *n) { return NV_OK; }      /* nobody has any */
 void *nv_i2c_add_adapter(nv_state_t *n, NvU32 port) { return 0; } void nv_i2c_del_adapter(nv_state_t *n, void *p) {} void nv_i2c_unregister_clients(nv_state_t *n) {} void os_add_record_for_crashLog(void *p, NvU32 n) {} void os_delete_record_for_crashLog(void *p) {}
 /* asked for on the way, and there is none of it here: a firmware's display methods, control groups, NVIDIA's rented cards, a Linux's event list. The same answers as Linux's on a PC like this */
 NV_STATUS nv_acpi_dsm_method(nv_state_t *n, NvU8 *id, NvU32 rev, NvBool cp, NvU32 fn, void *in, NvU16 size, NvU32 *st, void *out, NvU16 *outn) { return NV_ERR_NOT_SUPPORTED; } NV_STATUS nv_acpi_dod_method(nv_state_t *n, NvU32 *a, NvU32 *b) { return NV_ERR_NOT_SUPPORTED; } NV_STATUS nv_acpi_ddc_method(nv_state_t *n, void *a, NvU32 *b, NvBool c) { return NV_ERR_NOT_SUPPORTED; }
@@ -162,13 +171,55 @@ static int play(void) {
     S->step = N_END; show_end(); if (playing("keep") || playing("fire")) for (;;) A->delay(1000); if (playing("dirty")) r = no("the pretended card was not ended properly"); else S->clean = 1; return r;
 }
 
+/* ---- questions of programs made for Linux (src/kernel/lxnv.c): what nvidia_ioctl() and nvidia_close() in kernel-open/nvidia/nv.c do ---- */
+typedef struct News { struct News *next; nv_event_t e; } News;
+typedef struct Own { nv_file_private_t fp; struct Own *next; NvU64 file; int minor; News *first, *last; nv_alloc_mapping_list_node_t *map; } Own; static Own *owns; static Call *now_; static Calls *Q;      /* fp stands first: the driver only knows that. file: as in Call */
+static void q_lock(void) { while (__atomic_exchange_n(&Q->lock, 1, 5)) asm volatile("pause"); } static void q_open(void) { __atomic_store_n(&Q->lock, 0, 5); }
+static int of_thread(int what) { NvU64 e = A->ns() + 5000000000ull; if (!now_) return 0; now_->ok = 0; __atomic_store_n(&now_->state, what, 5); while (__atomic_load_n(&now_->state, 5) != C_WORK) { if (A->ns() > e) { say("a program does not answer"); return 0; } glance(); asm volatile("pause"); } return now_->ok; }
+int user_bytes(int put, void *own, NvU64 at, NvU64 n) { if (!n) return 1; if (!now_) return 0; now_->own = own; now_->at = at; now_->n = n; return of_thread(put ? C_PUT : C_GET); }
+static Own *own_of(NvU64 file, int minor) { Own *o; for (o = owns; o; o = o->next) if (o->file == file) return o; if (!(o = get(sizeof *o))) return 0; o->file = file; o->minor = minor; o->next = owns; return owns = o; }
+nv_state_t *nv_get_state_ptr_from_nvfp(nv_file_private_t *f) { return ((Own *)f)->minor ? nv_get_ctl_state() : &nv; }
+nv_file_private_t *nv_get_file_private(NvS32 fd, void **priv) { Own *o; *priv = 0; if (!now_) return 0; now_->at = (NvU32)fd; if (!of_thread(C_FILE)) return 0; if (!(o = own_of(now_->at, (int)now_->n))) { nv_put_file_private(now_->own); return 0; } *priv = now_->own; return &o->fp; }
+void nv_put_file_private(void *p) { if (!p || !Q) return; if (Q->back_w - Q->back_r >= BACKS) { say("a program's file stays open: nobody takes it back"); return; } Q->back[Q->back_w % BACKS] = p; __atomic_add_fetch(&Q->back_w, 1, 5); }
+/* something has happened that a program waits for: lxnv.c looks at events and at waits */
+static void tell(Own *o, int what) { __atomic_or_fetch(&Q->waits[o->file & 4095], what, 5); __atomic_add_fetch(&Q->events, 1, 5); }
+void nv_post_event(nv_event_t *e, NvHandle h, NvU32 i, NvU32 a, NvU16 b, NvBool data) { Own *o = (Own *)e->nvfp; News *n; if (!o || !Q) return; if (!data) { tell(o, 1); return; } if (!(n = get(sizeof *n))) return; n->e = *e; n->e.hObject = h; n->e.index = i; n->e.info32 = a; n->e.info16 = b; if (o->last) o->last->next = n; else o->first = n; o->last = n; tell(o, 2); }
+int nv_get_event(nv_file_private_t *f, nv_event_t *e, NvU32 *more) { Own *o = (Own *)f; News *n = o->first; if (!n) return NV_ERR_GENERIC; *e = n->e; if (!(o->first = n->next)) { o->last = 0; if (Q) __atomic_and_fetch(&Q->waits[o->file & 4095], ~2, 5); } *more = o->first != 0; put(n); return NV_OK; }
+static void own_end(Own *o) { Own **p; News *n; rm_cleanup_file_private(SP, o->minor ? nv_get_ctl_state() : &nv, &o->fp); while ((n = o->first)) o->first = n->next, put(n); while (o->map) { nv_alloc_mapping_list_node_t *m = o->map; o->map = m->pNext; if (m->context.memArea.pRanges) os_free_mem(m->context.memArea.pRanges); os_free_mem(m); } for (p = &owns; *p && *p != o; p = &(*p)->next); if (*p) *p = o->next; put(o); }
+/* what mmap of a file gives: only what the driver has allowed this file before, as in kernel-open/nvidia/nv-mmap.c. Memory of this PC stays in the processor's cache, whatever the driver wishes: the IOMMU makes the card look there too (FC in pass.c) */
+nv_alloc_mapping_list_node_t **nv_acquire_file_va(nv_file_private_t *f, NvBool write) { return &((Own *)f)->map; } void nv_release_file_va(nv_file_private_t *f, NvBool write) {}
+static int in_card(NvU64 at, NvU64 n) { int i; for (i = 0; i < NV_GPU_NUM_BARS; i++) if (nv.bars[i].size && at >= nv.bars[i].cpu_address && n <= nv.bars[i].size && at - nv.bars[i].cpu_address <= nv.bars[i].size - n) return 1; return 0; }
+static int reachable(Call *c, Own *o) {
+    nv_alloc_mapping_context_t *x; Maps *m = c->data; NvU64 i, sum = 0, most = (c->size - sizeof *m) / sizeof *m->r; if (!o->map || o->fp.handles) return -22; x = &o->map->context; memset(m, 0, sizeof *m); m->ro = !(x->prot & NV_PROTECT_WRITEABLE);
+    if (!o->minor) { if (x->alloc || !x->memArea.pRanges) return -22; if (x->memArea.numRanges > most) return -11; m->io = 1; m->wc = x->caching == NV_MEMORY_WRITECOMBINED; for (i = 0; i < x->memArea.numRanges; i++) { m->r[i].at = x->memArea.pRanges[i].start; m->r[i].n = x->memArea.pRanges[i].size; sum += m->r[i].n; if (!in_card(m->r[i].at, m->r[i].n)) { say("a program would reach %llx, %llx bytes, and that is not the card's", m->r[i].at, m->r[i].n); return -22; } } m->n = (int)i; return sum == c->n ? 0 : -6; }
+    { At *a = x->alloc; if (!a) return -22; if (x->page_index + (c->n >> 12) > a->n || c->n & 4095) return -34; m->n = 1; m->r[0].at = a->base + (x->page_index << 12); m->r[0].n = c->n; m->token = a; nv_inc_alloc_refcount(a); held++; return 0; }
+}
+static int question(Call *c, Own *o) {
+    nv_state_t *n = c->minor ? nv_get_ctl_state() : &nv; void *d = c->data; unsigned z = c->size;
+    switch (c->cmd) {
+    case NV_ESC_CARD_INFO: { nv_ioctl_card_info_t *i = d; if (!c->minor || z < sizeof *i) return -22; memset(d, 0, z); i->valid = NV_TRUE; i->pci_info.bus = nv.pci_info.bus; i->pci_info.slot = nv.pci_info.slot; i->pci_info.vendor_id = nv.pci_info.vendor_id; i->pci_info.device_id = nv.pci_info.device_id; i->gpu_id = nv.gpu_id; i->interrupt_line = nv.interrupt_line; i->reg_address = nv.regs->cpu_address; i->reg_size = nv.regs->size; i->fb_address = nv.fb->cpu_address; i->fb_size = nv.fb->size; return 0; }
+    case NV_ESC_CHECK_VERSION_STR: return !c->minor || rm_perform_version_check(SP, d, z) != NV_OK ? -22 : 0;
+    case NV_ESC_ATTACH_GPUS_TO_FD: return !c->minor || z < 4 || z & 3 ? -22 : 0;      /* the card is there as long as sildenOS is on it */
+    case NV_ESC_SYS_PARAMS: return !c->minor || z != sizeof(nv_ioctl_sys_params_t) ? -22 : 0;
+    case NV_ESC_WAIT_OPEN_COMPLETE: if (z < sizeof(nv_ioctl_wait_open_complete_t)) return -22; memset(d, 0, z); return 0;
+    case NV_ESC_NUMA_INFO: if (c->minor || z != sizeof(nv_ioctl_numa_info_t)) return -22; return rm_get_gpu_numa_info(SP, &nv, d) != NV_OK ? -16 : 0;
+    case NV_ESC_QUERY_DEVICE_INTR: case NV_ESC_SET_NUMA_STATUS: case NV_ESC_EXPORT_TO_DMABUF_FD: return -22;
+    default: return rm_ioctl(SP, n, &o->fp, c->cmd, d, z) == NV_OK ? 0 : -22; }
+}
+/* all that has been asked, the first one first. 1: there was something */
+static int questions(void) {
+    Call *l, *r = 0, *c; Own *o; if (!Q || !Q->first) return 0; q_lock(); l = Q->first; Q->first = 0; q_open(); while ((c = l)) l = c->next, c->next = r, r = c;
+    while ((c = r)) { r = c->next; c->state = C_WORK; if (c->op == C_UNMAP) { at_put(c->own); held--; __atomic_store_n(&c->state, C_DONE, 5); continue; } o = own_of(c->file, c->minor); if (c->op == C_MMAP && o) c->ret = reachable(c, o); else if (c->op == C_CLOSE) { if (o) own_end(o); } else if (!o) c->ret = -12; else { now_ = c; asker = c->pid; c->ret = question(c, o); asker = 0; now_ = 0; } __atomic_store_n(&c->state, C_DONE, 5); work_here(); glance(); } return 1;
+}
+static void no_questions(void) { Call *c, *n; if (!Q) return; q_lock(); Q->on = 0; c = Q->first; Q->first = 0; q_open(); for (; c; c = n) n = c->next, c->ret = -5, __atomic_store_n(&c->state, C_DONE, 5); while (owns) { Own *o = owns; for (; o; o = o->next) if (o->fp.ctl_nvfp) break; own_end(o ? o : owns); } rm_destroy_event_locks(SP, nv_get_ctl_state()); if (held) say("programs still have %d pieces of memory: they are given to nobody else", held); Q = 0; }      /* those that hang on another one first */
+
 /* The whole of it, on the driver's own core. 0: right */
 int rm_begin(void); void rm_end(void);
 int look(const Card *c, Seen *s) {
     int r, t, bad = 0; NvU64 e, next = 0; C = c; S = s; if (c->play[0]) { r = play(); S->step = N_DONE; return r; }
     S->step = N_CORE; if (!rm_begin()) { S->step = N_DONE; return no("the driver's core does not start"); } S->step = N_PROBE; if ((r = probe())) goto out; if (A->asked()) { r = no("the end was asked for before the card was started"); unprobe(); goto out; }
-    S->step = N_START; if ((r = begin())) { unprobe(); goto out; } { NV_STATUS q = heat(&t); if (q != NV_OK) r = no("the card says no temperature (%x)", q); else show(t); } if (!r) { name(); power_on(); S->step = N_RUN; say("%s, %d degrees, %llu pages of memory can be reached by it", S->name, t, reached); e = c->seconds ? A->ns() + c->seconds * 1000000000ull : ~0ull; if (c->show) show_begin(c->show, nv.gpu_id, 0); }
-    while (!r && A->ns() < e && !A->asked()) { work_here(); show_tick(); if (A->ns() >= next) { NV_STATUS q = heat(&t); next = A->ns() + 250000000; if (q == NV_OK) show(t), bad = 0; else if (++bad == 1) say("no temperature this time (%x)", q); } A->delay(500); }
-    S->step = N_END; show_end(); power_off(); work_here(); finish(); if (!S->clean) r = 1; unprobe();
+    S->step = N_START; if ((r = begin())) { unprobe(); goto out; } { NV_STATUS q = heat(&t); if (q != NV_OK) r = no("the card says no temperature (%x)", q); else show(t); } if (!r) { name(); power_on(); S->step = N_RUN; say("%s, %d degrees, %llu pages of memory can be reached by it", S->name, t, reached); e = c->seconds ? A->ns() + c->seconds * 1000000000ull : ~0ull; if (c->show) show_begin(c->show, nv.gpu_id, 0); if (c->calls) { if (rm_init_event_locks(SP, nv_get_ctl_state())) Q = c->calls, Q->on = 1; else say("programs cannot use the card: no memory for the locks"); } }
+    while (!r && A->ns() < e && !A->asked()) { int i; static NvU64 busy; if (questions()) busy = A->ns(); work_here(); show_tick(); if (A->ns() >= next) { NV_STATUS q = heat(&t); next = A->ns() + 250000000; if (q == NV_OK) show(t), bad = 0; else if (++bad == 1) say("no temperature this time (%x)", q); } if (A->ns() - busy < 50000000) { for (i = 0; i < 20 && !(Q && Q->first); i++) A->delay(20); } else for (i = 0; i < 5 && !(Q && Q->first); i++) A->delay(100); }      /* soon again while a program asks */
+    no_questions(); S->step = N_END; show_end(); power_off(); work_here(); finish(); if (!S->clean) r = 1; unprobe();
 out: rm_end(); memset(&nv, 0, sizeof nv); S->step = N_DONE; return r;
 }

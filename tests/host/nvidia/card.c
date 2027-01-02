@@ -11,6 +11,7 @@
 #include <elf.h>
 #include <time.h>
 #include <sys/mman.h>
+#include <pthread.h>
 #include "../../../src/kernel/nvapi.h"
 typedef unsigned long long u64; typedef unsigned u32; typedef unsigned char u8;
 #define R0 0xd8000000ull
@@ -51,9 +52,32 @@ int reach_(u64 at) { return map_[(at >> 12) & (1 << 24) - 1]; }
 MS static int a_reach(u64 at, u64 n) { return 1; } static const char *fw[2]; MS static const void *a_file(int i, unsigned *n) { static void *p[2]; static unsigned l[2]; if (!p[i]) { FILE *f = fopen(fw[i], "rb"); if (!f) return 0; fseek(f, 0, 2); l[i] = ftell(f); rewind(f); p[i] = malloc(l[i]); fread(p[i], 1, l[i], f); fclose(f); } *n = l[i]; return p[i]; }
 MS static u64 a_table(int i) { return 0; } static int stop_; MS static int a_asked(void) { return stop_; }
 static const Api api = { API_VERSION, a_mem, a_unmem, a_pages, a_unpages, a_ns, a_delay, a_say, a_random, a_date, a_thread, a_cores, a_cfg, a_dma, a_reach, a_file, a_table, a_asked };
+/* PROG: a program made for Linux asks (src/kernel/lxnv.c does this in sildenOS). Its memory is umem[], everything else is refused. Two files: 1 is /dev/nvidiactl, 2 is /dev/nvidia0 */
+static Calls calls; static u8 umem[65536]; static int ncopy, nbad; static u64 wanted_ = 4096; static Seen *seen_;
+static int call(int op, int file, unsigned cmd, void *d, unsigned n) {
+    static u8 data[16384]; static Call q; memset(&q, 0, sizeof q); memset(data, 0, sizeof data); if (n) memcpy(data, d, n); q.op = op; q.file = 7ull << 32 | file; q.minor = file == 2 ? 0 : 255; q.pid = 4242; q.cmd = cmd; q.size = n; q.data = data; q.n = wanted_; while (__atomic_exchange_n(&calls.lock, 1, 5)); q.next = calls.first; calls.first = &q; __atomic_store_n(&calls.lock, 0, 5);
+    for (;;) { int s = __atomic_load_n(&q.state, 5); if (s == C_DONE) break; if (s < C_GET) { usleep(20); continue; } if (s == C_FILE) { q.ok = q.at == 3 || q.at == 4; if (q.ok) q.own = (void *)(q.at - 2), q.n = q.at == 3 ? 255 : 0, q.at = 7ull << 32 | q.at - 2; }
+        else if (q.at < (u64)umem || q.at + q.n > (u64)umem + sizeof umem) q.ok = 0, nbad++; else { if (s == C_GET) memcpy(q.own, (void *)q.at, q.n); else memcpy((void *)q.at, q.own, q.n); q.ok = 1; ncopy++; } __atomic_store_n(&q.state, C_WORK, 5); }
+    if (n) memcpy(d, data, n); return q.ret; }
+static void *prog(void *x) {
+    u32 b[64]; int r, ok = 1; while (!calls.on && seen_->step != N_DONE) usleep(1000); if (!calls.on) return 0;
+    memset(b, 0, sizeof b); strcpy((char *)(b + 2), NV_VERSION); r = call(C_IOCTL, 1, 210, b, 72); printf("program: version %d, known %u\n", r, b[1]); ok &= !r && b[1] == 1;
+    memset(b, 0, sizeof b); r = call(C_IOCTL, 1, 200, b, 72); printf("program: card %d, there %d, bus %x\n", r, b[0] & 1, (b[2] & 255)); ok &= !r && b[0] & 1;
+    b[0] = 3; r = call(C_IOCTL, 2, 201, b, 4); printf("program: the two files belong together %d\n", r); ok &= !r;
+    memset(b, 0, 48); r = call(C_IOCTL, 1, 0x2b, b, 32); { u32 cl = b[2]; printf("program: client %d, status %x, %x\n", r, b[6], cl); ok &= !r && !b[6] && cl;
+        { u32 z[14]; u64 p = (u64)umem; memset(z, 0, sizeof z); z[0] = cl; z[1] = cl; z[2] = 0x201; memset(umem, 0, 4096); memcpy(z + 4, &p, 8); z[6] = 128; r = call(C_IOCTL, 1, 0x2a, z, 32); printf("program: the cards' numbers %d, status %x, %x\n", r, z[7], *(u32 *)umem); ok &= !r && !z[7] && *(u32 *)umem && *(u32 *)umem != ~0u;      /* NV0000_CTRL_CMD_GPU_GET_ATTACHED_IDS */
+          p = 0x12345000; memcpy(z + 4, &p, 8); z[7] = 0; r = call(C_IOCTL, 1, 0x2a, z, 32); printf("program: an address that is not its own %d, status %x\n", r, z[7]); ok &= z[7] != 0; }
+        { u32 z[14]; memset(z, 0, sizeof z); z[0] = 0xc1d00001; z[1] = 0xc1d00001; z[2] = 0x201; { u64 p = (u64)umem; memcpy(z + 4, &p, 8); } z[6] = 128; r = call(C_IOCTL, 1, 0x2a, z, 32); printf("program: somebody else's client %d, status %x\n", r, z[7]); ok &= z[7] != 0; } }
+    { static u64 big[2048]; Maps *m = (void *)big; memset(big, 0, sizeof big); r = call(C_MMAP, 2, 0, big, sizeof big); printf("program: mmap of what nobody allowed %d\n", r); ok &= r == -22; }
+    { /* device, subdevice, the doorbell (class c661) and where it lies, as NVIDIA's Vulkan does */
+      static u64 big[2048]; Maps *m = (void *)big; u32 cl, z[16]; u64 p = (u64)umem; memset(b, 0, 48); call(C_IOCTL, 1, 0x2b, b, 32); cl = b[2]; memset(umem, 0, 4096); memset(z, 0, 64); z[0] = z[1] = cl; z[2] = 0xbeef0003; z[3] = 0x80; memcpy(z + 4, &p, 8); r = call(C_IOCTL, 1, 0x2b, z, 32); printf("program: the card as a device %d, status %x\n", r, z[6] | z[7]);
+      memset(umem, 0, 4096); memset(z, 0, 64); z[0] = cl; z[1] = 0xbeef0003; z[2] = 0xbeef0004; z[3] = 0x2080; memcpy(z + 4, &p, 8); r = call(C_IOCTL, 1, 0x2b, z, 32); printf("program: its part %d, status %x\n", r, z[6] | z[7]);
+      memset(z, 0, 64); z[0] = cl; z[1] = 0xbeef0004; z[2] = 0xbeefc661; z[3] = 0xc661; r = call(C_IOCTL, 1, 0x2b, z, 32); printf("program: the doorbell %d, status %x\n", r, z[6] | z[7]);
+      memset(z, 0, 64); z[0] = cl; z[1] = 0xbeef0004; z[2] = 0xbeefc661; z[6] = 0x10000; z[12] = 4; r = call(C_IOCTL, 1, 0x4e, z, 56); printf("program: may it be reached: %d, status %x\n", r, z[10]); memset(big, 0, sizeof big); wanted_ = 0x10000; r = call(C_MMAP, 2, 0, big, sizeof big); printf("program: mmap %d: %d pieces, %llx, %llx bytes, io %d wc %d ro %d\n", r, m->n, m->r[0].at, m->r[0].n, m->io, m->wc, m->ro); ok &= !r && m->n == 1 && m->io && m->r[0].n == 0x10000; wanted_ = 0x20000; r = call(C_MMAP, 2, 0, big, sizeof big); printf("program: more than that %d\n", r); ok &= r == -6; }
+    r = call(C_IOCTL, 1, 0x99, b, 4); ok &= r != 0; if (strcmp(x, "leave")) call(C_CLOSE, 2, 0, 0, 0), call(C_CLOSE, 1, 0, 0, 0); usleep(20000); printf("program: %s, %d copies, %d refused, %u files given back\n", ok ? "ALL RIGHT" : "WRONG", ncopy, nbad, calls.back_w); fflush(stdout); return 0; }
 int main(int c, char **v) {
     int f = open(v[1], O_RDONLY), i; Elf64_Ehdr h; Elf64_Phdr p[8]; const Drv *(MS *entry)(const Api *); const Drv *d; static Seen s; Card card = { 0x100, 0x2c0210de, 0x89cd1043, { R0, R1, 0, R3 }, { 64 << 20, 16ull << 30, 0, 32 << 20 }, 2, "" }; struct sigaction sa = { 0 }; static u8 alt[65536]; stack_t ss = { alt, 0, sizeof alt }; t0 = now(); fw[0] = v[2]; fw[1] = v[3]; if (c > 4) verbose = atoi(v[4]); if (c > 5) strcpy(card.play, v[5]);
-    static Show show_; if (getenv("SHOW")) card.show = &show_;
+    static Show show_; if (getenv("SHOW")) card.show = &show_; if (getenv("PROG")) { pthread_t t; card.calls = &calls; seen_ = &s; pthread_create(&t, 0, prog, getenv("PROG")); }
     pread(f, &h, sizeof h, 0); pread(f, p, h.e_phnum * sizeof *p, h.e_phoff); for (i = 0; i < h.e_phnum; i++) if (p[i].p_type == PT_LOAD) { u64 b = p[i].p_vaddr & ~4095ull, e = (p[i].p_vaddr + p[i].p_memsz + 4095) & ~4095ull; if (mmap((void *)b, e - b, 7, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) return 1; pread(f, (void *)p[i].p_vaddr, p[i].p_filesz, p[i].p_offset); }
     fast("FASTR", fast_r); fast("FASTW", fast_w); map_ = calloc(1, 1 << 24); fb = mmap(0, 17ull << 30, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); mmap((void *)R0, 64 << 20, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1, 0); mmap((void *)R1, 16ull << 30, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1, 0); mmap((void *)R3, 32 << 20, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1, 0);
     { u32 *k = (u32 *)pc[1]; k[0] = 0x2c0210de; k[1] = 0x00100006; k[2] = 0x030000a1; k[3] = 0; k[4] = R0; k[5] = (u32)R1 | 12; k[6] = R1 >> 32; k[7] = (u32)R3 | 12; k[8] = R3 >> 32; k[11] = 0x89cd1043; k[13] = 0x40; k[16] = 0x00034801; k[18] = 0x00820005; *(u32 *)(pc[1] + 0x44) = 0; }

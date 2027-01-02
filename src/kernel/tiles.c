@@ -194,15 +194,23 @@ void tiles_mouse(int what, int x, int y, int px, int py) {
     if (s == mine) { if (j >= 0 && j != i) change(i, j), sp[mine].at = j; apply(); return; }
     if (!fits(mine, sp[mine].n + 1)) { set_status(C_GW, "There is no room for one more window"); return; } lose(s, i); add(mine, &g_.w, 1); apply();      /* it was taken over to the other screen */
 }
-/* Where it will land. As soon as the pointer is over another window, both are seen to change places: the one that is taken along (a, in front) moves and grows into its new place, the other one (b) into the one that
+/* Where it will land. As soon as the pointer is over another window, both are seen to change places, with what is in them: the one that is taken along (a, in front) moves and grows into its new place, the other one (b) into the one that
  * gets free. Over its own place again, they go back. When it is let go, they come to rest first. In 256ths of a character; every 5 ms a seventh of the way that is left: fast at first, then slower */
-static struct { int on, s, j, far; int a[4], b[4], ta[4], tb[4]; u64 t; char na[40], nb[40]; } mk;
+static struct { int on, s, j, far; int a[4], b[4], ta[4], tb[4]; u64 t; char na[40], nb[40]; Win wa, wb; } mk;
 static void mk_at(int *o, Rect r) { o[0] = r.x << 8; o[1] = r.y << 8; o[2] = (r.x + r.w) << 8; o[3] = (r.y + r.h) << 8; }
 static int mk_go(int *c, const int *t, int n) { int i, far = 0; for (; n > 0; n--) for (i = 0; i < 4; i++) c[i] += (t[i] - c[i]) / 7; for (i = 0; i < 4; i++) { int d = t[i] - c[i]; if (d < 0) d = -d; far |= d > 160; } return far; }
 static void mk_name(char *o, int n, const Win *w) { if (w->term) snprintf(o, n, "TERMINAL %d", term_index(w->term) + 1); else snprintf(o, n, "%s", w->name); }
-static void mk_draw(const int *c, const char *name, int front) {
-    int x = (c[0] + 128) >> 8, y = (c[1] + 128) >> 8; Rect r = rect(x, y, ((c[2] + 128) >> 8) - x, ((c[3] + 128) >> 8) - y); int n = (int)strlen(name); if (r.w < 4 || r.h < 3) return;
-    fill(r, ' ', C_TEXT, front ? C_NODE : C_BACK); box(r, front ? C_HI : C_LINE, front ? C_NODE : C_BACK, 0); if (n < r.w - 2) text(r.x + (r.w - n) / 2, r.y + r.h / 2, front ? C_HI : C_SUB, front ? C_NODE : C_BACK, "%s", name);
+/* Both are seen with what is in them, as it is at this moment: everything has just been drawn in its ordinary place, so it is taken from there. Letters are not made smaller: what does not fit is cut off */
+void cells_take(Rect r, u32 *o), cells_give(Rect r, const u32 *o, int w, int h), canvas_move(const Rect *a, const int *dx, const int *dy, int n);
+static Rect mk_rect(const int *c) { int x = (c[0] + 128) >> 8, y = (c[1] + 128) >> 8; return rect(x, y, ((c[2] + 128) >> 8) - x, ((c[3] + 128) >> 8) - y); }
+static void mk_draw(const int *c, const char *name, int front, const Rect *in, const u32 *px) {
+    Rect r = mk_rect(c); if (r.w < 4 || r.h < 3) return; fill(r, ' ', C_TEXT, C_BACK); if (px) cells_give(rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2), px, in->w, in->h); box(r, front ? C_HI : C_LINE, C_BACK, name);
+}
+static void mk_show(void) {
+    static u32 *buf; static int cap; Rect in[2], out[2], home[2]; int s, i, k, n = 0, dx[2], dy[2], ok[2]; Win *w[2]; const int *c[2]; w[0] = &mk.wb; w[1] = &mk.wa; c[0] = mk.b; c[1] = mk.a;
+    for (k = 0; k < 2; k++) { ok[k] = find(w[k], &s, &i) && s == mine; if (!ok[k]) { in[k] = rect(-1, -1, 0, 0); dx[k] = dy[k] = 0; continue; } home[k] = place(mine, i); in[k] = rect(home[k].x + 1, home[k].y + 1, home[k].w - 2, home[k].h - 2); out[k] = mk_rect(c[k]); dx[k] = out[k].x + 1 - in[k].x; dy[k] = out[k].y + 1 - in[k].y; n += in[k].w * in[k].h; }
+    if (n > cap) { free(buf); cap = (buf = malloc(n * 4)) ? n : 0; } if (buf) { if (ok[0]) cells_take(in[0], buf); if (ok[1]) cells_take(in[1], buf + in[0].w * in[0].h); canvas_move(in, dx, dy, 2); }
+    for (k = 0; k < 2; k++) if (ok[k]) fill(home[k], ' ', C_TEXT, C_BACK); mk_draw(mk.b, mk.nb, 0, &in[0], buf && ok[0] ? buf : 0); mk_draw(mk.a, mk.na, 1, &in[1], buf && ok[1] ? buf + in[0].w * in[0].h : 0); if (buf) canvas_move(0, 0, 0, 0);
 }
 void tiles_mark(void) {
     int s, i, j, n, held = g_.on == 1; u64 t = ticks_ms(); Rect r;
@@ -210,12 +218,12 @@ void tiles_mark(void) {
     if (mk.on && mk.s != mine) mk.on = 0;
     if (held) {
         if (!find(&g_.w, &s, &i) || s != mine || sp[mine].full) { mk.on = 0; return; } j = g_.over; if (j < 0 || j >= sp[mine].n) j = i;
-        if (!mk.on) { if (j == i) return; mk.on = 1; mk.s = mine; mk.j = -1; mk.t = t; mk_at(mk.a, place(mine, i)); mk_name(mk.na, sizeof mk.na, &g_.w); }
-        if (j != i && j != mk.j) mk.j = j, mk_at(mk.b, place(mine, j)), mk_name(mk.nb, sizeof mk.nb, &sp[mine].w[j]);
+        if (!mk.on) { if (j == i) return; mk.on = 1; mk.s = mine; mk.j = -1; mk.t = t; mk_at(mk.a, place(mine, i)); mk_name(mk.na, sizeof mk.na, &g_.w); mk.wa = g_.w; }
+        if (j != i && j != mk.j) mk.j = j, mk_at(mk.b, place(mine, j)), mk_name(mk.nb, sizeof mk.nb, &sp[mine].w[j]), mk.wb = sp[mine].w[j];
         if (mk.j >= sp[mine].n) { mk.on = 0; return; } mk_at(mk.ta, place(mine, j)); mk_at(mk.tb, place(mine, j != i ? i : mk.j));
     } else if (!mk.on) return; else j = i = 0;
     n = (int)((t - mk.t) / 5); if (n > 60) n = 60; mk.t += n == 60 ? t - mk.t : n * 5; s = mk_go(mk.a, mk.ta, n); mk.far = mk_go(mk.b, mk.tb, n) | s;
-    if (!mk.far) { if (!held || j == i) { mk.on = 0; return; } memcpy(mk.a, mk.ta, sizeof mk.a); memcpy(mk.b, mk.tb, sizeof mk.b); } mk_draw(mk.b, mk.nb, 0); mk_draw(mk.a, mk.na, 1);
+    if (!mk.far) { if (!held || j == i) { mk.on = 0; invalidate(); return; }      /* pixels lay elsewhere until now */ memcpy(mk.a, mk.ta, sizeof mk.a); memcpy(mk.b, mk.tb, sizeof mk.b); } mk_show();
 }
 int tiles_moving(void) { return mk.on && mk.far; }
 void tiles_tick(void) { static u64 at; u64 t = ticks_ms(); if (!tiles_moving() || t - at < 8) return; at = t; redraw(); }
