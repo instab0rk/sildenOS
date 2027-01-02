@@ -206,6 +206,7 @@ Claude Code is a program by Anthropic; you need an account there. It is not part
 
 | | |
 |---|---|
+| `claude folder /home/projects/name` | where `claude` starts, unless you are in another folder below `/home`. Without it that is `/home/projects`; `claude folder` alone says what it is. Never `/home` itself: Claude Code asks there at every start whether it can be trusted. A chat that is open moves with `/cd` and the folder, typed in the chat |
 | `claude connect` | fetches it the first time (170 MB, checksum compared), signs you in, and makes this PC one that can be chosen on claude.ai/code, with the folder `/home/projects`. As soon as it is connected the terminal is free again and it goes on in the background, **also after every start** |
 | `claude disconnect` | ends that, and it does not come back by itself |
 | `/proc/sildenos/active` | a file for programs in a terminal: `local` or `remote` written to it shows "Claude active" in the top bar for a minute, `off` ends that. In Claude Code, Shift+Enter is a new line |
