@@ -108,9 +108,14 @@ static VkResult GetPhysicalDevicePresentRectanglesKHR(VkPhysicalDevice p, VkSurf
 /* what a driver can do with its own swapchains, but not with ours: programs have to find it missing */
 static const char *const hidden[] = { "VK_KHR_present_id", "VK_KHR_present_id2", "VK_KHR_present_wait", "VK_KHR_present_wait2", "VK_EXT_swapchain_maintenance1", "VK_KHR_swapchain_maintenance1", "VK_EXT_present_mode_fifo_latest_ready", "VK_KHR_present_mode_fifo_latest_ready", "VK_EXT_present_timing", "VK_GOOGLE_display_timing", "VK_EXT_hdr_metadata",
     "VK_KHR_shared_presentable_image", "VK_EXT_display_control", "VK_KHR_display_swapchain", "VK_EXT_full_screen_exclusive", "VK_AMD_display_native_hdr", "VK_EXT_image_compression_control_swapchain", "VK_NV_present_barrier", "VK_NV_present_metering", "VK_NV_low_latency2", 0 };
+/* Ray tracing, CUDA and optical flow need a second driver of NVIDIA's (nvidia-uvm). Without it no device can be made with them, and a game that is told of them does not start. What belongs to them goes too */
+static int lacks(const char *x) {
+    static const char *const of[] = { "ray_tracing", "ray_query", "acceleration_structure", "micromap", "_cuda_", "optical_flow", "NVX_binary_import", "NVX_image_view_handle", 0 }; static int uvm = -1; int i;
+    if (uvm < 0) uvm = access("/dev/nvidiactl", F_OK) != 0 || access("/dev/nvidia-uvm", F_OK) == 0; for (i = 0; !uvm && of[i]; i++) if (strstr(x, of[i])) return 1; return 0;
+}
 static VkResult EnumerateDeviceExtensionProperties(VkPhysicalDevice p, const char *layer, uint32_t *n, VkExtensionProperties *o) {
     Inst *in = inst_of(p); VkExtensionProperties *a; uint32_t k = 0, i, m = 0; VkResult r; if (layer && !strcmp(layer, "VK_LAYER_SILDEN_pictures")) { *n = 0; return VK_SUCCESS; } if (layer) return in->EnumerateDeviceExtensionProperties(p, layer, n, o);
-    if ((r = in->EnumerateDeviceExtensionProperties(p, 0, &k, 0)) < 0) return r; if (!(a = calloc(k + 1, sizeof *a))) return VK_ERROR_OUT_OF_HOST_MEMORY; if ((r = in->EnumerateDeviceExtensionProperties(p, 0, &k, a)) < 0) { free(a); return r; }
+    if ((r = in->EnumerateDeviceExtensionProperties(p, 0, &k, 0)) < 0) return r; if (!(a = calloc(k + 1, sizeof *a))) return VK_ERROR_OUT_OF_HOST_MEMORY; if ((r = in->EnumerateDeviceExtensionProperties(p, 0, &k, a)) < 0) { free(a); return r; } for (i = 0; i < k; i++) if (lacks(a[i].extensionName)) a[i--] = a[--k];
     for (i = 0; i < k; i++) { int j; for (j = 0; hidden[j] && strcmp(hidden[j], a[i].extensionName); j++); if (!hidden[j]) a[m++] = a[i]; }
     if (!o) *n = m, r = VK_SUCCESS; else { r = *n < m ? VK_INCOMPLETE : VK_SUCCESS; if (*n > m) *n = m; memcpy(o, a, *n * sizeof *a); } free(a); return r;
 }

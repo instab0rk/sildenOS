@@ -233,6 +233,12 @@ static void pull(EFI_EVENT e, void *ctx) {
 #endif
 /* the Wi-Fi card in place of the adapter in use; 0: it is not connected */
 Nic *nic_wifi(void) { Nic *w = wifi_nic(); if (!w) return 0; one = *w; return &one; }
+/* once, into the log: which network cards are in the PC, and whether the firmware drives them */
+static void nic_note(void) {
+    static int done; EFI_GUID g = G_PCIIO, gs = G_SNP; EFI_HANDLE *h; u64 n = 0, i; u32 c, id; if (done++ || EFI_ERR(BS->LocateHandleBuffer(2, &g, 0, &n, &h))) return;
+    for (i = 0; i < n; i++) if ((id = pci_id(h[i], &c)) && c >> 24 == 2) { klog("NET card %04x:%04x, revision %02x, kind %02x\n", id & 0xffff, id >> 16, c & 255, c >> 16 & 255); } BS->FreePool(h); h = 0; n = 0;
+    if (!EFI_ERR(BS->LocateHandleBuffer(2, &gs, 0, &n, &h)) && n) { for (i = 0; i < n; i++) { SNP *s = proto(h[i], gs); if (s && s->Mode) klog("NET the firmware drives one: %02x:%02x:%02x:..., state %u, says whether a cable is in: %s, cable: %s\n", s->Mode->Addr[0], s->Mode->Addr[1], s->Mode->Addr[2], s->Mode->State, s->Mode->MediaSup ? "yes" : "no", s->Mode->Media ? "yes" : "no"); } BS->FreePool(h); } else klog("NET the firmware drives no network card (its network stack may be switched off in the setup)\n");
+}
 Nic *nic_find(void) {
     EFI_GUID gu = G_USBIO, gs = G_SNP; EFI_HANDLE *h; u64 n = 0; int i, again;
 #ifdef NET_TESTPULL
@@ -241,7 +247,7 @@ Nic *nic_find(void) {
 #ifdef NET_TESTWIFI
     wifi_nic();
 #endif
-    { int device_off(const char *); if (device_off("cable")) { snp_drop(); return nic_wifi(); } }
+    nic_note(); { int device_off(const char *); if (device_off("cable")) { snp_drop(); return nic_wifi(); } }
     for (again = 0; again < 2; again++) {
         if (!EFI_ERR(BS->LocateHandleBuffer(2, &gu, 0, &n, &h))) {
             for (i = 0; i < (int)n; i++) { memset(&one, 0, sizeof one); if (usb_open(h, (int)n, i, &one)) { BS->FreePool(h); return &one; } }

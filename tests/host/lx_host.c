@@ -31,6 +31,7 @@ void *page_alloc(size_t n) { return h_pages(n); } void page_free(void *p, size_t
 #undef EFAULT
 static u64 at_; u64 box_addr(void) { return at_; }
 #include "box_mem.c"
+void cpuid2(unsigned l, unsigned s, unsigned *o) { __asm__ volatile("cpuid" : "=a"(o[0]), "=b"(o[1]), "=c"(o[2]), "=d"(o[3]) : "a"(l), "c"(s)); }
 /* what a program's space has now, in tables like those of the program: 0, or the page with 1 (there), 2 (can be written), NX */
 typedef struct Sp { Mm *m; Space *s; int stale; u64 *top; } Sp; static Sp sp_[4096]; static u64 *spare_t;
 static u64 *tab(void) { u64 *t = spare_t; if (t) { spare_t = *(u64 **)t; memset(t, 0, 4096); return t; } return calloc(512, 8); }

@@ -138,6 +138,7 @@ static const char STEAM_RUN[] =
     "  steam-runtime-supervisor|steam-launch-wrapper|reaper|_v2-entry-point) shift; skip \"$@\"; set -- \"${rest[@]}\";;\n"
     "  *) break;; esac; done 2>> $L\n"
     "unset LD_PRELOAD; export LD_LIBRARY_PATH=; [ ! -d /home/.games/card/lib ] || export LD_LIBRARY_PATH=/home/.games/card/lib\n"
+    "[ ! -e /home/.games/launch.env ] || . /home/.games/launch.env\n"
     "{ echo \"$n changes of its surroundings\"; env | grep -E \"^(STEAM_COMPAT|Steam|DISPLAY|HOME|PATH|PROTON|SDL|VK)\" | cut -c1-200; echo \"starting:\"; printf '[%s] ' \"$@\"; echo; } >> $L\n"
     "\"$@\" >> $L 2>&1; r=$?; echo \"ended with $r\" >> $L; exit $r\n"
     "Y\n"

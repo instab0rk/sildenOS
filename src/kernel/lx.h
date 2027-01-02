@@ -7,6 +7,7 @@
 #undef ERANGE
 enum { EPERM = 1, ENOENT = 2, ESRCH = 3, EINTR = 4, EIO = 5, E2BIG = 7, ENOEXEC = 8, EBADF = 9, ECHILD = 10, EAGAIN = 11, ENOMEM = 12, EACCES = 13, EFAULT = 14, EEXIST = 17, ENOTDIR = 20, EINVAL = 22, EMFILE = 24, ENOTTY = 25, ESPIPE = 29, EROFS = 30, EPIPE = 32, ERANGE = 34, ENOSYS = 38, EDESTADDRREQ = 89, EMSGSIZE = 90, EOPNOTSUPP = 95, EAFNOSUPPORT = 97, EADDRINUSE = 98, ENETUNREACH = 101, ECONNRESET = 104, EISCONN = 106, ENOTCONN = 107, ETIMEDOUT = 110, ECONNREFUSED = 111, EALREADY = 114, EINPROGRESS = 115 };
 #define BLOCK (-100000)
+#define CORES 8                                                              /* what programs are told: they start as many threads as they find processors */
 enum { NFD = 8192, NTH = 1024, NSIG_ = 65, NJOB = 17, TJ = 8 };
 typedef struct { int refs, n; File *f[NFD]; u8 cloexec[NFD]; } Fds;
 typedef struct { int refs; u64 h[NSIG_], flags[NSIG_], rest[NSIG_], mask[NSIG_]; } Sigs;
