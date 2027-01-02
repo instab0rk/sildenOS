@@ -190,7 +190,8 @@ void kbd_feed(int b) { scan(b); }
 static int wait_in(void) { int i; for (i = 0; i < 100000; i++) if (!(inb_(0x64) & 2)) return 1; return 0; }
 /* a byte from the keyboard side (aux 0) or the mouse side (aux 1); bytes from the other side are dropped, so a
  * mouse or touchpad that is moved meanwhile cannot be mistaken for an answer */
-static int read_from(int aux, int *v) { int i, s; for (i = aux ? 100000 : 300000; i > 0; i--) { s = inb_(0x64); if (s & 1) { int b = inb_(0x60); if (((s & 0x20) != 0) == aux) { *v = b; return 1; } } } return 0; }
+static int hasty;                                                /* nobody answered at the last start: do not wait a second again */
+static int read_from(int aux, int *v) { int i, s; for (i = aux ? 100000 : hasty ? 30000 : 300000; i > 0; i--) { s = inb_(0x64); if (s & 1) { int b = inb_(0x60); if (((s & 0x20) != 0) == aux) { *v = b; return 1; } } } return 0; }
 static int read_out(int *v) { return read_from(0, v); }
 static int dev_cmd(int c, int want) {            /* a command to the keyboard; returns 1 when it answers 'want' */
     int v, tries;
@@ -307,16 +308,14 @@ static void stop(void) {
 }
 void kbd_init(void) {
     char *t = sys.safemode ? 0 : read_file("/system/keyboard.cfg", 0), v[16] = "own";
-    if (t) { cfg_get(t, "keyboard", v, 16); free(t); }
+    if (t) { char a[8] = ""; cfg_get(t, "keyboard", v, 16); cfg_get(t, "answer", a, 8); hasty = !strcmp(a, "no"); free(t); }
     if (sys.installer) { strcpy(why, "firmware driver (installer)"); strcpy(aux_why, "off when started from a USB stick (installer mode)"); return; }
     if (sys.safemode) { strcpy(why, "firmware driver (safe mode)"); return; }
     if (!strcmp(v, "trying")) { if (!sys.readonly) write_note("/system/keyboard.cfg", "keyboard=firmware\n"); strcpy(why, "firmware driver (the last start stopped while switching)"); return; }
     if (strcmp(v, "own")) { strcpy(why, "firmware driver (keyboard firmware)"); return; }
     void kbd_fast_repeat(void); kbd_fast_repeat();
     if (!sys.readonly) write_note("/system/keyboard.cfg", "keyboard=trying\n");
-    start();
-    if (!sys.readonly) write_note("/system/keyboard.cfg", "keyboard=own\n");
-    klog("keyboard: %s\n", why);
+    { u64 t0 = ticks_ms(); int silent = !start() && strstr(why, "did not answer"); hasty = 0; if (!sys.readonly) write_note("/system/keyboard.cfg", silent ? "keyboard=own\nanswer=no\n" : "keyboard=own\n"); klog("keyboard: %s (%d ms)\n", why, (int)(ticks_ms() - t0)); }
 }
 int kbd_own(void) { return on; } const char *kbd_why(void) { return why; }
 int usbhid_own(int own), hid_keys(void); void usbhid_show(void), usbhid_again(void), usbhid_tick(void);
