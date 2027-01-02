@@ -927,13 +927,16 @@ typedef struct { int lead, xres, yres, cols, rows, fw, fh, tab, fc; Rect view; C
 void hotspot_swap(int k), select_clear(void), tiles_swap(int k), tiles_apply(void), tiles_more(void), tiles_one(int keep), tiles_exchange(int k); int tiles_now(void); static int fc_now;
 static void sw(void *a, void *b, int n) { u8 *p = a, *q = b, t; if (!((n | (int)(u64)a | (int)(u64)b) & 3)) { u32 *x = a, *y = b, u; for (n >>= 2; n--; x++, y++) u = *x, *x = *y, *y = u; return; } while (n--) t = *p, *p++ = *q, *q++ = t; }
 static int slot_of(int k) { int i; for (i = 0; i < nrest; i++) if (rests[i].lead == k) return i; return -1; }
-static void side_swap(int k) {
+static void swap_(int k) {
     Rest *r = &rests[k]; r->tab = side_tab(k); fc_now = font_choice;
 #define S1(a) sw(&a, &r->a, sizeof a);
 #define S2(a) sw(&sys.a, &r->a, sizeof sys.a);
     S1(lead) S2(xres) S2(yres) S2(cols) S2(rows) S2(fw) S2(fh) S2(tab) S2(view) S1(scr) S1(shown) S1(line) S1(ox) S1(oy) S1(bpr) S1(mag) S1(font) S1(pc) S1(pmem) S1(pane) S1(cvrs) S1(cv_ons) S1(cv_pic) S1(ax) S1(ay) S1(ak) S1(aon) S1(wall_px) S1(wall_w) S1(wall_h) S1(wall_n) S1(wall_was)
     sw(&sa, r->sa, sizeof sa); sw(pr, r->pr, sizeof pr); hotspot_swap(k); gop = disp[lead].g; tiles_swap(k);
 }
+/* A key may come at any moment, also while another screen is in front only to be drawn. It is for who had the keys before that: linux.c notes it down first. With in_other the second call leads back */
+static int away_; void linux_keep(int on);
+static void side_swap(int k) { int first = !away_; if (first) away_ = 1, linux_keep(1); swap_(k); if (!first || !in_other) away_ = 0, linux_keep(0); }
 static void side_make(void) {                                        /* the main one has its resolution already; now the others */
     int i, k, m, a, b, tab = sys.tab; char t[120]; if (side_on) return; a = snprintf(t, sizeof t, "%dx%d", sys.xres, sys.yres); side_main = lead;
     for (i = 0; (k = nth_(i)) >= 0 && nrest < NDISP - 1; i++) {

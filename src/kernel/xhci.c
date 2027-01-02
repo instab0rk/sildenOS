@@ -348,7 +348,7 @@ int xhci_ear(EFI_HANDLE h, int port, int addr, int max, void (*fn)(void *, const
     memset(&v, 0, sizeof v); v.slot = s; *why = "its pipe does not stop"; if (!still(&v, dci)) { bell[s] = dci; goto no; } e = &ear[i]; t = two(v_ctx(&v, dci) + 2); *why = "its pipe stands nowhere"; if (!there(t & ~15ULL)) { bell[s] = dci; goto no; }
     { Ear x; memset(&x, 0, sizeof x); x.home = t; x.dci = dci; x.max = max; for (x.step = 8; x.step < max; x.step *= 2); x.n = 4096 / x.step; if (x.n > 64) x.n = 64; x.place = (T(table()[s])[1] >> 16 & 255) - 1; x.fn = fn; x.ctx = ctx; x.buf = PAGE(P_EAR + i * 2 + 1); ring_new(&x.r, P_EAR + i * 2); x.slot = s; for (j = 0; j < x.n; j++) { trb(&x.r, dev(x.buf + j * x.step), max, 1 << 10 | 1 << 5 | 4); } fence();
       *why = "its pipe is not lent"; if (order(16, dev(x.r.t) | 1, (u32)s << 24 | (u32)dci << 16) != 1) { if (!dead) bell[s] = dci; goto no; } t = BS->RaiseTPL(8); *e = x; BS->RestoreTPL(t); }
-    bell[s] = dci; *why = 0; klog("usb: pipe %d of place %d at %02x:%02x.%d, port %d, is ours: %d reports of %d bytes wait\n", dci, s, bus_, dev_, fn_, (int)e->place + 1, e->n, max); return i;
+    bell[s] = dci; *why = 0; klog("usb: pipe %d of place %d at %02x:%02x.%d, port %d, is ours: %d reports of %d bytes wait, asked every %d us\n", dci, s, bus_, dev_, fn_, (int)e->place + 1, e->n, max, 125 << (v_ctx(&v, dci)[0] >> 16 & 15)); return i;
 no: if (dead || (!ears() && !dv[0].slot && !dv[1].slot)) close_(0); return -1;
 }
 /* the firmware gets the pipe back. gone: the device was pulled out, and there is nothing to give back */
