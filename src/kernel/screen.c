@@ -972,6 +972,8 @@ static int side_next(void) { int i, n = nr(lead), k; for (i = 1; i <= ndisp; i++
 int side_terms(void) { int i; for (i = 0; i < nrest; i++) if (!side_tab(i)) return 1; return 0; }      /* a terminal is to be seen on another screen */
 /* from now on everything happens on another screen */
 void side_focus(int k) { char n[40]; if (!side_on || in_other || screen_hold) return; if (k < 0) k = side_next(); select_clear(); side_swap(k); tiles_apply(); screen_name(&disp[lead], n); klog("screen: the %s%s%s\n", lead == own_disp() ? "laptop's" : "monitor", ndisp > 2 && lead != own_disp() ? " " : "", ndisp > 2 && lead != own_disp() ? n : ""); }
+/* which screen it is, counted as the window for the screens does: -1 the one with the keys, k: the others */
+int side_number(int k) { return nr(k < 0 || k >= nrest ? lead : rests[k].lead); }
 /* the glass belongs to the laptop */
 void side_glass(void) { int k; if (side_on && lead != own_disp() && (k = slot_of(own_disp())) >= 0) { side_focus(k); redraw(); } }
 /* both show what the other one had */

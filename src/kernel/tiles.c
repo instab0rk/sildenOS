@@ -87,7 +87,7 @@ void tiles_sync(void) {
 int tiles_slide(void) { int way = 0; if (seen != mine) { if (!no_slide && slide_from()) way = slide_way ? slide_way : mine > seen ? 1 : -1; seen = mine; } slide_way = 0; return way; }
 /* what is where, in one line: *the window with the keys column,row widthxheight */
 static void line_of(int s, char *b, int z) { int i, n = snprintf(b, z, "%d:", s % SPACES + 1); for (i = 0; i < sp[s].n && n < z - 60; i++) { Win *w = &sp[s].w[i]; Rect r = place(s, i); n += snprintf(b + n, z - n, " %s", i == sp[s].at ? "*" : ""); if (w->term) n += snprintf(b + n, z - n, "terminal-%d", term_index(w->term) + 1); else n += snprintf(b + n, z - n, "%s", w->name); n += snprintf(b + n, z - n, " %d,%d %dx%d", r.x, r.y, r.w, r.h); } }
-int tiles_command(int c, char **v) {
+int tiles_command(int c, char **v) { if (c > 2 && !strcmp(v[1], "go")) return !tiles_go_to(atoi(v[2]));
     char b[900]; int s; for (s = 0; s < ALL; s++) if (sp[s].n || s == mine) { shape(s); line_of(s, b, sizeof b); printf("%s%s\n", b, s == mine ? T_SUB "  shown" T_TEXT : side_on && other(s) ? T_SUB "  on another screen" T_TEXT : s / SPACES != mine / SPACES ? T_SUB "  on another screen, out of sight" T_TEXT : ""); }
     printf(T_SUB "A window: its name, column and row, width and height; * has the keys. The keys for them: keys" T_TEXT "\n"); return 0;
 }
@@ -116,6 +116,15 @@ Rect tiles_area(void) { return area(); }
 /* is this tab to be seen, on one of the screens? here: only on the one with the keys */
 int tile_shown(int t, int here) { Win w; int s, i; if (t < 0 || t >= sys.ntabs) return 0; if (!t) return 1; w = of_tab(t); return find(&w, &s, &i) && (s == mine || (!here && side_on && other(s))) && (!sp[s].full || sp[s].at == i); }
 int tile_has(const char *name) { Win w; int s, i; memset(&w, 0, sizeof w); snprintf(w.name, 16, "%s", name); return find(&w, &s, &i); }      /* a window on one of the workspaces */
+/* number n of all windows, for Alt+Tab. Where: in thousandths of its screen. how: 0 on a workspace that is not shown, 1 behind a window that has all the room, 2 to be seen, 3 in front on its screen, 4 it has the keys */
+int side_number(int k);
+int tiles_window(int n, int *id, char *name, int cap, int *screen, int *space, int *how, Rect *r, u32 *used) {
+    int s, i, o, on; const char *t; Rect p; for (s = 0; s < ALL; s++) { if (s / SPACES != mine / SPACES && !owner(s)) continue; if (n >= sp[s].n) { n -= sp[s].n; continue; } i = n; break; } if (s == ALL) return 0;
+    o = s / SPACES == mine / SPACES ? 0 : owner(s); on = s == mine || other(s); *id = s * MOST + i; *screen = side_number(o - 1); *space = s % SPACES + 1; *used = sp[s].w[i].used; *how = !on ? 0 : i == sp[s].at ? s == mine ? 4 : 3 : sp[s].full ? 1 : 2;
+    if (sp[s].w[i].term) snprintf(name, cap, "Terminal %d", term_index(sp[s].w[i].term) + 1); else { t = linux_window(sp[s].w[i].name, 60); snprintf(name, cap, "%s", t && *t ? t : sp[s].w[i].name); }
+    { int bare_ = bare(s); p = place(s, i); if (bare_) *r = rect(0, 0, 1000, 1000); else *r = rect(p.x * 1000 / sys.cols, (p.y - 1) * 1000 / (sys.rows - 1), p.w * 1000 / sys.cols, p.h * 1000 / (sys.rows - 1)); } return 1;
+}
+int tiles_go_to(int id) { int s = id / MOST, i = id % MOST; Win w; if (id < 0 || s >= ALL || i >= sp[s].n) return 0; w = sp[s].w[i]; show(&w); invalidate(); klog("windows: Alt+Tab to %s\n", w.term ? "a terminal" : w.name); return 1; }
 int tile_front(void) { return tile_on ? tile_real : sys.tab; }
 int tile_term(void) { return sp[mine].n && sp[mine].w[sp[mine].at].term && !pend; }      /* a terminal has the keys, and it is the one that writes */
 /* number s, from 0, of this screen's own. 0: nothing is there, 1: there are windows, 2: the screen shows it */
@@ -161,20 +170,23 @@ static int look_over(int key) {
     if (!sp[mine].full) { Rect a = area(); int m = (int)((i64)at * (side ? sys.rows : sys.cols) / (len > 0 ? len : 1)); for (i = 0; i < sp[mine].n; i++) { int gap, lo, hi, d; r = place(mine, i); gap = way == 0 ? r.x - a.x : way == 1 ? a.x + a.w - r.x - r.w : way == 2 ? a.y + a.h - r.y - r.h : r.y - a.y; lo = side ? r.y : r.x; hi = lo + (side ? r.h : r.w); d = m < lo ? lo - m : m >= hi ? m - hi + 1 : 0; if (gap * 4 + d < near_) near_ = gap * 4 + d, best = i; } if (best >= 0) sp[mine].at = best; }
     apply(); invalidate(); pointer_center(); snap_refresh(); return 1;
 }
+static u64 game_at; void tiles_look(void);
 void tiles_arrow(int key, int carry) {
+    if (!carry && bare(mine) && game_[0] && ticks_ms() - game_at < 2000) return;      /* it was meant for what was there before the game came, and would put the game behind another window */
     int j, n = sp[mine].n; Win *w; if (!n) { if (!carry) look_over(key); return; } w = &sp[mine].w[sp[mine].at];
     /* a window alone on the screen: up and down lead to the screen there, if there is one, and the others are gone through to the left and right, over the edge after the last one */
     if (!carry && (sp[mine].full ? key == K_UP || key == K_DOWN || sp[mine].at == (key == K_LEFT ? 0 : n - 1) : beside(key) < 0) && look_over(key)) return;
     if (carry && w->fl && !sp[mine].full) { Rect o = w->r = place(mine, sp[mine].at); w->r.x += key == K_LEFT ? -6 : key == K_RIGHT ? 6 : 0; w->r.y += key == K_UP ? -3 : key == K_DOWN ? 3 : 0; w->r = place(mine, sp[mine].at); if (w->r.x == o.x && w->r.y == o.y) over_edge(key); else apply(); return; }
     if (carry && !sp[mine].full && beside(key) < 0) { over_edge(key); return; }
-    if (sp[mine].full) j = (sp[mine].at + (key == K_LEFT || key == K_UP ? n - 1 : 1)) % n, carry = 0; else if ((j = beside(key)) < 0 && w->fl && tiled(mine)) j = 0; if (j < 0 || (carry && sp[mine].w[j].fl)) return; if (carry) change(sp[mine].at, j); sp[mine].at = j; apply(); snap_refresh(); }
+    if (sp[mine].full) j = (sp[mine].at + (key == K_LEFT || key == K_UP ? n - 1 : 1)) % n, carry = 0; else if ((j = beside(key)) < 0 && w->fl && tiled(mine)) j = 0; if (j < 0 || (carry && sp[mine].w[j].fl)) return; if (carry) change(sp[mine].at, j); sp[mine].at = j; apply(); snap_refresh(); tiles_look(); }
+static u64 game_at;      /* when a game came and took the screen */
 int tiles_bare(void) { return bare(mine); }
 /* a game begins or ends */
 int gpu_on(void); extern int steam_game; static int before_;
 void tiles_game(int on) { Win w; int s, i; memset(&w, 0, sizeof w); strcpy(w.name, "STEAM"); if (!find(&w, &s, &i)) return; if (on) { if (sp[s].full != 2) before_ = sp[s].full; sp[s].full = 2; show(&w); } else if (sp[s].full == 2) { sp[s].full = sp[s].n > 1 ? before_ : 0; apply(); } }
 void tiles_play(const char *name, int on) {
     Win w; int s, i; if (!on) { if (strcmp(name, game_)) return; game_[0] = 0; for (s = 0; s < ALL; s++) if (sp[s].full == 2) sp[s].full = 0; apply(); invalidate(); return; }
-    memset(&w, 0, sizeof w); snprintf(w.name, 16, "%s", name); snprintf(game_, 16, "%s", name); if (!find(&w, &s, &i)) return; sp[s].at = i; sp[s].full = 2; show(&w); invalidate(); }
+    memset(&w, 0, sizeof w); snprintf(w.name, 16, "%s", name); snprintf(game_, 16, "%s", name); if (!find(&w, &s, &i)) return; game_at = ticks_ms(); sp[s].at = i; sp[s].full = 2; show(&w); invalidate(); }
 int tiles_big(void) { return sp[mine].full == 2; }                  /* a game has the entire screen, not one window among others */
 void tiles_full(void) { if (game_[0] && sp[mine].n && !sp[mine].w[sp[mine].at].term && !strcmp(sp[mine].w[sp[mine].at].name, game_)) { sp[mine].full = sp[mine].full == 2 ? 0 : 2; apply(); invalidate(); set_status(C_TEXT, "Start+F: the game has the whole screen again"); return; } if (steam_game && steam_tab() && !gpu_on()) { if (sp[mine].full == 2) sp[mine].full = 0; else sp[mine].full = 2; apply(); set_status(C_TEXT, "Start+F: the game has the whole screen again"); return; } if (sp[mine].n < 2) return; sp[mine].full = !sp[mine].full; apply(); set_status(C_TEXT, sp[mine].full ? "This window has the whole screen. Start+F: all of them again" : "All windows"); }
 /* in the middle, about half as large as the screen, k: a little beside the ones before */
@@ -216,6 +228,9 @@ void tiles_put(const char *name, const char *beside, int front) {
 /* the window of this tab now belongs to that one, whose own has gone */
 void tiles_take(const char *from, const char *to) { Win a, b; int s, i; memset(&a, 0, sizeof a); memset(&b, 0, sizeof b); snprintf(a.name, 16, "%s", from); snprintf(b.name, 16, "%s", to); if (find(&b, &s, &i)) lose(s, i); if (find(&a, &s, &i)) strcpy(sp[s].w[i].name, b.name); apply(); }
 /* a click, a finger: that window gets the keys */
+/* for the log: why a game is not to be seen any more */
+static void behind_(void) { static int told; int is = sp[mine].full == 2 && sp[mine].n && game_[0] && strcmp(sp[mine].w[sp[mine].at].name, game_); extern int last_global; if (is && !told) klog("windows: the game is behind another window now; the last key was %x\n", last_global), set_status(C_TEXT, "The game goes on behind this window: Alt+Tab shows all of them"); told = is; }
+void tiles_look(void) { behind_(); }
 int tiles_touch(int x, int y) { int i = at_cell(x, y); if (i < 0 || i == sp[mine].at) return 0; sp[mine].at = i; apply(); snap_refresh(); return 1; }
 /* mouse follow on: the pointer went from one cell to another (x0 -1: it came from another screen). Only coming into a window counts, not moving within it: so Start+arrows, and a window that opens, keep the keys although the pointer lies elsewhere */
 int tiles_follow(int x0, int y0, int x, int y) { int i; if (sp[mine].full || (i = at_cell(x, y)) < 0 || i == sp[mine].at || (x0 >= 0 && at_cell(x0, y0) == i)) return 0; return tiles_touch(x, y); }
@@ -317,7 +332,7 @@ void tiles_more(void) {
     for (i = b * SPACES, s = i; s < i + SPACES && r < 0; s++) if (sp[s].n) r = s; if (r < 0) r = i; rest[nrest] = seen2[nrest] = r; sig2[nrest] = nnw2[nrest] = 0; nrest++; apply();
 }
 /* one screen again: with what had the keys. Not with an empty workspace, though, while there are windows */
-void tiles_one(int keep) { int s, k, r[SIDES], n = nrest, b; for (k = 0; k < n; k++) r[k] = rest[k]; if (keep >= 0) { for (k = 0; k < n; k++) if (r[k] == keep) r[k] = mine; mine = keep; } nrest = 0; for (k = 0; k < n; k++) if (sp[r[k]].n) fold(r[k]); gather(); b = first_of(mine); for (s = 0; s < SPACES && !sp[mine].n; s++) if (sp[b + s].n) mine = b + s; seen = mine; sig = 0; apply(); }
+void tiles_one(int keep) { int s, k, r[SIDES], n = nrest, b; for (k = 0; k < n; k++) r[k] = rest[k]; int f = 0, i, had = keep >= 0 && keep < ALL && keep != mine && sp[keep].n; Win w; if (had) { w = sp[keep].w[sp[keep].at]; f = sp[keep].full; } nrest = 0; for (k = 0; k < n; k++) if (sp[r[k]].n) fold(r[k]); gather(); if (had && find(&w, &s, &i)) { mine = s; sp[s].at = i; if (f == 2 || (f && sp[s].n > 1)) sp[s].full = f; } b = first_of(mine); for (s = 0; s < SPACES && !sp[mine].n; s++) if (sp[b + s].n) mine = b + s; seen = mine; sig = 0; apply(); }
 int tiles_now(void) { return mine; }
 void tiles_exchange(int k) { int t = mine; mine = rest[k]; rest[k] = t; seen = mine; seen2[k] = rest[k]; apply(); }
 /* ---- sleep ---- */
