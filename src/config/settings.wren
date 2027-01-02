@@ -123,6 +123,7 @@ class Settings {
       Item.new(4, "jingle", "Jingle", "sound jingle \%", "on|off", "plays when sildenOS starts|off", "Four seconds like from a synthesizer of the eighties"),
       Item.new(2, "pointer", "Pointer", "mouse \%", "on|off", null, "Off: no mouse, touchpad or touch at all. The keyboard brings it back"),
       Item.new(2, "speed", "Pointer speed", "mouse speed \%", 1..40, null, "How far the pointer goes, for the mouse and the touchpad"),
+      Item.new(2, "follow", "Keys follow it", "mouse follow \%", "on|off", "the window that the pointer comes into gets the keys|a click gives a window the keys", "Start+arrows work with both. To another screen the keys always go along"),
       Item.new(2, "scroll", "Scroll direction", "mouse scroll \%", "natural|classic", "natural: the text follows the fingers|classic: the fingers move the window", "For two fingers on the touchpad"),
       Item.new(2, "scroll-speed", "Scroll speed", "mouse scroll \%", 1..40, null, "For two fingers on the touchpad"),
       Item.new(2, "gestures", "Gestures", "mouse gestures \%", "on|off", null, "Two fingers scroll and pinch. Off: the touchpad is a simple mouse"),
@@ -178,7 +179,7 @@ class Settings {
         "theme": "theme", "wallpaper": "wallpaper", "size": "text size", "letters": "letters", "scanlines": "scan lines", "video": "drawing", "toasts": "notifications", "brightness": "brightness",
         "monitor": "monitor", "side": "monitor side", "main": "main screen", "resolution": "resolution", "turn-auto": "turns by itself",
         "sound": "sound", "volume": "volume", "blips": "notifications", "jingle": "jingle",
-        "pointer": "pointer", "speed": "pointer speed", "scroll": "scroll direction", "scroll-speed": "scroll speed", "gestures": "gestures", "touchpad": "touchpad", "firmware-mice": "firmware mice",
+        "pointer": "pointer", "speed": "pointer speed", "scroll": "scroll direction", "scroll-speed": "scroll speed", "gestures": "gestures", "follow": "keys follow it", "touchpad": "touchpad", "firmware-mice": "firmware mice",
         "layout": "layout", "keyboard": "driver", "power": "speed", "fan": "fan", "lid": "lid", "cores": "threads", "swap": "swap",
         "wifi": "wi-fi", "bluetooth": "bluetooth", "country": "country", "firewall": "firewall", "updates": "look for updates",
         "browser": "browser", "firefox-boot": "start with the pc", "share": "firefox files", "js": "javascript", "claude": "claude code", "lock-after": "lock after"

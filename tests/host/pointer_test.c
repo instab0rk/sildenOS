@@ -18,7 +18,7 @@ int screen_held, shown_at, shows, dones; void gesture_halt(void) {} int scroll_i
 int zoom_show(int s) { shown_at = s; shows++; return 1; } void zoom_done(void) { dones++; }
 int font_steps(int s, int *e, int *lo, int *hi) { *lo = 128; *hi = 640; *e = (s + 32) / 64 * 64; return *e / 64 - 4; }       /* pretend sizes, a quarter apart */
 void aux_tick(void) {} void syn_poll(int g) {} int syn_on(void) { return 0; }
-int tile_on, tray_on; Rect tile_clip; int tiles_grabbed(void) { return 0; } int kbd_logo(void) { return 0; }
+int fol_, folx; int tiles_follow(int x0, int y0, int x, int y) { fol_++; folx = x0; return 0; } int tile_on, tray_on; Rect tile_clip; int tiles_grabbed(void) { return 0; } int kbd_logo(void) { return 0; }
 #include "../../src/kernel/pointer.c"
 void gesture_frame(u64 t, const Touch *c, int n, int p) {}
 void touch_frame(u64 t, const Touch *c, int n) { tfr++; tfn = n; if (n) tfx = c->x; }
@@ -41,6 +41,7 @@ int main(void) {
     centre(); fm.rx = fm.ry = 8; fw(20, 1, 0); ok(px / 256 >= 974 && px / 256 <= 976, "firmware mouse with 8 units per mm: 20 units are 15 pixels");
     centre(); fm.rx = fm.ry = 0; fw(10, 2, -2); ok(px / 256 == 975 && py / 256 == 525, "firmware that does not say its units: taken as they are");
     centre(); fw(3, 2000000000, -2000000000); ok(px / 256 == 960 && py / 256 == 540, "nonsense values: ignored");
+    fol_ = 0; centre(); fw(10, 2, 2); ok(!fol_, "the keys do not follow the pointer unless that is wanted"); follow = 1; centre(); fol_ = 0; fw(10, 2, 2); ok(fol_ && folx >= 0, "and when it is, they do"); fol_ = 0; locked = 1; fw(10, 2, 2); locked = 0; ok(!fol_, "not while the PC is locked"); tray_on = 1; fw(10, 2, 2); tray_on = 0; ok(!fol_, "nor while a menu is open"); follow = 0;
     ap[0] = &fap; nap = 1; pad_on = 1; centre();
     for (i = 0; i < 40; i++) { us += 10000; tdx = 1; tdy = 0; as.x = 0; as.y = i * 100 + 1; anew_ = 1; fs.dx = 5; fs.dy = 5; fnew = 1; pointer_poll(&k); }
     ok(px / 256 == 990 && py / 256 == 540, "the firmware reports the same touchpad as positions too: only the touchpad counts");

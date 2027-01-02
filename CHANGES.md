@@ -7,6 +7,7 @@
 - **Microphones on USB**, and boxes with a socket for one: programs, Discord and `record` can listen to them. They have to speak version 1 of the standard for sound on USB, as most do. They may hang at a hub.
 - **Start+arrows lead to the next screen**: at the edge of a screen the keys go over to the window on the one that stands there, as Start+Shift+arrows do with the window itself. Also from an empty screen, and from a game that fills it.
 - **Keys go to the window that is typed in, also with two screens:** a key that came while the other screen was being drawn went to the window there. Beside a game letters were missing in the terminal, and the game got them.
+- **The keys can follow the pointer:** SETTINGS, Mouse and touchpad, "Keys follow it", or `mouse follow on`: the window that the pointer comes into gets the keys without a click. Off as it comes.
 
 ## 2.28
 - **Windows for programs of your own.** A program for Linux that is started in a terminal can open windows now, as Firefox, Steam and Discord do. They come beside the terminal as `WINDOW`, `WINDOW 2` and so on, without taking the keys from it, and Start+Q closes them. Pictures of windows only come to the screen when they are complete, against flickering.

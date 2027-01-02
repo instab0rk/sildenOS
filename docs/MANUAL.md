@@ -928,7 +928,7 @@ changes. Without that a program scrolls by whole lines, as before. `video` tells
 - **Synaptics touchpads on the PS/2 port** (ThinkPads; `src/kernel/synaptics.c`), version 7.5 and newer, with the same gestures as those of newer laptops, and the TrackPoint and its buttons behind them. `mouse` shows what was found.
 - **USB mice**, if the PC's firmware has a driver for them (many do not).
 
-`mouse` shows the state, `mouse speed 1-40` (default 10) sets the speed, `mouse off` hides the pointer,
+`mouse` shows the state, `mouse speed 1-40` (default 10) sets the speed, `mouse follow on` gives the keys to the window that the pointer comes into, without a click (also SETTINGS, Mouse and touchpad), `mouse off` hides the pointer,
 `mouse touchpad off` / `on` switches the touchpad driver, `mouse firmware off` ignores pointing devices driven by the
 PC's firmware. If the firmware reports the same touchpad too, its copy is ignored by itself.
 

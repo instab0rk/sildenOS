@@ -179,6 +179,8 @@ static void ap_touch(int x, int y, int b) {
 void screen_touch(u64 t, const Touch *c, int n, int w, int h) { if (touch_off) n = 0; scr_seen = moved_at = t; scr_own_ = 1; nin++; scr_w = w; scr_h = h; if (n > 16) n = 16; touch_frame(t, turn(c, n, w, h), n); }
 
 /* ---------------------------------------------------------------- settings */
+static int follow;                                                      /* mouse follow on: the window that the pointer comes into gets the keys, without a click */
+int tiles_follow(int x0, int y0, int x, int y); int kbd_logo(void); extern int locked;
 static void load_cfg(void) {
     char *t = sys.safemode ? 0 : read_file("/system/mouse.cfg", 0), v[16];
     if (!t) return;
@@ -187,10 +189,11 @@ static void load_cfg(void) {
     if (cfg_get(t, "firmware", v, 16)) fw_on = strcmp(v, "off") != 0;
     if (cfg_get(t, "scroll", v, 16)) natural = strcmp(v, "classic") != 0;
     if (cfg_get(t, "scrollspeed", v, 16)) { scroll_speed = atoi(v); if (scroll_speed < 1) scroll_speed = 1; if (scroll_speed > 40) scroll_speed = 40; }
+    if (cfg_get(t, "follow", v, 16)) follow = !strcmp(v, "on");
     if (cfg_get(t, "gestures", v, 16)) gestures = strcmp(v, "off") != 0;
     free(t);
 }
-static int save_cfg(void) { char b[160]; int n = snprintf(b, sizeof b, "pointer=%s\nspeed=%d\nfirmware=%s\nscroll=%s\nscrollspeed=%d\ngestures=%s\n", enabled ? "on" : "off", speed, fw_on ? "on" : "off", natural ? "natural" : "classic", scroll_speed, gestures ? "on" : "off"); return write_file("/system/mouse.cfg", b, n); }
+static int save_cfg(void) { char b[160]; int n = snprintf(b, sizeof b, "pointer=%s\nspeed=%d\nfirmware=%s\nscroll=%s\nscrollspeed=%d\ngestures=%s\nfollow=%s\n", enabled ? "on" : "off", speed, fw_on ? "on" : "off", natural ? "natural" : "classic", scroll_speed, gestures ? "on" : "off", follow ? "on" : "off"); return write_file("/system/mouse.cfg", b, n); }
 
 /* ---------------------------------------------------------------- for the screen and getkey */
 static void start(void) {
@@ -308,9 +311,11 @@ int pointer_poll(Key *k) {
     was = visible; jumped = have_pos == 2;                        /* put somewhere, not moved there: a touch screen of the firmware, the test link */
     way_x = dx; way_y = dy; if ((dx || dy) && have_pos == 1 && (kept = linux_held(&kr)) == 1) dx = dy = 0;      /* a game holds the pointer: only the way of the hand counts */
     if (dx || dy || have_pos == 2) {
-        px += dx; py += dy; if (side_on && !kept && (tiles_grabbed() == 1 ? b != 0 : !cur_b && b < 0) && have_pos == 1 && side_cross(&px, &py)) { w = sys.cols * sys.fw * 256; h = sys.rows * sys.fh * 256; ascroll = wheel_left = wheel_go = 0; visible = 1; redraw(); }
+        int x0 = px / 256, y0 = py / 256; px += dx; py += dy; if (side_on && !kept && (tiles_grabbed() == 1 ? b != 0 : !cur_b && b < 0) && have_pos == 1 && side_cross(&px, &py)) { w = sys.cols * sys.fw * 256; h = sys.rows * sys.fh * 256; ascroll = wheel_left = wheel_go = 0; visible = 1; x0 = y0 = -1; redraw(); }
         if (px < 0) px = 0; if (py < 0) py = 0; if (px >= w) px = w - 1; if (py >= h) py = h - 1;
         if (kept) { if (px < kr.x * 256) px = kr.x * 256; if (py < kr.y * 256) py = kr.y * 256; if (px >= (kr.x + kr.w) * 256) px = (kr.x + kr.w) * 256 - 1; if (py >= (kr.y + kr.h) * 256) py = (kr.y + kr.h) * 256 - 1; if (px >= w) px = w - 1; if (py >= h) py = h - 1; }
+        /* not while a button is down, Start is held (Start+arrows, moving windows) or a menu is open. A finger and what puts the pointer somewhere do not count */
+        if (follow && !kept && !jumped && (dx || dy) && !cur_b && b <= 0 && !kbd_logo() && !tray_on && !tiles_grabbed() && !locked && !screen_hold) { int cw = sys.fw ? sys.fw : 1, ch = sys.fh ? sys.fh : 1; if (tiles_follow(x0 < 0 ? -1 : x0 / cw, y0 < 0 ? -1 : y0 / ch, px / 256 / cw, py / 256 / ch)) redraw(); }
         visible = 1; if (have_pos == 2) have_pos = 1;                /* only moving it shows the arrow */
     }
     if (swipe) { k->key = swipe > 0 ? K_RIGHT : K_LEFT; k->logo = k->ctrl = k->shift = 1; swipe = 0; return 1; }      /* as if somebody had pressed that */
@@ -375,7 +380,7 @@ int pointer_poll(Key *k) {
 int pointer_pending(void) { return tqt != tqh || wheel_left != 0 || zoom_left != 0 || (sys.fh && ascroll / (sys.fh * 256) != 0) || bt != bh; }
 
 /* ---------------------------------------------------------------- the mouse command */
-int mouse_get(int what) { int r[6]; if (!started) start(); r[0] = enabled; r[1] = speed; r[2] = natural; r[3] = scroll_speed; r[4] = gestures; r[5] = fw_on; return r[what]; }      /* for SETTINGS */
+int mouse_get(int what) { int r[7]; if (!started) start(); r[6] = follow; r[0] = enabled; r[1] = speed; r[2] = natural; r[3] = scroll_speed; r[4] = gestures; r[5] = fw_on; return r[what]; }      /* for SETTINGS */
 int c_mouse(int c, char **v) {
     if (!started) start();
     if (c > 1) {
@@ -384,6 +389,7 @@ int c_mouse(int c, char **v) {
         else if (!strcmp(v[1], "touchpad") && c > 2 && (!strcmp(v[2], "on") || !strcmp(v[2], "off"))) { if (sys.safemode && v[2][1] == 'n') { printf("Not in %s: the touchpad starts on a normal start.\n", sys.installer ? "the installer" : "safe mode"); return 1; } tp_started = 1; touchpad_set(v[2][1] == 'n'); printf("touchpad: %s\n", touchpad_status()); return 0; }
         else if (!strcmp(v[1], "firmware") && c > 2 && (!strcmp(v[2], "on") || !strcmp(v[2], "off"))) fw_on = v[2][1] == 'n';
         else if (!strcmp(v[1], "scroll") && c > 2 && (!strcmp(v[2], "natural") || !strcmp(v[2], "classic") || atoi(v[2]) > 0)) { if (atoi(v[2]) > 0) scroll_speed = atoi(v[2]) > 40 ? 40 : atoi(v[2]); else natural = v[2][0] == 'n'; }
+        else if (!strcmp(v[1], "follow") && c > 2 && (!strcmp(v[2], "on") || !strcmp(v[2], "off"))) follow = v[2][1] == 'n';
         else if (!strcmp(v[1], "gestures") && c > 2 && (!strcmp(v[2], "on") || !strcmp(v[2], "off"))) { gestures = v[2][1] == 'n'; save_cfg(); if (tp_started) touchpad_mode(gestures); }
         else if (!strcmp(v[1], "play") && c > 2) { char *t = read_file(v[2], 0); if (!t) { printf("cannot read %s\n", v[2]); return 1; } { void gesture_play(void); gesture_play(); } free(play); play = play_at = t; play_t0 = ticks_ms(); return 0; }
         else if (!strcmp(v[1], "save")) { const char *f = c > 2 ? v[2] : "/home/fingers.txt"; int n = touchpad_save(f); if (n > 0) printf("%s: the last %d reports from the touchpad and the touch screen. Again: mouse play %s\n", f, n, f); else printf(n ? "cannot write %s\n" : "no fingers yet\n", f); return n <= 0; }
@@ -393,10 +399,11 @@ int c_mouse(int c, char **v) {
             for (i = trn > 32 ? trn - 32 : 0; i < trn; i++) printf("%8u %-8s %5d %5d  %d\n", tr[i & 31].t, src_name[(int)tr[i & 31].src], tr[i & 31].dx, tr[i & 31].dy, tr[i & 31].b);
             return 0;
         }
-        else { printf("usage: mouse [on | off | speed 1-40 | touchpad on|off | firmware on|off | gestures on|off | log | log all | save]\n       mouse scroll natural | classic | 1-40\n"); return 1; }
+        else { printf("usage: mouse [on | off | speed 1-40 | touchpad on|off | firmware on|off | gestures on|off | follow on|off | log | log all | save]\n       mouse scroll natural | classic | 1-40\n"); return 1; }
         if (!save_cfg()) printf(T_GW "Not saved (read-only disc): this lasts until you restart." T_TEXT "\n");
     }
     printf(T_SUB "%-10s" T_TEXT "%s, speed %d (mouse speed 1-40), at column %d row %d (cells %dx%d pixels)\n", "pointer", enabled ? "on" : "off", speed, px / 256 / (sys.fw ? sys.fw : 1), py / 256 / (sys.fh ? sys.fh : 1), sys.fw, sys.fh);
+    printf(T_SUB "%-10s" T_TEXT "%s (mouse follow on | off)\n", "the keys", follow ? "go to the window that the pointer comes into" : "go to another window with a click");
     printf(T_SUB "%-10s" T_TEXT "%s\n", "touchpad", tp_started ? touchpad_status() : sys.installer ? "off in the installer (it starts on the installed system)" : "starts 3 seconds after boot");
     printf(T_SUB "%-10s" T_TEXT "%s\n", "screen", touchscreen_status() ? touchscreen_status() : scr_own_ ? "touch" : nap && src_n[2] && !ap_hover ? "touch, one finger at a time (through the firmware)" : nap ? "no touch screen of its own driver; the firmware has one" : "no touch screen found");
     printf(T_SUB "%-10s" T_TEXT "%s\n", "PS/2", kbd_mouse_status());
