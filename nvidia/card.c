@@ -202,6 +202,9 @@ static int reachable(Call *c, Own *o) {
     if (!o->minor) { if (x->alloc || !x->memArea.pRanges) return -22; if (x->memArea.numRanges > most) return -11; m->io = 1; m->wc = x->caching == NV_MEMORY_WRITECOMBINED; for (i = 0; i < x->memArea.numRanges; i++) { m->r[i].at = x->memArea.pRanges[i].start; m->r[i].n = x->memArea.pRanges[i].size; sum += m->r[i].n; if (!in_card(m->r[i].at, m->r[i].n)) { say("a program would reach %llx, %llx bytes, and that is not the card's", m->r[i].at, m->r[i].n); return -22; } } m->n = (int)i; return sum == c->n ? 0 : -6; }
     { At *a = x->alloc; if (!a) return -22; if (x->page_index + (c->n >> 12) > a->n || c->n & 4095) return -34; m->n = 1; m->r[0].at = a->base + (x->page_index << 12); m->r[0].n = c->n; m->token = a; nv_inc_alloc_refcount(a); held++; return 0; }
 }
+static nv_state_t *asked_of;      /* /dev/nvidiactl or the card, for the question of the moment */
+#define RM(cmd, d, z) rm_ioctl(SP, asked_of, &((Own *)own)->fp, cmd, d, z)
+#include "again.h"
 static int question(Call *c, Own *o) {
     nv_state_t *n = c->minor ? nv_get_ctl_state() : &nv; void *d = c->data; unsigned z = c->size;
     switch (c->cmd) {
@@ -212,12 +215,12 @@ static int question(Call *c, Own *o) {
     case NV_ESC_WAIT_OPEN_COMPLETE: if (z < sizeof(nv_ioctl_wait_open_complete_t)) return -22; memset(d, 0, z); return 0;
     case NV_ESC_NUMA_INFO: if (c->minor || z != sizeof(nv_ioctl_numa_info_t)) return -22; return rm_get_gpu_numa_info(SP, &nv, d) != NV_OK ? -16 : 0;
     case NV_ESC_QUERY_DEVICE_INTR: case NV_ESC_SET_NUMA_STATUS: case NV_ESC_EXPORT_TO_DMABUF_FD: return -22;
-    default: return rm_ioctl(SP, n, &o->fp, c->cmd, d, z) == NV_OK ? 0 : -22; }
+    default: asked_of = n; return place_ask(o, c->cmd, d, z) == NV_OK ? 0 : -22; }
 }
 /* all that has been asked, the first one first. 1: there was something */
 static int questions(void) {
     Call *l, *r = 0, *c; Own *o; if (!Q || !Q->first) return 0; q_lock(); l = Q->first; Q->first = 0; q_open(); while ((c = l)) l = c->next, c->next = r, r = c;
-    while ((c = r)) { r = c->next; c->state = C_WORK; if (c->op == C_UNMAP) { at_put(c->own); held--; __atomic_store_n(&c->state, C_DONE, 5); continue; } o = own_of(c->file, c->minor); if (c->op == C_MMAP && o) c->ret = reachable(c, o); else if (c->op == C_CLOSE) { if (o) own_end(o); } else if (!o) c->ret = -12; else { now_ = c; asker = o->pid = c->pid; c->ret = question(c, o); asker = 0; now_ = 0; } __atomic_store_n(&c->state, C_DONE, 5); work_here(); glance(); } return 1;
+    while ((c = r)) { r = c->next; c->state = C_WORK; if (c->op == C_UNMAP) { at_put(c->own); held--; __atomic_store_n(&c->state, C_DONE, 5); continue; } o = own_of(c->file, c->minor); if (c->op == C_MMAP && o) c->ret = reachable(c, o); else if (c->op == C_CLOSE) { if (o) place_all(o, 0), own_end(o); } else if (!o) c->ret = -12; else { now_ = c; asker = o->pid = c->pid; c->ret = question(c, o); asker = 0; now_ = 0; } __atomic_store_n(&c->state, C_DONE, 5); work_here(); glance(); } return 1;
 }
 static void no_questions(void) { Call *c, *n; if (!Q) return; q_lock(); Q->on = 0; c = Q->first; Q->first = 0; q_open(); for (; c; c = n) n = c->next, c->ret = -5, __atomic_store_n(&c->state, C_DONE, 5); while (owns) { Own *o = owns; for (; o; o = o->next) if (o->fp.ctl_nvfp) break; own_end(o ? o : owns); } rm_destroy_event_locks(SP, nv_get_ctl_state()); if (held) say("programs still have %d pieces of memory: they are given to nobody else", held); Q = 0; }      /* those that hang on another one first */
 

@@ -211,7 +211,7 @@ static void nic_take(void) {
 static void nic_better(u64 t) {
     static u64 last; char name[64]; Nic *w; if (is_wifi() || t - last < 500) return; last = t; if (net.nic->link(net.nic)) link_at = t;
     if (t - link_at < 3000 && (net.state == 2 || t - taken < 6000)) return; snprintf(name, sizeof name, "%s", net.nic->name); if (!(w = nic_wifi())) return;
-    strcpy(passed, name); klog("NET %s: %s, Wi-Fi takes over\n", name, t - link_at < 3000 ? "no address" : "no cable"); net.nic = w; nic_take();
+    strcpy(passed, name); klog("NET %s: %s, Wi-Fi takes over\n", name, t - link_at < 3000 ? "no address" : "no cable"); { void rtl_say(void); rtl_say(); } net.nic = w; nic_take();
 }
 /* for devices.c: what the network cable goes into (0: nothing, or Wi-Fi is used); and once more from the start, after the cable was switched on or off */
 int net_wired(char *o, int n) { if (!net.nic || is_wifi()) return 0; snprintf(o, n, "%s", net.nic->name); return 1; }

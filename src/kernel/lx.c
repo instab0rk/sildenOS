@@ -471,6 +471,9 @@ static int stirred(Th *t, u64 now, int all) {
     case 65: case 220: return newer(ipc_at((int)t->c.rdi), t->since) || !ipc_at((int)t->c.rdi); case 35: case 230: case 34: case 130: return 0; } return 1;
 }
 static int job_threads(int j) { int i, n = 0; for (i = 0; i < nth; i++) if (th[i] && th[i]->job == j && th[i]->state != 3) n++; return n; }
+/* The games that run in Steam: programs for Windows that do not belong to Wine or Proton themselves (C:\\windows), and programs out of the games' folder. What started them notices, and Steam stays */
+static int has_(const Th *t, const char *w) { int i, n = (int)strlen(w); for (i = 0; t->args && i + n <= t->nargs; i++) if (!strnicmp(t->args + i, w, n)) return 1; return 0; }
+int lx_end_games(void) { int i, k = 0; for (i = 0; i < nth; i++) { Th *t = th[i]; if (!t || t->job != J_STEAM || t->tid != t->pid || t->state == 3 || !t->args) continue; if (!has_(t, ".exe") || has_(t, "c:\\windows") || has_(t, "waitforexitandrun") || has_(t, "steam-runtime") || has_(t, "SteamLaunch")) continue; klog("steam: %d %s is ended, as the user wants\n", t->pid, t->name); sig_process(t->pid, 9); k++; } if (!k) klog("steam: no game was found to end\n"); return k; }
 static void job_kill(int j) { int i; for (i = 0; i < nth; i++) if (th[i] && th[i]->job == j && th[i]->state != 3) { cur = th[i]; group_end(th[i]->pid, 9); } }
 /* what has to be looked at now and then. Whoever has the lock and nothing better to do */
 static void chores(void) {

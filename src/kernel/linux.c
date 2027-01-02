@@ -215,7 +215,9 @@ static void games_look(void) {
 /* 1: that was for a game */
 int game_shape(int half) { static const char *const s[] = { "as wide as the screen", "21:9", "16:9" }; char b[60]; int n; if (front() != STEAM_ || !plays[fview()] || !tiles_bare()) return 0; if (half) g_half = !g_half; else g_shape = (g_shape + 1) % 3; n = snprintf(b, sizeof b, "shape=%d\nhalf=%d\n", g_shape, g_half); if (!sys.readonly) write_file(GAMES, b, n); set_status(C_TEXT, "The game: %s, %s", s[g_shape], g_half ? "half as many pixels each way" : "all pixels"); return 1; }
 /* Start+Q on one of several: only that one is closed, as with its own cross */
-int linux_close(void) { int k = front(), v = fview(), w, r = 0; if (k < 0) return 0; w = web_seat(k); if (v || k == PROG_ || (is_on(0) && others(0))) web_close(v), r = 1; web_seat(w); return r; }
+/* A game is asked to end. One that hangs does not hear that: the same keys once more, from 1.5 to 30 seconds later, end it at once */
+void web_end(int v); static int game_close(int v) { static u64 at[VIEWS]; u64 t = ticks_ms(); if (at[v] && t - at[v] < 1500) return 1; if (at[v] && t - at[v] < 30000) { at[v] = 0; web_end(v); set_status(C_TEXT, "The game is ended"); return 1; } at[v] = t; web_close(v); set_status(C_TEXT, "The game was asked to end. Is it still there? Then Start+Q once more"); return 1; }
+int linux_close(void) { int k = front(), v = fview(), w, r = 0; if (k < 0) return 0; if (k == STEAM_ && v && plays[v]) { w = web_seat(k); r = game_close(v); web_seat(w); return r; } w = web_seat(k); if (v || k == PROG_ || (is_on(0) && others(0))) web_close(v), r = 1; web_seat(w); return r; }
 /* what stands in the frame: the tab's name, or what the window calls itself when that says more */
 const char *linux_window(const char *tab, int most) {
     static char t[84]; int k, n, v, w; if (most < 4) return tab; for (k = 0; k < SEATS; k++) if (!strncmp(tab, tabs_[k], n = (int)strlen(tabs_[k])) && (!tab[n] || (tab[n] == ' ' && tab[n + 1]))) break; if (k == SEATS) return tab; v = tab[n] ? atoi(tab + n) - 1 : 0; if (v < 0 || v >= VIEWS) return tab;
