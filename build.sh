@@ -51,7 +51,7 @@ mformat -i $E -F -c 2 -v SILDENOS ::
 mcopy -i $E -s -Q $S/efi $S/system $S/src $S/home ::/
 # USB sticks and disks use the large, writable partition; CDs can only point at an image below 32 MB, so Linux is not on it, and the sources only once, in the snapshot: the installer runs nothing from them
 I=$B/iso; rm -rf $I; mkdir -p $I/efi; cp README.md CHANGES.md docs/MANUAL.md $I/ 2>/dev/null || true
-truncate -s 31M $I/efi/cd.img; mformat -i $I/efi/cd.img -c 1 -v SILDENOS ::
+truncate -s $((65528 * 512)) $I/efi/cd.img; mformat -i $I/efi/cd.img -c 1 -v SILDENOS ::
 rm -rf $S/system/linux $S/system/firmware/nvidia
 mcopy -i $I/efi/cd.img -s -Q $S/efi $S/system $S/home ::/
 xorriso -as mkisofs -quiet -V SILDENOS -J -R -o $ISO \
